@@ -1,0 +1,24 @@
+{
+  "name": "forum-plus",
+  "displayName": "Forum Plus",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Дополнение для форума EXBO.",
+  "license": "Apache-2.0",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "build:chrome": "node scripts/build.mjs chrome",
+    "build:firefox": "node scripts/build.mjs firefox"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Stalcraft-Dev-Team/Forum-Plus.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Stalcraft-Dev-Team/Forum-Plus/issues"
+  },
+  "homepage": "https://github.com/Stalcraft-Dev-Team/Forum-Plus#readme"
+}
