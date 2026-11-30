@@ -9,10 +9,13 @@
     "node": ">=22"
   },
   "scripts": {
-    "build": "node scripts/build.mjs",
-    "build:chrome": "node scripts/build.mjs chrome",
-    "build:firefox": "node scripts/build.mjs firefox",
-    "package": "node scripts/build.mjs --zip"
+    "build": "npm run buildAll",
+    "build:chrome": "npm run buildChrome",
+    "build:firefox": "npm run buildFirefox",
+    "package": "npm run buildAll",
+    "buildAll": "npm run buildChrome && npm run buildFirefox",
+    "buildChrome": "webpack --mode=production --env browser=chrome",
+    "buildFirefox": "webpack --mode=production --env browser=firefox"
   },
   "repository": {
     "type": "git",
@@ -23,6 +26,9 @@
   },
   "homepage": "https://github.com/Stalcraft-Dev-Team/Forum-Plus#readme",
   "devDependencies": {
-    "fflate": "0.8.3"
+    "copy-webpack-plugin": "14.0.0",
+    "webpack": "5.111.0",
+    "webpack-cli": "7.2.3",
+    "zip-webpack-plugin": "4.0.3"
   }
 }
