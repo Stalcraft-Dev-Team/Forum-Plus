@@ -17,3 +17,4 @@ npm run build
 Команды `npm run build:chrome` и `npm run build:firefox` собирают один браузер. Версия и имя берутся из `package.json`. Общие поля манифеста лежат в `manifests/base.json`, настройки Firefox — в `manifests/firefox.json`. Gecko ID `forum-plus@stalcraft-dev-team` предназначен для отдельного дополнения. Его нужно сохранить при последующих обновлениях подписанного дополнения.
 
 Лицензия — Apache-2.0, см. `LICENSE`.
+ 
