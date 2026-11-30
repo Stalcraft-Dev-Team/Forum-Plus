@@ -1,0 +1,2002 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Forum+ v0.0.1 — Полный список всех возможностей</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0b0e17;
+      --surface: rgba(15, 19, 32, 0.72);
+      --border: rgba(255, 255, 255, 0.09);
+      --accent: #818cf8;
+      --accent-2: #38bdf8;
+      --accent-3: #c084fc;
+      --primary: #5865f2;
+      --primary-hover: #4752c4;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --ok: #34d399;
+      --warn: #fbbf24;
+    }
+
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; scroll-padding-top: 90px; }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Inter", system-ui, sans-serif;
+      background:
+        radial-gradient(920px 480px at 8% -6%, rgba(129, 140, 248, 0.19), transparent 62%),
+        radial-gradient(780px 480px at 94% 8%, rgba(56, 189, 248, 0.12), transparent 60%),
+        var(--bg);
+      color: var(--text);
+      line-height: 1.56;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    a { color: var(--accent-2); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    code, pre, kbd {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+    code {
+      font-size: 0.9em;
+      padding: 1px 5px;
+      border-radius: 5px;
+      background: rgba(255, 255, 255, 0.06);
+      color: #bae6fd;
+    }
+
+    kbd {
+      display: inline-flex;
+      align-items: center;
+      padding: 1px 6px;
+      border-radius: 6px;
+      font-size: 11px;
+      font-weight: 700;
+      color: #e2e8f0;
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      box-shadow: inset 0 -1px 0 rgba(0, 0, 0, 0.35);
+      white-space: nowrap;
+    }
+
+    mark.fp-hl {
+      background: rgba(56, 189, 248, 0.3);
+      color: #ffffff;
+      border-radius: 4px;
+      padding: 0 2px;
+      box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.45);
+    }
+
+    /* Sticky Topbar with Live Search */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      background: rgba(11, 14, 23, 0.88);
+      backdrop-filter: blur(18px) saturate(165%);
+      -webkit-backdrop-filter: blur(18px) saturate(165%);
+      border-bottom: 1px solid var(--border);
+      box-shadow: 0 10px 32px rgba(0, 0, 0, 0.38);
+    }
+    .topbar-inner {
+      max-width: 1180px;
+      margin: 0 auto;
+      padding: 12px 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      flex-wrap: wrap;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      min-width: 0;
+    }
+    .logo {
+      width: 38px;
+      height: 38px;
+      border-radius: 11px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      background: linear-gradient(145deg, #1d2342, #111426);
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24), 0 6px 16px rgba(0, 0, 0, 0.36);
+      flex-shrink: 0;
+    }
+    .brand-title {
+      font-size: 15.5px;
+      font-weight: 760;
+      color: #fff;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .ver-pill {
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+      color: #c7d2fe;
+      background: rgba(129, 140, 248, 0.16);
+      border: 1px solid rgba(129, 140, 248, 0.36);
+    }
+    .brand-sub { font-size: 12px; color: var(--muted); }
+
+    .search-box {
+      position: relative;
+      flex: 1 1 320px;
+      max-width: 500px;
+      display: flex;
+      align-items: center;
+    }
+    .search-icon {
+      position: absolute;
+      left: 13px;
+      color: var(--muted);
+      font-size: 14px;
+      pointer-events: none;
+    }
+    .search-input {
+      width: 100%;
+      height: 39px;
+      padding: 0 128px 0 36px;
+      border-radius: 11px;
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      background: rgba(15, 19, 32, 0.94);
+      color: #fff;
+      font: inherit;
+      font-size: 13.5px;
+      transition: border-color 0.2s ease, box-shadow 0.2s ease;
+    }
+    .search-input::placeholder { color: #7e8ba3; }
+    .search-input:focus {
+      outline: none;
+      border-color: var(--accent-2);
+      box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.18);
+    }
+    .search-meta {
+      position: absolute;
+      right: 9px;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .search-count {
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--accent-2);
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: rgba(56, 189, 248, 0.14);
+      border: 1px solid rgba(56, 189, 248, 0.34);
+      font-variant-numeric: tabular-nums;
+    }
+    .search-count[hidden], .search-clear[hidden] { display: none; }
+    .search-clear {
+      width: 24px;
+      height: 24px;
+      border-radius: 7px;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      background: rgba(255, 255, 255, 0.08);
+      color: #fff;
+      font-size: 12px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .search-clear:hover { background: rgba(255, 255, 255, 0.18); }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      padding: 8px 14px;
+      border-radius: 10px;
+      background: var(--primary);
+      color: #fff;
+      font-size: 12.5px;
+      font-weight: 650;
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      cursor: pointer;
+      text-decoration: none;
+      transition: background 0.18s ease, transform 0.16s ease;
+      white-space: nowrap;
+    }
+    .btn:hover {
+      background: var(--primary-hover);
+      text-decoration: none;
+      transform: translateY(-1px);
+    }
+
+    /* Shell: Sticky Left TOC + Single Central Stream */
+    .shell {
+      max-width: 1180px;
+      margin: 0 auto;
+      padding: 26px 20px 84px;
+      display: grid;
+      grid-template-columns: 264px minmax(0, 1fr);
+      gap: 32px;
+      align-items: start;
+    }
+
+    .toc {
+      position: sticky;
+      top: 82px;
+      max-height: calc(100vh - 100px);
+      overflow-y: auto;
+      padding: 14px 10px;
+      border-right: 1px solid var(--border);
+    }
+    .toc::-webkit-scrollbar { width: 4px; }
+    .toc::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.25); border-radius: 999px; }
+    .toc-title {
+      font-size: 11px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--muted);
+      margin: 0 0 10px 10px;
+    }
+    .toc-link {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 7px 10px;
+      margin-bottom: 3px;
+      border-radius: 9px;
+      font-size: 12.6px;
+      font-weight: 600;
+      color: #cbd5e1;
+      border-left: 2px solid transparent;
+      transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+    }
+    .toc-link:hover {
+      background: rgba(255, 255, 255, 0.05);
+      color: #fff;
+      text-decoration: none;
+    }
+    .toc-link.is-active {
+      background: linear-gradient(90deg, rgba(56, 189, 248, 0.16), rgba(129, 140, 248, 0.05));
+      border-left-color: var(--accent-2);
+      color: #fff;
+    }
+    .toc-range {
+      font-size: 11px;
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+      flex-shrink: 0;
+    }
+
+    /* Single Central Documentation Stream */
+    .content {
+      min-width: 0;
+      max-width: 820px;
+      width: 100%;
+    }
+
+    .intro-band {
+      padding-bottom: 20px;
+      margin-bottom: 24px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+    }
+    .intro-band h1 {
+      margin: 0 0 8px;
+      font-size: 25px;
+      font-weight: 820;
+      letter-spacing: -0.02em;
+      color: #fff;
+    }
+    .intro-band p {
+      margin: 0 0 12px;
+      font-size: 14px;
+      color: #cbd5e1;
+    }
+    .intro-meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .meta-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 11.8px;
+      font-weight: 600;
+      color: #dbeafe;
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid rgba(255, 255, 255, 0.11);
+    }
+
+    .doc-section {
+      margin-bottom: 34px;
+    }
+    .doc-section[hidden] { display: none; }
+
+    .sec-head {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      padding: 8px 0 10px;
+      border-bottom: 1px solid rgba(129, 140, 248, 0.34);
+    }
+    .sec-title {
+      margin: 0;
+      font-size: 18.5px;
+      font-weight: 780;
+      letter-spacing: -0.015em;
+      color: #fff;
+    }
+    .sec-lead {
+      margin: 3px 0 0;
+      font-size: 13px;
+      color: var(--muted);
+    }
+    .sec-badge {
+      padding: 2px 9px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+      color: #c7d2fe;
+      background: rgba(129, 140, 248, 0.14);
+      border: 1px solid rgba(129, 140, 248, 0.32);
+      white-space: nowrap;
+    }
+
+    .doc-list {
+      display: flex;
+      flex-direction: column;
+    }
+
+    .doc-item {
+      display: grid;
+      grid-template-columns: 54px minmax(0, 1fr);
+      gap: 10px;
+      padding: 13px 12px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+      border-radius: 8px;
+      transition: background 0.15s ease, box-shadow 0.15s ease;
+    }
+    .doc-item:hover {
+      background: rgba(129, 140, 248, 0.075);
+      box-shadow: inset 3px 0 0 var(--accent-2);
+    }
+    .doc-item[hidden] { display: none; }
+
+    .item-num {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 13px;
+      font-weight: 750;
+      color: var(--accent-2);
+      font-variant-numeric: tabular-nums;
+      padding-top: 2px;
+      user-select: text;
+    }
+
+    .item-body {
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .item-head {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .item-title {
+      font-size: 14.2px;
+      font-weight: 720;
+      color: #f8fafc;
+    }
+
+    .tags {
+      display: inline-flex;
+      flex-wrap: wrap;
+      gap: 5px;
+    }
+    .tag {
+      padding: 1px 7px;
+      border-radius: 999px;
+      font-size: 10.6px;
+      font-weight: 650;
+      color: #bae6fd;
+      background: rgba(56, 189, 248, 0.11);
+      border: 1px solid rgba(56, 189, 248, 0.26);
+    }
+    .tag.is-purple {
+      color: #ddd6fe;
+      background: rgba(139, 92, 246, 0.14);
+      border-color: rgba(139, 92, 246, 0.34);
+    }
+    .tag.is-green {
+      color: #a7f3d0;
+      background: rgba(16, 185, 129, 0.13);
+      border-color: rgba(16, 185, 129, 0.3);
+    }
+    .tag.is-amber {
+      color: #fde68a;
+      background: rgba(245, 158, 11, 0.13);
+      border-color: rgba(245, 158, 11, 0.32);
+    }
+    .tag.is-pink {
+      color: #fbcfe8;
+      background: rgba(236, 72, 153, 0.13);
+      border-color: rgba(236, 72, 153, 0.32);
+    }
+
+    .item-desc {
+      margin: 0;
+      font-size: 13.3px;
+      color: #cbd5e1;
+    }
+
+    /* Compact Inline Previews inside list rows */
+    .inline-preview {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 7px;
+      margin-top: 2px;
+    }
+    .swatch-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 600;
+      color: #e2e8f0;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+    }
+    .swatch-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      flex-shrink: 0;
+      border: 1px solid rgba(255, 255, 255, 0.35);
+    }
+
+    .fx-strip {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 2px;
+    }
+    .fx-pill {
+      padding: 3px 9px;
+      border-radius: 8px;
+      font-size: 11px;
+      font-weight: 650;
+      color: #f8fafc;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+    }
+    .fx-pill.is-glass {
+      background: linear-gradient(135deg, rgba(255, 255, 255, 0.14), rgba(56, 189, 248, 0.1));
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35);
+    }
+    .fx-pill.is-rain {
+      background: repeating-linear-gradient(110deg, transparent 0 9px, rgba(125, 211, 252, 0.22) 9px 10px), rgba(30, 58, 138, 0.48);
+    }
+    .fx-pill.is-aurora {
+      background: linear-gradient(120deg, rgba(52, 211, 153, 0.28), rgba(192, 132, 252, 0.3));
+    }
+    .fx-pill.is-sakura {
+      background: linear-gradient(120deg, rgba(244, 114, 182, 0.3), rgba(251, 182, 206, 0.18));
+    }
+
+    .frame-strip {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      align-items: center;
+      margin-top: 3px;
+    }
+    .frame-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 11.2px;
+      color: #cbd5e1;
+    }
+    .mini-av {
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, #334155, #1e293b);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 9.5px;
+      font-weight: 800;
+      color: #f8fafc;
+    }
+    .mini-av.is-none { border: 1px solid rgba(255, 255, 255, 0.2); }
+    .mini-av.is-glow { box-shadow: 0 0 0 1.5px #38bdf8, 0 0 8px rgba(56, 189, 248, 0.72); }
+    .mini-av.is-gradient {
+      background: linear-gradient(#1e293b, #1e293b) padding-box, linear-gradient(135deg, #38bdf8, #a855f7, #ec4899) border-box;
+      border: 2px solid transparent;
+    }
+    .mini-av.is-dashed { outline: 1.5px dashed #38bdf8; outline-offset: 2px; }
+
+    .grad-sample-text {
+      font-size: 13.5px;
+      font-weight: 800;
+      background: linear-gradient(90deg, #38bdf8, #818cf8, #c084fc, #f472b6);
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+    }
+    .fp-bio-chip-demo {
+      display: inline-flex;
+      align-items: center;
+      padding: 1px 7px;
+      border-radius: 6px;
+      font-size: 11px;
+      font-weight: 650;
+      color: #38bdf8;
+      background: rgba(56, 189, 248, 0.12);
+      border: 1px solid rgba(56, 189, 248, 0.34);
+    }
+
+    /* Copyable Code Examples inside stream */
+    .examples-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      margin-top: 6px;
+    }
+    .example-box {
+      border-radius: 9px;
+      background: rgba(6, 9, 18, 0.88);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      overflow: hidden;
+    }
+    .example-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 6px 10px;
+      background: rgba(255, 255, 255, 0.035);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+      font-size: 11.5px;
+      font-weight: 650;
+      color: #93c5fd;
+    }
+    .copy-btn {
+      padding: 3px 9px;
+      border-radius: 7px;
+      border: 1px solid rgba(56, 189, 248, 0.4);
+      background: rgba(56, 189, 248, 0.14);
+      color: #e0f2fe;
+      font: inherit;
+      font-size: 11px;
+      font-weight: 650;
+      cursor: pointer;
+      transition: background 0.16s ease, border-color 0.16s ease;
+    }
+    .copy-btn:hover { background: rgba(56, 189, 248, 0.26); border-color: #7dd3fc; }
+    .copy-btn.is-copied {
+      background: rgba(16, 185, 129, 0.22);
+      border-color: rgba(52, 211, 153, 0.7);
+      color: #a7f3d0;
+    }
+    .example-code {
+      margin: 0;
+      padding: 9px 11px;
+      font-size: 11.8px;
+      line-height: 1.48;
+      color: #e2e8f0;
+      overflow-x: auto;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    /* Empty Search Placeholder */
+    .empty-state {
+      padding: 32px 20px;
+      border-radius: 14px;
+      border: 1px dashed rgba(129, 140, 248, 0.42);
+      text-align: center;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+      margin: 12px 0 28px;
+    }
+    .empty-state[hidden] { display: none; }
+    .empty-state h3 { margin: 0; font-size: 17px; color: #fff; }
+    .empty-state p { margin: 0; color: var(--muted); font-size: 13.3px; max-width: 48ch; }
+
+    .foot-note {
+      padding-top: 16px;
+      border-top: 1px solid var(--border);
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    @media (max-width: 960px) {
+      .shell { grid-template-columns: 1fr; gap: 18px; }
+      .toc {
+        position: static;
+        max-height: none;
+        border-right: 0;
+        border-bottom: 1px solid var(--border);
+        padding: 0 0 12px;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+      .toc-title { width: 100%; margin: 0 0 4px 2px; }
+      .toc-link { margin: 0; border-left: 0; border-bottom: 2px solid transparent; padding: 5px 9px; }
+      .toc-link.is-active { border-left-color: transparent; border-bottom-color: var(--accent-2); }
+      .toc-range { display: none; }
+    }
+    @media (max-width: 640px) {
+      .topbar-inner { padding: 10px 14px; }
+      .shell { padding: 16px 14px 54px; }
+      .doc-item { grid-template-columns: 44px minmax(0, 1fr); gap: 8px; padding: 12px 8px; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <span class="logo" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 28 28" fill="none">
+            <defs>
+              <linearGradient id="fpHelpLogo" x1="14" y1="7" x2="25" y2="18" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#38BDF8"/>
+                <stop offset="55%" stop-color="#818CF8"/>
+                <stop offset="100%" stop-color="#C084FC"/>
+              </linearGradient>
+            </defs>
+            <rect x="4" y="5" width="4" height="18" rx="1.4" fill="#F8FAFC"/>
+            <rect x="4" y="5" width="11.5" height="3.8" rx="1.4" fill="#F8FAFC"/>
+            <rect x="4" y="12.4" width="8.8" height="3.6" rx="1.3" fill="#F8FAFC"/>
+            <rect x="19.1" y="7.5" width="3.2" height="10.2" rx="1.2" fill="url(#fpHelpLogo)"/>
+            <rect x="15.6" y="11" width="10.2" height="3.2" rx="1.2" fill="url(#fpHelpLogo)"/>
+          </svg>
+        </span>
+        <div>
+          <div class="brand-title">
+            <span>Forum+ · Справочник</span>
+            <span class="ver-pill">v0.0.1</span>
+          </div>
+          <div class="brand-sub">Нумерованный перечень всех настроек, кнопок, модулей и хоткеев</div>
+        </div>
+      </div>
+
+      <div class="search-box" role="search">
+        <span class="search-icon" aria-hidden="true">⌕</span>
+        <input
+          id="help-search"
+          class="search-input"
+          type="search"
+          placeholder="Поиск по названию или номеру: 4.6, FPP2, градиент…"
+          autocomplete="off"
+          aria-label="Поиск по функциям Forum+"
+        >
+        <div class="search-meta">
+          <span id="help-search-count" class="search-count" hidden>0</span>
+          <button id="help-search-clear" class="search-clear" type="button" title="Очистить поиск (Esc)" aria-label="Очистить поиск" hidden>✕</button>
+          <kbd id="help-search-kbd" title="Нажмите / для быстрого поиска">/</kbd>
+        </div>
+      </div>
+
+      <a class="btn" href="https://forum.exbo.net/" target="_blank" rel="noopener noreferrer">Открыть форум EXBO</a>
+    </div>
+  </header>
+
+  <div class="shell">
+    <aside class="toc" aria-label="Разделы справочника">
+      <div class="toc-title">Разделы</div>
+      <a class="toc-link is-active" href="#sec-1" data-toc="sec-1"><span>1. Старт и панель</span><span class="toc-range">1.1–1.7</span></a>
+      <a class="toc-link" href="#sec-2" data-toc="sec-2"><span>2. Вкладка «Цвета»</span><span class="toc-range">2.1–2.13</span></a>
+      <a class="toc-link" href="#sec-3" data-toc="sec-3"><span>3. Вкладка «Темы»</span><span class="toc-range">3.1–3.5</span></a>
+      <a class="toc-link" href="#sec-4" data-toc="sec-4"><span>4. Вкладка «Вид»</span><span class="toc-range">4.1–4.19</span></a>
+      <a class="toc-link" href="#sec-5" data-toc="sec-5"><span>5. «Настройки» и Новый год</span><span class="toc-range">5.1–5.8</span></a>
+      <a class="toc-link" href="#sec-6" data-toc="sec-6"><span>6. Профили FPP2 и GIF</span><span class="toc-range">6.1–6.13</span></a>
+      <a class="toc-link" href="#sec-7" data-toc="sec-7"><span>7. Студия постов (14 кнопок)</span><span class="toc-range">7.1–7.19</span></a>
+      <a class="toc-link" href="#sec-8" data-toc="sec-8"><span>8. Вкладка «Модули»</span><span class="toc-range">8.1–8.11</span></a>
+      <a class="toc-link" href="#sec-9" data-toc="sec-9"><span>9. Вкладка «Функции»</span><span class="toc-range">9.1–9.21</span></a>
+      <a class="toc-link" href="#sec-10" data-toc="sec-10"><span>10. История, бэкап и клавиши</span><span class="toc-range">10.1–10.13</span></a>
+    </aside>
+
+    <main class="content" id="guide-content">
+      <header class="intro-band">
+        <h1>Все 129 функций Forum+ в одном списке</h1>
+        <p>
+          Каждая кнопка, ползунок, тумблер, модуль и горячая клавиша вынесены в отдельный пункт.
+          Нажмите <kbd>/</kbd> или <kbd>Ctrl</kbd>+<kbd>K</kbd>, чтобы сразу отфильтровать нужные строки — можно искать даже по номеру вроде <code>6.9</code> или <code>7.5</code>.
+        </p>
+        <div class="intro-meta">
+          <span class="meta-pill">10 разделов</span>
+          <span class="meta-pill">129 пунктов по порядку</span>
+          <span class="meta-pill">Живой поиск с подсветкой</span>
+        </div>
+      </header>
+
+      <div id="empty-search" class="empty-state" hidden>
+        <h3>Ничего не найдено</h3>
+        <p>По вашему запросу нет подходящих пунктов. Попробуйте: <code>FPP2</code>, <code>градиент</code>, <code>стекло</code>, <code>PNG</code>, <code>реакция</code> или <code>7.5</code>.</p>
+        <button id="empty-reset-btn" class="btn" type="button">Показать все пункты</button>
+      </div>
+
+      <!-- SECTION 1 -->
+      <section class="doc-section" id="sec-1" data-search-section>
+        <div class="sec-head">
+          <div>
+            <h2 class="sec-title">1. Запуск, кнопка «F+» и навигация по панели</h2>
+            <p class="sec-lead">Как открывать панель, скрывать лишние кнопки и мгновенно отключать оформление.</p>
+          </div>
+          <span class="sec-badge">7 пунктов</span>
+        </div>
+        <div class="doc-list">
+          <div class="doc-item" id="item-1-1" data-search-item data-num="1.1" data-tags="кнопка f+ старт угол экрана индикатор точка">
+            <span class="item-num">1.1.</span>
+            <div class="item-body">
+              <div class="item-head">
+                <strong class="item-title">Плавающая кнопка «F+» и цветной индикатор</strong>
+                <span class="tags"><span class="tag is-green">Экран форума</span><span class="tag">Alt+Shift+T</span></span>
+              </div>
+              <p class="item-desc">Открывает боковую панель Forum+. Цветная точка на значке подсказывает, что ваше оформление сейчас активно.</p>
+            </div>
+          </div>
+
+          <div class="doc-item" id="item-1-2" data-search-item data-num="1.2" data-tags="вкл выкл глобальный переключатель тумблер выключить тему">
+            <span class="item-num">1.2.</span>
+            <div class="item-body">
+              <div class="item-head">
+                <strong class="item-title">Главный тумблер «Вкл / Выкл» в шапке панели</strong>
+                <span class="tags"><span class="tag is-amber">Шапка панели</span></span>
+              </div>
+              <p class="item-desc">В один клик возвращает стандартный вид форума EXBO, чтобы проверить, как страница выглядит у других. Все ваши цвета и настройки сохраняются.</p>
+            </div>
+          </div>
+
+          <div class="doc-item" id="item-1-3" data-search-item data-num="1.3" data-tags="вопрос справка гайд помощь инструкция">
+            <span class="item-num">1.3.</span>
+            <div class="item-body">
+              <div class="item-head">
+                <strong class="item-title">Кнопка «?» (Справка)</strong>
+                <span class="tags"><span class="tag">Шапка панели</span></span>
+              </div>
+              <p class="item-desc">Открывает эту страницу со списком всех возможностей и шпаргалками в новой вкладке браузера.</p>
+            </div>
+          </div>
+
+          <div class="doc-item" id="item-1-4" data-search-item data-num="1.4" data-tags="конструктор раскладки перетаскивание скрыть вкладки порядок">
+            <span class="item-num">1.4.</span>
+            <div class="item-body">
+              <div class="item-head">
+                <strong class="item-title">Кнопка «⚙ Настройка» (Конструктор раскладки)</strong>
+                <span class="tags"><span class="tag is-amber">Шапка / Настройки</span></span>
+              </div>
+              <p class="item-desc">Позволяет простым перетаскиванием менять порядок вкладок и секций в панели, а также прятать кнопки, которыми вы не пользуетесь.</p>
+            </div>
+          </div>
+
+          <div class="doc-item" id="item-1-5" data-search-item data-num="1.5" data-tags="быстрая панель 7 кнопок своя тема фон-фото без закреп точн время ключ слова цвета фона лента">
+            <span class="item-num">1.5.</span>
+            <div class="item-body">
+              <div class="item-head">
+                <strong class="item-title">Быстрая панель под вкладками (7 кнопок)</strong>
+                <span class="tags"><span class="tag is-purple">Верх панели</span></span>
+              </div>
+              <p class="item-desc">Быстрые тумблеры под рукой: «Своя тема», «Фон-фото», «Без закреп.», «Точн. время», «Ключ. слова», «Цвета фона» и «Лента ↗». Лишние можно спрятать через «⚙ Настройка».</p>
+            </div>
+          </div>
+
+          <div class="doc-item" id="item-1-6" data-search-item data-num="1.6" data-tags="закрыть панель esc клик мимо пустое место">
+            <span class="item-num">1.6.</span>
+            <div class="item-body">
+              <div class="item-head">
+                <strong class="item-title">Закрытие панели кликом мимо или клавишей Esc</strong>
+                <span class="tags"><span class="tag">Esc</span></span>
+              </div>
+              <p class="item-desc">Нажмите на свободное место на форуме или клавишу Esc, чтобы мгновенно убрать панель или всплывающее окно.</p>
+            </div>
+          </div>
+
+          <div class="doc-item" id="item-1-7" data-search-item data-num="1.7" data-tags="вкладки цвета темы вид функции настройки модули профили закладки история заметки статистика">
+            <span class="item-num">1.7.</span>
+            <div class="item-body">
+              <div class="item-head">
+                <strong class="item-title">Навигация по вкладкам и кнопкам разделов</strong>
+                <span class="tags"><span class="tag is-purple">Панель Forum+</span></span>
+              </div>
+              <p class="item-desc">Пять основных вкладок (Цвета, Темы, Вид, Функции, Настройки) плюс отдельные кнопки для Модулей, Настройки профилей, Закладок, Истории, Заметок и Статистики.</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- SECTION 2 -->
+      <section class="doc-section" id="sec-2" data-search-section>
+        <div class="sec-head">
+          <div>
+            <h2 class="sec-title">2. Вкладка «Цвета» — палитра и читаемость</h2>
+            <p class="sec-lead">Тонкая перекраска 8 зон форума с живым пикером и проверкой контраста.</p>
+          </div>
+          <span class="sec-badge">13 пунктов</span>
+        </div>
+        <div class="doc-list">
+          <div class="doc-item" id="item-2-1" data-search-item data-num="2.1" data-tags="цвет фона страницы задний план">
+            <span class="item-num">2.1.</span>
+            <div class="item-body">
+              <div class="item-head"><strong class="item-title">Цвет фона страницы</strong><span class="tags"><span class="tag is-purple">Вкладка «Цвета»</span></span></div>
+              <p class="item-desc">Задаёт основной цвет подложки всей страницы форума за лентами тем и сообщениями.</p>
+            </div>
+          </div>
+
+          <div class="doc-item" id="item-2-2" data-search-item data-num="2.2" data-tags="цвет карточек посты блоки темы">
+            <span class="item-num">2.2.</span>
+            <div class="item-body">
+              <div class="item-head"><strong class="item-title">Цвет карточек и блоков</strong><span class="tags"><span class="tag is-purple">Вкладка «Цвета»</span></span></div>
+              <p class="item-desc">Перекрашивает карточки сообщений в темах, плашки обсуждений и всплывающие окна.</p>
+            </div>
+          </div>
+
+          <div class="doc-item" id="item-2-3" data-search-item data-num="2.3" data-tags="цвет шапки форума верхняя панель меню">
+            <span class="item-num">2.3.</span>
+            <div class="item-body">
+              <div class="item-head"><strong class="item-title">Цвет шапки форума</strong><span class="tags"><span class="tag is-purple">Вкладка «Цвета»</span></span></div>
+              <p class="item-desc">Меняет оттенок верхней полосы навигации форума EXBO с логотипом и поиском.</p>
+            </div>
+          </div>
+
+          <div class="doc-item" id="item-2-4" data-search-item data-num="2.4" data-tags="цвет кнопок полей ввода формы">
+            <span class="item-num">2.4.</span>
+            <div class="item-body">
+              <div class="item-head"><strong class="item-title">Цвет кнопок и полей ввода</strong><span class="tags"><span class="tag is-purple">Вкладка «Цвета»</span></span></div>
+              <p class="item-desc">Задаёт фон для кнопок форума, полей поиска и окна написания ответа.</p>
+            </div>
+          </div>
+
+          <div class="doc-item" id="item-2-5" data-search-item data-num="2.5" data-tags="основной текст цвет заголовки ники">
+            <span class="item-num">2.5.</span>
+            <div class="item-body">
+              <div class="item-head"><strong class="item-title">Основной цвет текста</strong><span class="tags"><span class="tag is-purple">Вкладка «Цвета»</span></span></div>
+              <p class="item-desc">Отвечает за цвет заголовков тем, ников игроков и главного текста внутри сообщений.</p>
+            </div>
+          </div>
+
+          <div class="doc-item" id="item-2-6" data-search-item data-num="2.6" data-tags="второстепенный текст даты подписи счетчики">
+            <span class="item-num">2.6.</span>
+            <div class="item-body">
+              <div class="item-head"><strong class="item-title">Второстепенный цвет текста</strong><span class="tags"><span class="tag is-purple">Вкладка «Цвета»</span></span></div>
+              <p class="item-desc">Меняет оттенок вспомогательных подписей, времени публикаций и счётчиков просмотров.</p>
+            </div>
+          </div>
+
+          <div class="doc-item" id="item-2-7" data-search-item data-num="2.7" data-tags="цвет границ линий разделителей рамки">
+            <span class="item-num">2.7.</span>
+            <div class="item-body">
+              <div class="item-head"><strong class="item-title">Цвет границ и разделителей</strong><span class="tags"><span class="tag is-purple">Вкладка «Цвета»</span></span></div>
+              <p class="item-desc">Управляет цветом тонких рамок вокруг карточек и линий между постами.</p>
+            </div>
+          </div>
+
+          <div class="doc-item" id="item-2-8" data-search-item data-num="2.8" data-tags="акцентный цвет ссылки выделение кнопки">
+            <span class="item-num">2.8.</span>
+            <div class="item-body">
+              <div class="item-head"><strong class="item-title">Акцентный цвет</strong><span class="tags"><span class="tag is-purple">Вкладка «Цвета»</span></span></div>
+              <p class="item-desc">Окрашивает ссылки, активные теги, главные кнопки и декоративные акценты на форуме.</p>
+            </div>
+          </div>
+
+          <div class="doc-item" id="item-2-9" data-search-item data-num="2.9" data-tags="палитра пикер цвет hsv hex квадратики готово">
+            <span class="item-num">2.9.</span>
+            <div class="item-body">
+              <div class="item-head"><strong class="item-title">Окошко выбора цвета (Палитра + HEX + 8 быстрых оттенков)</strong><span class="tags"><span class="tag is-purple">Вкладка «Цвета»</span></span></div>
+              <p class="item-desc">Плавный выбор цвета, точный ввод <code>#HEX</code> и 8 готовых квадратиков. Окно не закрывается само при клике — спокойно настройте оттенок и нажмите «Готово».</p>
+            </div>
+          </div>
+
+          <div class="doc-item" id="item-2-10" data-search-item data-num="2.10" data-tags="читаемость контраст aaa aa предупреждение">
+            <span class="item-num">2.10.</span>
+            <div class="item-body">
+              <div class="item-head"><strong class="item-title">Индикатор читаемости (AAA / AA)</strong><span class="tags"><span class="tag is-green">Вкладка «Цвета»</span></span></div>
+              <p class="item-desc">Сразу проверяет, удобно ли читать текст на выбранном фоне карточек.</p>
+              <div class="inline-preview" aria-hidden="true">
+                <span class="swatch-pill"><span class="swatch-dot" style="background:#34d399;"></span>AAA · Отлично</span>
+                <span class="swatch-pill"><span class="swatch-dot" style="background:#38bdf8;"></span>AA · Хорошо</span>
+                <span class="swatch-pill"><span class="swatch-dot" style="background:#fbbf24;"></span>Низкий · Осветлите текст</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="doc-item" id="item-2-11" data-search-item data-num="2.11" data-tags="отменить шаг назад история цвета">
+            <span class="item-num">2.11.</span>
+            <div class="item-body">
+              <div class="item-head"><strong class="item-title">Кнопка «↶ Отменить»</strong><span class="tags"><span class="tag is-purple">Вкладка «Цвета»</span></span></div>
+              <p class="item-desc">Возвращает цвет на один шаг назад, если новый оттенок не понравился.</p>
+            </div>
+          </div>
+
+          <div class="doc-item" id="item-2-12" data-search-item data-num="2.12" data-tags="случайная тема генератор палитра">
+            <span class="item-num">2.12.</span>
+            <div class="item-body">
+              <div class="item-head"><strong class="item-title">Кнопка «🎲 Случайная тема»</strong><span class="tags"><span class="tag is-purple">Вкладка «Цвета»</span></span></div>
+              <p class="item-desc">Автоматически придумывает новую сбалансированную палитру цветов за один клик.</p>
+            </div>
+          </div>
+
+          <div class="doc-item" id="item-2-13" data-search-item data-num="2.13" data-tags="сбросить тему стандартные цвета">
+            <span class="item-num">2.13.</span>
+            <div class="item-body">
+              <div class="item-head"><strong class="item-title">Кнопка «Сбросить тему»</strong><span class="tags"><span class="tag is-amber">Вкладка «Цвета»</span></span></div>
+              <p class="item-desc">Возвращает все 8 цветовых зон к исходным значениям по умолчанию.</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- SECTION 3 -->
+      <section class="doc-section" id="sec-3" data-search-section>
+        <div class="sec-head">
+          <div>
+            <h2 class="sec-title">3. Вкладка «Темы» — готовые пресеты и код FP1</h2>
+            <p class="sec-lead">Готовые цветовые схемы, ваши сохранения и обмен темами с друзьями в одну строку.</p>
+          </div>
+          <span class="sec-badge">5 пунктов</span>
+        </div>
+        <div class="doc-list">
+          <div class="doc-item" id="item-3-1" data-search-item data-num="3.1" data-tags="готовые темы индиго изумруд графит янтарь ледяной сливовый неон светлый день">
+            <span class="item-num">3.1.</span>
+            <div class="item-body">
+              <div class="item-head"><strong class="item-title">6 готовых тем из коробки</strong><span class="tags"><span class="tag is-purple">Вкладка «Темы»</span></span></div>
+              <p class="item-desc">Включаются одним кликом: Полуночный индиго, Изумруд, Графит и янтарь, Ледяной, Сливовый неон и светлая тема Светлый день.</p>
+              <div class="inline-preview" aria-hidden="true">
+                <span class="swatch-pill"><span class="swatch-dot" style="background:linear-gradient(135deg,#131722,#818cf8);"></span>Индиго</span>
+                <span class="swatch-pill"><span class="swatch-dot" style="background:linear-gradient(135deg,#101b19,#34d399);"></span>Изумруд</span>
+                <span class="swatch-pill"><span class="swatch-dot" style="background:linear-gradient(135deg,#191919,#f59e0b);"></span>Янтарь</span>
+                <span class="swatch-pill"><span class="swatch-dot" style="background:linear-gradient(135deg,#101b2a,#38bdf8);"></span>Ледяной</span>
+                <span class="swatch-pill"><span class="swatch-dot" style="background:linear-gradient(135deg,#21121d,#af74a0);"></span>Неон</span>
+                <span class="swatch-pill"><span class="swatch-dot" style="background:linear-gradient(135deg,#eef2f7,#2563eb);"></span>Светлый</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="doc-item" id="item-3-2" data-search-item data-num="3.2" data-tags="свои темы сохранить пресет переименовать удалить 5 слотов">
+            <span class="item-num">3.2.</span>
+            <div class="item-body">
+              <div class="item-head"><strong class="item-title">Сохранение до 5 своих тем</strong><span class="tags"><span class="tag is-purple">Вкладка «Темы»</span></span></div>
+              <p class="item-desc">Введите название и нажмите «Сохранить» — тема попадёт в ваш личный список, где её можно переименовать, обновить или удалить.</p>
+            </div>
+          </div>
+
+          <div class="doc-item" id="item-3-3" data-search-item data-num="3.3" data-tags="fp1 скопировать код поделиться темой друг">
+            <span class="item-num">3.3.</span>
+            <div class="item-body">
+              <div class="item-head"><strong class="item-title">Кнопка «Скопировать код» (<code>FP1:...</code>)</strong><span class="tags"><span class="tag is-green">Обмен темами</span></span></div>
+              <p class="item-desc">Упаковывает ваши цвета, градиент, прозрачность, шрифт и эффекты в короткую строку <code>FP1:...</code>, которую удобно отправить другу.</p>
+            </div>
+          </div>
+
+          <div class="doc-item" id="item-3-4" data-search-item data-num="3.4" data-tags="применить код fp1 вставить чужую тему">
+            <span class="item-num">3.4.</span>
+            <div class="item-body">
+              <div class="item-head"><strong class="item-title">Поле и кнопка «Применить код» (<code>FP1:...</code>)</strong><span class="tags"><span class="tag is-green">Обмен темами</span></span></div>
+              <p class="item-desc">Вставьте строку <code>FP1:...</code> от другого игрока и нажмите «Применить код» — ваш форум сразу станет точно таким же.</p>
+            </div>
+          </div>
+
+          <div class="doc-item" id="item-3-5" data-search-item data-num="3.5" data-tags="экспорт импорт json текст палитра">
+            <span class="item-num">3.5.</span>
+            <div class="item-body">
+              <div class="item-head"><strong class="item-title">Экспорт и импорт темы в JSON</strong><span class="tags"><span class="tag is-purple">Вкладка «Темы»</span></span></div>
+              <p class="item-desc">Запасной вариант сохранить или загрузить настройки текущей темы в текстовом виде.</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- SECTION 4 -->
+      <section class="doc-section" id="sec-4" data-search-section>
+        <div class="sec-head">
+          <div>
+            <h2 class="sec-title">4. Вкладка «Вид» — фон, 10 эффектов, стекло и шрифты</h2>
+            <p class="sec-lead">Обои или GIF на задний план, атмосферные частицы, матовое стекло, скругления и шрифты.</p>
+          </div>
+          <span class="sec-badge">19 пунктов</span>
+        </div>
+        <div class="doc-list">
+          <div class="doc-item" id="item-4-1" data-search-item data-num="4.1" data-tags="градиент фона второй цвет угол 360 яркость">
+            <span class="item-num">4.1.</span>
+            <div class="item-body">
+              <div class="item-head"><strong class="item-title">Градиент фона (второй цвет, угол <code>0–360°</code>, яркость <code>0–100%</code>)</strong><span class="tags"><span class="tag is-purple">Вкладка «Вид»</span></span></div>
+              <p class="item-desc">Делает фон страницы плавным двухцветным переливом с настраиваемым наклоном и насыщенностью.</p>
+            </div>
+          </div>
+
+          <div class="doc-item" id="item-4-2" data-search-item data-num="4.2" data-tags="свой фон картинка gif ссылка файл ctrl+v обои">
+            <span class="item-num">4.2.</span>
+            <div class="item-body">
+              <div class="item-head"><strong class="item-title">Своя картинка или GIF на фон (Ссылка / «Файл» / <code>Ctrl+V</code>)</strong><span class="tags"><span class="tag is-purple">Вкладка «Вид»</span><span class="tag">Ctrl+V</span></span></div>
+              <p class="item-desc">Устанавливает любые обои или анимированную GIF на весь форум: вставьте прямую ссылку <code>https://...</code>, выберите файл с ПК или нажмите <kbd>Ctrl</kbd>+<kbd>V</kbd> прямо в поле фона.</p>
+            </div>
+          </div>
+
+          <div class="doc-item" id="item-4-3" data-search-item data-num="4.3" data-tags="затемнение фона ползунок 92% темнее">
+            <span class="item-num">4.3.</span>
+            <div class="item-body">
+              <div class="item-head"><strong class="item-title">Ползунок «Затемнение фона» (<code>0–92%</code>)</strong><span class="tags"><span class="tag is-purple">Вкладка «Вид»</span></span></div>
+              <p class="item-desc">Накидывает мягкую тёмную вуаль поверх обоев, чтобы яркие картинки не отвлекали от чтения.</p>
+            </div>
+          </div>
+
+          <div class="doc-item" id="item-4-4" data-search-item data-num="4.4" data-tags="размытие фона блюр 24 px">
+            <span class="item-num">4.4.</span>
+            <div class="item-body">
+              <div class="item-head"><strong class="item-title">Ползунок «Размытие фона» (<code>0–24 px</code>)</strong><span class="tags"><span class="tag is-purple">Вкладка «Вид»</span></span></div>
+              <p class="item-desc">Плавно размывает фоновую картинку за интерфейсом форума.</p>
+            </div>
+          </div>
+
+          <div class="doc-item" id="item-4-5" data-search-item data-num="4.5" data-tags="подобрать цвета из фона автоподбор палитры">
+            <span class="item-num">4.5.</span>
+            <div class="item-body">
+              <div class="item-head"><strong class="item-title">Кнопка «Подобрать цвета из фона»</strong><span class="tags"><span class="tag is-green">Авто-палитра</span></span></div>
+              <p class="item-desc">Считывает главные оттенки вашей фоновой картинки и автоматически перекрашивает карточки, текст и акценты в тон обоям.</p>
+            </div>
+          </div>
+
+          <div class="doc-item" id="item-4-6" data-search-item data-num="4.6" data-tags="атмосферные эффекты 10 жидкое стекло сакура снег светлячки северное сияние дождь искры звезды листья пузырьки два эффекта">
+            <span class="item-num">4.6.</span>
+            <div class="item-body">
+              <div class="item-head"><strong class="item-title">10 атмосферных эффектов (можно включить 2 сразу)</strong><span class="tags"><span class="tag is-purple">Вкладка «Вид»</span><span class="tag is-green">до 2 эффектов</span></span></div>
+              <p class="item-desc">На выбор: Жидкое стекло, Сакура, Снегопад, Светлячки, Северное сияние, Дождь, Тёплые искры, Звёздное небо, Листопад и Пузырьки. Пара «Жидкое стекло + Дождь» пускает капли прямо по стеклянным граням постов.</p>
+              <div class="fx-strip" aria-hidden="true">
+                <span class="fx-pill is-glass">Жидкое стекло</span>
+                <span class="fx-pill is-rain">Дождь + Стекло</span>
+                <span class="fx-pill is-aurora">Северное сияние</span>
+                <span class="fx-pill is-sakura">Сакура / Искры / Снег</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="doc-item" id="item-4-7" data-search-item data-num="4.7" data-tags="сила эффекта интенсивность 20 100">
+            <span class="item-num">4.7.</span>
+            <div class="item-body">
+              <div class="item-head"><strong class="item-title">Ползунок «Сила эффекта» (<code>20–100%</code>)</strong><span class="tags"><span class="tag is-purple">Вкладка «Вид»</span></span></div>
+              <p class="item-desc">Управляет количеством частиц, яркостью сияния и выраженностью стеклянных бликов.</p>
+            </div>
+          </div>
+
+          <div class="doc-item" id="item-4-8" data-search-item data-num="4.8" data-tags="скругление углов карточки кнопки 24 px">
+            <span class="item-num">4.8.</span>
+            <div class="item-body">
+              <div class="item-head"><strong class="item-title">Ползунок «Скругление» (<code>0–24 px</code>)</strong><span class="tags"><span class="tag is-purple">Вкладка «Вид»</span></span></div>
+              <p class="item-desc">Меняет форму углов у карточек постов, кнопок и полей ввода — от чётких прямоугольных до плавных округлых.</p>
+            </div>
+          </div>
+
+          <div class="doc-item" id="item-4-9" data-search-item data-num="4.9" data-tags="плотность карточек прозрачность 20 100">
+            <span class="item-num">4.9.</span>
+            <div class="item-body">
+              <div class="item-head"><strong class="item-title">Ползунок «Плотность карточек» (<code>20–100%</code>)</strong><span class="tags"><span class="tag is-purple">Вкладка «Вид»</span></span></div>
+              <p class="item-desc">Делает плашки тем и сообщений полупрозрачными, чтобы сквозь них мягко просвечивали обои или градиент.</p>
+            </div>
+          </div>
+
+          <div class="doc-item" id="item-4-10" data-search-item data-num="4.10" data-tags="размытие стекла карточки матовое стекло blur">
+            <span class="item-num">4.10.</span>
+            <div class="item-body">
+              <div class="item-head"><strong class="item-title">Ползунок «Размытие стекла» (<code>0–24 px</code>)</strong><span class="tags"><span class="tag is-purple">Вкладка «Вид»</span></span></div>
+              <p class="item-desc">Создаёт эффект матового стекла под полупрозрачными карточками постов и сайдбара.</p>
+            </div>
+          </div>
+
+          <div class="doc-item" id="item-4-11" data-search-item data-num="4.11" data-tags="шрифты 13 встроенных живое превью наведение">
+            <span class="item-num">4.11.</span>
+            <div class="item-body">
+              <div class="item-head"><strong class="item-title">Список шрифтов (13 встроенных + превью при наведении)</strong><span class="tags"><span class="tag is-purple">Вкладка «Вид»</span></span></div>
+              <p class="item-desc">Переключает шрифт форума. Наведите мышку на любой вариант в списке — рядом сразу появится образец «Теперь текст выглядит так».</p>
+            </div>
+          </div>
+
+          <div class="doc-item" id="item-4-12" data-search-item data-num="4.12" data-tags="каталог шрифтов 36 google fonts установить удалить">
+            <span class="item-num">4.12.</span>
+            <div class="item-body">
+              <div class="item-head"><strong class="item-title">Каталог из 36 бесплатных шрифтов</strong><span class="tags"><span class="tag is-purple">Вкладка «Вид» / «Настройки»</span></span></div>
+              <p class="item-desc">Окно с фильтрами по стилю: каждый шрифт подключается только после нажатия «Установить» и так же легко удаляется.</p>
+            </div>
+          </div>
+
+          <div class="doc-item" id="item-4-13" data-search-item data-num="4.13" data-tags="размер текста постов кегль 12 18 px">
+            <span class="item-num">4.13.</span>
+            <div class="item-body">
+              <div class="item-head"><strong class="item-title">Ползунок «Размер текста постов» (<code>12–18 px</code>)</strong><span class="tags"><span class="tag is-purple">Вкладка «Вид»</span></span></div>
+              <p class="item-desc">Увеличивает или уменьшает размер шрифта в сообщениях для комфортного чтения на любом мониторе.</p>
+            </div>
+          </div>
+
+          <div class="doc-item" id="item-4-14" data-search-item data-num="4.14" data-tags="межстрочный интервал высота строки 1.2 2.0">
+            <span class="item-num">4.14.</span>
+            <div class="item-body">
+              <div class="item-head"><strong class="item-title">Ползунок «Межстрочный интервал» (<code>1.20–2.00</code>)</strong><span class="tags"><span class="tag is-purple">Вкладка «Вид»</span></span></div>
+              <p class="item-desc">Добавляет больше воздуха между строками в длинных гайдах и обсуждениях.</p>
+            </div>
+          </div>
+
+          <div class="doc-item" id="item-4-15" data-search-item data-num="4.15" data-tags="ширина ленты ограничить 680 1400 px широкий экран">
+            <span class="item-num">4.15.</span>
+            <div class="item-body">
+              <div class="item-head"><strong class="item-title">Ограничение ширины ленты (<code>680–1400 px</code>)</strong><span class="tags"><span class="tag is-purple">Вкладка «Вид»</span></span></div>
+              <p class="item-desc">Сужает колонку постов по центру экрана на широких и ультрашироких мониторах.</p>
+            </div>
+          </div>
+
+          <div class="doc-item" id="item-4-16" data-search-item data-num="4.16" data-tags="плавные анимации переходы">
+            <span class="item-num">4.16.</span>
+            <div class="item-body">
+              <div class="item-head"><strong class="item-title">Тумблер «Плавные анимации»</strong><span class="tags"><span class="tag is-purple">Вкладка «Вид»</span></span></div>
+              <p class="item-desc">Включает мягкую анимацию при наведении на темы, кнопки и переключении элементов.</p>
+            </div>
+          </div>
+
+          <div class="doc-item" id="item-4-17" data-search-item data-num="4.17" data-tags="подсветка поста под курсором ховер">
+            <span class="item-num">4.17.</span>
+            <div class="item-body">
+              <div class="item-head"><strong class="item-title">Тумблер «Подсветка поста под курсором»</strong><span class="tags"><span class="tag is-purple">Вкладка «Вид»</span></span></div>
+              <p class="item-desc">Выделяет рамкой и лёгким свечением то сообщение в теме, на которое сейчас наведена мышка.</p>
+            </div>
+          </div>
+
+          <div class="doc-item" id="item-4-18" data-search-item data-num="4.18" data-tags="полупрозрачная шапка форума стекло">
+            <span class="item-num">4.18.</span>
+            <div class="item-body">
+              <div class="item-head"><strong class="item-title">Тумблер «Полупрозрачная шапка»</strong><span class="tags"><span class="tag is-purple">Вкладка «Вид»</span></span></div>
+              <p class="item-desc">Делает верхнюю панель форума EXBO стеклянной, чтобы под ней красиво просвечивала прокрутка страницы.</p>
+            </div>
+          </div>
+
+          <div class="doc-item" id="item-4-19" data-search-item data-num="4.19" data-tags="прозрачный скроллер полоса прокрутки">
+            <span class="item-num">4.19.</span>
+            <div class="item-body">
+              <div class="item-head"><strong class="item-title">Тумблер «Прозрачный скроллер»</strong><span class="tags"><span class="tag is-purple">Вкладка «Вид»</span></span></div>
+              <p class="item-desc">Заменяет стандартную полосу прокрутки справа на тонкий полупрозрачный ползунок в тон вашей теме.</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- SECTION 5 -->
+      <section class="doc-section" id="sec-5" data-search-section>
+        <div class="sec-head">
+          <div>
+            <h2 class="sec-title">5. Вкладка «Настройки» — стили панели и Новогодний режим</h2>
+            <p class="sec-lead">Оформление самой боковой панели Forum+, её положение на экране и праздничные зимние фишки.</p>
+          </div>
+          <span class="sec-badge">8 пунктов</span>
+        </div>
+        <div class="doc-list">
+          <div class="doc-item" id="item-5-1" data-search-item data-num="5.1" data-tags="темы панели 9 стилей классика кибер-hud карбон янтарь фарфор новогодняя сакура зона закат киберпанк">
+            <span class="item-num">5.1.</span>
+            <div class="item-body">
+              <div class="item-head"><strong class="item-title">9 стилей самой панели Forum+</strong><span class="tags"><span class="tag is-amber">Вкладка «Настройки»</span></span></div>
+              <p class="item-desc">Меняют внешний вид меню настроек: Классика, Кибер-HUD, Карбон и янтарь, Фарфор, Новогодняя, Сакура, Зона, Закат и Киберпанк.</p>
+            </div>
+          </div>
+
+          <div class="doc-item" id="item-5-2" data-search-item data-num="5.2" data-tags="новогодний режим 11 января отсчет зимняя палитра">
+            <span class="item-num">5.2.</span>
+            <div class="item-body">
+              <div class="item-head"><strong class="item-title">Новогодний режим и отсчёт до 11 января</strong><span class="tags"><span class="tag is-amber">Вкладка «Настройки»</span></span></div>
+              <p class="item-desc">Включает праздничную зимнюю палитру форума, показывает отсчёт дней до 11 января и умеет автоматически выключаться после окончания праздников.</p>
+            </div>
+          </div>
+
+          <div class="doc-item" id="item-5-3" data-search-item data-num="5.3" data-tags="новогодний снегопад снег зима">
+            <span class="item-num">5.3.</span>
+            <div class="item-body">
+              <div class="item-head"><strong class="item-title">Тумблер «Снегопад на фоне»</strong><span class="tags"><span class="tag is-amber">Настройки → Новый год</span></span></div>
+              <p class="item-desc">Запускает мягко кружащиеся снежинки поверх фона форума.</p>
+            </div>
+          </div>
+
+          <div class="doc-item" id="item-5-4" data-search-item data-num="5.4" data-tags="новогодняя гирлянда лампочки сверху">
+            <span class="item-num">5.4.</span>
+            <div class="item-body">
+              <div class="item-head"><strong class="item-title">Тумблер «Новогодняя гирлянда сверху»</strong><span class="tags"><span class="tag is-amber">Настройки → Новый год</span></span></div>
+              <p class="item-desc">Вешает вдоль верхнего края экрана переливающуюся огонёчками гирлянду.</p>
+            </div>
+          </div>
+
+          <div class="doc-item" id="item-5-5" data-search-item data-num="5.5" data-tags="морозное свечение карточки лед">
+            <span class="item-num">5.5.</span>
+            <div class="item-body">
+              <div class="item-head"><strong class="item-title">Тумблер «Морозное свечение карточек»</strong><span class="tags"><span class="tag is-amber">Настройки → Новый год</span></span></div>
+              <p class="item-desc">Добавляет лёгкий ледяной отблеск вокруг карточек постов и тем.</p>
+            </div>
+          </div>
+
+          <div class="doc-item" id="item-5-6" data-search-item data-num="5.6" data-tags="позиция панели слева справа ширина 320 440">
+            <span class="item-num">5.6.</span>
+            <div class="item-body">
+              <div class="item-head"><strong class="item-title">Позиция (Слева / Справа) и ширина панели (<code>320–440 px</code>)</strong><span class="tags"><span class="tag is-purple">Функции → Панель</span></span></div>
+              <p class="item-desc">Позволяет перенести панель Forum+ на левую или правую сторону экрана и подогнать её ширину под ваше разрешение.</p>
+            </div>
+          </div>
+
+          <div class="doc-item" id="item-5-7" data-search-item data-num="5.7" data-tags="скрыть кнопку f+ значок запускатор">
+            <span class="item-num">5.7.</span>
+            <div class="item-body">
+              <div class="item-head"><strong class="item-title">Тумблер «Скрыть плавающую кнопку F+»</strong><span class="tags"><span class="tag is-purple">Функции → Панель</span></span></div>
+              <p class="item-desc">Убирает круглую кнопку «F+» из угла экрана, чтобы не мешала — панель всегда откроется по <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd>.</p>
+            </div>
+          </div>
+
+          <div class="doc-item" id="item-5-8" data-search-item data-num="5.8" data-tags="инструкция заново обучение онбординг">
+            <span class="item-num">5.8.</span>
+            <div class="item-body">
+              <div class="item-head"><strong class="item-title">Кнопка «Открыть инструкцию заново»</strong><span class="tags"><span class="tag is-amber">Вкладка «Настройки»</span></span></div>
+              <p class="item-desc">Повторно запускает пошаговый интерактивный тур с подсветкой основных кнопок прямо на форуме.</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- SECTION 6 -->
+      <section class="doc-section" id="sec-6" data-search-section>
+        <div class="sec-head">
+          <div>
+            <h2 class="sec-title">6. Красивый профиль FPP2 и GIF-аватары в темах</h2>
+            <p class="sec-lead">Обложка-баннер, живой GIF-аватар, рамка, статус, 4 ссылки и короткий код на 12 символов.</p>
+          </div>
+          <span class="sec-badge">13 пунктов</span>
+        </div>
+        <div class="doc-list">
+          <div class="doc-item" id="item-6-1" data-search-item data-num="6.1" data-tags="настройка профилей кнопка редактор профиля открыть">
+            <span class="item-num">6.1.</span>
+            <div class="item-body">
+              <div class="item-head"><strong class="item-title">Кнопка «🎨 Настройка профилей» и кнопка в вашем профиле</strong><span class="tags"><span class="tag is-pink">Панель / Профиль EXBO</span></span></div>
+              <p class="item-desc">Открывает вкладку профилей в панели Forum+ и кнопку запуска визуального редактора, где все правки сразу видны на живом превью.</p>
+            </div>
+          </div>
+
+          <div class="doc-item" id="item-6-2" data-search-item data-num="6.2" data-tags="4 шаблона профиля кибер неон сталкер зона закат ледяной">
+            <span class="item-num">6.2.</span>
+            <div class="item-body">
+              <div class="item-head"><strong class="item-title">4 готовых шаблона профиля</strong><span class="tags"><span class="tag is-pink">Редактор FPP2</span></span></div>
+              <p class="item-desc">Задают стиль за один клик: Кибер-неон, Сталкер / Зона, Закат и Ледяной — удобно взять за основу и поменять картинки под себя.</p>
+            </div>
+          </div>
+
+          <div class="doc-item" id="item-6-3" data-search-item data-num="6.3" data-tags="обложка баннер кадр перетаскивание x y верх центр низ">
+            <span class="item-num">6.3.</span>
+            <div class="item-body">
+              <div class="item-head"><strong class="item-title">Обложка (баннер) и выравнивание кадра (<code>X/Y 0–100%</code>)</strong><span class="tags"><span class="tag is-pink">Редактор FPP2</span></span></div>
+              <p class="item-desc">Вставьте прямую <code>https://</code>-ссылку на картинку или GIF, а затем сдвигайте кадр мышкой по превью, ползунками X/Y или кнопками Верх / Центр / Низ.</p>
+            </div>
+          </div>
+
+          <div class="doc-item" id="item-6-4" data-search-item data-num="6.4" data-tags="фон карточки профиля gif аватар аватарка ссылка">
+            <span class="item-num">6.4.</span>
+            <div class="item-body">
+              <div class="item-head"><strong class="item-title">Фон карточки профиля и свой GIF-аватар</strong><span class="tags"><span class="tag is-pink">Редактор FPP2</span></span></div>
+              <p class="item-desc">Два отдельных поля для прямых ссылок <code>https://...</code>: картинка/GIF на фон самой карточки профиля и анимированная или обычная аватарка.</p>
+            </div>
+          </div>
+
+          <div class="doc-item" id="item-6-5" data-search-item data-num="6.5" data-tags="png рамка аватара обводка свечение градиентная пунктирная">
+            <span class="item-num">6.5.</span>
+            <div class="item-body">
+              <div class="item-head"><strong class="item-title">PNG-рамка поверх аватара и 4 стиля обводки</strong><span class="tags"><span class="tag is-pink">Редактор FPP2</span></span></div>
+              <p class="item-desc">Можно указать ссылку на красивую PNG-рамку с прозрачностью или выбрать готовое кольцо вокруг аватарки.</p>
+              <div class="frame-strip" aria-hidden="true">
+                <span class="frame-chip"><span class="mini-av is-none">EX</span>Без обводки</span>
+                <span class="frame-chip"><span class="mini-av is-glow">EX</span>Свечение</span>
+                <span class="frame-chip"><span class="mini-av is-gradient">EX</span>Градиентная</span>
+                <span class="frame-chip"><span class="mini-av is-dashed">EX</span>Пунктирная</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="doc-item" id="item-6-6" data-search-item data-num="6.6" data-tags="непрозрачность 35 размытие 24 скругление 28 карточка профиля">
+            <span class="item-num">6.6.</span>
+            <div class="item-body">
+              <div class="item-head"><strong class="item-title">Непрозрачность (<code>35–100%</code>), Размытие (<code>0–24 px</code>) и Скругление (<code>4–28 px</code>)</strong><span class="tags"><span class="tag is-pink">Редактор FPP2</span></span></div>
+              <p class="item-desc">Три ползунка для стеклянного эффекта, степени матовости и мягкости углов шапки вашего профиля.</p>
+            </div>
+          </div>
+
+          <div class="doc-item" id="item-6-7" data-search-item data-num="6.7" data-tags="3 цвета профиля акцент текст фон">
+            <span class="item-num">6.7.</span>
+            <div class="item-body">
+              <div class="item-head"><strong class="item-title">3 цвета карточки профиля (Акцент, Текст, Фон)</strong><span class="tags"><span class="tag is-pink">Редактор FPP2</span></span></div>
+              <p class="item-desc">Помогают настроить контрастный текст и подсветку кнопок под любую тёмную или светлую обложку.</p>
+            </div>
+          </div>
+
+          <div class="doc-item" id="item-6-8" data-search-item data-num="6.8" data-tags="подпись статус 64 символа 4 кнопки ссылки discord youtube telegram github">
+            <span class="item-num">6.8.</span>
+            <div class="item-body">
+              <div class="item-head"><strong class="item-title">Статус (до 64 симв.) и до 4 кнопок-ссылок</strong><span class="tags"><span class="tag is-pink">Редактор FPP2</span></span></div>
+              <p class="item-desc">Короткая подпись под ником и до 4 стильных кнопок (например, Discord, YouTube, Telegram, GitHub) — показываются и в профиле, и при наведении на ваш аватар.</p>
+            </div>
+          </div>
+
+          <div class="doc-item" id="item-6-9" data-search-item data-num="6.9" data-tags="fpp2 короткий код описание профиля био 65 символов значок оформление">
+            <span class="item-num">6.9.</span>
+            <div class="item-body">
+              <div class="item-head"><strong class="item-title">Короткий код <code>FPP2:d:...</code> (влезает в 65 символов описания)</strong><span class="tags"><span class="tag is-green">≤ 65 символов</span><span class="tag">FPP2</span></span></div>
+              <p class="item-desc">Сжимает все ваши картинки и настройки примерно в 12 символов. Скопируйте код, вставьте в «Описание профиля» на форуме и сохраните — на месте кода появится значок <span class="fp-bio-chip-demo">✦ Оформление Forum+</span>.</p>
+            </div>
+          </div>
+
+          <div class="doc-item" id="item-6-10" data-search-item data-num="6.10" data-tags="fpp1 длинный код импорт экспорт">
+            <span class="item-num">6.10.</span>
+            <div class="item-body">
+              <div class="item-head"><strong class="item-title">Импорт и копирование длинного кода <code>FPP1:...</code></strong><span class="tags"><span class="tag is-pink">Редактор FPP2</span></span></div>
+              <p class="item-desc">Запасной вариант без облачной ссылки: позволяет сохранить профиль в длинную строку или быстро загрузить чужой <code>FPP1</code>/<code>FPP2</code> код в редактор.</p>
+            </div>
+          </div>
+
+          <div class="doc-item" id="item-6-11" data-search-item data-num="6.11" data-tags="черновик профиля автосохранение">
+            <span class="item-num">6.11.</span>
+            <div class="item-body">
+              <div class="item-head"><strong class="item-title">Автосохранение черновика профиля</strong><span class="tags"><span class="tag is-green">Автоматически</span></span></div>
+              <p class="item-desc">Незаконченные настройки профиля сохраняются в браузере, чтобы вы могли вернуться к ним позже с того же места.</p>
+            </div>
+          </div>
+
+          <div class="doc-item" id="item-6-12" data-search-item data-num="6.12" data-tags="gif аватары в темах посты рамки чужие профили">
+            <span class="item-num">6.12.</span>
+            <div class="item-body">
+              <div class="item-head"><strong class="item-title">Тумблер «GIF-аватары и рамки прямо в темах»</strong><span class="tags"><span class="tag is-pink">Настройка профилей</span></span></div>
+              <p class="item-desc">Показывает живые GIF-аватарки и рамки пользователей (у кого в профиле стоит код Forum+) прямо внутри веток и обсуждений без захода к ним на страницу.</p>
+            </div>
+          </div>
+
+          <div class="doc-item" id="item-6-13" data-search-item data-num="6.13" data-tags="обновить аватары в темах сбросить кэш 15 минут">
+            <span class="item-num">6.13.</span>
+            <div class="item-body">
+              <div class="item-head"><strong class="item-title">Кнопка «↻ Обновить аватары в темах»</strong><span class="tags"><span class="tag is-pink">Настройка профилей</span></span></div>
+              <p class="item-desc">Сбрасывает 15-минутный локальный кэш (до 250 профилей), чтобы мгновенно подтянуть только что обновлённую аватарку или рамку друга.</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- SECTION 7 -->
+      <section class="doc-section" id="sec-7" data-search-section>
+        <div class="sec-head">
+          <div>
+            <h2 class="sec-title">7. Студия постов (Композитор) — все 14 кнопок, градиент и таблицы</h2>
+            <p class="sec-lead">Боковая панель, которая появляется рядом с полем ответа или создания темы.</p>
+          </div>
+          <span class="sec-badge">19 пунктов</span>
+        </div>
+        <div class="doc-list">
+          <div class="doc-item" id="item-7-1" data-search-item data-num="7.1" data-tags="студия постов перекинуть влево вправо свернуть скрыть">
+            <span class="item-num">7.1.</span>
+            <div class="item-body">
+              <div class="item-head"><strong class="item-title">Кнопки управления студией (<code>⇄</code>, <code>▾/▴</code>, <code>✕</code> и <code>✦ Студия</code>)</strong><span class="tags"><span class="tag">Окно ответа</span></span></div>
+              <p class="item-desc">Перебрасывает боковую студию влево или вправо от поля ввода, сворачивает её в полоску или прячет (вернуть можно кнопкой <code>✦ Студия</code>).</p>
+            </div>
+          </div>
+
+          <div class="doc-item" id="item-7-2" data-search-item data-num="7.2" data-tags="счетчик символов слов время чтения">
+            <span class="item-num">7.2.</span>
+            <div class="item-body">
+              <div class="item-head"><strong class="item-title">Счётчик символов, слов и времени чтения</strong><span class="tags"><span class="tag">Шапка студии</span></span></div>
+              <p class="item-desc">В реальном времени считает длину вашего сообщения и примерное время на прочтение большого гайда.</p>
+            </div>
+          </div>
+
+          <div class="doc-item" id="item-7-3" data-search-item data-num="7.3" data-tags="подчеркнутый текст u тег">
+            <span class="item-num">7.3.</span>
+            <div class="item-body">
+              <div class="item-head"><strong class="item-title">Кнопка <code>U</code> — Подчёркивание</strong><span class="tags"><span class="tag">Студия · Форматирование</span></span></div>
+              <p class="item-desc">Оборачивает выделенное слово или заголовок в тег подчёркивания <code>[u]...[/u]</code>.</p>
+            </div>
+          </div>
+
+          <div class="doc-item" id="item-7-4" data-search-item data-num="7.4" data-tags="цвет текста color покрасить слово">
+            <span class="item-num">7.4.</span>
+            <div class="item-body">
+              <div class="item-head"><strong class="item-title">Кнопка <code>🎨 Цвет</code> — Окраска текста</strong><span class="tags"><span class="tag">Студия · Форматирование</span></span></div>
+              <p class="item-desc">Красит выделенный фрагмент в любой нужный цвет тегом <code>[color=#...]</code>.</p>
+            </div>
+          </div>
+
+          <div class="doc-item" id="item-7-5" data-search-item data-num="7.5" data-tags="градиент текста перелив 2 8 цветов hex rgb">
+            <span class="item-num">7.5.</span>
+            <div class="item-body">
+              <div class="item-head"><strong class="item-title">Кнопка <code>🌈 Град.</code> — Перелив от 2 до 8 цветов</strong><span class="tags"><span class="tag is-green">HEX и RGB</span></span></div>
+              <p class="item-desc">Выделите текст, задайте от 2 до 8 цветов (в <code>#HEX</code> или <code>rgb(...)</code>) и нажмите «Применить» — окошко не закрывается само, пока вы подбираете идеальный перелив.</p>
+              <div class="inline-preview" aria-hidden="true">
+                <span class="grad-sample-text">Пример плавного градиента в заголовке поста</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="doc-item" id="item-7-6" data-search-item data-num="7.6" data-tags="авто-градиент всегда вкл выкл защита картинок цитат спойлеров">
+            <span class="item-num">7.6.</span>
+            <div class="item-body">
+              <div class="item-head"><strong class="item-title">Режим «Авто-градиент: Всегда Вкл/Выкл» (с защитой картинок)</strong><span class="tags"><span class="tag is-purple">Студия → Градиент</span><span class="tag">Ctrl+Enter</span></span></div>
+              <p class="item-desc">Запоминает вашу палитру и автоматически красит обычный текст при отправке поста. Умная защита не трогает загруженные фото <code>[upl-image-preview ...]</code>, видео, ссылки, ответы <code>@"Ник"#p123</code>, цитаты <code>&gt;</code>, спойлеры <code>&gt;!текст!&lt;</code>, код, заголовки и таблицы.</p>
+            </div>
+          </div>
+
+          <div class="doc-item" id="item-7-7" data-search-item data-num="7.7" data-tags="размер шрифта текста size 11 28">
+            <span class="item-num">7.7.</span>
+            <div class="item-body">
+              <div class="item-head"><strong class="item-title">Кнопка <code>T↕ Размер</code> (<code>11–28</code>)</strong><span class="tags"><span class="tag">Студия · Форматирование</span></span></div>
+              <p class="item-desc">Увеличивает заголовки или уменьшает сноски внутри сообщения с помощью тега <code>[size=...]</code>.</p>
+            </div>
+          </div>
+
+          <div class="doc-item" id="item-7-8" data-search-item data-num="7.8" data-tags="выравнивание по центру center">
+            <span class="item-num">7.8.</span>
+            <div class="item-body">
+              <div class="item-head"><strong class="item-title">Кнопка <code>≡ Центр</code> — По центру строки</strong><span class="tags"><span class="tag">Студия · Форматирование</span></span></div>
+              <p class="item-desc">Выравнивает выбранный заголовок, картинку или подпись строго по центру поста тегом <code>[center]</code>.</p>
+            </div>
+          </div>
+
+          <div class="doc-item" id="item-7-9" data-search-item data-num="7.9" data-tags="верхний индекс степень x2 sup">
+            <span class="item-num">7.9.</span>
+            <div class="item-body">
+              <div class="item-head"><strong class="item-title">Кнопка <code>x²</code> — Верхний индекс</strong><span class="tags"><span class="tag">Студия · Форматирование</span></span></div>
+              <p class="item-desc">Поднимает выделенные символы вверх: удобно для степеней, метров в квадрате <code>м²</code> и сносок.</p>
+            </div>
+          </div>
+
+          <div class="doc-item" id="item-7-10" data-search-item data-num="7.10" data-tags="нижний индекс формулы x2 sub">
+            <span class="item-num">7.10.</span>
+            <div class="item-body">
+              <div class="item-head"><strong class="item-title">Кнопка <code>x₂</code> — Нижний индекс</strong><span class="tags"><span class="tag">Студия · Форматирование</span></span></div>
+              <p class="item-desc">Опускает символы вниз: пригодится для формул вроде <code>H₂O</code> или обозначений.</p>
+            </div>
+          </div>
+
+          <div class="doc-item" id="item-7-11" data-search-item data-num="7.11" data-tags="чек-лист список галочки задачи">
+            <span class="item-num">7.11.</span>
+            <div class="item-body">
+              <div class="item-head"><strong class="item-title">Кнопка <code>☑ Чек</code> — Чек-лист с галочками</strong><span class="tags"><span class="tag">Студия · Списки</span></span></div>
+              <p class="item-desc">Вставляет список задач вида <code>- [x]</code> и <code>- [ ]</code> для отчётов и планов сборок.</p>
+            </div>
+          </div>
+
+          <div class="doc-item" id="item-7-12" data-search-item data-num="7.12" data-tags="разделительная линия hr ---">
+            <span class="item-num">7.12.</span>
+            <div class="item-body">
+              <div class="item-head"><strong class="item-title">Кнопка <code>— Линия</code> — Горизонтальный разделитель</strong><span class="tags"><span class="tag">Студия · Разметка</span></span></div>
+              <p class="item-desc">Ставит аккуратную линию <code>---</code>, чтобы зрительно разделить главы длинного поста.</p>
+            </div>
+          </div>
+
+          <div class="doc-item" id="item-7-13" data-search-item data-num="7.13" data-tags="конструктор таблиц 10 8 выравнивание столбцы">
+            <span class="item-num">7.13.</span>
+            <div class="item-body">
+              <div class="item-head"><strong class="item-title">Кнопка <code>📊 Табл.</code> — Конструктор таблиц (до <code>10×8</code>)</strong><span class="tags"><span class="tag">Студия · Таблицы</span></span></div>
+              <p class="item-desc">Создаёт ровную таблицу нужного размера с выбором выравнивания столбцов (влево, по центру, вправо).</p>
+            </div>
+          </div>
+
+          <div class="doc-item" id="item-7-14" data-search-item data-num="7.14" data-tags="смена регистра заглавные строчные aa">
+            <span class="item-num">7.14.</span>
+            <div class="item-body">
+              <div class="item-head"><strong class="item-title">Кнопка <code>Aa</code> — Смена регистра букв</strong><span class="tags"><span class="tag">Студия · Правка</span></span></div>
+              <p class="item-desc">Переключает выделенный текст по кругу: <em>ВСЕ ЗАГЛАВНЫЕ → Как В Заголовке → все строчные</em>.</p>
+            </div>
+          </div>
+
+          <div class="doc-item" id="item-7-15" data-search-item data-num="7.15" data-tags="типограф кавычки елочки длинное тире">
+            <span class="item-num">7.15.</span>
+            <div class="item-body">
+              <div class="item-head"><strong class="item-title">Кнопка <code>«»</code> — Красивые кавычки и тире</strong><span class="tags"><span class="tag">Студия · Правка</span></span></div>
+              <p class="item-desc">Заменяет обычные кавычки на «ёлочки» и аккуратно ставит длинное тире <code>—</code> в тексте.</p>
+            </div>
+          </div>
+
+          <div class="doc-item" id="item-7-16" data-search-item data-num="7.16" data-tags="очистка пробелов пустые строки метла">
+            <span class="item-num">7.16.</span>
+            <div class="item-body">
+              <div class="item-head"><strong class="item-title">Кнопка <code>🧹</code> — Уборка лишних пробелов и пустых строк</strong><span class="tags"><span class="tag">Студия · Правка</span></span></div>
+              <p class="item-desc">Вычищает двойные пробелы и лишние переносы строк после копирования текста из разных источников.</p>
+            </div>
+          </div>
+
+          <div class="doc-item" id="item-7-17" data-search-item data-num="7.17" data-tags="починка раскладки en ru alt+r ctrl+shift+l ghbdtn привет">
+            <span class="item-num">7.17.</span>
+            <div class="item-body">
+              <div class="item-head"><strong class="item-title">Кнопка <code>En⇄Ru</code> — Исправление раскладки</strong><span class="tags"><span class="tag">Alt+R</span><span class="tag">Ctrl+Shift+L</span></span></div>
+              <p class="item-desc">Мгновенно переводит случайно набранный текст из английской раскладки в русскую и обратно (<code>ghbdtn → привет</code>).</p>
+            </div>
+          </div>
+
+          <div class="doc-item" id="item-7-18" data-search-item data-num="7.18" data-tags="вкладка таблица и правка шаблон 3x3 поиск и замена">
+            <span class="item-num">7.18.</span>
+            <div class="item-body">
+              <div class="item-head"><strong class="item-title">Вкладка «Таблица и правка» (Шаблон 3×3 + Поиск и замена)</strong><span class="tags"><span class="tag is-purple">Вторая вкладка студии</span></span></div>
+              <p class="item-desc">Вставляет готовую таблицу 3×3 для сравнения сборок и позволяет одним нажатием заменить нужное слово по всему тексту поста.</p>
+            </div>
+          </div>
+
+          <div class="doc-item" id="item-7-19" data-search-item data-num="7.19" data-tags="предпросмотр разметки шпаргалки примеры скопировать спойлер цитата таблица">
+            <span class="item-num">7.19.</span>
+            <div class="item-body">
+              <div class="item-head"><strong class="item-title">Живой предпросмотр поста и готовые шпаргалки в 1 клик</strong><span class="tags"><span class="tag is-green">Копирование</span></span></div>
+              <p class="item-desc">Студия сразу показывает, как будет выглядеть разметка после отправки. Ниже — 4 готовых примера, которые можно скопировать в один клик:</p>
+              <div class="examples-stack">
+                <div class="example-box">
+                  <div class="example-head">
+                    <span>Цитата, спойлер и блок кода</span>
+                    <button class="copy-btn" type="button" data-copy-target="ex-spoiler">Скопировать пример</button>
+                  </div>
+                  <pre class="example-code" id="ex-spoiler">[quote="НикИгрока"]Ключевая мысль из ответа[/quote]
+[spoiler="Подробности сборки"]Внутри скрытый текст и формула: x[sup]2[/sup] + H[sub]2[/sub]O[/spoiler]
+```
+Команда или конфиг без потери оформления
+```</pre>
+                </div>
+
+                <div class="example-box">
+                  <div class="example-head">
+                    <span>Заголовок по центру, чек-лист и таблица</span>
+                    <button class="copy-btn" type="button" data-copy-target="ex-table">Скопировать пример</button>
+                  </div>
+                  <pre class="example-code" id="ex-table">[center][size=24][u]План обновления[/u][/size][/center]
+---
+- [x] Сделать фон и профиль FPP2
+- [ ] Проверить реакции в теме
+
+| Параметр | Значение | Статус |
+| :--- | :---: | ---: |
+| Градиент | #38BDF8 → #F472B6 | Готово |
+| Стекло | 12 px | Активно |</pre>
+                </div>
+
+                <div class="example-box">
+                  <div class="example-head">
+                    <span>Упоминание, ссылка и картинка (градиент их не ломает)</span>
+                    <button class="copy-btn" type="button" data-copy-target="ex-upl">Скопировать пример</button>
+                  </div>
+                  <pre class="example-code" id="ex-upl">@arti_mnstr Смотри скриншот и [url=https://forum.exbo.net/d/198484/5]ответ #5[/url]:
+[upl-image-preview uuid=7709c096-8eab-45c1-9f1c-0f815a190a8 url=https://forum-cdn.exbo.net/2026-11-29/1795960469-149651-image.png alt={TEXT?}]</pre>
+                </div>
+
+                <div class="example-box">
+                  <div class="example-head">
+                    <span>Цветной перелив заголовка + подпись</span>
+                    <button class="copy-btn" type="button" data-copy-target="ex-grad">Скопировать пример</button>
+                  </div>
+                  <pre class="example-code" id="ex-grad">[size=18][color=#38bdf8]З[/color][color=#5ba7f8]о[/color][color=#7e91f7]н[/color][color=#a17cf7]а[/color][/size]
+[color=#94a3b8]Краткое пояснение под заголовком[/color]</pre>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- SECTION 8 -->
+      <section class="doc-section" id="sec-8" data-search-section>
+        <div class="sec-head">
+          <div>
+            <h2 class="sec-title">8. Вкладка «Модули» — Quick Reaction и Превью тем</h2>
+            <p class="sec-lead">Изолированные плагины с отдельными тумблерами и пристыкованным окном настроек.</p>
+          </div>
+          <span class="sec-badge">11 пунктов</span>
+        </div>
+        <div class="doc-list">
+          <div class="doc-item" id="item-8-1" data-search-item data-num="8.1" data-tags="вкладка модули плагины тумблер боковая панель">
+            <span class="item-num">8.1.</span>
+            <div class="item-body">
+              <div class="item-head"><strong class="item-title">Кнопка «🧩 Модули» и независимые тумблеры</strong><span class="tags"><span class="tag is-green">Панель Forum+</span></span></div>
+              <p class="item-desc">Открывает каталог встроенных дополнений. Каждый модуль можно включать и выключать отдельно, а клик по карточке открывает его настройки вплотную сбоку.</p>
+            </div>
+          </div>
+
+          <div class="doc-item" id="item-8-2" data-search-item data-num="8.2" data-tags="quick reaction быстрая реакция кнопка двойной клик оба способа">
+            <span class="item-num">8.2.</span>
+            <div class="item-body">
+              <div class="item-head"><strong class="item-title">EXBO Quick Reaction: кнопка «Быстро» и выбор способа (Кнопка / Двойной клик / Оба)</strong><span class="tags"><span class="tag is-green">Модуль Quick Reaction</span></span></div>
+              <p class="item-desc">Ставит выбранную реакцию на пост за один клик (или двойным кликом по карточке поста) без открытия стандартного окна форума.</p>
+            </div>
+          </div>
+
+          <div class="doc-item" id="item-8-3" data-search-item data-num="8.3" data-tags="поиск реакций каталог избранные 4 звезды меню">
+            <span class="item-num">8.3.</span>
+            <div class="item-body">
+              <div class="item-head"><strong class="item-title">Поиск по всем реакциям EXBO и до 4 «Избранных»</strong><span class="tags"><span class="tag is-green">Модуль Quick Reaction</span></span></div>
+              <p class="item-desc">Позволяет быстро найти нужный смайл в каталоге и закрепить звёздочкой до 4 любимых реакций для выпадающего меню прямо под постом.</p>
+            </div>
+          </div>
+
+          <div class="doc-item" id="item-8-4" data-search-item data-num="8.4" data-tags="горячая клавиша быстрая реакция наведенный пост">
+            <span class="item-num">8.4.</span>
+            <div class="item-body">
+              <div class="item-head"><strong class="item-title">Своя горячая клавиша на наведённый пост</strong><span class="tags"><span class="tag is-green">Модуль Quick Reaction</span></span></div>
+              <p class="item-desc">Назначьте любую удобную клавишу: наведите мышку на сообщение, нажмите кнопку — и реакция сразу отправится.</p>
+            </div>
+          </div>
+
+          <div class="doc-item" id="item-8-5" data-search-item data-num="8.5" data-tags="счетчик реакций всего за сегодня сброс двойной клик">
+            <span class="item-num">8.5.</span>
+            <div class="item-body">
+              <div class="item-head"><strong class="item-title">Счётчик реакций «Всего» и «За сегодня»</strong><span class="tags"><span class="tag is-green">Модуль Quick Reaction</span></span></div>
+              <p class="item-desc">Показывает, сколько реакций вы поставили за всё время и за текущий день (двойной клик по счётчику сбрасывает статистику).</p>
+            </div>
+          </div>
+
+          <div class="doc-item" id="item-8-6" data-search-item data-num="8.6" data-tags="быстрый ответ шаблон подсветка поста quick reaction">
+            <span class="item-num">8.6.</span>
+            <div class="item-body">
+              <div class="item-head"><strong class="item-title">Кнопка «Быстрый ответ» и подсветка активного поста</strong><span class="tags"><span class="tag is-green">Модуль Quick Reaction</span></span></div>
+              <p class="item-desc">Добавляет кнопку под постом для мгновенной вставки вашего заготовленного ответа и подсвечивает сообщение под курсором.</p>
+            </div>
+          </div>
+
+          <div class="doc-item" id="item-8-7" data-search-item data-num="8.7" data-tags="снеговик фейерверк шанс на событие что нового">
+            <span class="item-num">8.7.</span>
+            <div class="item-body">
+              <div class="item-head"><strong class="item-title">Событие «⛄ Снеговик» с фейерверком и экран «Шанс на событие»</strong><span class="tags"><span class="tag is-green">Модуль Quick Reaction</span></span></div>
+              <p class="item-desc">При каждой реакции есть шанс вызвать праздничный фейерверк Снеговика (растёт с каждым промахом), а во вкладке «Что нового» собраны изменения модуля.</p>
+            </div>
+          </div>
+
+          <div class="doc-item" id="item-8-8" data-search-item data-num="8.8" data-tags="превью тем thread preview карточка наведение список дискуссий">
+            <span class="item-num">8.8.</span>
+            <div class="item-body">
+              <div class="item-head"><strong class="item-title">Модуль «Превью тем» — чтение первого поста при наведении</strong><span class="tags"><span class="tag is-green">Модуль Превью тем</span></span></div>
+              <p class="item-desc">Наведите курсор на заголовок любой темы в ленте — рядом аккуратно всплывёт карточка с содержимым первого сообщения, не нужно открывать ветку.</p>
+            </div>
+          </div>
+
+          <div class="doc-item" id="item-8-9" data-search-item data-num="8.9" data-tags="реакции из превью тем вне треда пикер">
+            <span class="item-num">8.9.</span>
+            <div class="item-body">
+              <div class="item-head"><strong class="item-title">Реакции прямо из карточки превью темы (вне треда)</strong><span class="tags"><span class="tag is-green">Модуль Превью тем</span></span></div>
+              <p class="item-desc">В нижней полоске карточки превью видны текущие реакции и кнопка <code>+</code> — можно поставить или убрать реакцию прямо из ленты тем.</p>
+            </div>
+          </div>
+
+          <div class="doc-item" id="item-8-10" data-search-item data-num="8.10" data-tags="картинки превью тем задержка auto-hide тема">
+            <span class="item-num">8.10.</span>
+            <div class="item-body">
+              <div class="item-head"><strong class="item-title">Картинки в превью, настройка задержки и авто-темизация</strong><span class="tags"><span class="tag is-green">Модуль Превью тем</span></span></div>
+              <p class="item-desc">Клик по фото в карточке превью открывает его на весь экран, а цвета, стекло и эффекты самой карточки автоматически подстраиваются под вашу тему Forum+.</p>
+            </div>
+          </div>
+
+          <div class="doc-item" id="item-8-11" data-search-item data-num="8.11" data-tags="слоты будущих модулей mini addon external dev">
+            <span class="item-num">8.11.</span>
+            <div class="item-body">
+              <div class="item-head"><strong class="item-title">Слоты будущих модулей (<code>Mini Addon</code>, <code>External Dev</code>)</strong><span class="tags"><span class="tag">Вкладка «Модули»</span></span></div>
+              <p class="item-desc">Зарезервированные места для новых дополнений в будущих обновлениях расширения.</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- SECTION 9 -->
+      <section class="doc-section" id="sec-9" data-search-section>
+        <div class="sec-head">
+          <div>
+            <h2 class="sec-title">9. Вкладка «Функции» — просмотр фото, PNG-скрины, фильтры и заметки</h2>
+            <p class="sec-lead">Удобное чтение длинных веток, фильтры ленты, игнор, личные заметки и защита от подмены ссылок.</p>
+          </div>
+          <span class="sec-badge">21 пункт</span>
+        </div>
+        <div class="doc-list">
+          <div class="doc-item" id="item-9-1" data-search-item data-num="9.1" data-tags="просмотрщик фото видео youtube зум 3200 поворот 90 миниатюры">
+            <span class="item-num">9.1.</span>
+            <div class="item-body">
+              <div class="item-head"><strong class="item-title">Полноэкранный просмотрщик фото, видео и YouTube (кнопка <code>⤢</code>)</strong><span class="tags"><span class="tag is-purple">Вкладка «Функции»</span></span></div>
+              <p class="item-desc">Открывает картинки и видео поверх форума: приближение колесом прямо к курсору (<code>25–3200%</code>), перетаскивание мышкой, поворот на ±90°, режимы <em>По экрану / 1:1</em>, лента миниатюр и переход к нужному посту.</p>
+            </div>
+          </div>
+
+          <div class="doc-item" id="item-9-2" data-search-item data-num="9.2" data-tags="галерея темы все картинки">
+            <span class="item-num">9.2.</span>
+            <div class="item-body">
+              <div class="item-head"><strong class="item-title">Кнопка «Галерея» темы</strong><span class="tags"><span class="tag">Шапка темы</span></span></div>
+              <p class="item-desc">Собирает все изображения из текущей ветки в одну сетку для быстрого просмотра и поиска нужного скрина.</p>
+            </div>
+          </div>
+
+          <div class="doc-item" id="item-9-3" data-search-item data-num="9.3" data-tags="скриншот поста png буфер обмена скачать shift">
+            <span class="item-num">9.3.</span>
+            <div class="item-body">
+              <div class="item-head"><strong class="item-title">Кнопка <code>📷 PNG</code> — скриншот поста одной карточкой</strong><span class="tags"><span class="tag">Шапка поста</span><span class="tag">Shift+клик</span></span></div>
+              <p class="item-desc">Делает красивую картинку поста (с ником, ролями, цитатами, цветами и вложениями) и копирует её в буфер обмена. Зажмите <kbd>Shift</kbd> при клике, чтобы сразу скачать файл.</p>
+            </div>
+          </div>
+
+          <div class="doc-item" id="item-9-4" data-search-item data-num="9.4" data-tags="сворачивание длинных постов порог 200 700 px">
+            <span class="item-num">9.4.</span>
+            <div class="item-body">
+              <div class="item-head"><strong class="item-title">Сворачивание длинных постов (порог <code>200–700 px</code>)</strong><span class="tags"><span class="tag is-purple">Вкладка «Функции»</span></span></div>
+              <p class="item-desc">Аккуратно подрезает слишком высокие сообщения с кнопкой «Развернуть», чтобы быстрее листать ветку.</p>
+            </div>
+          </div>
+
+          <div class="doc-item" id="item-9-5" data-search-item data-num="9.5" data-tags="сворачивание длинных цитат лесенки оверквот">
+            <span class="item-num">9.5.</span>
+            <div class="item-body">
+              <div class="item-head"><strong class="item-title">Сворачивание длинных и вложенных цитат</strong><span class="tags"><span class="tag is-purple">Вкладка «Функции»</span></span></div>
+              <p class="item-desc">Сжимает громоздкие цитаты-«простыни», оставляя кнопку быстрого раскрытия при желании прочитать всё.</p>
+            </div>
+          </div>
+
+          <div class="doc-item" id="item-9-6" data-search-item data-num="9.6" data-tags="автораскрытие спойлеров открыть все">
+            <span class="item-num">9.6.</span>
+            <div class="item-body">
+              <div class="item-head"><strong class="item-title">Тумблер «Автораскрытие спойлеров»</strong><span class="tags"><span class="tag is-purple">Вкладка «Функции»</span></span></div>
+              <p class="item-desc">Сразу открывает все скрытые спойлеры в постах, чтобы не кликать по каждому вручную.</p>
+            </div>
+          </div>
+
+          <div class="doc-item" id="item-9-7" data-search-item data-num="9.7" data-tags="автор темы op только автор фильтр плашка">
+            <span class="item-num">9.7.</span>
+            <div class="item-body">
+              <div class="item-head"><strong class="item-title">Плашка «Автор темы» и фильтр «Только автор (OP)»</strong><span class="tags"><span class="tag is-purple">Вкладка «Функции» / Тема</span></span></div>
+              <p class="item-desc">Подписывает создателя ветки на всех его ответах и позволяет в один клик скрыть сообщения остальных участников.</p>
+            </div>
+          </div>
+
+          <div class="doc-item" id="item-9-8" data-search-item data-num="9.8" data-tags="мои посты и ответы мне фильтр">
+            <span class="item-num">9.8.</span>
+            <div class="item-body">
+              <div class="item-head"><strong class="item-title">Фильтр «Мои посты и ответы мне»</strong><span class="tags"><span class="tag">Шапка темы</span></span></div>
+              <p class="item-desc">Оставляет в длинном обсуждении только ваши собственные сообщения и ответы, где к вам обращались.</p>
+            </div>
+          </div>
+
+          <div class="doc-item" id="item-9-9" data-search-item data-num="9.9" data-tags="закладки постов звездчка темы лента поиск">
+            <span class="item-num">9.9.</span>
+            <div class="item-body">
+              <div class="item-head"><strong class="item-title">Закладки отдельных постов (<code>☆</code>) и тем (<code>★ Закладки</code> / <code>Лента ↗</code>)</strong><span class="tags"><span class="tag is-purple">Посты / Панель</span></span></div>
+              <p class="item-desc">Сохраняет нужный ответ или целую ветку в личный список с поиском и фильтрами в большом окне «Лента».</p>
+            </div>
+          </div>
+
+          <div class="doc-item" id="item-9-10" data-search-item data-num="9.10" data-tags="личные пины закрепить тему вверху">
+            <span class="item-num">9.10.</span>
+            <div class="item-body">
+              <div class="item-head"><strong class="item-title">Личные пины тем (<code>📌</code>)</strong><span class="tags"><span class="tag is-purple">Лента дискуссий</span></span></div>
+              <p class="item-desc">Закрепляет важные для вас темы на видном месте, чтобы не потерять нужные торги или гайды.</p>
+            </div>
+          </div>
+
+          <div class="doc-item" id="item-9-11" data-search-item data-num="9.11" data-tags="огонек горячие темы обсуждения">
+            <span class="item-num">9.11.</span>
+            <div class="item-body">
+              <div class="item-head"><strong class="item-title">Индикатор «🔥 Горячая тема»</strong><span class="tags"><span class="tag is-purple">Вкладка «Функции»</span></span></div>
+              <p class="item-desc">Ставит огонёк рядом с темами, где прямо сейчас идёт самое активное обсуждение.</p>
+            </div>
+          </div>
+
+          <div class="doc-item" id="item-9-12" data-search-item data-num="9.12" data-tags="компактная лента дискуссий плотный список">
+            <span class="item-num">9.12.</span>
+            <div class="item-body">
+              <div class="item-head"><strong class="item-title">Тумблер «Компактный список тем»</strong><span class="tags"><span class="tag is-purple">Вкладка «Функции»</span></span></div>
+              <p class="item-desc">Уменьшает отступы между строками в списке тем, чтобы на одном экране помещалось больше веток.</p>
+            </div>
+          </div>
+
+          <div class="doc-item" id="item-9-13" data-search-item data-num="9.13" data-tags="приглушение прочитанных тем тусклее">
+            <span class="item-num">9.13.</span>
+            <div class="item-body">
+              <div class="item-head"><strong class="item-title">Тумблер «Приглушать прочитанные темы»</strong><span class="tags"><span class="tag is-purple">Вкладка «Функции»</span></span></div>
+              <p class="item-desc">Делает уже прочитанные обсуждения более спокойными по контрасту, чтобы сразу видеть новые темы.</p>
+            </div>
+          </div>
+
+          <div class="doc-item" id="item-9-14" data-search-item data-num="9.14" data-tags="скрыть закрепленные темы без закреп">
+            <span class="item-num">9.14.</span>
+            <div class="item-body">
+              <div class="item-head"><strong class="item-title">Тумблер «Скрыть закреплённые темы» («Без закреп.»)</strong><span class="tags"><span class="tag is-purple">Вкладка «Функции»</span></span></div>
+              <p class="item-desc">Прячет верхние закреплённые правила и объявления, чтобы сразу открывались свежие темы игроков.</p>
+            </div>
+          </div>
+
+          <div class="doc-item" id="item-9-15" data-search-item data-num="9.15" data-tags="точное время дата дд мм гггг возраст темы часовой пояс">
+            <span class="item-num">9.15.</span>
+            <div class="item-body">
+              <div class="item-head"><strong class="item-title">Точная дата (<code>ДД.ММ.ГГГГ ЧЧ:ММ</code>), возраст темы и ваш часовой пояс</strong><span class="tags"><span class="tag is-purple">Вкладка «Функции»</span></span></div>
+              <p class="item-desc">Меняет «3 дня назад» на точные дату и время + показывает возраст ветки. Клик по дате поста переводит её в ваш местный часовой пояс.</p>
+            </div>
+          </div>
+
+          <div class="doc-item" id="item-9-16" data-search-item data-num="9.16" data-tags="подсветка ключевых слов поиск цвет">
+            <span class="item-num">9.16.</span>
+            <div class="item-body">
+              <div class="item-head"><strong class="item-title">Подсветка ключевых слов</strong><span class="tags"><span class="tag is-purple">Вкладка «Функции»</span></span></div>
+              <p class="item-desc">Укажите нужные слова через запятую — и Forum+ подсветит их в заголовках и текстах сообщений.</p>
+            </div>
+          </div>
+
+          <div class="doc-item" id="item-9-17" data-search-item data-num="9.17" data-tags="стоп-слова скрыть темы фильтр">
+            <span class="item-num">9.17.</span>
+            <div class="item-body">
+              <div class="item-head"><strong class="item-title">Фильтр тем по стоп-словам</strong><span class="tags"><span class="tag is-purple">Вкладка «Функции»</span></span></div>
+              <p class="item-desc">Автоматически скрывает из ленты обсуждения, в названии которых есть неинтересные вам слова.</p>
+            </div>
+          </div>
+
+          <div class="doc-item" id="item-9-18" data-search-item data-num="9.18" data-tags="важные игроки vip авторы бейдж">
+            <span class="item-num">9.18.</span>
+            <div class="item-body">
+              <div class="item-head"><strong class="item-title">Список важных игроков (VIP)</strong><span class="tags"><span class="tag is-amber">Вкладка «Функции»</span></span></div>
+              <p class="item-desc">Выделяет сообщения друзей, торговцев или любимых гайдоделов золотистым значком <code>★ Важный</code>.</p>
+            </div>
+          </div>
+
+          <div class="doc-item" id="item-9-19" data-search-item data-num="9.19" data-tags="мут игнор скрыть посты заглушка">
+            <span class="item-num">9.19.</span>
+            <div class="item-body">
+              <div class="item-head"><strong class="item-title">Мут игроков (заглушка или полное скрытие)</strong><span class="tags"><span class="tag is-amber">Вкладка «Функции»</span></span></div>
+              <p class="item-desc">Прячет посты выбранных пользователей полностью или сворачивает их под нейтральную заглушку, которую при желании можно открыть.</p>
+            </div>
+          </div>
+
+          <div class="doc-item" id="item-9-20" data-search-item data-num="9.20" data-tags="заметки об игроках карандаш поиск приватная памятка">
+            <span class="item-num">9.20.</span>
+            <div class="item-body">
+              <div class="item-head"><strong class="item-title">Личные заметки об игроках (<code>✎</code> возле ника) и вкладка «Заметки»</strong><span class="tags"><span class="tag is-purple">Посты / Вкладка «Заметки»</span></span></div>
+              <p class="item-desc">Позволяет написать памятку об игроке (видите её только вы) и потом быстро находить людей через поиск во вкладке «✎ Заметки».</p>
+            </div>
+          </div>
+
+          <div class="doc-item" id="item-9-21" data-search-item data-num="9.21" data-tags="антифишинг проверка ссылок наведение безопасный адрес">
+            <span class="item-num">9.21.</span>
+            <div class="item-body">
+              <div class="item-head"><strong class="item-title">Антифишинг-проверка ссылок при наведении</strong><span class="tags"><span class="tag is-green">Защита</span></span></div>
+              <p class="item-desc">Когда вы наводите курсор на внешнюю ссылку в посте, всплывает подсказка с реальным адресом сайта и предупреждением, если ссылка подозрительная.</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- SECTION 10 -->
+      <section class="doc-section" id="sec-10" data-search-section>
+        <div class="sec-head">
+          <div>
+            <h2 class="sec-title">10. История, статистика, бэкап и горячие клавиши</h2>
+            <p class="sec-lead">Сохранение настроек на флешку/другой ПК и все сочетания клавиш.</p>
+          </div>
+          <span class="sec-badge">13 пунктов</span>
+        </div>
+        <div class="doc-list">
+          <div class="doc-item" id="item-10-1" data-search-item data-num="10.1" data-tags="история посещений 25 тем очистить отключить">
+            <span class="item-num">10.1.</span>
+            <div class="item-body">
+              <div class="item-head"><strong class="item-title">Вкладка «↺ История» (до 25 последних тем)</strong><span class="tags"><span class="tag is-purple">Вкладка «История»</span></span></div>
+              <p class="item-desc">Запоминает, в какие обсуждения вы заходили. Историю можно очистить одной кнопкой или полностью отключить.</p>
+            </div>
+          </div>
+
+          <div class="doc-item" id="item-10-2" data-search-item data-num="10.2" data-tags="статистика активности счетчик">
+            <span class="item-num">10.2.</span>
+            <div class="item-body">
+              <div class="item-head"><strong class="item-title">Вкладка «📊 Статистика»</strong><span class="tags"><span class="tag is-purple">Вкладка «Статистика»</span></span></div>
+              <p class="item-desc">Показывает вашу сводку по форуму: сколько тем открыто, сколько закладок, пинов и заметок сохранено.</p>
+            </div>
+          </div>
+
+          <div class="doc-item" id="item-10-3" data-search-item data-num="10.3" data-tags="chrome sync облако синхронизация перенос пк">
+            <span class="item-num">10.3.</span>
+            <div class="item-body">
+              <div class="item-head"><strong class="item-title">Автосинхронизация через аккаунт Google (Chrome Sync)</strong><span class="tags"><span class="tag is-green">Автоматически</span></span></div>
+              <p class="item-desc">Автоматически переносит ваши темы, цвета и тумблеры на другой компьютер под тем же профилем браузера (тяжёлые локальные обои хранятся только на текущем ПК).</p>
+            </div>
+          </div>
+
+          <div class="doc-item" id="item-10-4" data-search-item data-num="10.4" data-tags="полный бэкап скачать json загрузить перенос">
+            <span class="item-num">10.4.</span>
+            <div class="item-body">
+              <div class="item-head"><strong class="item-title">Полный бэкап: «Скачать бэкап (.json)» и «Загрузить бэкап»</strong><span class="tags"><span class="tag is-amber">Вкладка «Бэкап» / «Настройки»</span></span></div>
+              <p class="item-desc">Сохраняет в один файл вообще всё: настройки, свои темы, градиент, закладки тем и постов, пины, историю и заметки об игроках.</p>
+            </div>
+          </div>
+
+          <div class="doc-item" id="item-10-5" data-search-item data-num="10.5" data-tags="сбросить вид и функции чистый лист">
+            <span class="item-num">10.5.</span>
+            <div class="item-body">
+              <div class="item-head"><strong class="item-title">Кнопка «Сбросить вид и функции»</strong><span class="tags"><span class="tag is-amber">Вкладка «Бэкап» / «Настройки»</span></span></div>
+              <p class="item-desc">Возвращает все параметры и переключатели Forum+ к заводскому состоянию, если захочется настроить всё заново.</p>
+            </div>
+          </div>
+
+          <div class="doc-item" id="item-10-6" data-search-item data-num="10.6" data-tags="горячая клавиша alt+shift+t открыть панель">
+            <span class="item-num">10.6.</span>
+            <div class="item-body">
+              <div class="item-head"><strong class="item-title">Хоткей <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd> — открыть/закрыть панель</strong><span class="tags"><span class="tag">На всём форуме</span></span></div>
+              <p class="item-desc">Вызывает или убирает боковую панель Forum+ на любой странице форума, даже если круглая кнопка «F+» скрыта.</p>
+            </div>
+          </div>
+
+          <div class="doc-item" id="item-10-7" data-search-item data-num="10.7" data-tags="клавиша esc закрыть окно">
+            <span class="item-num">10.7.</span>
+            <div class="item-body">
+              <div class="item-head"><strong class="item-title">Клавиша <kbd>Esc</kbd> — быстрое закрытие окон</strong><span class="tags"><span class="tag">На всём форуме</span></span></div>
+              <p class="item-desc">Закрывает открытую панель Forum+, просмотрщик картинок, редактор профиля или окно справки поиска.</p>
+            </div>
+          </div>
+
+          <div class="doc-item" id="item-10-8" data-search-item data-num="10.8" data-tags="хоткей ctrl+v вставка фона из буфера">
+            <span class="item-num">10.8.</span>
+            <div class="item-body">
+              <div class="item-head"><strong class="item-title">Хоткей <kbd>Ctrl</kbd>+<kbd>V</kbd> в поле «Свой фон» — вставка картинки</strong><span class="tags"><span class="tag">Вкладка «Вид»</span></span></div>
+              <p class="item-desc">Ставит скопированную в буфер обмена картинку прямо на задний фон форума без сохранения файла на диск.</p>
+            </div>
+          </div>
+
+          <div class="doc-item" id="item-10-9" data-search-item data-num="10.9" data-tags="хоткей alt+r ctrl+shift+l раскладка en ru">
+            <span class="item-num">10.9.</span>
+            <div class="item-body">
+              <div class="item-head"><strong class="item-title">Хоткеи <kbd>Alt</kbd>+<kbd>R</kbd> и <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>L</kbd> — починка раскладки</strong><span class="tags"><span class="tag">Окно ответа</span></span></div>
+              <p class="item-desc">Переключает текст между английской и русской раскладкой прямо в поле ввода поста.</p>
+            </div>
+          </div>
+
+          <div class="doc-item" id="item-10-10" data-search-item data-num="10.10" data-tags="shift+клик png скачать скриншот">
+            <span class="item-num">10.10.</span>
+            <div class="item-body">
+              <div class="item-head"><strong class="item-title">Клик <kbd>Shift</kbd> + <code>📷 PNG</code> — скачать скрин файлом</strong><span class="tags"><span class="tag">Возле поста</span></span></div>
+              <p class="item-desc">Обычный клик копирует карточку поста в буфер, а с зажатым <kbd>Shift</kbd> сразу сохраняет готовый <code>.png</code> на компьютер.</p>
+            </div>
+          </div>
+
+          <div class="doc-item" id="item-10-11" data-search-item data-num="10.11" data-tags="клик по дате часовой пояс время поста">
+            <span class="item-num">10.11.</span>
+            <div class="item-body">
+              <div class="item-head"><strong class="item-title">Клик по дате поста — перевод в местный часовой пояс</strong><span class="tags"><span class="tag">Шапка поста</span></span></div>
+              <p class="item-desc">Переключает время публикации сообщения под ваш локальный часовой пояс на устройстве.</p>
+            </div>
+          </div>
+
+          <div class="doc-item" id="item-10-12" data-search-item data-num="10.12" data-tags="клавиши просмотрщик фото стрелки плюс минус 0 1 r колесо двойной клик">
+            <span class="item-num">10.12.</span>
+            <div class="item-body">
+              <div class="item-head"><strong class="item-title">Хоткеи просмотрщика: <kbd>←</kbd>/<kbd>→</kbd>, <kbd>+</kbd>/<kbd>−</kbd>, <kbd>0</kbd>, <kbd>1</kbd>, <kbd>R</kbd>, колесо, двойной клик</strong><span class="tags"><span class="tag">Просмотрщик фото</span></span></div>
+              <p class="item-desc">Листание галереи (<kbd>←</kbd>/<kbd>→</kbd>), зум к курсору колесом или <kbd>+</kbd>/<kbd>−</kbd>, 1:1 по двойному клику или <kbd>1</kbd>, сброс по <kbd>0</kbd> и поворот на 90° клавишей <kbd>R</kbd>.</p>
+            </div>
+          </div>
+
+          <div class="doc-item" id="item-10-13" data-search-item data-num="10.13" data-tags="поиск справка / ctrl+k">
+            <span class="item-num">10.13.</span>
+            <div class="item-body">
+              <div class="item-head"><strong class="item-title">Хоткеи этой страницы: <kbd>/</kbd> и <kbd>Ctrl</kbd>+<kbd>K</kbd> — быстрый поиск</strong><span class="tags"><span class="tag">Справочник</span></span></div>
+              <p class="item-desc">Мгновенно ставят курсор в строку поиска сверху этой страницы; <kbd>Esc</kbd> очищает запрос.</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <footer class="foot-note">
+        Forum+ v0.0.1 · Полный нумерованный справочник из 129 пунктов · Всё работает локально у вас в браузере.
+      </footer>
+    </main>
+  </div>
+
+  <script src="help.js" defer></script>
+</body>
+</html>

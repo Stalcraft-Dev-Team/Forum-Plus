@@ -1,20 +1,30 @@
-# Forum Plus
+# Forum+
 
-Основа браузерного расширения для форума EXBO. Версия 0.1.0 открывает попап для проверки установки и не запрашивает доступ к страницам.
+Расширение для форума EXBO. Добавляет темы оформления, настройку профилей, инструменты редактора, превью обсуждений, просмотр медиа и фильтры ленты. Панель открывается кнопкой F+ на форуме.
 
 ## Сборка
 
-Нужны Node.js 22 или новее и npm. Зависимостей проекта пока нет.
+Нужны Node.js 22 или новее и npm.
 
 ```sh
 npm ci
 npm run build
+npm run package
 ```
 
-- Chrome. На странице `chrome://extensions` включите режим разработчика, нажмите «Загрузить распакованное расширение» и выберите `build/chrome`.
-- Firefox 140 и новее. На странице `about:debugging#/runtime/this-firefox` нажмите «Загрузить временное дополнение» и выберите `build/firefox/manifest.json`.
+- `npm run build` создаёт распакованные сборки в `build/chrome` и `build/firefox`.
+- `npm run package` собирает обе версии и создаёт ZIP-файлы `build/forum-plus-v<версия>-<браузер>.zip`. В корне каждого архива находится `manifest.json`.
+- `npm run build:chrome` и `npm run build:firefox` собирают один браузер.
 
-Команды `npm run build:chrome` и `npm run build:firefox` собирают один браузер. Версия и имя берутся из `package.json`. Общие поля манифеста лежат в `manifests/base.json`, настройки Firefox — в `manifests/firefox.json`. Gecko ID `forum-plus@stalcraft-dev-team` предназначен для отдельного дополнения. Его нужно сохранить при последующих обновлениях подписанного дополнения.
+В Chrome откройте `chrome://extensions`, включите режим разработчика и выберите папку `build/chrome` через «Загрузить распакованное расширение». В Firefox 140+ откройте `about:debugging#/runtime/this-firefox` и загрузите `build/firefox/manifest.json` через «Загрузить временное дополнение».
 
-Лицензия — Apache-2.0, см. `LICENSE`.
+## Структура проекта
+
+- `src/` содержит скрипты и стили. Справка и страница обновлений лежат в `src/pages/`, изображения в `src/icons/`.
+- `manifests/base.json` содержит общие поля. `manifests/chrome.json` и `manifests/firefox.json` задают различия браузеров. Имя, версия и описание для манифестов берутся из `package.json`.
+- `src/content.js` перенесён в виде существующего JS-бандла. Исходные TypeScript-модули понадобятся для его пересборки.
+
+Текущее состояние подготовки к публикации описано в [CHROMEWEBSTORE.md](CHROMEWEBSTORE.md).
+
+Лицензия репозитория — Apache-2.0, см. `LICENSE`.
  

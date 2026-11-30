@@ -1,0 +1,3052 @@
+/* Hover post highlight (real forum + local sandbox, O(1) class selectors) */
+html.exbo-qr-hover-enabled .PostStream-item[data-type="comment"]:hover > .CommentPost,
+.PostStream-item.exbo-qr-hovered-post > .CommentPost {
+  border-radius: var(--exbo-qr-card-radius, 12px) !important;
+  box-shadow:
+    inset 0 0 0 1.5px rgba(var(--exbo-qr-theme-accent-rgb, 64, 198, 255), 0.72),
+    inset 0 0 0 9999px rgba(var(--exbo-qr-theme-accent-rgb, 64, 198, 255), 0.055) !important;
+}
+
+/* Lightweight fluid transitions when enabled (avoids expensive layout/backdrop transitions) */
+html.exbo-qr-smooth .CommentPost,
+html.exbo-qr-smooth .App-header,
+html.exbo-qr-smooth .Button {
+  transition:
+    background-color 0.24s cubic-bezier(0.16, 1, 0.3, 1),
+    color 0.2s cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* Global off-switch failsafe */
+html.fp-global-disabled #forumplus-bg-layer,
+html.fp-global-disabled #forumplus-ny-snow,
+html.fp-global-disabled #forumplus-ny-garland,
+html.fp-global-disabled #forumplus-ambient-canvas,
+html.fp-global-disabled #forumplus-liquid-glass,
+html.fp-global-disabled #forumplus-aurora {
+  display: none !important;
+}
+
+/* Custom typography, feed width, and card radius overrides */
+html:not(.fp-global-disabled) .Post-body {
+  font-size: var(--exbo-qr-post-font-size, 15px) !important;
+  line-height: var(--exbo-qr-post-line-height, 1.5) !important;
+}
+html:not(.fp-global-disabled) .Post-body p,
+html:not(.fp-global-disabled) .Post-body li,
+html:not(.fp-global-disabled) .Post-body blockquote {
+  font-size: inherit !important;
+  line-height: inherit !important;
+}
+
+html.exbo-qr-custom-font:not(.exbo-qr-sandbox) body,
+html.exbo-qr-custom-font:not(.exbo-qr-sandbox) .App,
+html.exbo-qr-custom-font:not(.exbo-qr-sandbox) .App-content,
+html.exbo-qr-custom-font:not(.exbo-qr-sandbox) .Post-body,
+html.exbo-qr-custom-font:not(.exbo-qr-sandbox) .Post-body *:not(code):not(pre):not(kbd):not(samp):not(.fa):not(.fas):not(.far):not(.fab):not(.icon):not([class*="fa-"]),
+html.exbo-qr-custom-font:not(.exbo-qr-sandbox) .DiscussionHero-title,
+html.exbo-qr-custom-font:not(.exbo-qr-sandbox) .DiscussionListItem-title,
+html.exbo-qr-custom-font:not(.exbo-qr-sandbox) .Post-header .username,
+html.exbo-qr-custom-font:not(.exbo-qr-sandbox) .Button:not(.Button--icon),
+html.exbo-qr-custom-font:not(.exbo-qr-sandbox) .Dropdown-menu,
+html.exbo-qr-custom-font:not(.exbo-qr-sandbox) .FormControl,
+html.exbo-qr-custom-font:not(.exbo-qr-sandbox) .ComposerBody-editor {
+  font-family: var(--exbo-qr-post-font-family) !important;
+}
+
+html.exbo-qr-custom-font.exbo-qr-sandbox .exbo-forum-canvas,
+html.exbo-qr-custom-font.exbo-qr-sandbox .exbo-forum-canvas .Post-body,
+html.exbo-qr-custom-font.exbo-qr-sandbox .exbo-forum-canvas .Post-body *:not(code):not(pre):not(kbd):not(samp):not(svg):not(svg *),
+html.exbo-qr-custom-font.exbo-qr-sandbox .exbo-forum-canvas .DiscussionHero-title,
+html.exbo-qr-custom-font.exbo-qr-sandbox .exbo-forum-canvas .DiscussionListItem-title,
+html.exbo-qr-custom-font.exbo-qr-sandbox .exbo-forum-canvas .Post-header .username,
+html.exbo-qr-custom-font.exbo-qr-sandbox .exbo-forum-canvas .Dropdown-menu,
+html.exbo-qr-custom-font.exbo-qr-sandbox .exbo-forum-canvas .FormControl,
+html.exbo-qr-custom-font.exbo-qr-sandbox .exbo-forum-canvas .TextEditor-editor {
+  font-family: var(--exbo-qr-post-font-family) !important;
+}
+
+html.exbo-qr-sandbox .exbo-forum-canvas .CommentPost.Post {
+  border-radius: var(--exbo-qr-card-radius, 12px);
+}
+
+html.exbo-qr-custom-feed-width.exbo-qr-sandbox .exbo-forum-canvas .PostStream {
+  max-width: var(--exbo-qr-feed-max-width, 960px);
+  margin-left: auto;
+  margin-right: auto;
+}
+
+html.exbo-qr-custom-feed-width:not(.exbo-qr-sandbox) .DiscussionPage-discussion > .container,
+html.exbo-qr-custom-feed-width:not(.exbo-qr-sandbox) .PostStream {
+  max-width: var(--exbo-qr-feed-max-width, 960px) !important;
+  margin-left: auto !important;
+  margin-right: auto !important;
+}
+
+/* Custom background image layer */
+#forumplus-bg-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+  display: none;
+}
+#forumplus-bg-layer.is-active {
+  display: block;
+}
+#forumplus-bg-layer.is-sandbox-bg {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-radius: inherit;
+}
+#forumplus-bg-layer .fp-bg-img {
+  position: absolute;
+  inset: -28px;
+  width: calc(100% + 56px);
+  height: calc(100% + 56px);
+  max-width: none;
+  object-fit: cover;
+  object-position: center;
+  filter: blur(var(--exbo-qr-bg-blur, 4px));
+  transform: scale(1.03);
+  pointer-events: none;
+}
+#forumplus-bg-layer .fp-bg-dim {
+  position: absolute;
+  inset: 0;
+  background: rgba(10, 12, 20, var(--exbo-qr-bg-dim, 0.55));
+}
+
+/* Long posts collapse */
+.Post-body.fp-post-collapsed {
+  max-height: var(--fp-long-post-max, 340px);
+  overflow: hidden;
+  position: relative;
+}
+.Post-body.fp-post-collapsed::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 58px;
+  pointer-events: none;
+  background: linear-gradient(to bottom, transparent, var(--exbo-qr-theme-surface, #1b2232));
+}
+.fp-expand-post-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 8px 0 4px 48px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--exbo-qr-theme-border, rgba(255, 255, 255, 0.16));
+  background: var(--exbo-qr-theme-control, rgba(255, 255, 255, 0.08));
+  color: var(--exbo-qr-theme-accent, #40c6ff);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: transform 0.22s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.2s ease;
+}
+.fp-expand-post-btn:hover {
+  border-color: var(--exbo-qr-theme-accent, #40c6ff);
+  transform: translateY(-1px);
+}
+@media (max-width: 640px) {
+  .fp-expand-post-btn {
+    margin-left: 0;
+  }
+}
+
+/* Overquote collapse (#3) */
+.Post-body blockquote.fp-quote-collapsed {
+  max-height: 92px !important;
+  overflow: hidden !important;
+  position: relative !important;
+}
+.Post-body blockquote.fp-quote-collapsed::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 36px;
+  pointer-events: none;
+  background: linear-gradient(to bottom, transparent, var(--exbo-qr-theme-shaded, var(--exbo-qr-theme-surface, #1b2232)));
+}
+.fp-expand-quote-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin: 4px 0 8px;
+  padding: 3px 10px;
+  border-radius: 7px;
+  border: 1px solid var(--exbo-qr-theme-border, rgba(148, 163, 184, 0.28));
+  background: var(--exbo-qr-theme-control, rgba(148, 163, 184, 0.14));
+  color: var(--exbo-qr-theme-accent, #40c6ff);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.18s ease, background-color 0.18s ease;
+}
+.fp-expand-quote-btn:hover {
+  border-color: var(--exbo-qr-theme-accent, #40c6ff);
+  background: rgba(var(--exbo-qr-theme-accent-rgb, 64, 198, 255), 0.14);
+}
+
+/* Author OP / VIP / Mute badges and highlights */
+.fp-author-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  margin-left: 6px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  vertical-align: middle;
+  line-height: 1.5;
+}
+.fp-author-badge--op {
+  background: rgba(var(--exbo-qr-theme-accent-rgb, 64, 198, 255), 0.18);
+  color: var(--exbo-qr-theme-accent, #40c6ff);
+  border: 1px solid rgba(var(--exbo-qr-theme-accent-rgb, 64, 198, 255), 0.45);
+}
+.fp-author-badge--vip {
+  background: rgba(251, 191, 36, 0.16);
+  color: #fbbf24;
+  border: 1px solid rgba(251, 191, 36, 0.48);
+}
+
+.PostStream-item.fp-is-op > .CommentPost {
+  box-shadow: inset 3px 0 0 var(--exbo-qr-theme-accent, #40c6ff);
+}
+.PostStream-item.fp-is-vip > .CommentPost {
+  border-color: rgba(251, 191, 36, 0.52) !important;
+  box-shadow: inset 3px 0 0 #fbbf24;
+}
+
+/* Forum theme overrides: Sandbox (.exbo-forum-canvas) */
+html.exbo-qr-themed.exbo-qr-sandbox .exbo-forum-canvas {
+  --body-bg: var(--exbo-qr-theme-bg);
+  --body-bg-shaded: var(--exbo-qr-theme-shaded);
+  --text-color: var(--exbo-qr-theme-text);
+  --heading-color: var(--exbo-qr-theme-heading);
+  --muted-color: var(--exbo-qr-theme-muted);
+  --control-bg: var(--exbo-qr-theme-control);
+  --control-color: var(--exbo-qr-theme-text);
+  --link-color: var(--exbo-qr-theme-accent);
+  --primary-color: var(--exbo-qr-theme-accent);
+  --secondary-color: var(--exbo-qr-theme-muted);
+  --border-color: var(--exbo-qr-theme-border);
+  --hero-bg: var(--exbo-qr-theme-shaded);
+  --hero-color: var(--exbo-qr-theme-heading);
+  --header-bg: var(--exbo-qr-theme-header);
+  --header-color: var(--exbo-qr-theme-heading);
+  --on-primary-color: var(--exbo-qr-theme-on-accent);
+}
+
+html.exbo-qr-themed.exbo-qr-gradient-enabled.exbo-qr-sandbox:not(.exbo-qr-bg-image) .exbo-forum-canvas,
+html.exbo-qr-themed.exbo-qr-gradient-enabled.exbo-qr-sandbox:not(.exbo-qr-bg-image) .exbo-forum-canvas .App-content {
+  background: var(--exbo-qr-theme-gradient) !important;
+}
+
+html.exbo-qr-themed.exbo-qr-sandbox .exbo-forum-canvas .CommentPost.Post,
+html.exbo-qr-themed.exbo-qr-sandbox .exbo-forum-canvas .DiscussionListItem,
+html.exbo-qr-themed.exbo-qr-sandbox .exbo-forum-canvas .ReplyPlaceholder {
+  background-color: var(--exbo-qr-theme-surface-rgba, var(--exbo-qr-theme-surface)) !important;
+  border-radius: var(--exbo-qr-card-radius, 12px);
+  border-color: var(--exbo-qr-theme-border) !important;
+}
+html.exbo-qr-themed.exbo-qr-sandbox .exbo-forum-canvas .Composer {
+  background-color: var(--exbo-qr-theme-surface-rgba, var(--exbo-qr-theme-surface)) !important;
+  color: var(--exbo-qr-theme-text) !important;
+  border-color: var(--exbo-qr-theme-border) !important;
+}
+html.exbo-qr-themed.exbo-qr-sandbox .exbo-forum-canvas .Composer input,
+html.exbo-qr-themed.exbo-qr-sandbox .exbo-forum-canvas .Composer textarea,
+html.exbo-qr-themed.exbo-qr-sandbox .exbo-forum-canvas .TextEditor-editor {
+  background-color: var(--exbo-qr-theme-bg) !important;
+  color: var(--exbo-qr-theme-text) !important;
+  border-color: var(--exbo-qr-theme-border) !important;
+}
+html.exbo-qr-themed.exbo-qr-sandbox .exbo-forum-canvas .Composer input::placeholder,
+html.exbo-qr-themed.exbo-qr-sandbox .exbo-forum-canvas .Composer textarea::placeholder {
+  color: var(--exbo-qr-theme-muted) !important;
+  opacity: 1 !important;
+}
+html.exbo-qr-themed.exbo-qr-sandbox .exbo-forum-canvas .Dropdown-menu {
+  background-color: var(--exbo-qr-theme-surface-rgba, var(--exbo-qr-theme-surface)) !important;
+  border-color: var(--exbo-qr-theme-border) !important;
+  color: var(--exbo-qr-theme-text) !important;
+  border-radius: var(--exbo-qr-card-radius, 12px) !important;
+}
+html.exbo-qr-themed.exbo-qr-has-blur.exbo-qr-sandbox .exbo-forum-canvas .CommentPost.Post,
+html.exbo-qr-themed.exbo-qr-has-blur.exbo-qr-sandbox .exbo-forum-canvas .DiscussionListItem,
+html.exbo-qr-themed.exbo-qr-has-blur.exbo-qr-sandbox .exbo-forum-canvas .Dropdown-menu {
+  backdrop-filter: blur(var(--exbo-qr-card-blur, 0px));
+  -webkit-backdrop-filter: blur(var(--exbo-qr-card-blur, 0px));
+}
+
+html.exbo-qr-themed.exbo-qr-compact-header.exbo-qr-sandbox .exbo-forum-canvas .App-header {
+  background-color: rgba(var(--exbo-qr-theme-header-rgb, 23, 29, 42), 0.78) !important;
+  backdrop-filter: blur(18px) saturate(160%);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+}
+
+/* Forum theme overrides: Real Flarum (forum.exbo.net) */
+html.exbo-qr-themed:not(.exbo-qr-sandbox) {
+  --body-bg: var(--exbo-qr-theme-bg) !important;
+  --body-bg-shaded: var(--exbo-qr-theme-shaded) !important;
+  --text-color: var(--exbo-qr-theme-text) !important;
+  --heading-color: var(--exbo-qr-theme-heading) !important;
+  --muted-color: var(--exbo-qr-theme-muted) !important;
+  --control-bg: var(--exbo-qr-theme-control) !important;
+  --control-color: var(--exbo-qr-theme-text) !important;
+  --link-color: var(--exbo-qr-theme-accent) !important;
+  --primary-color: var(--exbo-qr-theme-accent) !important;
+  --secondary-color: var(--exbo-qr-theme-muted) !important;
+  --border-color: var(--exbo-qr-theme-border) !important;
+  --hero-bg: var(--exbo-qr-theme-shaded) !important;
+  --hero-color: var(--exbo-qr-theme-heading) !important;
+  --header-bg: var(--exbo-qr-theme-header) !important;
+  --header-color: var(--exbo-qr-theme-heading) !important;
+  --button-bg: var(--exbo-qr-theme-control) !important;
+  --button-color: var(--exbo-qr-theme-text) !important;
+  --button-primary-bg: var(--exbo-qr-theme-accent) !important;
+  --button-primary-color: var(--exbo-qr-theme-on-accent) !important;
+  --code-bg: var(--exbo-qr-theme-shaded) !important;
+  --input-bg: var(--exbo-qr-theme-bg) !important;
+  --input-color: var(--exbo-qr-theme-text) !important;
+}
+
+html.exbo-qr-themed:not(.exbo-qr-sandbox):not(.exbo-qr-bg-image),
+html.exbo-qr-themed:not(.exbo-qr-sandbox):not(.exbo-qr-bg-image) body,
+html.exbo-qr-themed:not(.exbo-qr-sandbox):not(.exbo-qr-bg-image) #app,
+html.exbo-qr-themed:not(.exbo-qr-sandbox):not(.exbo-qr-bg-image) .App,
+html.exbo-qr-themed:not(.exbo-qr-sandbox):not(.exbo-qr-bg-image) .App-content,
+html.exbo-qr-themed:not(.exbo-qr-sandbox):not(.exbo-qr-bg-image) .IndexPage,
+html.exbo-qr-themed:not(.exbo-qr-sandbox):not(.exbo-qr-bg-image) .DiscussionPage,
+html.exbo-qr-themed:not(.exbo-qr-sandbox):not(.exbo-qr-bg-image) .TagsPage,
+html.exbo-qr-themed:not(.exbo-qr-sandbox):not(.exbo-qr-bg-image) .UserPage,
+html.exbo-qr-themed:not(.exbo-qr-sandbox):not(.exbo-qr-bg-image) .App-footer,
+html.exbo-qr-themed:not(.exbo-qr-sandbox):not(.exbo-qr-bg-image) .Footer,
+html.exbo-qr-themed:not(.exbo-qr-sandbox):not(.exbo-qr-bg-image) footer {
+  background-color: var(--exbo-qr-theme-bg) !important;
+  color: var(--exbo-qr-theme-text) !important;
+}
+
+html.exbo-qr-themed:not(.exbo-qr-sandbox),
+html.exbo-qr-themed:not(.exbo-qr-sandbox) body {
+  min-height: 100%;
+  color: var(--exbo-qr-theme-text) !important;
+}
+
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .App {
+  min-height: 100vh;
+}
+
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .App-footer,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .Footer,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) footer,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .DiscussionList-loadMore,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .PostStream-lastPost,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .PostLoading,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .Pagination {
+  color: var(--exbo-qr-theme-muted) !important;
+  border-color: var(--exbo-qr-theme-border) !important;
+}
+
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .App-drawer,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .App-navigation {
+  background-color: var(--exbo-qr-theme-header) !important;
+  color: var(--exbo-qr-theme-text) !important;
+  border-color: var(--exbo-qr-theme-border) !important;
+}
+
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .App-header {
+  background-color: var(--exbo-qr-theme-header) !important;
+  color: var(--exbo-qr-theme-heading) !important;
+  border-bottom-color: var(--exbo-qr-theme-border) !important;
+}
+
+html.exbo-qr-themed.exbo-qr-compact-header:not(.exbo-qr-sandbox) .App-header {
+  background-color: rgba(var(--exbo-qr-theme-header-rgb, 23, 29, 42), 0.78) !important;
+  backdrop-filter: blur(18px) saturate(160%) !important;
+  -webkit-backdrop-filter: blur(18px) saturate(160%) !important;
+}
+
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .DiscussionHero,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .TagHero,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .Hero,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .UserCard {
+  background-color: var(--exbo-qr-theme-shaded) !important;
+  color: var(--exbo-qr-theme-heading) !important;
+  border-color: var(--exbo-qr-theme-border) !important;
+}
+
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .CommentPost,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .Post,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .ReplyPlaceholder,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .DiscussionListItem,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .Dropdown-menu,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .Modal-content,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .Composer,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .Composer-content {
+  background-color: var(--exbo-qr-theme-surface-rgba, var(--exbo-qr-theme-surface)) !important;
+  border-radius: var(--exbo-qr-card-radius, 12px) !important;
+  color: var(--exbo-qr-theme-text) !important;
+  border-color: var(--exbo-qr-theme-border) !important;
+}
+
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .ReplyPlaceholder,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .ReplyPlaceholder .Post-body {
+  color: var(--exbo-qr-theme-muted) !important;
+}
+
+html.exbo-qr-themed.exbo-qr-has-blur:not(.exbo-qr-sandbox) .CommentPost,
+html.exbo-qr-themed.exbo-qr-has-blur:not(.exbo-qr-sandbox) .Post,
+html.exbo-qr-themed.exbo-qr-has-blur:not(.exbo-qr-sandbox) .DiscussionListItem,
+html.exbo-qr-themed.exbo-qr-has-blur:not(.exbo-qr-sandbox) .Dropdown-menu,
+html.exbo-qr-themed.exbo-qr-has-blur:not(.exbo-qr-sandbox) .Modal-content,
+html.exbo-qr-themed.exbo-qr-has-blur:not(.exbo-qr-sandbox) .Composer {
+  backdrop-filter: blur(var(--exbo-qr-card-blur, 0px)) !important;
+  -webkit-backdrop-filter: blur(var(--exbo-qr-card-blur, 0px)) !important;
+}
+
+/* Composer & TextEditor internals (*скрин 1 fix) */
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .Composer.normal,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .Composer.fullScreen,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .Composer.minimized {
+  background-color: var(--exbo-qr-theme-surface) !important;
+  color: var(--exbo-qr-theme-text) !important;
+  border-color: var(--exbo-qr-theme-border) !important;
+  box-shadow: 0 -10px 36px rgba(0, 0, 0, 0.38) !important;
+}
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .Composer-handle {
+  background-color: var(--exbo-qr-theme-border) !important;
+}
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .ComposerBody,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .ComposerBody-header,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .ComposerBody-editor,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .ComposerBody-mentionsWrapper,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .ComposerBody-emojiWrapper,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .ComposerBody-loading,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .TextEditor {
+  background-color: transparent !important;
+  color: var(--exbo-qr-theme-text) !important;
+  border-color: var(--exbo-qr-theme-border) !important;
+}
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .ComposerBody-header h3,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .ComposerBody-header .Dropdown-toggle {
+  color: var(--exbo-qr-theme-heading) !important;
+}
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .ComposerBody-header input,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .ComposerBody-header .FormControl,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .Composer textarea,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .TextEditor-editor,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) textarea.Composer-flexible {
+  background-color: var(--exbo-qr-theme-bg) !important;
+  color: var(--exbo-qr-theme-text) !important;
+  border-color: var(--exbo-qr-theme-border) !important;
+  caret-color: var(--exbo-qr-theme-accent) !important;
+}
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .Composer input::placeholder,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .Composer textarea::placeholder,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .FormControl::placeholder {
+  color: var(--exbo-qr-theme-muted) !important;
+  opacity: 1 !important;
+}
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .TextEditor-controls,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .TextEditor-toolbar,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .MarkdownToolbar,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .Composer-footer {
+  background-color: var(--exbo-qr-theme-shaded) !important;
+  color: var(--exbo-qr-theme-text) !important;
+  border-color: var(--exbo-qr-theme-border) !important;
+}
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .TextEditor-toolbar .Button,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .TextEditor-controls .Button:not(.Button--primary),
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .Button--emoji {
+  background-color: var(--exbo-qr-theme-control) !important;
+  color: var(--exbo-qr-theme-text) !important;
+  border-color: var(--exbo-qr-theme-border) !important;
+}
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .Modal-header,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .Modal-body,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .Modal-footer,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .TagSelectionModal-list,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .RecipientsInput {
+  background-color: var(--exbo-qr-theme-surface) !important;
+  color: var(--exbo-qr-theme-text) !important;
+  border-color: var(--exbo-qr-theme-border) !important;
+}
+
+/* Stacking-context guard: never allow subsequent cards to cover open Flarum dropdowns, reaction pickers, tooltips, or modals */
+html.exbo-qr-themed .PostStream-item:hover,
+html.exbo-qr-themed .DiscussionListItem:hover {
+  position: relative !important;
+  z-index: 30 !important;
+}
+html.exbo-qr-themed .PostStream-item:focus-within,
+html.exbo-qr-themed .CommentPost:focus-within,
+html.exbo-qr-themed .Post:focus-within,
+html.exbo-qr-themed .DiscussionListItem:focus-within {
+  position: relative !important;
+  z-index: 60 !important;
+}
+html.exbo-qr-themed .PostStream-item:has(.open, .show, .in, .Dropdown--open, [aria-expanded="true"], [data-state="open"], .ReactionPicker, [class*="ReactionPicker"], [class*="Popover"], [class*="Tooltip"]),
+html.exbo-qr-themed .CommentPost:has(.open, .show, .in, .Dropdown--open, [aria-expanded="true"], [data-state="open"], .ReactionPicker, [class*="ReactionPicker"], [class*="Popover"], [class*="Tooltip"]),
+html.exbo-qr-themed .Post:has(.open, .show, .in, .Dropdown--open, [aria-expanded="true"], [data-state="open"], .ReactionPicker, [class*="ReactionPicker"], [class*="Popover"], [class*="Tooltip"]),
+html.exbo-qr-themed .DiscussionListItem:has(.open, .show, .in, .Dropdown--open, [aria-expanded="true"], [data-state="open"], .ReactionPicker, [class*="ReactionPicker"], [class*="Popover"], [class*="Tooltip"]) {
+  position: relative !important;
+  z-index: 95 !important;
+}
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .App-header {
+  z-index: 1000 !important;
+}
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .App-header:has(.open, [aria-expanded="true"]),
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .App-header:focus-within {
+  z-index: 1010 !important;
+}
+html.exbo-qr-themed .Dropdown-menu {
+  z-index: 1020 !important;
+}
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .App-composer,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .Composer {
+  z-index: 1030 !important;
+}
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .Modal-backdrop,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .modal-backdrop,
+html.exbo-qr-bg-image:not(.exbo-qr-sandbox) .Modal-backdrop,
+html.exbo-qr-bg-image:not(.exbo-qr-sandbox) .modal-backdrop {
+  z-index: 1040 !important;
+}
+html.exbo-qr-themed:not(.exbo-qr-sandbox) #modal,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .ModalManager,
+html.exbo-qr-bg-image:not(.exbo-qr-sandbox) #modal,
+html.exbo-qr-bg-image:not(.exbo-qr-sandbox) .ModalManager {
+  z-index: 1050 !important;
+  pointer-events: auto !important;
+}
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .Modal,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .modal,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .ReactionsModal,
+html.exbo-qr-bg-image:not(.exbo-qr-sandbox) .Modal,
+html.exbo-qr-bg-image:not(.exbo-qr-sandbox) .modal,
+html.exbo-qr-bg-image:not(.exbo-qr-sandbox) .ReactionsModal {
+  z-index: 1055 !important;
+  pointer-events: auto !important;
+}
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .Modal-dialog,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .Modal-content,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .Modal-close,
+html.exbo-qr-bg-image:not(.exbo-qr-sandbox) .Modal-dialog,
+html.exbo-qr-bg-image:not(.exbo-qr-sandbox) .Modal-content,
+html.exbo-qr-bg-image:not(.exbo-qr-sandbox) .Modal-close {
+  position: relative !important;
+  z-index: 1056 !important;
+  pointer-events: auto !important;
+}
+
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .PostStream-item + .PostStream-item,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .Post-header,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .Post-actions {
+  border-color: var(--exbo-qr-theme-border) !important;
+}
+
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .DiscussionHero-title,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .Post-header .username,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .DiscussionListItem-title,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .Modal-header h3 {
+  color: var(--exbo-qr-theme-heading) !important;
+}
+
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .PostMeta,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .Post-header time,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .DiscussionListItem-info,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .DiscussionListItem-count {
+  color: var(--exbo-qr-theme-muted) !important;
+}
+
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .Post-body a:not(.PostMention):not(.Button),
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .DiscussionListItem-title:hover {
+  color: var(--exbo-qr-theme-accent) !important;
+}
+
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .PostMention,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .Button:not(.Button--primary):not(.Button--link):not(.Button--danger),
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .FormControl {
+  background-color: var(--exbo-qr-theme-control) !important;
+  color: var(--exbo-qr-theme-text) !important;
+  border-color: var(--exbo-qr-theme-border) !important;
+}
+
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .Button--primary {
+  background-color: var(--exbo-qr-theme-accent) !important;
+  color: var(--exbo-qr-theme-on-accent) !important;
+  border-color: var(--exbo-qr-theme-accent) !important;
+}
+
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .Post-body blockquote,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .Post-body pre,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .Post-body code {
+  background-color: var(--exbo-qr-theme-shaded) !important;
+  color: var(--exbo-qr-theme-text) !important;
+  border-color: var(--exbo-qr-theme-border) !important;
+}
+
+/* Forum+ theme editor: live gradient background preview. */
+html.exbo-qr-themed.exbo-qr-gradient-enabled:not(.exbo-qr-bg-image):not(.exbo-qr-sandbox),
+html.exbo-qr-themed.exbo-qr-gradient-enabled:not(.exbo-qr-bg-image):not(.exbo-qr-sandbox) body,
+html.exbo-qr-themed.exbo-qr-gradient-enabled:not(.exbo-qr-bg-image):not(.exbo-qr-sandbox) .App,
+html.exbo-qr-themed.exbo-qr-gradient-enabled:not(.exbo-qr-bg-image):not(.exbo-qr-sandbox) .App-content {
+  background: var(--exbo-qr-theme-gradient) !important;
+}
+html.exbo-qr-themed.exbo-qr-gradient-enabled:not(.exbo-qr-bg-image):not(.exbo-qr-sandbox) .IndexPage,
+html.exbo-qr-themed.exbo-qr-gradient-enabled:not(.exbo-qr-bg-image):not(.exbo-qr-sandbox) .DiscussionPage,
+html.exbo-qr-themed.exbo-qr-gradient-enabled:not(.exbo-qr-bg-image):not(.exbo-qr-sandbox) .TagsPage,
+html.exbo-qr-themed.exbo-qr-gradient-enabled:not(.exbo-qr-bg-image):not(.exbo-qr-sandbox) .UserPage,
+html.exbo-qr-themed.exbo-qr-gradient-enabled:not(.exbo-qr-bg-image):not(.exbo-qr-sandbox) .App-footer,
+html.exbo-qr-themed.exbo-qr-gradient-enabled:not(.exbo-qr-bg-image):not(.exbo-qr-sandbox) .Footer,
+html.exbo-qr-themed.exbo-qr-gradient-enabled:not(.exbo-qr-bg-image):not(.exbo-qr-sandbox) footer {
+  background: transparent !important;
+  background-color: transparent !important;
+}
+
+/* Custom background image visibility overrides (must sit AFTER theme overrides so bg image shows through) */
+html.exbo-qr-bg-image:not(.exbo-qr-sandbox) {
+  background-color: var(--exbo-qr-theme-bg, #0d111a) !important;
+}
+html.exbo-qr-bg-image:not(.exbo-qr-sandbox) body {
+  position: relative;
+  z-index: 1;
+  background: transparent !important;
+  background-color: transparent !important;
+}
+html.exbo-qr-bg-image:not(.exbo-qr-sandbox) #app {
+  position: relative;
+  z-index: auto;
+  background: transparent !important;
+  background-color: transparent !important;
+}
+html.exbo-qr-bg-image:not(.exbo-qr-sandbox) .App,
+html.exbo-qr-bg-image:not(.exbo-qr-sandbox) .App-content,
+html.exbo-qr-bg-image:not(.exbo-qr-sandbox) .IndexPage,
+html.exbo-qr-bg-image:not(.exbo-qr-sandbox) .DiscussionPage,
+html.exbo-qr-bg-image:not(.exbo-qr-sandbox) .TagsPage,
+html.exbo-qr-bg-image:not(.exbo-qr-sandbox) .UserPage,
+html.exbo-qr-bg-image:not(.exbo-qr-sandbox) .App-footer,
+html.exbo-qr-bg-image:not(.exbo-qr-sandbox) .Footer,
+html.exbo-qr-bg-image:not(.exbo-qr-sandbox) footer,
+html.exbo-qr-bg-image:not(.exbo-qr-sandbox) .App-footer > div,
+html.exbo-qr-bg-image:not(.exbo-qr-sandbox) .Footer > div,
+html.exbo-qr-bg-image:not(.exbo-qr-sandbox) footer > div {
+  background: transparent !important;
+  background-color: transparent !important;
+  background-image: none !important;
+}
+
+/* Remove hardcoded dark decorative wave dividers at page/footer boundary when custom theme or background is active */
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .App-footer::before,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .App-footer::after,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .Footer::before,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .Footer::after,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) footer::before,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) footer::after,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .App-content::after,
+html.exbo-qr-bg-image:not(.exbo-qr-sandbox) .App-footer::before,
+html.exbo-qr-bg-image:not(.exbo-qr-sandbox) .App-footer::after,
+html.exbo-qr-bg-image:not(.exbo-qr-sandbox) .Footer::before,
+html.exbo-qr-bg-image:not(.exbo-qr-sandbox) .Footer::after,
+html.exbo-qr-bg-image:not(.exbo-qr-sandbox) footer::before,
+html.exbo-qr-bg-image:not(.exbo-qr-sandbox) footer::after,
+html.exbo-qr-bg-image:not(.exbo-qr-sandbox) .App-content::after {
+  background: transparent !important;
+  background-color: transparent !important;
+  background-image: none !important;
+  mask-image: none !important;
+  -webkit-mask-image: none !important;
+  box-shadow: none !important;
+}
+
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .App-footer [class*="wave"],
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .App-footer [class*="Wave"],
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .Footer [class*="wave"],
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .Footer [class*="Wave"],
+html.exbo-qr-themed:not(.exbo-qr-sandbox) footer [class*="wave"],
+html.exbo-qr-themed:not(.exbo-qr-sandbox) footer [class*="Wave"],
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .App-content > [class*="wave"],
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .App-content > [class*="Wave"],
+html.exbo-qr-bg-image:not(.exbo-qr-sandbox) .App-footer [class*="wave"],
+html.exbo-qr-bg-image:not(.exbo-qr-sandbox) .App-footer [class*="Wave"],
+html.exbo-qr-bg-image:not(.exbo-qr-sandbox) .Footer [class*="wave"],
+html.exbo-qr-bg-image:not(.exbo-qr-sandbox) .Footer [class*="Wave"],
+html.exbo-qr-bg-image:not(.exbo-qr-sandbox) footer [class*="wave"],
+html.exbo-qr-bg-image:not(.exbo-qr-sandbox) footer [class*="Wave"],
+html.exbo-qr-bg-image:not(.exbo-qr-sandbox) .App-content > [class*="wave"],
+html.exbo-qr-bg-image:not(.exbo-qr-sandbox) .App-content > [class*="Wave"],
+.fp-hidden-footer-wave {
+  display: none !important;
+}
+
+.fp-clear-before::before {
+  content: none !important;
+  background: none !important;
+  display: none !important;
+}
+
+.fp-clear-after::after {
+  content: none !important;
+  background: none !important;
+  display: none !important;
+}
+
+html.exbo-qr-bg-image.exbo-qr-sandbox .exbo-forum-canvas {
+  position: relative;
+  background: transparent !important;
+  background-color: transparent !important;
+}
+html.exbo-qr-bg-image.exbo-qr-sandbox .exbo-forum-canvas > *:not(#forumplus-bg-layer) {
+  position: relative;
+  z-index: 1;
+}
+html.exbo-qr-bg-image.exbo-qr-sandbox .exbo-forum-canvas .App-content,
+html.exbo-qr-bg-image.exbo-qr-sandbox .exbo-forum-canvas .DiscussionHero {
+  background: transparent !important;
+  background-color: transparent !important;
+}
+
+/* Keep the discussion scrubber track transparent when enabled. */
+html.exbo-qr-themed.exbo-qr-scrubber-transparent:not(.exbo-qr-sandbox) .PostStreamScrubber,
+html.exbo-qr-themed.exbo-qr-scrubber-transparent:not(.exbo-qr-sandbox) .PostStreamScrubber .Scrubber,
+html.exbo-qr-themed.exbo-qr-scrubber-transparent:not(.exbo-qr-sandbox) .PostStreamScrubber .Scrubber-content,
+html.exbo-qr-themed.exbo-qr-scrubber-transparent:not(.exbo-qr-sandbox) .PostStreamScrubber .Scrubber-content * {
+  background: transparent !important;
+  background-color: transparent !important;
+  box-shadow: none !important;
+}
+
+/* New Year Mode effects (snow canvas, top garland lights, winter card glow) */
+html.exbo-qr-sandbox .exbo-forum-canvas {
+  position: relative;
+}
+
+html.fp-new-year-mode.fp-ny-glow.exbo-qr-sandbox .exbo-forum-canvas .CommentPost.Post,
+html.fp-new-year-mode.fp-ny-glow:not(.exbo-qr-sandbox) .CommentPost,
+html.fp-new-year-mode.fp-ny-glow:not(.exbo-qr-sandbox) .DiscussionListItem {
+  box-shadow:
+    inset 0 1px 0 rgba(186, 230, 253, 0.22),
+    0 0 0 1px rgba(56, 189, 248, 0.22),
+    0 10px 28px rgba(14, 165, 233, 0.1);
+}
+
+#forumplus-ny-snow {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 2147482990;
+  pointer-events: none;
+  display: none;
+}
+#forumplus-ny-snow.is-active {
+  display: block;
+}
+#forumplus-ny-snow.is-sandbox-snow {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  border-radius: inherit;
+}
+
+#forumplus-ny-garland {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 28px;
+  z-index: 2147482991;
+  pointer-events: none;
+  overflow: hidden;
+  display: none;
+}
+#forumplus-ny-garland.is-active {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-around;
+  padding: 0 8px;
+}
+#forumplus-ny-garland.is-sandbox-garland {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 6;
+}
+#forumplus-ny-garland::before {
+  content: '';
+  position: absolute;
+  top: 4px;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: rgba(148, 163, 184, 0.35);
+}
+#forumplus-ny-garland .fp-ny-bulb {
+  position: relative;
+  width: 9px;
+  height: 13px;
+  margin-top: 5px;
+  border-radius: 50% 50% 60% 60%;
+  animation: fp-ny-twinkle 2.4s ease-in-out infinite;
+  opacity: 0.9;
+}
+#forumplus-ny-garland .fp-ny-bulb::before {
+  content: '';
+  position: absolute;
+  top: -3px;
+  left: 2px;
+  width: 5px;
+  height: 4px;
+  border-radius: 2px;
+  background: #334155;
+}
+#forumplus-ny-garland .fp-ny-bulb:nth-child(4n+1) {
+  background: #fb7185;
+  box-shadow: 0 0 10px rgba(251, 113, 133, 0.85);
+  animation-delay: 0s;
+}
+#forumplus-ny-garland .fp-ny-bulb:nth-child(4n+2) {
+  background: #38bdf8;
+  box-shadow: 0 0 10px rgba(56, 189, 248, 0.85);
+  animation-delay: 0.6s;
+}
+#forumplus-ny-garland .fp-ny-bulb:nth-child(4n+3) {
+  background: #fbbf24;
+  box-shadow: 0 0 10px rgba(251, 191, 36, 0.85);
+  animation-delay: 1.2s;
+}
+#forumplus-ny-garland .fp-ny-bulb:nth-child(4n) {
+  background: #34d399;
+  box-shadow: 0 0 10px rgba(52, 211, 153, 0.85);
+  animation-delay: 1.8s;
+}
+@keyframes fp-ny-twinkle {
+  0%, 100% { opacity: 0.95; transform: scale(1); }
+  50% { opacity: 0.42; transform: scale(0.88); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html.exbo-qr-smooth * {
+    transition: none !important;
+  }
+}
+
+/* Author personal notes (#11) */
+.fp-user-note-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: 6px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 600;
+  background: rgba(16, 185, 129, 0.14);
+  color: #34d399;
+  border: 1px solid rgba(16, 185, 129, 0.36);
+  vertical-align: middle;
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.fp-user-note-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-left: 5px;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--exbo-qr-theme-muted, #94a3b8);
+  font-size: 11px;
+  cursor: pointer;
+  opacity: 0.45;
+  vertical-align: middle;
+  transition: opacity 0.18s ease, background-color 0.18s ease, border-color 0.18s ease, color 0.18s ease;
+}
+.CommentPost:hover .fp-user-note-btn,
+.fp-user-note-btn:focus-visible {
+  opacity: 1;
+}
+.fp-user-note-btn:hover {
+  background: var(--exbo-qr-theme-control, rgba(255, 255, 255, 0.08));
+  border-color: var(--exbo-qr-theme-border, rgba(255, 255, 255, 0.16));
+  color: var(--exbo-qr-theme-accent, #40c6ff);
+}
+
+/* Thread hero action & stats bar (#17 bookmarks, #23 jump to mine, #33 reading time) */
+.fp-hero-bar {
+  position: relative;
+  z-index: 3;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+.fp-hero-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  border: 1px solid var(--exbo-qr-theme-border, rgba(148, 163, 184, 0.28));
+  background: var(--exbo-qr-theme-control, rgba(148, 163, 184, 0.14));
+  color: var(--exbo-qr-theme-text, var(--text-color, #e2e8f0));
+  font-variant-numeric: tabular-nums;
+}
+.fp-hero-btn {
+  cursor: pointer;
+  transition: border-color 0.18s ease, background-color 0.18s ease, transform 0.18s ease;
+}
+.fp-hero-btn:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+.fp-hero-btn:not(:disabled):hover {
+  border-color: var(--exbo-qr-theme-accent, var(--primary-color, #40c6ff));
+  transform: translateY(-1px);
+}
+.fp-hero-btn.is-active {
+  background: rgba(var(--exbo-qr-theme-accent-rgb, 64, 198, 255), 0.18);
+  border-color: var(--exbo-qr-theme-accent, var(--primary-color, #40c6ff));
+  color: var(--exbo-qr-theme-accent, var(--primary-color, #40c6ff));
+}
+@keyframes fp-jump-pulse {
+  0% { box-shadow: 0 0 0 0 rgba(var(--exbo-qr-theme-accent-rgb, 64, 198, 255), 0.72); }
+  50% { box-shadow: 0 0 0 4px rgba(var(--exbo-qr-theme-accent-rgb, 64, 198, 255), 0.45); }
+  100% { box-shadow: 0 0 0 0 rgba(var(--exbo-qr-theme-accent-rgb, 64, 198, 255), 0); }
+}
+.PostStream-item.fp-jump-flash > .CommentPost {
+  animation: fp-jump-pulse 1.3s ease-out;
+}
+
+/* Discussion list stop-word filter (#16) */
+.fp-stopword-hidden {
+  display: none !important;
+}
+
+/* Ambient Effects (#36): canvas particles + Liquid Glass backdrop & sheen */
+#forumplus-ambient-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 2147482988;
+  pointer-events: none;
+  display: none;
+}
+#forumplus-ambient-canvas.is-active {
+  display: block;
+}
+#forumplus-ambient-canvas.is-sandbox-ambient {
+  position: absolute;
+  inset: 0;
+  z-index: 98;
+  border-radius: inherit;
+}
+
+#forumplus-liquid-glass {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+  display: none;
+}
+#forumplus-liquid-glass.is-active {
+  display: block;
+}
+#forumplus-liquid-glass.is-sandbox-ambient {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-radius: inherit;
+}
+#forumplus-liquid-glass .fp-lg-caustic {
+  position: absolute;
+  inset: 0;
+  opacity: calc(var(--fp-lg-opacity, 0.56) * 0.36);
+  background:
+    radial-gradient(ellipse 65% 24% at 22% 18%, rgba(255, 255, 255, 0.16), transparent 70%),
+    radial-gradient(ellipse 55% 22% at 78% 72%, rgba(255, 255, 255, 0.11), transparent 72%);
+}
+
+/* Transparent page/app wrappers when Liquid Glass or Aurora is enabled */
+html.fp-ambient-liquid-glass:not(.exbo-qr-sandbox):not(.exbo-qr-bg-image):not(.exbo-qr-gradient-enabled) {
+  background-color: var(--exbo-qr-theme-bg, #0d111a) !important;
+}
+html.fp-ambient-liquid-glass:not(.exbo-qr-sandbox) body,
+html.fp-ambient-aurora:not(.exbo-qr-sandbox) body {
+  position: relative;
+  z-index: 1;
+  background: transparent !important;
+  background-color: transparent !important;
+}
+html.fp-ambient-liquid-glass:not(.exbo-qr-sandbox) #app,
+html.fp-ambient-liquid-glass:not(.exbo-qr-sandbox) .App,
+html.fp-ambient-liquid-glass:not(.exbo-qr-sandbox) .App-content,
+html.fp-ambient-liquid-glass:not(.exbo-qr-sandbox) .IndexPage,
+html.fp-ambient-liquid-glass:not(.exbo-qr-sandbox) .DiscussionPage,
+html.fp-ambient-liquid-glass:not(.exbo-qr-sandbox) .TagsPage,
+html.fp-ambient-liquid-glass:not(.exbo-qr-sandbox) .UserPage,
+html.fp-ambient-liquid-glass:not(.exbo-qr-sandbox) .App-footer,
+html.fp-ambient-liquid-glass:not(.exbo-qr-sandbox) .Footer,
+html.fp-ambient-liquid-glass:not(.exbo-qr-sandbox) footer,
+html.fp-ambient-aurora:not(.exbo-qr-sandbox) #app,
+html.fp-ambient-aurora:not(.exbo-qr-sandbox) .App,
+html.fp-ambient-aurora:not(.exbo-qr-sandbox) .App-content,
+html.fp-ambient-aurora:not(.exbo-qr-sandbox) .IndexPage,
+html.fp-ambient-aurora:not(.exbo-qr-sandbox) .DiscussionPage,
+html.fp-ambient-aurora:not(.exbo-qr-sandbox) .TagsPage,
+html.fp-ambient-aurora:not(.exbo-qr-sandbox) .UserPage,
+html.fp-ambient-aurora:not(.exbo-qr-sandbox) .App-footer,
+html.fp-ambient-aurora:not(.exbo-qr-sandbox) .Footer,
+html.fp-ambient-aurora:not(.exbo-qr-sandbox) footer {
+  background: transparent !important;
+  background-color: transparent !important;
+  background-image: none !important;
+}
+
+html.fp-ambient-liquid-glass.exbo-qr-sandbox .exbo-forum-canvas,
+html.fp-ambient-aurora.exbo-qr-sandbox .exbo-forum-canvas {
+  position: relative !important;
+}
+html.fp-ambient-liquid-glass.exbo-qr-sandbox .exbo-forum-canvas > *:not(#forumplus-bg-layer):not(#forumplus-liquid-glass):not(#forumplus-aurora):not(#forumplus-ambient-canvas):not(#forumplus-ny-snow),
+html.fp-ambient-aurora.exbo-qr-sandbox .exbo-forum-canvas > *:not(#forumplus-bg-layer):not(#forumplus-liquid-glass):not(#forumplus-aurora):not(#forumplus-ambient-canvas):not(#forumplus-ny-snow) {
+  position: relative;
+  z-index: 1;
+}
+html.fp-ambient-liquid-glass.exbo-qr-sandbox .exbo-forum-canvas .App-content,
+html.fp-ambient-liquid-glass.exbo-qr-sandbox .exbo-forum-canvas .IndexPage-toolbar,
+html.fp-ambient-liquid-glass.exbo-qr-sandbox .exbo-forum-canvas .DiscussionHero,
+html.fp-ambient-aurora.exbo-qr-sandbox .exbo-forum-canvas .App-content,
+html.fp-ambient-aurora.exbo-qr-sandbox .exbo-forum-canvas .DiscussionHero {
+  background: transparent !important;
+  background-color: transparent !important;
+}
+
+/* True optical Liquid Glass cards, chrome, chips, and dropdowns */
+html.fp-ambient-liquid-glass.exbo-qr-sandbox .exbo-forum-canvas .CommentPost.Post,
+html.fp-ambient-liquid-glass.exbo-qr-sandbox .exbo-forum-canvas .DiscussionListItem,
+html.fp-ambient-liquid-glass.exbo-qr-sandbox .exbo-forum-canvas .ReplyPlaceholder,
+html.fp-ambient-liquid-glass.exbo-qr-sandbox .exbo-forum-canvas .Dropdown-menu,
+html.fp-ambient-liquid-glass.exbo-qr-sandbox .exbo-forum-canvas .Composer,
+html.fp-ambient-liquid-glass:not(.exbo-qr-sandbox) .CommentPost,
+html.fp-ambient-liquid-glass:not(.exbo-qr-sandbox) .Post:not(.EventPost),
+html.fp-ambient-liquid-glass:not(.exbo-qr-sandbox) .DiscussionListItem,
+html.fp-ambient-liquid-glass:not(.exbo-qr-sandbox) .ReplyPlaceholder,
+html.fp-ambient-liquid-glass:not(.exbo-qr-sandbox) .Dropdown-menu,
+html.fp-ambient-liquid-glass:not(.exbo-qr-sandbox) .Modal-content,
+html.fp-ambient-liquid-glass:not(.exbo-qr-sandbox) .Composer {
+  background-color: rgba(var(--exbo-qr-theme-surface-rgb, 24, 32, 48), 0.22) !important;
+  background-image: linear-gradient(
+    138deg,
+    rgba(255, 255, 255, 0.24) 0%,
+    rgba(255, 255, 255, 0.05) 34%,
+    rgba(255, 255, 255, 0.015) 68%,
+    rgba(255, 255, 255, 0.14) 100%
+  ) !important;
+  border: 1px solid rgba(255, 255, 255, 0.32) !important;
+  border-radius: var(--exbo-qr-card-radius, 14px) !important;
+  backdrop-filter: blur(18px) saturate(215%) contrast(1.06) brightness(1.08) !important;
+  -webkit-backdrop-filter: blur(18px) saturate(215%) contrast(1.06) brightness(1.08) !important;
+  box-shadow:
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.56),
+    inset 1.5px 0 0 rgba(255, 255, 255, 0.26),
+    inset -1px -1px 0 rgba(255, 255, 255, 0.12),
+    inset 0 0 24px rgba(255, 255, 255, 0.05),
+    0 14px 36px rgba(0, 0, 0, 0.26) !important;
+}
+
+html.fp-ambient-liquid-glass.exbo-qr-sandbox .exbo-forum-canvas .App-header,
+html.fp-ambient-liquid-glass.exbo-qr-sandbox .exbo-forum-canvas .DiscussionHero,
+html.fp-ambient-liquid-glass:not(.exbo-qr-sandbox) .App-header,
+html.fp-ambient-liquid-glass:not(.exbo-qr-sandbox) .DiscussionHero,
+html.fp-ambient-liquid-glass:not(.exbo-qr-sandbox) .TagHero,
+html.fp-ambient-liquid-glass:not(.exbo-qr-sandbox) .Hero,
+html.fp-ambient-liquid-glass:not(.exbo-qr-sandbox) .UserCard {
+  background-color: rgba(var(--exbo-qr-theme-header-rgb, 20, 26, 40), 0.26) !important;
+  background-image: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.18) 0%,
+    rgba(255, 255, 255, 0.03) 65%,
+    rgba(255, 255, 255, 0.08) 100%
+  ) !important;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.26) !important;
+  backdrop-filter: blur(20px) saturate(210%) brightness(1.06) !important;
+  -webkit-backdrop-filter: blur(20px) saturate(210%) brightness(1.06) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.36),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.18),
+    0 10px 28px rgba(0, 0, 0, 0.2) !important;
+}
+
+html.fp-ambient-liquid-glass .fp-hero-chip,
+html.fp-ambient-liquid-glass .fp-feed-toolbar-btn,
+html.fp-ambient-liquid-glass .PostMention,
+html.fp-ambient-liquid-glass .Post-body blockquote {
+  background-color: rgba(255, 255, 255, 0.09) !important;
+  background-image: linear-gradient(135deg, rgba(255, 255, 255, 0.18), rgba(255, 255, 255, 0.03)) !important;
+  border-color: rgba(255, 255, 255, 0.28) !important;
+  backdrop-filter: blur(12px) saturate(185%) !important;
+  -webkit-backdrop-filter: blur(12px) saturate(185%) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.34), 0 4px 12px rgba(0, 0, 0, 0.14) !important;
+}
+
+/* Light theme / Light sandbox Liquid Glass override */
+html.fp-ambient-liquid-glass.exbo-qr-theme-light:not(.exbo-qr-sandbox) .CommentPost,
+html.fp-ambient-liquid-glass.exbo-qr-theme-light:not(.exbo-qr-sandbox) .Post:not(.EventPost),
+html.fp-ambient-liquid-glass.exbo-qr-theme-light:not(.exbo-qr-sandbox) .DiscussionListItem,
+html.fp-ambient-liquid-glass.exbo-qr-theme-light:not(.exbo-qr-sandbox) .ReplyPlaceholder,
+html.fp-ambient-liquid-glass.exbo-qr-theme-light:not(.exbo-qr-sandbox) .Dropdown-menu,
+html.fp-ambient-liquid-glass.exbo-qr-theme-light:not(.exbo-qr-sandbox) .Modal-content,
+html.fp-ambient-liquid-glass.exbo-qr-theme-light:not(.exbo-qr-sandbox) .Composer,
+html.fp-ambient-liquid-glass.exbo-qr-theme-light.exbo-qr-sandbox .exbo-forum-canvas .CommentPost.Post,
+html.fp-ambient-liquid-glass.exbo-qr-theme-light.exbo-qr-sandbox .exbo-forum-canvas .DiscussionListItem,
+html.fp-ambient-liquid-glass.exbo-qr-theme-light.exbo-qr-sandbox .exbo-forum-canvas .ReplyPlaceholder,
+html.fp-ambient-liquid-glass.exbo-qr-theme-light.exbo-qr-sandbox .exbo-forum-canvas .Dropdown-menu,
+html.fp-ambient-liquid-glass.exbo-qr-theme-light.exbo-qr-sandbox .exbo-forum-canvas .Composer,
+html.fp-ambient-liquid-glass.exbo-qr-sandbox:not(.exbo-qr-themed) .exbo-forum-canvas:not(.exbo-forum-dark) .CommentPost.Post,
+html.fp-ambient-liquid-glass.exbo-qr-sandbox:not(.exbo-qr-themed) .exbo-forum-canvas:not(.exbo-forum-dark) .DiscussionListItem,
+html.fp-ambient-liquid-glass.exbo-qr-sandbox:not(.exbo-qr-themed) .exbo-forum-canvas:not(.exbo-forum-dark) .ReplyPlaceholder {
+  background-color: rgba(255, 255, 255, 0.34) !important;
+  background-image: linear-gradient(
+    138deg,
+    rgba(255, 255, 255, 0.72) 0%,
+    rgba(255, 255, 255, 0.2) 42%,
+    rgba(255, 255, 255, 0.08) 70%,
+    rgba(255, 255, 255, 0.48) 100%
+  ) !important;
+  border-color: rgba(255, 255, 255, 0.86) !important;
+  backdrop-filter: blur(18px) saturate(210%) brightness(1.04) !important;
+  -webkit-backdrop-filter: blur(18px) saturate(210%) brightness(1.04) !important;
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, 0.96),
+    inset 1.5px 0 0 rgba(255, 255, 255, 0.75),
+    inset 0 -1px 0 rgba(148, 163, 184, 0.25),
+    0 12px 32px rgba(15, 23, 42, 0.14) !important;
+}
+html.fp-ambient-liquid-glass.exbo-qr-theme-light:not(.exbo-qr-sandbox) .App-header,
+html.fp-ambient-liquid-glass.exbo-qr-theme-light:not(.exbo-qr-sandbox) .DiscussionHero,
+html.fp-ambient-liquid-glass.exbo-qr-theme-light.exbo-qr-sandbox .exbo-forum-canvas .App-header,
+html.fp-ambient-liquid-glass.exbo-qr-theme-light.exbo-qr-sandbox .exbo-forum-canvas .DiscussionHero,
+html.fp-ambient-liquid-glass.exbo-qr-sandbox:not(.exbo-qr-themed) .exbo-forum-canvas:not(.exbo-forum-dark) .App-header,
+html.fp-ambient-liquid-glass.exbo-qr-sandbox:not(.exbo-qr-themed) .exbo-forum-canvas:not(.exbo-forum-dark) .DiscussionHero {
+  background-color: rgba(255, 255, 255, 0.4) !important;
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.78), rgba(255, 255, 255, 0.24)) !important;
+  border-color: rgba(255, 255, 255, 0.88) !important;
+}
+
+#forumplus-aurora {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+  display: none;
+}
+#forumplus-aurora.is-active {
+  display: block;
+}
+#forumplus-aurora.is-sandbox-ambient {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-radius: inherit;
+}
+#forumplus-aurora .fp-aurora-band {
+  position: absolute;
+  left: -14%;
+  right: -14%;
+  top: -18%;
+  height: 58%;
+  border-radius: 50%;
+  filter: blur(54px);
+  opacity: var(--fp-aurora-opacity, 0.34);
+  will-change: transform;
+  animation: fp-aurora-wave 18s ease-in-out infinite alternate;
+}
+#forumplus-aurora .fp-aurora-band--1 {
+  background: linear-gradient(105deg, rgba(16, 185, 129, 0.65), rgba(56, 189, 248, 0.55), rgba(139, 92, 246, 0.52));
+}
+#forumplus-aurora .fp-aurora-band--2 {
+  top: 4%;
+  height: 46%;
+  background: linear-gradient(125deg, rgba(34, 211, 238, 0.5), rgba(168, 85, 247, 0.45), rgba(52, 211, 153, 0.45));
+  animation-duration: 24s;
+  animation-delay: -7s;
+}
+@keyframes fp-aurora-wave {
+  0% { transform: translate3d(-4%, -2%, 0) skewX(-6deg) scaleY(1); }
+  50% { transform: translate3d(5%, 3%, 0) skewX(5deg) scaleY(1.12); }
+  100% { transform: translate3d(-2%, 1%, 0) skewX(-3deg) scaleY(0.96); }
+}
+
+/* Individual post header action buttons: PNG Screenshot (#12) & Bookmark */
+html:not(.exbo-qr-sandbox) .Post-header.fp-has-post-actions {
+  position: relative;
+  padding-right: 92px;
+}
+.fp-post-header-actions {
+  position: relative;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+html:not(.exbo-qr-sandbox) .Post-header.fp-has-post-actions .fp-post-header-actions {
+  position: absolute;
+  top: 0;
+  right: 0;
+}
+.fp-post-bookmark-btn,
+.fp-post-shot-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 8px;
+  border: 1px solid var(--exbo-qr-theme-border, rgba(148, 163, 184, 0.26));
+  background: var(--exbo-qr-theme-control, rgba(148, 163, 184, 0.1));
+  color: var(--exbo-qr-theme-muted, #94a3b8);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  flex-shrink: 0;
+  opacity: 0.65;
+  transition: opacity 0.18s ease, border-color 0.18s ease, background-color 0.18s ease, color 0.18s ease, transform 0.18s ease;
+}
+.CommentPost:hover .fp-post-bookmark-btn,
+.CommentPost:hover .fp-post-shot-btn,
+.fp-post-bookmark-btn:focus-visible,
+.fp-post-shot-btn:focus-visible,
+.fp-post-bookmark-btn.is-bookmarked,
+.fp-post-shot-btn.is-copied {
+  opacity: 1;
+}
+.fp-post-bookmark-btn:hover,
+.fp-post-shot-btn:hover {
+  border-color: var(--exbo-qr-theme-accent, #40c6ff);
+  color: var(--exbo-qr-theme-accent, #40c6ff);
+  transform: translateY(-1px);
+}
+.fp-post-bookmark-btn.is-bookmarked,
+.fp-post-shot-btn.is-copied {
+  background: rgba(var(--exbo-qr-theme-accent-rgb, 64, 198, 255), 0.18);
+  border-color: var(--exbo-qr-theme-accent, #40c6ff);
+  color: var(--exbo-qr-theme-accent, #40c6ff);
+}
+.fp-post-shot-btn.is-copied {
+  border-color: #34d399;
+  color: #34d399;
+  background: rgba(16, 185, 129, 0.16);
+}
+
+/* Composer keyboard layout fixer (#19) */
+.fp-editor-tools {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-top: 6px;
+}
+.fp-composer-layout-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  border-radius: 7px;
+  border: 1px solid var(--exbo-qr-theme-border, rgba(148, 163, 184, 0.28));
+  background: var(--exbo-qr-theme-control, rgba(148, 163, 184, 0.14));
+  color: var(--exbo-qr-theme-text, var(--text-color, #e2e8f0));
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.25;
+  cursor: pointer;
+  transition: border-color 0.18s ease, color 0.18s ease, background-color 0.18s ease;
+}
+.fp-composer-layout-btn:hover {
+  border-color: var(--exbo-qr-theme-accent, #40c6ff);
+  color: var(--exbo-qr-theme-accent, #40c6ff);
+}
+.fp-composer-layout-btn.is-done {
+  border-color: #34d399;
+  color: #34d399;
+  background: rgba(16, 185, 129, 0.14);
+}
+.fp-inline-new-bang {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  border-radius: 999px;
+  background: #f59e0b;
+  color: #090d16;
+  font-size: 9.5px;
+  font-weight: 900;
+  line-height: 1;
+  box-shadow: 0 0 8px rgba(245, 158, 11, 0.55);
+  flex-shrink: 0;
+}
+.fp-inline-new-bang[hidden] {
+  display: none !important;
+}
+/* Enhanced optical Liquid Glass & 3-band Aurora styles */
+#forumplus-liquid-glass .fp-lg-caustic {
+  animation: fp-lg-caustic-drift 15s ease-in-out infinite alternate;
+}
+
+#forumplus-liquid-glass .fp-lg-caustic--2 {
+  opacity: calc(var(--fp-lg-opacity, 0.56) * 0.28);
+  background:
+    radial-gradient(ellipse 46% 18% at 68% 26%, rgba(255, 255, 255, 0.16), transparent 72%),
+    radial-gradient(ellipse 52% 20% at 30% 78%, rgba(255, 255, 255, 0.11), transparent 74%);
+  animation-duration: 21s;
+  animation-delay: -6s;
+}
+
+@keyframes fp-lg-caustic-drift {
+  0% { transform: translate3d(-2%, -1%, 0) scale(1); }
+  100% { transform: translate3d(2.5%, 2%, 0) scale(1.04); }
+}
+
+/* Wet optical surface enhancement when Liquid Glass + Rain are active together */
+html.fp-ambient-liquid-glass.fp-ambient-rain.exbo-qr-sandbox .exbo-forum-canvas .CommentPost.Post,
+html.fp-ambient-liquid-glass.fp-ambient-rain.exbo-qr-sandbox .exbo-forum-canvas .DiscussionListItem,
+html.fp-ambient-liquid-glass.fp-ambient-rain:not(.exbo-qr-sandbox) .CommentPost,
+html.fp-ambient-liquid-glass.fp-ambient-rain:not(.exbo-qr-sandbox) .Post:not(.EventPost),
+html.fp-ambient-liquid-glass.fp-ambient-rain:not(.exbo-qr-sandbox) .DiscussionListItem {
+  border-color: rgba(186, 230, 253, 0.44) !important;
+  box-shadow:
+    inset 0 2px 0 rgba(240, 249, 255, 0.72),
+    inset 1.5px 0 0 rgba(186, 230, 253, 0.36),
+    inset -1px -1px 0 rgba(125, 211, 252, 0.22),
+    inset 0 0 28px rgba(186, 230, 253, 0.08),
+    0 16px 40px rgba(2, 12, 27, 0.34) !important;
+}
+
+/* Interactive refraction lift on hover for Liquid Glass cards */
+html.fp-ambient-liquid-glass.exbo-qr-sandbox .exbo-forum-canvas .CommentPost.Post:hover,
+html.fp-ambient-liquid-glass.exbo-qr-sandbox .exbo-forum-canvas .DiscussionListItem:hover,
+html.fp-ambient-liquid-glass:not(.exbo-qr-sandbox) .CommentPost:hover,
+html.fp-ambient-liquid-glass:not(.exbo-qr-sandbox) .DiscussionListItem:hover {
+  border-color: rgba(255, 255, 255, 0.5) !important;
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, 0.76),
+    inset 1.5px 0 0 rgba(255, 255, 255, 0.38),
+    inset 0 0 32px rgba(186, 230, 253, 0.12),
+    0 18px 44px rgba(0, 0, 0, 0.32) !important;
+}
+
+/* Enhanced 3-band Northern Lights Aurora */
+#forumplus-aurora .fp-aurora-band {
+  filter: blur(42px);
+  opacity: var(--fp-aurora-opacity, 0.56);
+}
+#forumplus-aurora .fp-aurora-band--1 {
+  top: -8%;
+  height: 58%;
+  background: linear-gradient(105deg, rgba(16, 185, 129, 0.78), rgba(56, 189, 248, 0.68), rgba(139, 92, 246, 0.62));
+}
+#forumplus-aurora .fp-aurora-band--2 {
+  top: 6%;
+  height: 50%;
+  background: linear-gradient(125deg, rgba(34, 211, 238, 0.62), rgba(168, 85, 247, 0.56), rgba(52, 211, 153, 0.56));
+}
+#forumplus-aurora .fp-aurora-band--3 {
+  top: -4%;
+  height: 44%;
+  background: linear-gradient(95deg, rgba(167, 243, 208, 0.58), rgba(96, 165, 250, 0.58), rgba(244, 114, 182, 0.46));
+  animation-duration: 29s;
+  animation-delay: -12s;
+}
+
+/* High-specificity backdrop transparency so Aurora & Liquid Glass always stay visible behind themed/gradient pages */
+html.fp-ambient-aurora:not(.exbo-qr-sandbox):not(.exbo-qr-bg-image):not(.exbo-qr-gradient-enabled),
+html.fp-ambient-liquid-glass:not(.exbo-qr-sandbox):not(.exbo-qr-bg-image):not(.exbo-qr-gradient-enabled) {
+  background-color: var(--exbo-qr-theme-bg, var(--body-bg, #0d111a)) !important;
+}
+html.fp-ambient-aurora.exbo-qr-themed.exbo-qr-gradient-enabled:not(.exbo-qr-bg-image):not(.exbo-qr-sandbox),
+html.fp-ambient-liquid-glass.exbo-qr-themed.exbo-qr-gradient-enabled:not(.exbo-qr-bg-image):not(.exbo-qr-sandbox) {
+  background: var(--exbo-qr-theme-gradient) !important;
+}
+html.fp-ambient-aurora.exbo-qr-themed:not(.exbo-qr-sandbox) body,
+html.fp-ambient-aurora.exbo-qr-themed.exbo-qr-gradient-enabled:not(.exbo-qr-sandbox) body,
+html.fp-ambient-liquid-glass.exbo-qr-themed:not(.exbo-qr-sandbox) body,
+html.fp-ambient-liquid-glass.exbo-qr-themed.exbo-qr-gradient-enabled:not(.exbo-qr-sandbox) body {
+  position: relative;
+  z-index: 1;
+  background: transparent !important;
+  background-color: transparent !important;
+  background-image: none !important;
+}
+html.fp-ambient-aurora.exbo-qr-themed:not(.exbo-qr-sandbox) #app,
+html.fp-ambient-aurora.exbo-qr-themed:not(.exbo-qr-sandbox) .App,
+html.fp-ambient-aurora.exbo-qr-themed:not(.exbo-qr-sandbox) .App-content,
+html.fp-ambient-aurora.exbo-qr-themed:not(.exbo-qr-sandbox) .IndexPage,
+html.fp-ambient-aurora.exbo-qr-themed:not(.exbo-qr-sandbox) .DiscussionPage,
+html.fp-ambient-aurora.exbo-qr-themed:not(.exbo-qr-sandbox) .TagsPage,
+html.fp-ambient-aurora.exbo-qr-themed:not(.exbo-qr-sandbox) .UserPage,
+html.fp-ambient-aurora.exbo-qr-themed:not(.exbo-qr-sandbox) .App-footer,
+html.fp-ambient-aurora.exbo-qr-themed:not(.exbo-qr-sandbox) .Footer,
+html.fp-ambient-aurora.exbo-qr-themed:not(.exbo-qr-sandbox) footer,
+html.fp-ambient-aurora.exbo-qr-themed.exbo-qr-gradient-enabled:not(.exbo-qr-sandbox) .App,
+html.fp-ambient-aurora.exbo-qr-themed.exbo-qr-gradient-enabled:not(.exbo-qr-sandbox) .App-content,
+html.fp-ambient-liquid-glass.exbo-qr-themed:not(.exbo-qr-sandbox) #app,
+html.fp-ambient-liquid-glass.exbo-qr-themed:not(.exbo-qr-sandbox) .App,
+html.fp-ambient-liquid-glass.exbo-qr-themed:not(.exbo-qr-sandbox) .App-content,
+html.fp-ambient-liquid-glass.exbo-qr-themed:not(.exbo-qr-sandbox) .IndexPage,
+html.fp-ambient-liquid-glass.exbo-qr-themed:not(.exbo-qr-sandbox) .DiscussionPage,
+html.fp-ambient-liquid-glass.exbo-qr-themed:not(.exbo-qr-sandbox) .TagsPage,
+html.fp-ambient-liquid-glass.exbo-qr-themed:not(.exbo-qr-sandbox) .UserPage,
+html.fp-ambient-liquid-glass.exbo-qr-themed:not(.exbo-qr-sandbox) .App-footer,
+html.fp-ambient-liquid-glass.exbo-qr-themed:not(.exbo-qr-sandbox) .Footer,
+html.fp-ambient-liquid-glass.exbo-qr-themed:not(.exbo-qr-sandbox) footer,
+html.fp-ambient-liquid-glass.exbo-qr-themed.exbo-qr-gradient-enabled:not(.exbo-qr-sandbox) .App,
+html.fp-ambient-liquid-glass.exbo-qr-themed.exbo-qr-gradient-enabled:not(.exbo-qr-sandbox) .App-content {
+  background: transparent !important;
+  background-color: transparent !important;
+  background-image: none !important;
+}
+html.fp-ambient-aurora:not(.exbo-qr-sandbox):not(.fp-ambient-liquid-glass) .DiscussionHero,
+html.fp-ambient-aurora:not(.exbo-qr-sandbox):not(.fp-ambient-liquid-glass) .TagHero {
+  background-color: rgba(var(--exbo-qr-theme-surface-rgb, 24, 30, 45), 0.56) !important;
+}
+html.fp-ambient-aurora.exbo-qr-sandbox .exbo-forum-canvas .App-content,
+html.fp-ambient-aurora.exbo-qr-themed.exbo-qr-gradient-enabled.exbo-qr-sandbox:not(.exbo-qr-bg-image) .exbo-forum-canvas .App-content,
+html.fp-ambient-liquid-glass.exbo-qr-sandbox .exbo-forum-canvas .App-content,
+html.fp-ambient-liquid-glass.exbo-qr-themed.exbo-qr-gradient-enabled.exbo-qr-sandbox:not(.exbo-qr-bg-image) .exbo-forum-canvas .App-content {
+  background: transparent !important;
+  background-color: transparent !important;
+  background-image: none !important;
+}
+html.fp-ambient-aurora.exbo-qr-sandbox:not(.fp-ambient-liquid-glass) .exbo-forum-canvas .DiscussionHero {
+  background-color: rgba(var(--exbo-qr-theme-surface-rgb, 24, 30, 45), 0.52) !important;
+}
+
+/* New-Topic Preview Window positioned ABOVE the homepage DiscussionComposer */
+.fp-topic-preview-above {
+  border: 1px solid var(--exbo-qr-theme-border, var(--border-color, rgba(148, 163, 184, 0.32)));
+  border-radius: var(--exbo-qr-card-radius, 12px);
+  background: var(--exbo-qr-theme-surface-rgba, var(--body-bg-shaded, rgba(15, 23, 42, 0.92)));
+  color: var(--exbo-qr-theme-text, var(--text-color, #e2e8f0));
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.36);
+  backdrop-filter: blur(var(--exbo-qr-card-blur, 12px));
+  -webkit-backdrop-filter: blur(var(--exbo-qr-card-blur, 12px));
+  overflow: hidden;
+  margin-bottom: 10px;
+}
+.fp-topic-preview-above.is-fixed-docked {
+  position: fixed;
+  z-index: 1035;
+  margin-bottom: 0;
+}
+.fp-topic-preview-above[hidden] {
+  display: none !important;
+}
+.fp-topic-preview-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  background: var(--exbo-qr-theme-control, var(--control-bg, rgba(148, 163, 184, 0.14)));
+  border-bottom: 1px solid var(--exbo-qr-theme-border, var(--border-color, rgba(148, 163, 184, 0.2)));
+}
+.fp-topic-preview-above.is-collapsed .fp-topic-preview-head {
+  border-bottom: 0;
+}
+.fp-topic-preview-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--exbo-qr-theme-accent, var(--primary-color, #40c6ff));
+}
+.fp-topic-preview-head-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.fp-composer-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 7px;
+  border: 1px solid var(--exbo-qr-theme-border, var(--border-color, rgba(148, 163, 184, 0.28)));
+  background: var(--exbo-qr-theme-surface, var(--body-bg, rgba(255, 255, 255, 0.06)));
+  color: var(--exbo-qr-theme-text, var(--text-color, #e2e8f0));
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.fp-composer-toggle:hover {
+  border-color: var(--exbo-qr-theme-accent, var(--primary-color, #40c6ff));
+  color: var(--exbo-qr-theme-accent, var(--primary-color, #40c6ff));
+}
+.fp-composer-stats {
+  font-size: 11px;
+  color: var(--exbo-qr-theme-muted, var(--muted-color, #94a3b8));
+  font-variant-numeric: tabular-nums;
+}
+.fp-topic-preview-body-wrap {
+  padding: 10px 14px 12px;
+  max-height: 210px;
+  overflow-y: auto;
+}
+.fp-topic-preview-above.is-collapsed .fp-topic-preview-body-wrap {
+  display: none;
+}
+.fp-topic-preview-title {
+  margin: 0 0 6px;
+  font-size: 15.5px;
+  font-weight: 700;
+  line-height: 1.3;
+  color: var(--exbo-qr-theme-heading, var(--heading-color, #f8fafc));
+  word-break: break-word;
+}
+.fp-topic-preview-title.is-placeholder {
+  color: var(--exbo-qr-theme-muted, var(--muted-color, #94a3b8));
+  font-weight: 500;
+}
+.fp-composer-preview {
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--exbo-qr-theme-text, var(--text-color, #e2e8f0));
+  word-break: break-word;
+}
+.fp-prev-list {
+  margin: 4px 0 4px 18px;
+  padding: 0;
+}
+.fp-prev-list li {
+  margin: 2px 0;
+}
+.fp-prev-empty {
+  color: var(--exbo-qr-theme-muted, var(--muted-color, #94a3b8));
+  font-size: 12px;
+}
+.fp-prev-h {
+  font-weight: 700;
+  font-size: 1.06em;
+  color: var(--exbo-qr-theme-heading, #f8fafc);
+  margin: 4px 0;
+}
+.fp-prev-quote {
+  margin: 6px 0;
+  padding: 6px 10px;
+  border-left: 3px solid var(--exbo-qr-theme-accent, #40c6ff);
+  background: var(--exbo-qr-theme-shaded, rgba(148, 163, 184, 0.1));
+  border-radius: 0 8px 8px 0;
+}
+.fp-prev-quote-author {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--exbo-qr-theme-accent, #40c6ff);
+  margin-bottom: 2px;
+}
+.fp-prev-spoiler {
+  margin: 6px 0;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--exbo-qr-theme-border, rgba(148, 163, 184, 0.26));
+  background: var(--exbo-qr-theme-shaded, rgba(148, 163, 184, 0.08));
+}
+.fp-prev-spoiler summary {
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 12px;
+}
+.fp-prev-code {
+  margin: 6px 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--exbo-qr-theme-shaded, rgba(15, 23, 42, 0.75));
+  border: 1px solid var(--exbo-qr-theme-border, rgba(148, 163, 184, 0.25));
+  overflow-x: auto;
+  font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+.fp-prev-inline-code {
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: var(--exbo-qr-theme-shaded, rgba(148, 163, 184, 0.16));
+  font: 0.9em ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+.fp-prev-link {
+  color: var(--exbo-qr-theme-accent, #40c6ff);
+  text-decoration: underline;
+}
+.fp-prev-mention {
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: var(--exbo-qr-theme-control, rgba(148, 163, 184, 0.16));
+  font-weight: 600;
+}
+.fp-prev-img {
+  display: block;
+  max-width: 100%;
+  max-height: 150px;
+  margin: 6px 0;
+  border-radius: 8px;
+  border: 1px solid var(--exbo-qr-theme-border, rgba(148, 163, 184, 0.25));
+}
+
+/* OP-only post filter (#58) */
+.fp-op-only-hidden {
+  display: none !important;
+}
+
+/* Smooth dimming for already-read threads (#67) */
+html.fp-dim-read-threads .DiscussionListItem.fp-thread-read,
+html.fp-dim-read-threads .DiscussionList > li.fp-thread-read {
+  opacity: 0.56;
+  transition: opacity 0.24s ease, filter 0.24s ease;
+}
+html.fp-dim-read-threads .DiscussionListItem.fp-thread-read:hover,
+html.fp-dim-read-threads .DiscussionList > li.fp-thread-read:hover {
+  opacity: 0.96;
+}
+html.fp-dim-read-threads .DiscussionListItem.fp-thread-read .DiscussionListItem-title {
+  font-weight: 500;
+}
+html.fp-dim-read-threads.exbo-qr-sandbox [data-sandbox-thread-id].fp-thread-read {
+  opacity: 0.52;
+  transition: opacity 0.24s ease;
+}
+html.fp-dim-read-threads.exbo-qr-sandbox [data-sandbox-thread-id].fp-thread-read:hover {
+  opacity: 0.95;
+}
+
+/* Compact discussion feed mode (#76) */
+html.fp-compact-feed .DiscussionList > li {
+  margin-bottom: 3px !important;
+}
+html.fp-compact-feed .DiscussionListItem-content {
+  padding-top: 7px !important;
+  padding-bottom: 7px !important;
+}
+html.fp-compact-feed .DiscussionListItem-main {
+  margin-top: 0 !important;
+  margin-bottom: 0 !important;
+}
+html.fp-compact-feed .DiscussionListItem-title {
+  font-size: 13.5px !important;
+  line-height: 1.3 !important;
+  margin-bottom: 2px !important;
+}
+html.fp-compact-feed .DiscussionListItem-info {
+  font-size: 11.5px !important;
+  line-height: 1.25 !important;
+  margin-top: 0 !important;
+}
+html.fp-compact-feed .DiscussionListItem-author .Avatar {
+  width: 28px !important;
+  height: 28px !important;
+  line-height: 28px !important;
+  font-size: 12px !important;
+}
+html.fp-compact-feed .DiscussionListItem-count {
+  padding-top: 2px !important;
+  padding-bottom: 2px !important;
+  font-size: 11.5px !important;
+}
+html.fp-compact-feed.exbo-qr-sandbox .fp-sandbox-thread-bar {
+  padding-top: 6px !important;
+  padding-bottom: 6px !important;
+}
+html.fp-compact-feed.exbo-qr-sandbox [data-sandbox-thread-id] {
+  padding: 2px 7px !important;
+  font-size: 11px !important;
+}
+
+/* Keyword highlighting inside posts (#81) */
+.Post-body mark.fp-kw-hit {
+  background: rgba(var(--exbo-qr-theme-accent-rgb, 64, 198, 255), 0.22);
+  color: inherit;
+  border-bottom: 1.5px solid var(--exbo-qr-theme-accent, #40c6ff);
+  border-radius: 3px;
+  padding: 0 2px;
+  font-weight: 600;
+}
+
+/* Hide pinned discussions (#83) */
+.fp-pinned-hidden {
+  display: none !important;
+}
+/* Side Composer Studio & enhanced formatting tools */
+.fp-composer-side {
+  border: 1px solid var(--exbo-qr-theme-border, var(--border-color, rgba(148, 163, 184, 0.34)));
+  border-radius: var(--exbo-qr-card-radius, 12px);
+  background: var(--exbo-qr-theme-surface-rgba, var(--body-bg-shaded, rgba(15, 23, 42, 0.96)));
+  color: var(--exbo-qr-theme-text, var(--text-color, #e2e8f0));
+  box-shadow: 0 20px 52px rgba(0, 0, 0, 0.44);
+  backdrop-filter: blur(var(--exbo-qr-card-blur, 14px));
+  -webkit-backdrop-filter: blur(var(--exbo-qr-card-blur, 14px));
+  position: fixed;
+  z-index: 1036;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  max-height: calc(100vh - 28px);
+}
+.fp-composer-side[hidden] {
+  display: none !important;
+}
+.fp-composer-side * {
+  box-sizing: border-box;
+}
+.fp-composer-side-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 11px;
+  background: var(--exbo-qr-theme-control, rgba(148, 163, 184, 0.14));
+  border-bottom: 1px solid var(--exbo-qr-theme-border, rgba(148, 163, 184, 0.22));
+  flex-shrink: 0;
+}
+.fp-composer-side.is-collapsed .fp-composer-side-head {
+  border-bottom: 0;
+}
+.fp-composer-side.is-collapsed .fp-cs-tabs,
+.fp-composer-side.is-collapsed .fp-cs-toolbar,
+.fp-composer-side.is-collapsed .fp-cs-body,
+.fp-composer-side.is-collapsed .fp-cs-inline-form {
+  display: none !important;
+}
+.fp-cs-tabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--exbo-qr-theme-border, rgba(148, 163, 184, 0.18));
+  background: rgba(0, 0, 0, 0.12);
+  flex-shrink: 0;
+}
+.fp-cs-tab {
+  padding: 4px 10px;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--exbo-qr-theme-muted, #94a3b8);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.fp-cs-tab.is-active {
+  background: rgba(var(--exbo-qr-theme-accent-rgb, 64, 198, 255), 0.16);
+  border-color: var(--exbo-qr-theme-accent, #40c6ff);
+  color: var(--exbo-qr-theme-accent, #40c6ff);
+}
+.fp-cs-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--exbo-qr-theme-border, rgba(148, 163, 184, 0.18));
+  flex-shrink: 0;
+}
+.fp-cs-fmt-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 26px;
+  height: 25px;
+  padding: 0 7px;
+  border-radius: 6px;
+  border: 1px solid var(--exbo-qr-theme-border, rgba(148, 163, 184, 0.24));
+  background: var(--exbo-qr-theme-surface, rgba(255, 255, 255, 0.06));
+  color: var(--exbo-qr-theme-text, #e2e8f0);
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.fp-cs-fmt-btn:hover {
+  border-color: var(--exbo-qr-theme-accent, #40c6ff);
+  color: var(--exbo-qr-theme-accent, #40c6ff);
+}
+.fp-cs-inline-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--exbo-qr-theme-border, rgba(148, 163, 184, 0.2));
+  background: rgba(var(--exbo-qr-theme-accent-rgb, 64, 198, 255), 0.08);
+  flex-shrink: 0;
+}
+.fp-cs-inline-form[hidden] {
+  display: none !important;
+}
+.fp-cs-input {
+  flex: 1 1 120px;
+  min-width: 0;
+  padding: 5px 8px;
+  border-radius: 7px;
+  border: 1px solid var(--exbo-qr-theme-border, rgba(148, 163, 184, 0.3));
+  background: var(--exbo-qr-theme-bg, rgba(15, 23, 42, 0.85));
+  color: var(--exbo-qr-theme-text, #f8fafc);
+  font-size: 11.5px;
+}
+.fp-cs-body {
+  padding: 10px 12px 12px;
+  overflow-y: auto;
+  flex: 1 1 auto;
+  min-height: 120px;
+}
+.fp-cs-snippets {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.fp-cs-snippet-card {
+  border: 1px solid var(--exbo-qr-theme-border, rgba(148, 163, 184, 0.24));
+  border-radius: 9px;
+  padding: 8px 10px;
+  background: var(--exbo-qr-theme-control, rgba(148, 163, 184, 0.08));
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.fp-cs-snippet-meta {
+  min-width: 0;
+}
+.fp-cs-snippet-title {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--exbo-qr-theme-heading, #f8fafc);
+}
+.fp-cs-snippet-sub {
+  font-size: 11px;
+  color: var(--exbo-qr-theme-muted, #94a3b8);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fp-cs-snippet-actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+.fp-prev-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 6px 0;
+  font-size: 12px;
+}
+.fp-prev-table th,
+.fp-prev-table td {
+  border: 1px solid var(--exbo-qr-theme-border, rgba(148, 163, 184, 0.28));
+  padding: 5px 8px;
+  text-align: left;
+}
+.fp-prev-table th {
+  background: var(--exbo-qr-theme-control, rgba(148, 163, 184, 0.16));
+  font-weight: 700;
+}
+.fp-composer-side-launch-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 7px;
+  border: 1px solid var(--exbo-qr-theme-border, rgba(148, 163, 184, 0.3));
+  background: var(--exbo-qr-theme-control, rgba(148, 163, 184, 0.14));
+  color: var(--exbo-qr-theme-accent, #40c6ff);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.fp-cs-color-row,
+.fp-cs-find-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+}
+.fp-cs-swatch {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.35);
+  cursor: pointer;
+  padding: 0;
+}
+.fp-cs-swatch:hover {
+  transform: scale(1.12);
+}
+.fp-cs-color-picker {
+  width: 28px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.fp-cs-tools-box {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 9px;
+  border-radius: 9px;
+  border: 1px solid var(--exbo-qr-theme-border, rgba(148, 163, 184, 0.24));
+  background: var(--exbo-qr-theme-control, rgba(148, 163, 184, 0.08));
+}
+.fp-cs-section-lbl {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--exbo-qr-theme-heading, #f8fafc);
+}
+.fp-cs-chk {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  color: var(--exbo-qr-theme-muted, #94a3b8);
+  cursor: pointer;
+}
+.fp-prev-center {
+  text-align: center;
+}
+.fp-prev-hr {
+  border: 0;
+  border-top: 1px solid var(--exbo-qr-theme-border, rgba(148, 163, 184, 0.35));
+  margin: 8px 0;
+}
+.fp-prev-task {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 2px 0;
+}
+.fp-prev-task-box {
+  color: var(--exbo-qr-theme-accent, #40c6ff);
+  font-weight: 700;
+}
+.fp-cs-fmt-btn.is-active {
+  border-color: var(--exbo-qr-theme-accent, #40c6ff);
+  color: var(--exbo-qr-theme-accent, #40c6ff);
+  box-shadow: inset 0 -2px 0 var(--exbo-qr-theme-accent, #40c6ff);
+}
+.fp-cs-auto-grad-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+.fp-cs-auto-grad-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+  background: var(--fp-auto-grad-preview, linear-gradient(90deg, #38bdf8, #f472b6));
+  border: 1px solid rgba(255, 255, 255, 0.45);
+  flex-shrink: 0;
+}
+.fp-cs-auto-grad-btn.is-active {
+  background: rgba(var(--exbo-qr-theme-accent-rgb, 64, 198, 255), 0.2) !important;
+  border-color: var(--exbo-qr-theme-accent, #40c6ff) !important;
+  color: var(--exbo-qr-theme-accent, #40c6ff) !important;
+}
+
+
+/* Multi-stop RGB/HEX gradient builder inside Composer Studio */
+.fp-cs-grad-box {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  width: 100%;
+}
+.fp-cs-grad-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.fp-cs-grad-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.fp-cs-grad-bar {
+  height: 8px;
+  width: 100%;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+}
+.fp-cs-grad-stops {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.fp-cs-grad-stop {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 5px;
+  border-radius: 7px;
+  border: 1px solid var(--exbo-qr-theme-border, rgba(148, 163, 184, 0.26));
+  background: var(--exbo-qr-theme-bg, rgba(15, 23, 42, 0.65));
+}
+.fp-cs-grad-code {
+  flex: 0 1 132px;
+  width: 132px;
+  padding: 3px 6px;
+  font-size: 11px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+.fp-cs-grad-code.is-invalid {
+  border-color: #f87171;
+}
+.fp-cs-grad-rm {
+  border: 0;
+  background: transparent;
+  color: var(--exbo-qr-theme-muted, #94a3b8);
+  font-size: 14px;
+  line-height: 1;
+  padding: 0 3px;
+  cursor: pointer;
+}
+.fp-cs-grad-rm:hover {
+  color: #f87171;
+}
+.fp-cs-grad-hint {
+  font-size: 11px;
+  color: #fbbf24;
+}
+.fp-cs-grad-hint:empty {
+  display: none;
+}
+
+.fp-feed-pinned-btn,
+.fp-feed-toolbar-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 9px;
+  border: 1px solid var(--exbo-qr-theme-border, var(--border-color, rgba(148, 163, 184, 0.28)));
+  background: var(--exbo-qr-theme-control, var(--control-bg, rgba(148, 163, 184, 0.14)));
+  color: var(--exbo-qr-theme-text, var(--text-color, #e2e8f0));
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.18s ease, background-color 0.18s ease, color 0.18s ease;
+}
+.fp-feed-pinned-btn:hover,
+.fp-feed-toolbar-btn:hover {
+  border-color: var(--exbo-qr-theme-accent, var(--primary-color, #40c6ff));
+}
+.fp-feed-pinned-btn.is-active,
+.fp-feed-toolbar-btn.is-active {
+  background: rgba(var(--exbo-qr-theme-accent-rgb, 64, 198, 255), 0.18);
+  border-color: var(--exbo-qr-theme-accent, var(--primary-color, #40c6ff));
+  color: var(--exbo-qr-theme-accent, var(--primary-color, #40c6ff));
+}
+
+/* Exact timestamps (#86) & Local TZ + Thread Age (#19) */
+time.fp-exact-time-active {
+  font-variant-numeric: tabular-nums;
+}
+time.fp-tz-clickable {
+  cursor: pointer;
+  border-bottom: 1px dashed rgba(var(--exbo-qr-theme-accent-rgb, 64, 198, 255), 0.35);
+  transition: color 0.15s ease, border-color 0.15s ease;
+}
+time.fp-tz-clickable:hover {
+  color: var(--exbo-qr-theme-accent, var(--primary-color, #40c6ff)) !important;
+  border-bottom-color: var(--exbo-qr-theme-accent, var(--primary-color, #40c6ff));
+}
+time.fp-local-flipped {
+  color: var(--exbo-qr-theme-accent, var(--primary-color, #40c6ff)) !important;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.fp-thread-age {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 5px;
+  padding: 0 6px;
+  border-radius: 5px;
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.5;
+  border: 1px solid var(--exbo-qr-theme-border, rgba(148, 163, 184, 0.24));
+  background: var(--exbo-qr-theme-control, rgba(148, 163, 184, 0.12));
+  color: var(--exbo-qr-theme-muted, var(--muted-color, #94a3b8));
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* Personal thread pinning ("Личное закрепление / Мои пины") */
+ul.DiscussionList.fp-has-personal-pins {
+  display: flex !important;
+  flex-direction: column !important;
+}
+.DiscussionListItem.fp-personal-pinned,
+.DiscussionList > li.fp-personal-pinned {
+  order: -1 !important;
+  border-color: rgba(var(--exbo-qr-theme-accent-rgb, 64, 198, 255), 0.56) !important;
+  box-shadow: inset 3px 0 0 var(--exbo-qr-theme-accent, #40c6ff) !important;
+}
+.fp-sandbox-pins-wrap {
+  display: flex !important;
+  flex-wrap: wrap !important;
+}
+[data-sandbox-thread-id].fp-personal-pinned {
+  order: -1 !important;
+  border: 1px solid var(--exbo-qr-theme-accent, #40c6ff) !important;
+}
+.fp-personal-pins-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 10px;
+  padding: 7px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(var(--exbo-qr-theme-accent-rgb, 64, 198, 255), 0.32);
+  background: var(--exbo-qr-theme-surface-rgba, var(--body-bg-shaded, rgba(15, 23, 42, 0.72)));
+  font-size: 12px;
+}
+.fp-personal-pins-label {
+  font-weight: 700;
+  color: var(--exbo-qr-theme-accent, var(--primary-color, #40c6ff));
+  margin-right: 2px;
+}
+.fp-personal-pin-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 260px;
+  padding: 3px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--exbo-qr-theme-border, var(--border-color, rgba(148, 163, 184, 0.28)));
+  background: var(--exbo-qr-theme-control, var(--control-bg, rgba(148, 163, 184, 0.14)));
+  color: var(--exbo-qr-theme-text, var(--text-color, #e2e8f0));
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.fp-personal-pin-chip span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fp-personal-pin-chip:hover {
+  border-color: var(--exbo-qr-theme-accent, var(--primary-color, #40c6ff));
+}
+
+/* Feed item quick actions (Peek & Pin) */
+.fp-feed-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+  margin-left: 6px;
+}
+.fp-feed-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border-radius: 8px;
+  border: 1px solid var(--exbo-qr-theme-border, var(--border-color, rgba(148, 163, 184, 0.28)));
+  background: var(--exbo-qr-theme-control, var(--control-bg, rgba(148, 163, 184, 0.14)));
+  color: var(--exbo-qr-theme-muted, var(--muted-color, #94a3b8));
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+  opacity: 0.72;
+  transition: opacity 0.18s ease, border-color 0.18s ease, color 0.18s ease, background-color 0.18s ease, transform 0.18s ease;
+}
+.DiscussionListItem:hover .fp-feed-icon-btn,
+.fp-feed-icon-btn:focus-visible,
+.fp-feed-icon-btn.is-pinned {
+  opacity: 1;
+}
+.fp-feed-icon-btn:hover {
+  border-color: var(--exbo-qr-theme-accent, var(--primary-color, #40c6ff));
+  color: var(--exbo-qr-theme-accent, var(--primary-color, #40c6ff));
+  transform: translateY(-1px);
+}
+.fp-feed-icon-btn.is-pinned {
+  background: rgba(var(--exbo-qr-theme-accent-rgb, 64, 198, 255), 0.2);
+  border-color: var(--exbo-qr-theme-accent, var(--primary-color, #40c6ff));
+  color: var(--exbo-qr-theme-accent, var(--primary-color, #40c6ff));
+}
+
+/* Hot Topic Indicator: strictly a tiny glowing flame icon */
+.fp-hot-flame {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 14px;
+  height: 14px;
+  margin-right: 5px;
+  vertical-align: -2px;
+  color: #fb923c;
+  filter: drop-shadow(0 0 4px rgba(249, 115, 22, 0.55));
+}
+.fp-hot-flame svg {
+  width: 13px;
+  height: 13px;
+  display: block;
+}
+
+/* Custom Forum+ User Profile Styling & Own-Profile Edit Button */
+.fp-profile-edit-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(var(--exbo-qr-theme-accent-rgb, 56, 189, 248), 0.72);
+  background: rgba(15, 23, 42, 0.78);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  color: #f8fafc;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.25;
+  cursor: pointer;
+  transition: background-color 0.18s ease, border-color 0.18s ease, transform 0.18s ease, box-shadow 0.18s ease;
+}
+.fp-profile-edit-btn:hover {
+  background: rgba(var(--exbo-qr-theme-accent-rgb, 56, 189, 248), 0.28);
+  border-color: var(--exbo-qr-theme-accent, #38bdf8);
+  transform: translateY(-1px);
+  box-shadow: 0 6px 18px rgba(var(--exbo-qr-theme-accent-rgb, 56, 189, 248), 0.28);
+}
+
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .UserCard.fp-profile-customized,
+html.exbo-qr-themed .UserCard.fp-profile-customized,
+html .UserCard.fp-profile-customized,
+.UserCard.fp-profile-customized {
+  overflow: hidden;
+  border-radius: var(--fp-prof-radius, 16px) !important;
+  border-color: rgba(var(--fp-prof-accent-rgb, 56, 189, 248), 0.55) !important;
+  color: var(--fp-prof-text, #f1f5f9) !important;
+  background: transparent !important;
+  background-color: transparent !important;
+  isolation: isolate;
+}
+.UserCard.fp-profile-customized:not(.UserCard--popover) {
+  position: relative;
+}
+.UserCard.fp-profile-customized .UserCard-profile,
+.UserCard.fp-profile-customized .UserCard-identity,
+.UserCard.fp-profile-customized .UserCard-name,
+.UserCard.fp-profile-customized .username,
+.UserCard.fp-profile-customized .UserCard-info,
+.UserCard.fp-profile-customized .UserBio,
+.UserCard.fp-profile-customized .UserCard-lastSeen {
+  color: var(--fp-prof-text, #f1f5f9) !important;
+}
+.UserCard.fp-profile-customized > *:not(.fp-profile-bg-layer):not(.fp-profile-banner) {
+  position: relative;
+  z-index: 2;
+}
+.fp-profile-bg-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+  border-radius: inherit;
+}
+.fp-profile-bg-img {
+  position: absolute;
+  inset: -16px;
+  width: calc(100% + 32px);
+  height: calc(100% + 32px);
+  object-fit: cover;
+  filter: blur(var(--fp-prof-blur, 10px));
+  transform: scale(1.04);
+}
+.fp-profile-bg-tint {
+  position: absolute;
+  inset: 0;
+  background: var(--fp-prof-surface-rgba, rgba(19, 23, 34, 0.88));
+}
+.fp-profile-banner {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  pointer-events: none;
+  border-radius: inherit;
+}
+.fp-profile-banner img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: var(--fp-prof-banner-x, 50%) var(--fp-prof-banner-y, 50%);
+  transform: scale(var(--fp-prof-banner-zoom, 1));
+  transform-origin: var(--fp-prof-banner-x, 50%) var(--fp-prof-banner-y, 50%);
+  display: block;
+}
+.fp-profile-banner::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(10, 14, 24, 0.24) 0%, rgba(10, 14, 24, 0.62) 100%);
+  pointer-events: none;
+}
+
+.UserCard.fp-profile-customized .UserCard-avatar,
+.fp-prev-avatar-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.UserCard.fp-profile-customized .UserCard-avatar .Avatar,
+.UserCard.fp-profile-customized .UserCard-avatar .fp-av-clip,
+.fp-prev-avatar-wrap .fp-prev-avatar,
+.fp-prev-avatar-wrap .fp-av-clip {
+  position: relative;
+  z-index: 1;
+  box-sizing: border-box;
+}
+.fp-profile-custom-avatar {
+  object-fit: cover;
+  display: block;
+}
+.UserCard.fp-profile-customized .UserCard-avatar.fp-frame-glow .Avatar,
+.UserCard.fp-profile-customized .UserCard-avatar.fp-frame-glow .fp-av-clip,
+.fp-prev-avatar-wrap.fp-frame-glow .fp-prev-avatar,
+.fp-prev-avatar-wrap.fp-frame-glow .fp-av-clip {
+  box-shadow: 0 0 0 2.5px var(--fp-prof-accent, #38bdf8), 0 0 18px rgba(var(--fp-prof-accent-rgb, 56, 189, 248), 0.65);
+}
+.UserCard.fp-profile-customized .UserCard-avatar.fp-frame-gradient::before,
+.fp-prev-avatar-wrap.fp-frame-gradient::before {
+  content: '';
+  position: absolute;
+  inset: -3px;
+  border-radius: 9999px;
+  background: linear-gradient(135deg, var(--fp-prof-accent, #38bdf8), #a855f7, #ec4899);
+  box-shadow: 0 0 16px rgba(var(--fp-prof-accent-rgb, 56, 189, 248), 0.45);
+  z-index: 0;
+  pointer-events: none;
+}
+.UserCard.fp-profile-customized .UserCard-avatar.fp-frame-dashed .Avatar,
+.UserCard.fp-profile-customized .UserCard-avatar.fp-frame-dashed .fp-av-clip,
+.fp-prev-avatar-wrap.fp-frame-dashed .fp-prev-avatar,
+.fp-prev-avatar-wrap.fp-frame-dashed .fp-av-clip {
+  outline: 2px dashed var(--fp-prof-accent, #38bdf8);
+  outline-offset: 3px;
+}
+.fp-profile-avatar-frame {
+  position: absolute;
+  inset: -14%;
+  width: 128%;
+  height: 128%;
+  object-fit: contain;
+  pointer-events: none;
+  z-index: 3;
+}
+.fp-profile-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 650;
+  color: var(--fp-prof-accent, #38bdf8);
+  background: rgba(var(--fp-prof-accent-rgb, 56, 189, 248), 0.14);
+  border: 1px solid rgba(var(--fp-prof-accent-rgb, 56, 189, 248), 0.42);
+}
+.fp-profile-links-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-top: 10px;
+}
+.fp-profile-link-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 11px;
+  border-radius: 9px;
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: none !important;
+  color: var(--fp-prof-text, #f1f5f9) !important;
+  background: rgba(var(--fp-prof-accent-rgb, 56, 189, 248), 0.14);
+  border: 1px solid rgba(var(--fp-prof-accent-rgb, 56, 189, 248), 0.42);
+  transition: background-color 0.16s ease, border-color 0.16s ease, transform 0.16s ease;
+}
+.fp-profile-link-btn:hover {
+  background: rgba(var(--fp-prof-accent-rgb, 56, 189, 248), 0.25);
+  border-color: var(--fp-prof-accent, #38bdf8);
+  transform: translateY(-1px);
+}
+.fp-profile-bio-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 7px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--fp-prof-accent, #38bdf8);
+  background: rgba(var(--fp-prof-accent-rgb, 56, 189, 248), 0.12);
+  border: 1px solid rgba(var(--fp-prof-accent-rgb, 56, 189, 248), 0.34);
+  vertical-align: baseline;
+}
+.fp-profile-bio-warn {
+  margin-top: 6px;
+  padding: 5px 9px;
+  border-radius: 8px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #fde68a;
+  background: rgba(245, 158, 11, 0.16);
+  border: 1px solid rgba(245, 158, 11, 0.45);
+}
+
+:is(.Avatar, .PostUser-avatar):has(+ .fp-post-avatar-host) {
+  display: none !important;
+}
+.fp-post-avatar-host {
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+  vertical-align: middle;
+  flex-shrink: 0;
+  padding: 0 !important;
+  background: transparent !important;
+  background-image: none !important;
+  line-height: normal !important;
+  overflow: visible !important;
+  box-sizing: border-box;
+}
+.fp-post-avatar-host[data-fp-pos-rel="1"] {
+  position: relative !important;
+}
+.fp-post-avatar-img {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  object-fit: cover;
+  display: block;
+}
+.fp-post-avatar-letter {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--fp-orig-av-bg, var(--exbo-qr-theme-accent, #3b82f6));
+  color: #ffffff;
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1;
+}
+.fp-post-avatar-host.fp-frame-glow .fp-post-avatar-img,
+.fp-post-avatar-host.fp-frame-glow .fp-post-avatar-letter {
+  box-shadow: 0 0 0 2.5px var(--fp-prof-accent, #38bdf8), 0 0 14px rgba(var(--fp-prof-accent-rgb, 56, 189, 248), 0.65);
+}
+.fp-post-avatar-host.fp-frame-gradient::before {
+  content: '';
+  position: absolute;
+  inset: -3px;
+  border-radius: inherit;
+  background: linear-gradient(135deg, var(--fp-prof-accent, #38bdf8), #a855f7, #ec4899);
+  box-shadow: 0 0 14px rgba(var(--fp-prof-accent-rgb, 56, 189, 248), 0.45);
+  z-index: 0;
+  pointer-events: none;
+}
+.fp-post-avatar-host.fp-frame-dashed .fp-post-avatar-img,
+.fp-post-avatar-host.fp-frame-dashed .fp-post-avatar-letter {
+  outline: 2px dashed var(--fp-prof-accent, #38bdf8);
+  outline-offset: 2px;
+}
+.CommentPost .PostUser-badges {
+  z-index: 4;
+}
+/* Avatar Crop Clipping, GIF Freeze Overlay, Copyable Profile Buttons & Editor Crop/Frame Picker */
+.fp-av-clip {
+  position: relative;
+  z-index: 1;
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+.fp-av-clip > img,
+.fp-av-clip > .fp-prev-avatar,
+.fp-av-clip > .fp-post-avatar-img,
+.fp-av-clip > .fp-profile-custom-avatar {
+  width: 100% !important;
+  height: 100% !important;
+  border-radius: 0 !important;
+  object-fit: cover !important;
+  object-position: var(--fp-prof-av-x, 50%) var(--fp-prof-av-y, 50%) !important;
+  transform: scale(var(--fp-prof-av-zoom, 1.1));
+  transform-origin: var(--fp-prof-av-x, 50%) var(--fp-prof-av-y, 50%);
+  display: block;
+}
+.fp-prev-avatar-wrap > .fp-av-clip {
+  width: var(--fp-prev-avatar-size, 96px);
+  height: var(--fp-prev-avatar-size, 96px);
+  border-radius: 50%;
+}
+.fp-post-avatar-host.fp-frame-glow .fp-av-clip {
+  box-shadow: 0 0 0 2.5px var(--fp-prof-accent, #38bdf8), 0 0 14px rgba(var(--fp-prof-accent-rgb, 56, 189, 248), 0.65);
+}
+.fp-post-avatar-host.fp-frame-dashed .fp-av-clip {
+  outline: 2px dashed var(--fp-prof-accent, #38bdf8);
+  outline-offset: 2px;
+}
+.fp-post-avatar-freeze {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  z-index: 2;
+  pointer-events: none;
+  display: block;
+}
+.fp-post-avatar-native-freeze {
+  position: absolute;
+  z-index: 3;
+  border-radius: 9999px;
+  pointer-events: none;
+  display: block;
+}
+.fp-profile-copy-btn {
+  cursor: pointer;
+  font-family: inherit;
+}
+.fp-profile-copy-btn.is-copied {
+  border-color: #34d399 !important;
+  color: #34d399 !important;
+  background: rgba(16, 185, 129, 0.2) !important;
+}
+
+#forumplus-profile-editor-modal .fp-pe-av-crop-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 9px 10px;
+  border-radius: var(--fp-ext-btn-radius, 10px);
+  border: 1px solid var(--fp-ext-border-soft);
+  background: var(--fp-ext-card-inner);
+}
+#forumplus-profile-editor-modal .fp-pe-av-crop-wrap[hidden] {
+  display: none;
+}
+#forumplus-profile-editor-modal .fp-pe-av-crop-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+#forumplus-profile-editor-modal .fp-pe-av-crop-side {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+#forumplus-profile-editor-modal .fp-pe-av-crop-box {
+  position: relative;
+  width: 80px;
+  height: 80px;
+  border-radius: 50%;
+  overflow: hidden;
+  border: 2px solid rgba(var(--fp-prof-accent-rgb, 56, 189, 248), 0.72);
+  background: rgba(15, 23, 42, 0.75);
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+}
+#forumplus-profile-editor-modal .fp-pe-av-crop-box.is-dragging {
+  cursor: grabbing;
+  border-color: var(--fp-ext-accent, #38bdf8);
+}
+#forumplus-profile-editor-modal .fp-pe-av-crop-box img,
+#forumplus-profile-editor-modal .fp-pe-av-crop-box canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: none;
+}
+#forumplus-profile-editor-modal .fp-pe-av-crop-box img {
+  object-fit: cover;
+  object-position: var(--fp-prof-av-x, 50%) var(--fp-prof-av-y, 50%);
+  transform: scale(var(--fp-prof-av-zoom, 1.1));
+  transform-origin: var(--fp-prof-av-x, 50%) var(--fp-prof-av-y, 50%);
+}
+#forumplus-profile-editor-modal .fp-pe-av-sliders {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+#forumplus-profile-editor-modal .fp-pe-frame-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding-top: 7px;
+  border-top: 1px solid var(--fp-ext-border-soft);
+}
+#forumplus-profile-editor-modal .fp-pe-frame-badge {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--fp-ext-accent, #38bdf8);
+  font-variant-numeric: tabular-nums;
+}
+#forumplus-profile-editor-modal .fp-pe-frame-ctrl {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+#forumplus-profile-editor-modal .fp-pe-frame-ctrl input[type="range"] {
+  flex: 1 1 0%;
+  min-width: 0;
+  accent-color: var(--fp-ext-accent, #38bdf8);
+  cursor: pointer;
+}
+#forumplus-profile-editor-modal .fp-pe-frame-ctrl input[type="range"]:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+html.exbo-qr-enabled.fp-media-lightbox-on .CommentPost .Post-body img:not(.emoji):not(.twemoji):not(.Avatar):not(.Reaction-image),
+html.exbo-qr-enabled.fp-media-lightbox-on .fp-composer-preview img,
+html.exbo-qr-enabled.fp-media-lightbox-on .fp-gal-stage-view img {
+  cursor: zoom-in;
+}
+
+.fp-media-pop-wrap {
+  position: relative;
+}
+
+.fp-media-pop-btn {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 6;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  background: rgba(8, 10, 18, 0.78);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  color: #f8fafc;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+  opacity: 0.78;
+  transition: opacity 0.16s ease, transform 0.16s ease, border-color 0.16s ease, background-color 0.16s ease;
+}
+
+.fp-media-pop-wrap:hover .fp-media-pop-btn,
+.fp-media-pop-btn:hover,
+.fp-media-pop-btn:focus-visible {
+  opacity: 1;
+  border-color: var(--exbo-qr-theme-accent, #38bdf8);
+  background: rgba(12, 16, 28, 0.94);
+  transform: scale(1.06);
+}
+
+/* Fullscreen Messenger-Grade Media Lightbox */
+#forumplus-media-lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483020;
+  display: flex;
+  flex-direction: column;
+  background: rgba(4, 6, 12, 0.93);
+  backdrop-filter: blur(18px) saturate(140%);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  color: #f8fafc;
+  font: 13px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", "Inter", system-ui, sans-serif;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+  animation: fp-tab-in 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+#forumplus-media-lightbox[hidden] {
+  display: none !important;
+}
+
+#forumplus-media-lightbox * {
+  box-sizing: border-box;
+}
+
+.fp-mlb-top {
+  position: relative;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 18px;
+  background: linear-gradient(180deg, rgba(4, 6, 12, 0.88) 0%, rgba(4, 6, 12, 0.35) 75%, transparent 100%);
+  pointer-events: none;
+}
+
+.fp-mlb-top > * {
+  pointer-events: auto;
+}
+
+.fp-mlb-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+  font-size: 13px;
+  color: #cbd5e1;
+  font-variant-numeric: tabular-nums;
+}
+
+.fp-mlb-author {
+  font-weight: 700;
+  color: #ffffff;
+}
+
+.fp-mlb-sep {
+  opacity: 0.45;
+}
+
+.fp-mlb-dim {
+  color: #94a3b8;
+  font-size: 12px;
+}
+
+.fp-mlb-actions {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+}
+
+.fp-mlb-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 34px;
+  padding: 0 12px;
+  border-radius: 9px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(18, 22, 34, 0.78);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  color: #f8fafc;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: none !important;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.12s ease;
+}
+
+.fp-mlb-btn:hover:not(:disabled) {
+  background: rgba(34, 42, 62, 0.92);
+  border-color: var(--fp-ext-accent, #38bdf8);
+  color: #ffffff;
+}
+
+.fp-mlb-btn:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+.fp-mlb-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.fp-mlb-btn.is-close {
+  width: 34px;
+  padding: 0;
+  font-size: 15px;
+}
+
+.fp-mlb-stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  cursor: default;
+}
+
+.fp-mlb-stage.is-zoomed img.fp-mlb-media {
+  cursor: zoom-out;
+}
+
+.fp-mlb-stage.is-dragging,
+.fp-mlb-stage.is-dragging img.fp-mlb-media {
+  cursor: grabbing;
+}
+
+.fp-mlb-canvas {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transform-origin: center center;
+  will-change: transform;
+}
+
+.fp-mlb-canvas.is-animating {
+  transition: transform 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.fp-mlb-media {
+  display: block;
+  border-radius: 6px;
+  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.74), 0 0 0 1px rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.02);
+  pointer-events: auto;
+  -webkit-user-drag: none;
+}
+
+img.fp-mlb-media {
+  cursor: zoom-in;
+}
+
+.fp-mlb-embed {
+  width: min(86vw, 1080px);
+  aspect-ratio: 16 / 9;
+  max-height: 76vh;
+  border: 0;
+  border-radius: 10px;
+  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.78);
+  background: #000000;
+}
+.fp-mlb-nav {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 5;
+  width: 44px;
+  height: 64px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(14, 18, 30, 0.68);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  color: #ffffff;
+  font-size: 24px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 0.16s ease, border-color 0.16s ease, transform 0.16s ease;
+}
+
+.fp-mlb-nav.is-prev { left: 16px; }
+.fp-mlb-nav.is-next { right: 16px; }
+
+.fp-mlb-nav:hover:not(:disabled) {
+  background: rgba(26, 33, 52, 0.92);
+  border-color: var(--fp-ext-accent, #38bdf8);
+}
+
+.fp-mlb-nav[hidden] {
+  display: none !important;
+}
+
+.fp-mlb-bottom {
+  position: relative;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 18px 16px;
+  background: linear-gradient(0deg, rgba(4, 6, 12, 0.9) 0%, rgba(4, 6, 12, 0.42) 72%, transparent 100%);
+  pointer-events: none;
+}
+
+.fp-mlb-bottom > * {
+  pointer-events: auto;
+}
+
+.fp-mlb-dock {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px;
+  padding: 5px 7px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(14, 18, 30, 0.84);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+}
+
+.fp-mlb-dock-btn {
+  height: 30px;
+  min-width: 30px;
+  padding: 0 9px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #e2e8f0;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+
+.fp-mlb-dock-btn:hover {
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+}
+
+.fp-mlb-dock-btn.is-accent {
+  color: var(--fp-ext-accent, #38bdf8);
+}
+
+.fp-mlb-dock-sep {
+  width: 1px;
+  height: 18px;
+  margin: 0 3px;
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.fp-mlb-strip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: min(94vw, 860px);
+  overflow-x: auto;
+  padding: 4px 6px;
+  scrollbar-width: thin;
+}
+
+.fp-mlb-strip[hidden] {
+  display: none !important;
+}
+
+.fp-mlb-thumb {
+  position: relative;
+  width: 48px;
+  height: 48px;
+  flex-shrink: 0;
+  padding: 0;
+  border-radius: 8px;
+  overflow: hidden;
+  border: 2px solid rgba(255, 255, 255, 0.16);
+  background: rgba(20, 25, 38, 0.9);
+  cursor: pointer;
+  opacity: 0.65;
+  transition: opacity 0.15s ease, transform 0.15s ease, border-color 0.15s ease;
+}
+
+.fp-mlb-thumb:hover {
+  opacity: 0.95;
+}
+
+.fp-mlb-thumb.is-active {
+  opacity: 1;
+  border-color: var(--fp-ext-accent, #38bdf8);
+  transform: translateY(-2px);
+}
+
+.fp-mlb-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.fp-mlb-thumb-badge {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 15px;
+  color: #ffffff;
+  background: rgba(0, 0, 0, 0.36);
+}
+
+@media (max-width: 680px) {
+  .fp-mlb-top {
+    padding: 10px 12px;
+  }
+  .fp-mlb-nav {
+    width: 36px;
+    height: 48px;
+    font-size: 20px;
+  }
+  .fp-mlb-nav.is-prev { left: 8px; }
+  .fp-mlb-nav.is-next { right: 8px; }
+  .fp-mlb-thumb {
+    width: 42px;
+    height: 42px;
+  }
+}
