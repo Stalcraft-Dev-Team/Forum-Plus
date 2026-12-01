@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Forum+ v0.0.1 — Патчноут обновления</title>
+  <title>Forum+ v0.0.1 Релиз — Патчноут</title>
   <style>
     :root {
       color-scheme: dark;
@@ -29,7 +29,7 @@
       line-height: 1.55;
     }
     .wrap {
-      max-width: 780px;
+      max-width: 820px;
       margin: 0 auto;
     }
     .hero {
@@ -73,6 +73,12 @@
       font-size: 13px;
       margin-top: 2px;
     }
+    .hero-actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
     .btn {
       display: inline-flex;
       align-items: center;
@@ -91,6 +97,13 @@
       background: #4752c4;
       transform: translateY(-1px);
     }
+    .btn.is-ghost {
+      background: rgba(255, 255, 255, 0.06);
+      color: #e2e8f0;
+    }
+    .btn.is-ghost:hover {
+      background: rgba(255, 255, 255, 0.12);
+    }
     .card {
       padding: 20px 22px;
       border-radius: 18px;
@@ -98,39 +111,79 @@
       border: 1px solid var(--border);
       margin-bottom: 14px;
     }
+    .card.is-release {
+      border-color: rgba(129, 140, 248, 0.34);
+      box-shadow: 0 16px 40px rgba(15, 23, 42, 0.45);
+    }
     .card-head {
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 10px;
-      margin-bottom: 10px;
+      flex-wrap: wrap;
+      margin-bottom: 12px;
     }
     .card-title {
-      font-size: 14px;
-      font-weight: 650;
-      color: #e2e8f0;
+      font-size: 16px;
+      font-weight: 700;
+      color: #f8fafc;
     }
     .pill {
-      padding: 3px 9px;
+      padding: 3px 10px;
       border-radius: 999px;
       font-size: 11px;
-      font-weight: 600;
+      font-weight: 700;
       background: rgba(129, 140, 248, 0.16);
       color: #c7d2fe;
-      border: 1px solid rgba(129, 140, 248, 0.32);
+      border: 1px solid rgba(129, 140, 248, 0.36);
     }
-    .bin {
-      margin: 0;
+    .pill.is-sky {
+      background: rgba(56, 189, 248, 0.14);
+      color: #bae6fd;
+      border-color: rgba(56, 189, 248, 0.34);
+    }
+    .lead {
+      margin: 0 0 14px;
+      font-size: 13.5px;
+      color: #cbd5e1;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+    }
+    .group {
       padding: 14px 16px;
-      border-radius: 12px;
-      background: rgba(8, 10, 18, 0.86);
-      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 14px;
+      background: rgba(8, 10, 18, 0.65);
+      border: 1px solid rgba(255, 255, 255, 0.07);
+    }
+    .group h2 {
+      margin: 0 0 8px;
+      font-size: 13.5px;
+      font-weight: 700;
+      color: #e2e8f0;
+    }
+    .group ul {
+      margin: 0;
+      padding-left: 17px;
+      font-size: 12.8px;
+      color: #cbd5e1;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+    .group li strong { color: #f8fafc; }
+    code {
       font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-      font-size: 12.5px;
-      line-height: 1.65;
-      color: #93c5fd;
-      word-break: break-word;
-      user-select: all;
+      font-size: 0.9em;
+      padding: 1px 5px;
+      border-radius: 5px;
+      background: rgba(255, 255, 255, 0.08);
+      color: #bae6fd;
+    }
+    @media (max-width: 720px) {
+      .grid { grid-template-columns: 1fr; }
     }
   </style>
 </head>
@@ -155,35 +208,62 @@
           </svg>
         </span>
         <div>
-          <h1>Обновление Forum+ · v0.0.1</h1>
-          <div class="sub">Патчноут после обновления расширения</div>
+          <h1>Forum+ · V0.0.1 Релиз</h1>
+          <div class="sub">Первый крупный релиз кастомизации, студии постов, профилей FPP2 и модулей</div>
         </div>
       </div>
-      <a class="btn" href="https://forum.exbo.net/" target="_blank" rel="noopener noreferrer">Открыть форум</a>
+      <div class="hero-actions">
+        <a class="btn is-ghost" href="help.html">Открыть справочник</a>
+        <a class="btn" href="https://forum.exbo.net/" target="_blank" rel="noopener noreferrer">Открыть форум</a>
+      </div>
     </section>
 
-    <section class="card">
+    <section class="card is-release">
       <div class="card-head">
-        <span class="card-title">Запись #1 · Трансляция 2027</span>
-        <span class="pill">UTF-8 Binary</span>
+        <span class="card-title">V0.0.1 Релиз</span>
+        <span class="pill is-sky">Актуальная сборка</span>
       </div>
-      <p class="bin">11010000 10100001 00100000 11010000 10011101 11010000 10111110 11010000 10110010 11010001 10001011 11010000 10111100 00100000 00110010 00110000 00110010 00110111 00100000 11010000 10110011 11010000 10111110 11010000 10110100 11010000 10111110 11010000 10111100 00100001</p>
-    </section>
+      <p class="lead">
+        Все ключевые инструменты Forum+ собраны в одном расширении с локальным хранением, облачной синхронизацией настроек и изолированной архитектурой модулей.
+      </p>
+      <div class="grid">
+        <article class="group">
+          <h2>Темы, фон и эффекты</h2>
+          <ul>
+            <li><strong>8 цветовых зон</strong> форума с индикатором читаемости WCAG (AAA / AA) и 6 готовыми пресетами + кодами <code>FP1:</code>.</li>
+            <li><strong>Фон и автопалитра:</strong> картинка/GIF (ссылка, файл или <code>Ctrl+V</code>) с подбором цветов под обои.</li>
+            <li><strong>10 эффектов окружения</strong> (до 2 одновременно, включая пару «Жидкое стекло + Дождь»), 36 шрифтов и 9 стилей панели.</li>
+          </ul>
+        </article>
 
-    <section class="card">
-      <div class="card-head">
-        <span class="card-title">Запись #2 · Поздравление форуму</span>
-        <span class="pill">UTF-8 Binary</span>
-      </div>
-      <p class="bin">11010000 10100001 11010001 10000111 11010000 10110000 11010001 10000001 11010001 10000010 11010000 10111011 11010000 10111000 11010000 10110010 11010000 10111110 11010000 10110011 11010000 10111110 00100000 00110010 00110000 00110010 00110111 00100000 11010000 10110011 11010000 10111110 11010000 10110100 11010000 10110000 00100000 11010000 10111000 00100000 11010000 10111010 11010001 10000000 11010001 10000011 11010001 10000010 11010001 10001011 11010001 10000101 00100000 11010001 10000010 11010000 10110101 11010000 10111100 00100000 11010000 10111101 11010000 10110000 00100000 11010001 10000100 11010000 10111110 11010001 10000000 11010001 10000011 11010000 10111100 11010000 10110101 00100001</p>
-    </section>
+        <article class="group">
+          <h2>Профили FPP2 и GIF-аватары</h2>
+          <ul>
+            <li><strong>Редактор профиля:</strong> зум баннера (<code>100–300%</code>), точный кроп аватара, 4 стиля обводки, статус и до 4 кнопок (ссылки и копируемый текст).</li>
+            <li><strong>GIF в темах:</strong> живые аватары и выбор стоп-кадра при наведении на пост, кэш 250 профилей и короткий код <code>FPP2:</code>.</li>
+            <li><strong>Значки (будут расширяться):</strong> добавлен значок разработчика <code>forum+ dev</code> — список значков будет пополняться.</li>
+          </ul>
+        </article>
 
-    <section class="card">
-      <div class="card-head">
-        <span class="card-title">Запись #3 · Сигнал версии</span>
-        <span class="pill">2027</span>
+        <article class="group">
+          <h2>Студия постов и просмотр медиа</h2>
+          <ul>
+            <li><strong>Студия у редактора:</strong> 26 инструментов разметки, постоянный авто-цвет и 2–8-цветный RGB/HEX-градиент с защитой вложений и цитат.</li>
+            <li><strong>Живое превью тем:</strong> отдельное окно предпросмотра создаваемой темы прямо над редактором.</li>
+            <li><strong>Лайтбокс и PNG:</strong> зум фото/видео/YouTube (<code>⤢</code>) до <code>3200%</code> и адаптивные PNG-карточки постов (<code>9:16 → 16:9</code>).</li>
+          </ul>
+        </article>
+
+        <article class="group">
+          <h2>Изолированные модули</h2>
+          <ul>
+            <li><strong>EXBO Quick Reaction:</strong> реакции в 1 клик, двойным кликом или по клавише, избранное, счётчик и «Быстрый ответ».</li>
+            <li><strong>Превью тем:</strong> чтение первого поста и постановка реакций прямо из ленты обсуждений.</li>
+            <li><strong>True Ignore:</strong> скрытие дискуссий, сообщений, ответов и уведомлений со сбором <code>/ignoredUsers</code>.</li>
+            <li><strong>Сталкерская анонимизация:</strong> 26 000+ позывных, 7 чистых фракционных аватаров и подписи снаряжения с <code>stalzone.wiki</code>.</li>
+          </ul>
+        </article>
       </div>
-      <p class="bin">01000110 01101111 01110010 01110101 01101101 00101011 00100000 00110010 00110000 00110010 00110111</p>
     </section>
   </main>
 </body>
