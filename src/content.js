@@ -4678,9 +4678,11 @@ html.exbo-qr-smooth #fp-thread-preview-card {
   ];
   var KEY_SETTINGS3 = "settings";
   var KEY_IGNORED_USERS = "ignoredUsers";
+  var KEY_MANUAL_USERS = "manualIgnoredUsers";
   var KEY_DEFAULTS_SEEDED = "defaultsSeeded";
   var KEY_DEFAULTS_CLEARED = "defaultsCleared";
-  var DEFAULT_IGNORED_USERS = ["id:1676018", "\u041D\u043E\u043A\u0441", "NoCheateeeeer"];
+  var KEY_DEFAULT_ID_MIGRATED = "defaultIdOnlyMigrated";
+  var DEFAULT_IGNORED_USERS = ["id:1676018"];
   var TI_CLASSES = {
     HasEvent: "trueIgnore-hasEvent",
     HideElement: "trueIgnore-hideElement",
@@ -6423,6 +6425,7 @@ ${TRUE_IGNORE_PANEL_CSS}`;
       let cleaned = false;
       let settings = { ...DEFAULT_SETTINGS2 };
       let ignoredUsers = [...DEFAULT_IGNORED_USERS];
+      let manualIgnoredUsers = [];
       let defaultsCleared = false;
       let toastTimer = 0;
       let toastEl = null;
@@ -6473,7 +6476,8 @@ ${TRUE_IGNORE_PANEL_CSS}`;
         getSettings: () => settings,
         getIgnoredUsers: () => ignoredUsers,
         onSaveIgnoredUsers: async (users) => {
-          ignoredUsers = defaultsCleared ? normalizeIgnoredUsers(users) : normalizeIgnoredUsers([...DEFAULT_IGNORED_USERS, ...users]);
+          const base = defaultsCleared ? [] : [...DEFAULT_IGNORED_USERS];
+          ignoredUsers = normalizeIgnoredUsers([...base, ...manualIgnoredUsers, ...users]);
           await ctx.storage.set({ [KEY_IGNORED_USERS]: ignoredUsers });
           engine.refresh();
           ctx.refreshPanel();
@@ -6494,25 +6498,45 @@ ${TRUE_IGNORE_PANEL_CSS}`;
             ctx.refreshPanel();
           },
           onAddIgnoredUser: async (raw) => {
-            const next = normalizeIgnoredUsers([...ignoredUsers, raw]);
-            if (next.length === ignoredUsers.length) return;
-            ignoredUsers = next;
-            await ctx.storage.set({ [KEY_IGNORED_USERS]: ignoredUsers });
+            const nextManual = normalizeIgnoredUsers([...manualIgnoredUsers, raw]);
+            const nextIgnored = normalizeIgnoredUsers([...ignoredUsers, raw]);
+            if (nextManual.length === manualIgnoredUsers.length && nextIgnored.length === ignoredUsers.length) return;
+            manualIgnoredUsers = nextManual;
+            ignoredUsers = nextIgnored;
+            await ctx.storage.set({
+              [KEY_MANUAL_USERS]: manualIgnoredUsers,
+              [KEY_IGNORED_USERS]: ignoredUsers
+            });
             engine.refresh();
             ctx.refreshPanel();
           },
           onRemoveIgnoredUser: async (user) => {
             const targetKey = user.trim().toLowerCase();
+            const cleanTarget = targetKey.replace(/^id\s*:\s*/, "");
+            const isDefault = DEFAULT_IGNORED_USERS.some((d) => {
+              const dk = d.trim().toLowerCase();
+              return dk === targetKey || dk.replace(/^id\s*:\s*/, "") === cleanTarget;
+            });
+            manualIgnoredUsers = manualIgnoredUsers.filter((u) => u.trim().toLowerCase() !== targetKey);
             ignoredUsers = ignoredUsers.filter((u) => u.trim().toLowerCase() !== targetKey);
-            defaultsCleared = true;
-            await ctx.storage.set({ [KEY_IGNORED_USERS]: ignoredUsers, [KEY_DEFAULTS_CLEARED]: true });
+            if (isDefault) defaultsCleared = true;
+            await ctx.storage.set({
+              [KEY_MANUAL_USERS]: manualIgnoredUsers,
+              [KEY_IGNORED_USERS]: ignoredUsers,
+              ...isDefault ? { [KEY_DEFAULTS_CLEARED]: true } : {}
+            });
             engine.refresh();
             ctx.refreshPanel();
           },
           onClearIgnoredUsers: async () => {
+            manualIgnoredUsers = [];
             ignoredUsers = [];
             defaultsCleared = true;
-            await ctx.storage.set({ [KEY_IGNORED_USERS]: [], [KEY_DEFAULTS_CLEARED]: true });
+            await ctx.storage.set({
+              [KEY_MANUAL_USERS]: [],
+              [KEY_IGNORED_USERS]: [],
+              [KEY_DEFAULTS_CLEARED]: true
+            });
             engine.refresh();
             ctx.refreshPanel();
             showToast("True Ignore: \u0441\u043F\u0438\u0441\u043E\u043A \u0438\u0433\u043D\u043E\u0440\u0438\u0440\u0443\u0435\u043C\u044B\u0445 \u043E\u0447\u0438\u0449\u0435\u043D");
@@ -6540,6 +6564,10 @@ ${TRUE_IGNORE_PANEL_CSS}`;
           settings = normalizeTrueIgnoreSettings(changes[p + KEY_SETTINGS3].newValue);
           changed = true;
         }
+        if (Object.prototype.hasOwnProperty.call(changes, p + KEY_MANUAL_USERS)) {
+          manualIgnoredUsers = normalizeIgnoredUsers(changes[p + KEY_MANUAL_USERS].newValue);
+          changed = true;
+        }
         if (Object.prototype.hasOwnProperty.call(changes, p + KEY_IGNORED_USERS)) {
           ignoredUsers = normalizeIgnoredUsers(changes[p + KEY_IGNORED_USERS].newValue);
           changed = true;
@@ -6550,7 +6578,14 @@ ${TRUE_IGNORE_PANEL_CSS}`;
         }
       }));
       void (async () => {
-        const stored = await ctx.storage.get([KEY_SETTINGS3, KEY_IGNORED_USERS, KEY_DEFAULTS_SEEDED, KEY_DEFAULTS_CLEARED]);
+        const stored = await ctx.storage.get([
+          KEY_SETTINGS3,
+          KEY_IGNORED_USERS,
+          KEY_MANUAL_USERS,
+          KEY_DEFAULTS_SEEDED,
+          KEY_DEFAULTS_CLEARED,
+          KEY_DEFAULT_ID_MIGRATED
+        ]);
         const legacy = await ctx.storage.readLegacy([...LEGACY_STORAGE_KEYS]);
         if (destroyed) return;
         const mergedSettings = stored[KEY_SETTINGS3] ?? {
@@ -6560,12 +6595,28 @@ ${TRUE_IGNORE_PANEL_CSS}`;
         };
         settings = normalizeTrueIgnoreSettings(mergedSettings);
         defaultsCleared = Boolean(stored[KEY_DEFAULTS_CLEARED]);
-        const baseIgnored = normalizeIgnoredUsers(stored[KEY_IGNORED_USERS] ?? legacy.ignoredUsers);
+        manualIgnoredUsers = normalizeIgnoredUsers(stored[KEY_MANUAL_USERS]);
+        let baseIgnored = normalizeIgnoredUsers(stored[KEY_IGNORED_USERS] ?? legacy.ignoredUsers);
+        const writes = {};
+        if (!stored[KEY_DEFAULT_ID_MIGRATED]) {
+          const manualSet = new Set(manualIgnoredUsers.map((u) => u.trim().toLowerCase()));
+          const legacyDefaultNicks = /* @__PURE__ */ new Set(["\u043D\u043E\u043A\u0441", "nocheateeeeer"]);
+          baseIgnored = baseIgnored.filter((u) => {
+            const k = u.trim().toLowerCase();
+            return !legacyDefaultNicks.has(k) || manualSet.has(k);
+          });
+          writes[KEY_DEFAULT_ID_MIGRATED] = true;
+          writes[KEY_IGNORED_USERS] = baseIgnored;
+        }
         if (!stored[KEY_DEFAULTS_SEEDED] && !defaultsCleared) {
-          ignoredUsers = normalizeIgnoredUsers([...DEFAULT_IGNORED_USERS, ...baseIgnored]);
-          await ctx.storage.set({ [KEY_IGNORED_USERS]: ignoredUsers, [KEY_DEFAULTS_SEEDED]: true });
+          ignoredUsers = normalizeIgnoredUsers([...DEFAULT_IGNORED_USERS, ...manualIgnoredUsers, ...baseIgnored]);
+          writes[KEY_IGNORED_USERS] = ignoredUsers;
+          writes[KEY_DEFAULTS_SEEDED] = true;
         } else {
-          ignoredUsers = baseIgnored;
+          ignoredUsers = normalizeIgnoredUsers([...manualIgnoredUsers, ...baseIgnored]);
+        }
+        if (Object.keys(writes).length > 0) {
+          await ctx.storage.set(writes);
         }
         engine.refresh();
         ctx.refreshPanel();
