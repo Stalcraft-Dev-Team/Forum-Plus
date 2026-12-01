@@ -3487,19 +3487,19 @@ ${QUICK_REACTION_POPUP_CSS}
       picker.className = "fp-tp-picker";
       picker.hidden = !pickerOpen;
       catalog.filter((r) => r.enabled).forEach((r) => {
-        const pick = document.createElement("button");
-        pick.type = "button";
-        pick.className = "fp-tp-pick-btn" + (data.userReaction === String(r.id) ? " is-active" : "");
-        pick.title = `:${r.identifier}:`;
-        pick.appendChild(buildReactionIconEl(r));
-        pick.addEventListener("click", (e) => {
+        const pick3 = document.createElement("button");
+        pick3.type = "button";
+        pick3.className = "fp-tp-pick-btn" + (data.userReaction === String(r.id) ? " is-active" : "");
+        pick3.title = `:${r.identifier}:`;
+        pick3.appendChild(buildReactionIconEl(r));
+        pick3.addEventListener("click", (e) => {
           e.preventDefault();
           e.stopPropagation();
           onPickerToggle(false);
           picker.hidden = true;
           if (!reactingBusy) onReact(String(r.id));
         });
-        picker.appendChild(pick);
+        picker.appendChild(pick3);
       });
       addBtn.addEventListener("click", (e) => {
         e.preventDefault();
@@ -5623,11 +5623,1483 @@ ${TRUE_IGNORE_PANEL_CSS}`;
     }
   };
 
+  // src/modules/extension/plugins/zone-anonymizer/types.ts
+  var DEFAULT_ZA_SETTINGS = {
+    enabled: true,
+    replaceNames: true,
+    replaceAvatars: true,
+    showGearSignature: true,
+    includeSkins: true
+  };
+  var KEY_ZA_SETTINGS = "settings";
+  var KEY_ZA_CATALOG_CACHE = "catalog_cache_v1";
+  function normalizeZaSettings(raw) {
+    const src = raw && typeof raw === "object" ? raw : {};
+    return {
+      enabled: src.enabled !== false,
+      replaceNames: src.replaceNames !== false,
+      replaceAvatars: src.replaceAvatars !== false,
+      showGearSignature: src.showGearSignature !== false,
+      includeSkins: src.includeSkins !== false
+    };
+  }
+
+  // src/modules/extension/plugins/zone-anonymizer/catalog.ts
+  var STALZONE_LISTING_URL = "https://raw.githubusercontent.com/EXBO-Studio/stalzone-database/main/ru/listing.json";
+  var STALZONE_ICON_BASE = "https://raw.githubusercontent.com/EXBO-Studio/stalzone-database/main/ru";
+  var CACHE_TTL_MS2 = 24 * 60 * 60 * 1e3;
+  function getGearIconUrl(iconPath) {
+    const clean = String(iconPath || "").trim();
+    if (!clean.startsWith("/icons/") || /[<>'"\s]/.test(clean)) return "";
+    return STALZONE_ICON_BASE + clean;
+  }
+  function classifyListingEntry(entry) {
+    const dataPath = String(entry.data || "");
+    const key = String(entry.name?.key || "");
+    if (dataPath.startsWith("/items/armor/combat/")) {
+      return { category: "armor", subcategory: "armor_combat" };
+    }
+    if (dataPath.startsWith("/items/armor/combined/")) {
+      return { category: "armor", subcategory: "armor_combined" };
+    }
+    if (dataPath.startsWith("/items/armor/scientist/")) {
+      return { category: "armor", subcategory: "armor_scientist" };
+    }
+    if (dataPath.startsWith("/items/weapon/sniper_rifle/")) {
+      return { category: "weapon", subcategory: "weapon_sniper" };
+    }
+    if (dataPath.startsWith("/items/weapon/heavy/")) {
+      return { category: "weapon", subcategory: "weapon_heavy" };
+    }
+    if (dataPath.startsWith("/items/weapon/machine_gun/")) {
+      return { category: "weapon", subcategory: "weapon_mg" };
+    }
+    if (dataPath.startsWith("/items/weapon/shotgun_rifle/")) {
+      return { category: "weapon", subcategory: "weapon_shotgun" };
+    }
+    if (dataPath.startsWith("/items/weapon/submachine_gun/")) {
+      return { category: "weapon", subcategory: "weapon_smg" };
+    }
+    if (dataPath.startsWith("/items/weapon/pistol/")) {
+      return { category: "weapon", subcategory: "weapon_pistol" };
+    }
+    if (dataPath.startsWith("/items/weapon/melee/")) {
+      return { category: "weapon", subcategory: "weapon_melee" };
+    }
+    if (dataPath.startsWith("/items/weapon/assault_rifle/")) {
+      return { category: "weapon", subcategory: "weapon_rifle" };
+    }
+    if (dataPath.startsWith("/items/other/") && /^item\.(style|motif|camo)\./.test(key)) {
+      if (key.includes(".melee.")) return { category: "skin", subcategory: "skin_melee" };
+      if (key.includes(".wpn.")) return { category: "skin", subcategory: "skin_wpn" };
+      if (key.includes(".arm.") || key.includes(".unique_arm.")) {
+        return { category: "skin", subcategory: "skin_arm" };
+      }
+    }
+    return null;
+  }
+  function parseRawListing(list) {
+    if (!Array.isArray(list)) return [];
+    const out = [];
+    const seen = /* @__PURE__ */ new Set();
+    for (const raw of list) {
+      if (!raw || raw.color !== "RANK_MASTER" && raw.color !== "RANK_LEGEND") continue;
+      const classified = classifyListingEntry(raw);
+      if (!classified) continue;
+      const ruName = String(raw.name?.lines?.ru || raw.name?.lines?.en || "").replace(/\u00a0/g, " ").trim();
+      const iconPath = String(raw.icon || "").trim();
+      if (!ruName || !iconPath.startsWith("/icons/")) continue;
+      const id = String(raw.data || iconPath);
+      if (seen.has(id)) continue;
+      seen.add(id);
+      out.push({
+        id,
+        name: ruName,
+        rarity: raw.color,
+        category: classified.category,
+        subcategory: classified.subcategory,
+        iconPath
+      });
+    }
+    return out;
+  }
+  var FALLBACK_GEAR_ITEMS = [
+    { id: "arm_alb", name: "\u0411\u0440\u043E\u043D\u0435\u0441\u043A\u0435\u043B\u0435\u0442 \xAB\u0410\u043B\u044C\u0431\u0430\u0442\u0440\u043E\u0441-\u0428\u0442\u0443\u0440\u043C\u043E\u0432\u0438\u043A\xBB", rarity: "RANK_LEGEND", category: "armor", subcategory: "armor_combined", iconPath: "/icons/armor/combined/wj4no.png" },
+    { id: "arm_ziv_c", name: "\u042D\u043A\u0437\u043E\u0431\u0440\u043E\u043D\u044F ZIVCAS M2-C", rarity: "RANK_LEGEND", category: "armor", subcategory: "armor_combined", iconPath: "/icons/armor/combined/m03w7.png" },
+    { id: "arm_cent", name: "\u0411\u0440\u043E\u043D\u0435\u043A\u043E\u0441\u0442\u044E\u043C \xAB\u0426\u0435\u043D\u0442\u0443\u0440\u0438\u043E\u043D\xBB", rarity: "RANK_MASTER", category: "armor", subcategory: "armor_combat", iconPath: "/icons/armor/combat/4ql1r.png" },
+    { id: "arm_hect", name: "\u042D\u043A\u0437\u043E\u0431\u0440\u043E\u043D\u044F \xAB\u0413\u0435\u043A\u0442\u043E\u0440\xBB", rarity: "RANK_MASTER", category: "armor", subcategory: "armor_combat", iconPath: "/icons/armor/combat/5l1q0.png" },
+    { id: "arm_tank", name: "SBA TANK", rarity: "RANK_MASTER", category: "armor", subcategory: "armor_combat", iconPath: "/icons/armor/combat/y3q1o.png" },
+    { id: "arm_kz4", name: "\u0411\u0440\u043E\u043D\u0435\u043A\u043E\u0441\u0442\u044E\u043C \xAB\u041A\u0417-4\xBB", rarity: "RANK_MASTER", category: "armor", subcategory: "armor_combat", iconPath: "/icons/armor/combat/qj1lk.png" },
+    { id: "arm_ronin", name: "\u0411\u0440\u043E\u043D\u0435\u043A\u043E\u0441\u0442\u044E\u043C \xAB\u0420\u043E\u043D\u0438\u043D\xBB", rarity: "RANK_MASTER", category: "armor", subcategory: "armor_combat", iconPath: "/icons/armor/combat/6wgwy.png" },
+    { id: "arm_skat10", name: "\u0411\u0440\u043E\u043D\u0435\u043A\u043E\u0441\u0442\u044E\u043C \xAB\u0421\u043A\u0438\u0444-5\xBB", rarity: "RANK_MASTER", category: "armor", subcategory: "armor_combined", iconPath: "/icons/armor/combined/m06k2.png" },
+    { id: "arm_rigel", name: "\u042D\u043A\u0437\u043E\u0431\u0440\u043E\u043D\u044F \xAB\u0420\u0438\u0433\u0435\u043B\u044C\xBB", rarity: "RANK_MASTER", category: "armor", subcategory: "armor_combined", iconPath: "/icons/armor/combined/kn3yv.png" },
+    { id: "arm_atlas", name: "\u041A\u0418\u041C-\u0425 \xAB\u0410\u0422\u041B\u0410\u0421\xBB", rarity: "RANK_MASTER", category: "armor", subcategory: "armor_scientist", iconPath: "/icons/armor/scientist/n4r21.png" },
+    { id: "arm_antares", name: "\u042D\u043A\u0437\u043E\u0431\u0440\u043E\u043D\u044F \xAB\u0410\u043D\u0442\u0430\u0440\u0435\u0441\xBB", rarity: "RANK_MASTER", category: "armor", subcategory: "armor_scientist", iconPath: "/icons/armor/scientist/ly3w1.png" },
+    { id: "wpn_cr380", name: "CR-380", rarity: "RANK_LEGEND", category: "weapon", subcategory: "weapon_sniper", iconPath: "/icons/weapon/sniper_rifle/4qn7r.png" },
+    { id: "wpn_gauss", name: "\u0412\u0438\u043D\u0442\u043E\u0432\u043A\u0430 \u0413\u0430\u0443\u0441\u0441\u0430", rarity: "RANK_LEGEND", category: "weapon", subcategory: "weapon_sniper", iconPath: "/icons/weapon/sniper_rifle/knmdv.png" },
+    { id: "wpn_cr72", name: "CR-72", rarity: "RANK_LEGEND", category: "weapon", subcategory: "weapon_pistol", iconPath: "/icons/weapon/pistol/3gnl1.png" },
+    { id: "wpn_sledge", name: "\u041A\u0443\u0432\u0430\u043B\u0434\u0430", rarity: "RANK_LEGEND", category: "weapon", subcategory: "weapon_melee", iconPath: "/icons/weapon/melee/y3jp0.png" },
+    { id: "wpn_a545", name: "\u0410-545", rarity: "RANK_MASTER", category: "weapon", subcategory: "weapon_rifle", iconPath: "/icons/weapon/assault_rifle/wjo4p.png" },
+    { id: "wpn_fn2k", name: "FN F2000 Tactical", rarity: "RANK_MASTER", category: "weapon", subcategory: "weapon_rifle", iconPath: "/icons/weapon/assault_rifle/knl30.png" },
+    { id: "wpn_ash12", name: "\u0410\u0428-12", rarity: "RANK_MASTER", category: "weapon", subcategory: "weapon_rifle", iconPath: "/icons/weapon/assault_rifle/lyl3j.png" },
+    { id: "wpn_amb17", name: "\u0410\u041C\u0411-17", rarity: "RANK_MASTER", category: "weapon", subcategory: "weapon_rifle", iconPath: "/icons/weapon/assault_rifle/7lry3.png" },
+    { id: "wpn_ak15", name: "\u0410\u041A-15", rarity: "RANK_MASTER", category: "weapon", subcategory: "weapon_rifle", iconPath: "/icons/weapon/assault_rifle/6wr5j.png" },
+    { id: "wpn_vssm", name: "\u0412\u0421\u0421-\u041C \xAB\u0412\u0438\u043D\u0442\u043E\u0440\u0435\u0437\xBB", rarity: "RANK_MASTER", category: "weapon", subcategory: "weapon_sniper", iconPath: "/icons/weapon/sniper_rifle/zz2ky.png" },
+    { id: "wpn_vyhlop", name: "\u0412\u0421\u0421\u041A \xAB\u0412\u044B\u0445\u043B\u043E\u043F\xBB", rarity: "RANK_MASTER", category: "weapon", subcategory: "weapon_sniper", iconPath: "/icons/weapon/sniper_rifle/qj23j.png" },
+    { id: "wpn_pkp", name: "\u041F\u041A\u041F \xAB\u041F\u0435\u0447\u0435\u043D\u0435\u0433\xBB", rarity: "RANK_MASTER", category: "weapon", subcategory: "weapon_mg", iconPath: "/icons/weapon/machine_gun/zz2g9.png" },
+    { id: "wpn_six12", name: "SIX12 \u043F\u0435\u0440\u0432\u043E\u043F\u0440\u043E\u0445\u043E\u0434\u0446\u0435\u0432 \u0421\u0435\u0432\u0435\u0440\u0430", rarity: "RANK_MASTER", category: "weapon", subcategory: "weapon_shotgun", iconPath: "/icons/weapon/shotgun_rifle/okmym.png" },
+    { id: "wpn_ppk20", name: "\u041F\u041F\u041A-20", rarity: "RANK_MASTER", category: "weapon", subcategory: "weapon_smg", iconPath: "/icons/weapon/submachine_gun/dmq75.png" },
+    { id: "skn_nord", name: "\xAB\u0425\u0440\u0430\u043D\u0438\u0442\u0435\u043B\u044C\xBB \u0433\u0440\u0443\u043F\u043F\u044B \xAB\u041D\u043E\u0440\u0434\xBB", rarity: "RANK_LEGEND", category: "skin", subcategory: "skin_arm", iconPath: "/icons/other/y30lw.png" },
+    { id: "skn_exp", name: "ZIVCAS 3.0 \xABExpanse\xBB", rarity: "RANK_LEGEND", category: "skin", subcategory: "skin_arm", iconPath: "/icons/other/skins/96krw.png" },
+    { id: "skn_koresh", name: "\xAB\u041A\u043E\u0440\u0435\u0448\xBB", rarity: "RANK_LEGEND", category: "skin", subcategory: "skin_arm", iconPath: "/icons/other/kn573.png" },
+    { id: "skn_flare", name: "\xAB\u0412\u0441\u043F\u044B\u0448\u043A\u0430\xBB", rarity: "RANK_MASTER", category: "skin", subcategory: "skin_wpn", iconPath: "/icons/other/qyvk.png" },
+    { id: "skn_buran", name: "\xAB\u0423\u043A\u0440\u043E\u0442\u0438\u0442\u0435\u043B\u044C \u0411\u0443\u0440\u0430\u043D\u0430\xBB", rarity: "RANK_MASTER", category: "skin", subcategory: "skin_arm", iconPath: "/icons/other/g49qg.png" },
+    { id: "skn_vyuga", name: "\xAB\u0425\u043E\u0437\u044F\u0438\u043D \u0432\u044C\u044E\u0433\u0438\xBB", rarity: "RANK_MASTER", category: "skin", subcategory: "skin_arm", iconPath: "/icons/other/1r1zq.png" }
+  ];
+  var activeCatalog = FALLBACK_GEAR_ITEMS;
+  var activeSourceLabel = "\u0432\u0441\u0442\u0440\u043E\u0435\u043D\u043D\u044B\u0439 \u0440\u0435\u0437\u0435\u0440\u0432 (" + FALLBACK_GEAR_ITEMS.length + ")";
+  function getActiveCatalog() {
+    return activeCatalog;
+  }
+  function getCatalogStatusText() {
+    return activeSourceLabel;
+  }
+  async function loadGearCatalog(storage, forceRefresh = false) {
+    if (!forceRefresh) {
+      const stored = await storage.get([KEY_ZA_CATALOG_CACHE]);
+      const cached = stored[KEY_ZA_CATALOG_CACHE];
+      if (cached && Array.isArray(cached.items) && cached.items.length >= 30 && typeof cached.fetchedAt === "number" && Date.now() - cached.fetchedAt < CACHE_TTL_MS2) {
+        activeCatalog = cached.items;
+        activeSourceLabel = "stalzone.wiki DB \xB7 " + cached.items.length + " \u043F\u0440\u0435\u0434\u043C.";
+        return { items: activeCatalog, fromRemote: false };
+      }
+    }
+    try {
+      const resp = await fetch(STALZONE_LISTING_URL, { cache: forceRefresh ? "no-store" : "default" });
+      if (!resp.ok) throw new Error("HTTP " + resp.status);
+      const json = await resp.json();
+      const parsed = parseRawListing(json);
+      if (parsed.length >= 30) {
+        activeCatalog = parsed;
+        activeSourceLabel = "stalzone.wiki DB \xB7 " + parsed.length + " \u043F\u0440\u0435\u0434\u043C.";
+        const payload = { fetchedAt: Date.now(), items: parsed };
+        await storage.set({ [KEY_ZA_CATALOG_CACHE]: payload });
+        return { items: activeCatalog, fromRemote: true };
+      }
+    } catch {
+    }
+    return { items: activeCatalog, fromRemote: false };
+  }
+
+  // src/modules/extension/plugins/zone-anonymizer/domRenderer.ts
+  var ATTR_NODE = "data-fpp-plugin-node";
+  var NODE_TAG = "zone-anonymizer";
+  function getLeafTextTarget(el) {
+    for (let i = 0; i < el.childNodes.length; i++) {
+      const n = el.childNodes[i];
+      if (n.nodeType === Node.TEXT_NODE && (n.nodeValue || "").trim().length > 0) {
+        return n;
+      }
+    }
+    return null;
+  }
+  function restoreTextEl(el) {
+    const orig = el.getAttribute("data-fp-za-orig");
+    if (orig === null) return;
+    const textNode = getLeafTextTarget(el);
+    if (textNode) {
+      textNode.nodeValue = orig;
+    } else {
+      el.textContent = orig;
+    }
+    el.removeAttribute("data-fp-za-orig");
+    el.removeAttribute("data-fp-za-nonce");
+  }
+  function getRawTargetText(el) {
+    const origAttr = el.getAttribute("data-fp-za-orig");
+    if (origAttr !== null) return origAttr;
+    const textNode = getLeafTextTarget(el);
+    return textNode ? textNode.nodeValue || "" : el.textContent || "";
+  }
+  function applyTextEl(el, persona, sessionNonce) {
+    let orig = el.getAttribute("data-fp-za-orig");
+    const textNode = getLeafTextTarget(el);
+    const current = textNode ? textNode.nodeValue || "" : el.textContent || "";
+    if (orig === null) {
+      orig = current;
+      el.setAttribute("data-fp-za-orig", orig);
+    }
+    const desired = persona.fakeName;
+    const prevNonce = el.getAttribute("data-fp-za-nonce");
+    if (prevNonce === String(sessionNonce) && current.trim() === desired) return;
+    const leadingWs = (orig.match(/^\s*/) || [""])[0];
+    const trailingWs = (orig.match(/\s*$/) || [""])[0];
+    const nextValue = leadingWs + desired + trailingWs;
+    if (textNode) {
+      textNode.nodeValue = nextValue;
+    } else {
+      el.textContent = nextValue;
+    }
+    el.setAttribute("data-fp-za-nonce", String(sessionNonce));
+  }
+  function restoreAvatarWrap(postUserScope) {
+    postUserScope.classList.remove("fp-za-has-avatar");
+    postUserScope.removeAttribute("data-fp-za-av-nonce");
+    postUserScope.querySelectorAll(".fp-za-avatar-wrap").forEach((w) => w.remove());
+  }
+  function findOriginalAvatarNode(postUserScope) {
+    const candidates = postUserScope.querySelectorAll(".PostUser-avatar, .Avatar, .exbo-avatar");
+    for (let i = 0; i < candidates.length; i++) {
+      const el = candidates[i];
+      if (el.classList.contains("fp-za-avatar-wrap") || el.classList.contains("fp-post-avatar-host") || el.classList.contains("fp-post-avatar-img") || el.classList.contains("fp-post-avatar-native-freeze")) {
+        continue;
+      }
+      return el;
+    }
+    return null;
+  }
+  function applyAvatarWrap(postUserScope, origAv, persona, sessionNonce) {
+    const sig = sessionNonce + ":" + persona.origKey;
+    const existing = postUserScope.querySelector(".fp-za-avatar-wrap");
+    if (existing && postUserScope.getAttribute("data-fp-za-av-nonce") === sig) {
+      if (!postUserScope.classList.contains("fp-za-has-avatar")) {
+        postUserScope.classList.add("fp-za-has-avatar");
+      }
+      return;
+    }
+    if (existing) existing.remove();
+    const visibleRef = postUserScope.querySelector(".fp-post-avatar-host") || origAv;
+    const rect = visibleRef.getBoundingClientRect();
+    const cs = window.getComputedStyle(visibleRef);
+    const wPx = rect.width >= 16 ? Math.round(rect.width) : parseFloat(cs.width) || 64;
+    const hPx = rect.height >= 16 ? Math.round(rect.height) : parseFloat(cs.height) || 64;
+    postUserScope.classList.add("fp-za-has-avatar");
+    postUserScope.setAttribute("data-fp-za-av-nonce", sig);
+    const baseCls = (origAv.className || "Avatar PostUser-avatar").replace(/\bfp-[^\s]+/g, "").trim();
+    const wrap = document.createElement("span");
+    wrap.className = (baseCls ? baseCls + " " : "Avatar PostUser-avatar ") + "fp-za-avatar-wrap";
+    wrap.setAttribute(ATTR_NODE, NODE_TAG);
+    wrap.title = persona.fakeName + " \xB7 " + persona.faction.name;
+    wrap.style.width = wPx + "px";
+    wrap.style.height = hPx + "px";
+    const img = document.createElement("img");
+    img.className = "fp-za-avatar-img";
+    img.src = persona.avatarDataUrl;
+    img.alt = persona.faction.name;
+    wrap.appendChild(img);
+    origAv.insertAdjacentElement("afterend", wrap);
+  }
+  function buildSignatureEl(persona, sigKey) {
+    const isLegend = persona.gear.rarity === "RANK_LEGEND";
+    const root = document.createElement("div");
+    root.className = "fp-za-sig " + (isLegend ? "is-legend" : "is-master");
+    root.setAttribute(ATTR_NODE, NODE_TAG);
+    root.setAttribute("data-fp-za-sig-key", sigKey);
+    const iconBox = document.createElement("div");
+    iconBox.className = "fp-za-sig-icon-box";
+    const iconUrl = getGearIconUrl(persona.gear.iconPath);
+    if (iconUrl) {
+      const img = document.createElement("img");
+      img.className = "fp-za-sig-icon";
+      img.src = iconUrl;
+      img.alt = persona.gear.name;
+      img.loading = "lazy";
+      img.referrerPolicy = "no-referrer";
+      img.addEventListener("error", () => {
+        img.remove();
+        iconBox.textContent = isLegend ? "\u2605" : "\u25C6";
+      });
+      iconBox.appendChild(img);
+    } else {
+      iconBox.textContent = isLegend ? "\u2605" : "\u25C6";
+    }
+    const info = document.createElement("div");
+    info.className = "fp-za-sig-info";
+    const top = document.createElement("div");
+    top.className = "fp-za-sig-top";
+    const rarity = document.createElement("span");
+    rarity.className = "fp-za-sig-rarity";
+    rarity.textContent = isLegend ? "\u041B\u0435\u0433\u0435\u043D\u0434\u0430\u0440\u043D\u043E\u0435" : "\u041C\u0430\u0441\u0442\u0435\u0440\u0441\u043A\u043E\u0435";
+    const itemName = document.createElement("span");
+    itemName.className = "fp-za-sig-name";
+    itemName.textContent = persona.gear.name;
+    top.append(rarity, itemName);
+    const quote = document.createElement("div");
+    quote.className = "fp-za-sig-quote";
+    quote.textContent = "\xAB" + persona.quote + "\xBB";
+    info.append(top, quote);
+    root.append(iconBox, info);
+    return root;
+  }
+
+  // src/modules/extension/plugins/zone-anonymizer/callsigns.ts
+  var FIRST_NAMES = [
+    "\u0411\u043E\u0433\u0434\u0430\u043D",
+    "\u0410\u0440\u0442\u0451\u043C",
+    "\u041C\u0430\u043A\u0441\u0438\u043C",
+    "\u0414\u0435\u043D\u0438\u0441",
+    "\u0418\u043B\u044C\u044F",
+    "\u041A\u0438\u0440\u0438\u043B\u043B",
+    "\u0415\u0433\u043E\u0440",
+    "\u0421\u0430\u043D\u044F",
+    "\u0412\u043E\u0432\u0430\u043D",
+    "\u0414\u0438\u043C\u043E\u043D",
+    "\u0416\u0435\u043A\u0430",
+    "\u041A\u043E\u043B\u044F\u043D",
+    "\u0412\u0430\u0434\u0438\u043A",
+    "\u0422\u043E\u043B\u044F\u043D",
+    "\u041F\u0430\u0448\u043E\u043A",
+    "\u0421\u0435\u0440\u0451\u0433\u0430",
+    "\u041C\u0438\u0445\u0430",
+    "\u0413\u0440\u0438\u0448\u0430",
+    "\u0421\u0442\u0451\u043F\u0430",
+    "\u0412\u0438\u0442\u0451\u043A",
+    "\u0420\u043E\u043C\u0430",
+    "\u0421\u0442\u0430\u0441",
+    "\u041B\u0451\u0445\u0430",
+    "\u0418\u0433\u043E\u0440\u044C",
+    "\u0422\u0438\u043C\u0443\u0440",
+    "\u041C\u0430\u0442\u0432\u0435\u0439",
+    "\u0417\u0430\u0445\u0430\u0440",
+    "\u041F\u043B\u0430\u0442\u043E\u043D",
+    "\u0424\u0435\u0434\u044F",
+    "\u041A\u0443\u0437\u044F",
+    "\u042F\u0440\u0438\u043A",
+    "\u0414\u0430\u043D\u044F",
+    "\u0420\u0443\u0441\u043B\u0430\u043D",
+    "\u041E\u043B\u0435\u0433",
+    "\u0412\u0430\u043B\u0435\u0440\u0430",
+    "\u0413\u0435\u043D\u0430",
+    "\u041F\u0435\u0442\u0440\u043E\u0432\u0438\u0447",
+    "\u041C\u0438\u0445\u0430\u043B\u044B\u0447",
+    "\u0421\u0435\u043C\u0451\u043D\u044B\u0447",
+    "\u0418\u0432\u0430\u043D\u044B\u0447",
+    "\u0424\u043E\u043C\u0430",
+    "\u0413\u043B\u0435\u0431",
+    "\u041A\u043B\u0438\u043C",
+    "\u041B\u0451\u0432\u0430",
+    "\u041C\u0430\u0440\u043A",
+    "\u0422\u0430\u0440\u0430\u0441",
+    "\u0410\u043D\u0442\u043E\u043D",
+    "\u041D\u0438\u043A\u0438\u0442\u0430",
+    "\u042E\u0440\u0435\u0446",
+    "\u0411\u043E\u0440\u044F\u043D",
+    "\u0412\u0430\u0441\u044F\u043D",
+    "\u0422\u0438\u0445\u043E\u043D",
+    "\u041C\u0430\u043A\u0430\u0440",
+    "\u0415\u0444\u0438\u043C",
+    "\u0421\u0430\u0432\u0435\u043B\u0438\u0439",
+    "\u041F\u0440\u043E\u0445\u043E\u0440",
+    "\u0422\u0440\u043E\u0444\u0438\u043C",
+    "\u0418\u0433\u043D\u0430\u0442",
+    "\u0414\u0435\u043C\u0438\u0434",
+    "\u041A\u043E\u0440\u043D\u0435\u0439",
+    "\u0421\u0435\u0432\u0430",
+    "\u041A\u043E\u0441\u0442\u044F",
+    "\u0412\u0438\u0442\u0430\u043B\u044F",
+    "\u042D\u0434\u0438\u043A",
+    "\u0416\u043E\u0440\u0430",
+    "\u0412\u043B\u0430\u0434",
+    "\u041D\u0430\u0437\u0430\u0440",
+    "\u0420\u043E\u0441\u0442\u0438\u043A",
+    "\u0421\u043B\u0430\u0432\u0430",
+    "\u0424\u0438\u043B\u044F",
+    "\u0410\u0440\u0441\u0435\u043D\u0438\u0439",
+    "\u0413\u0435\u0440\u043C\u0430\u043D",
+    "\u041D\u0438\u043A\u0438\u0442\u043E\u0441",
+    "\u0420\u0430\u0434\u0438\u043A",
+    "\u0424\u0435\u0434\u043E\u0441",
+    "\u041C\u0438\u0440\u043E\u043D",
+    "\u0411\u043E\u0440\u0438\u0441",
+    "\u041B\u0451\u043D\u044F",
+    "\u0413\u043E\u0440\u0434\u0435\u0439",
+    "\u0415\u043B\u0438\u0441\u0435\u0439",
+    "\u0414\u043E\u0431\u0440\u044B\u043D\u044F",
+    "\u0415\u0440\u043C\u0430\u043A",
+    "\u0421\u0430\u0432\u0432\u0430",
+    "\u041C\u0438\u0445\u0435\u0439",
+    "\u041F\u043E\u0442\u0430\u043F",
+    "\u041A\u0443\u0437\u044C\u043C\u0438\u0447",
+    "\u0424\u0438\u043B\u0438\u043F\u043F",
+    "\u0420\u0443\u0441\u0442\u0430\u043C",
+    "\u041C\u0430\u0440\u0430\u0442",
+    "\u0410\u0439\u0434\u0430\u0440",
+    "\u0421\u0442\u0435\u043F\u0430\u043D",
+    "\u042F\u043A\u043E\u0432",
+    "\u0414\u0435\u043C\u044C\u044F\u043D",
+    "\u0415\u0432\u0434\u043E\u043A\u0438\u043C",
+    "\u0425\u0430\u0440\u0438\u0442\u043E\u043D",
+    "\u0421\u044B\u0447",
+    "\u0428\u0440\u0430\u043C",
+    "\u041A\u043B\u044B\u043A",
+    "\u041F\u0440\u0438\u0437\u0440\u0430\u043A",
+    "\u041B\u0435\u0441\u043D\u0438\u043A",
+    "\u0411\u043E\u0446\u043C\u0430\u043D",
+    "\u041F\u0440\u0430\u043F\u043E\u0440",
+    "\u0421\u0442\u0430\u0440\u0448\u0438\u043D\u0430",
+    "\u0415\u0433\u0435\u0440\u044C",
+    "\u041C\u0435\u0445\u0430\u043D\u0438\u043A",
+    "\u0414\u043E\u043A",
+    "\u0411\u0430\u0442\u044F",
+    "\u0414\u0435\u0434",
+    "\u0428\u0430\u043C\u0430\u043D",
+    "\u0411\u0440\u043E\u0434\u044F\u0433\u0430",
+    "\u0428\u0443\u0441\u0442\u0440\u044B\u0439",
+    "\u0413\u043E\u0431\u043B\u0438\u043D",
+    "\u041A\u0435\u043D\u0442",
+    "\u041F\u0430\u0445\u0430\u043D",
+    "\u0427\u0435\u043A\u0438\u0441\u0442",
+    "\u0421\u043A\u0430\u0442",
+    "\u041A\u0440\u0430\u0431",
+    "\u0411\u0438\u0437\u043E\u043D",
+    "\u0417\u0443\u0431\u0440",
+    "\u0421\u043E\u0431\u043E\u043B\u044C"
+  ];
+  var EPITHETS = [
+    "\u041F\u0438\u0442\u0435\u0440\u0441\u043A\u0438\u0439",
+    "\u041C\u043E\u0441\u043A\u043E\u0432\u0441\u043A\u0438\u0439",
+    "\u0421\u0438\u0431\u0438\u0440\u0441\u043A\u0438\u0439",
+    "\u0423\u0440\u0430\u043B\u044C\u0441\u043A\u0438\u0439",
+    "\u0420\u043E\u0441\u0442\u043E\u0432\u0441\u043A\u0438\u0439",
+    "\u041A\u0430\u0437\u0430\u043D\u0441\u043A\u0438\u0439",
+    "\u0422\u043E\u043C\u0441\u043A\u0438\u0439",
+    "\u041E\u043C\u0441\u043A\u0438\u0439",
+    "\u0422\u0443\u043B\u044C\u0441\u043A\u0438\u0439",
+    "\u0422\u0432\u0435\u0440\u0441\u043A\u043E\u0439",
+    "\u0412\u043E\u0440\u043E\u043D\u0435\u0436\u0441\u043A\u0438\u0439",
+    "\u041F\u0435\u0440\u043C\u0441\u043A\u0438\u0439",
+    "\u0411\u0430\u0439\u043A\u0430\u043B\u044C\u0441\u043A\u0438\u0439",
+    "\u041A\u0430\u043C\u0447\u0430\u0442\u0441\u043A\u0438\u0439",
+    "\u0421\u0430\u0440\u0430\u0442\u043E\u0432\u0441\u043A\u0438\u0439",
+    "\u0421\u0430\u043C\u0430\u0440\u0441\u043A\u0438\u0439",
+    "\u0412\u043E\u043B\u0436\u0441\u043A\u0438\u0439",
+    "\u0414\u043E\u043D\u0441\u043A\u043E\u0439",
+    "\u0410\u043B\u0442\u0430\u0439\u0441\u043A\u0438\u0439",
+    "\u041C\u0443\u0440\u043C\u0430\u043D\u0441\u043A\u0438\u0439",
+    "\u041F\u0441\u043A\u043E\u0432\u0441\u043A\u0438\u0439",
+    "\u041A\u0443\u0440\u0441\u043A\u0438\u0439",
+    "\u0420\u044F\u0437\u0430\u043D\u0441\u043A\u0438\u0439",
+    "\u041A\u0430\u043B\u0443\u0436\u0441\u043A\u0438\u0439",
+    "\u041A\u043E\u0440\u0434\u043E\u043D\u043D\u044B\u0439",
+    "\u0411\u043E\u043B\u043E\u0442\u043D\u044B\u0439",
+    "\u0421\u0432\u0430\u043B\u044C\u043D\u044B\u0439",
+    "\u0410\u0433\u0440\u043E\u043F\u0440\u043E\u043C\u043D\u044B\u0439",
+    "\u0422\u0451\u043C\u043D\u043E\u0434\u043E\u043B\u044C\u043D\u044B\u0439",
+    "\u0411\u0430\u0440\u043D\u044B\u0439",
+    "\u0410\u0440\u043C\u0435\u0439\u0441\u043A\u0438\u0439",
+    "\u042F\u043D\u043E\u0432\u0441\u043A\u0438\u0439",
+    "\u0420\u044B\u0436\u0438\u0439",
+    "\u041B\u0438\u043C\u0430\u043D\u0441\u043A\u0438\u0439",
+    "\u041F\u0440\u0438\u043F\u044F\u0442\u0441\u043A\u0438\u0439",
+    "\u041B\u044E\u0431\u0435\u0447\u0441\u043A\u0438\u0439",
+    "\u0417\u0430\u0442\u043E\u043D\u0441\u043A\u0438\u0439",
+    "\u042E\u043F\u0438\u0442\u0435\u0440\u0441\u043A\u0438\u0439",
+    "\u041A\u0443\u0437\u043D\u0435\u0447\u043D\u044B\u0439",
+    "\u0428\u0430\u0445\u0442\u043D\u044B\u0439",
+    "\u041E\u0442\u0440\u0430\u0434\u043D\u0435\u043D\u0441\u043A\u0438\u0439",
+    "\u041F\u043E\u043B\u0435\u0441\u0441\u043A\u0438\u0439",
+    "\u0421\u0435\u0432\u0435\u0440\u043D\u044B\u0439",
+    "\u042E\u0436\u043D\u044B\u0439",
+    "\u0420\u0443\u0431\u0435\u0436\u043D\u044B\u0439",
+    "\u0417\u0430\u0440\u0435\u0432\u044B\u0439",
+    "\u0417\u0430\u0432\u0435\u0442\u043D\u044B\u0439",
+    "\u041D\u0430\u0451\u043C\u043D\u044B\u0439",
+    "\u0428\u0442\u0443\u0440\u043C\u043E\u0432\u043E\u0439",
+    "\u0411\u0443\u0440\u0435\u043B\u043E\u043C\u043D\u044B\u0439",
+    "\u0410\u043D\u043E\u043C\u0430\u043B\u044C\u043D\u044B\u0439",
+    "\u0410\u0440\u0445\u0438\u0432\u043D\u044B\u0439",
+    "\u0424\u043E\u043D\u043E\u0432\u044B\u0439",
+    "\u0420\u0430\u0434\u0438\u0439\u043D\u044B\u0439",
+    "\u0411\u0438\u043E\u0437\u0430\u0440\u0430\u0437\u043D\u044B\u0439",
+    "\u041F\u0441\u0438\u043E\u043D\u0438\u043A",
+    "\u0422\u0435\u0440\u043C\u0430\u043B\u044C\u043D\u044B\u0439",
+    "\u0425\u0430\u0431\u0430\u0440\u043D\u044B\u0439",
+    "\u041B\u0443\u0442\u043E\u0432\u044B\u0439",
+    "\u0412\u044B\u043D\u043E\u0441\u043D\u043E\u0439",
+    "\u0424\u0430\u0440\u043C\u044F\u0449\u0438\u0439",
+    "\u0421\u0445\u0440\u043E\u043D\u043D\u044B\u0439",
+    "\u0422\u0430\u0439\u043D\u0438\u043A\u043E\u0432\u044B\u0439",
+    "\u0411\u0443\u043D\u043A\u0435\u0440\u043D\u044B\u0439",
+    "\u041A\u043B\u043E\u043D\u0434\u0430\u0439\u043A\u043E\u0432\u044B\u0439",
+    "\u0411\u0430\u0440\u0442\u0435\u0440\u043D\u044B\u0439",
+    "\u0414\u043E\u043D\u0430\u0442\u043D\u044B\u0439",
+    "\u0417\u0430\u0442\u043E\u0447\u0435\u043D\u043D\u044B\u0439",
+    "\u041F\u0440\u043E\u0448\u0438\u0442\u044B\u0439",
+    "\u041A\u043E\u043D\u0442\u0435\u0439\u043D\u0435\u0440\u043D\u044B\u0439",
+    "\u0411\u0435\u0440\u043B\u043E\u0433\u043E\u0432\u044B\u0439",
+    "\u0423\u043B\u0435\u0439\u043D\u044B\u0439",
+    "\u041F\u0443\u043B\u0435\u0441\u0442\u043E\u0439\u043A\u0438\u0439",
+    "\u0416\u0438\u0432\u0443\u0447\u0438\u0439",
+    "\u0421\u043A\u043E\u0440\u043E\u0441\u0442\u043D\u043E\u0439",
+    "\u0421\u043D\u0430\u0439\u043F\u0435\u0440\u0441\u043A\u0438\u0439",
+    "\u0428\u0430\u043B\u044C\u043D\u043E\u0439",
+    "\u041E\u0442\u0431\u0438\u0442\u044B\u0439",
+    "\u0414\u0435\u0440\u0437\u043A\u0438\u0439",
+    "\u0412\u0435\u0437\u0443\u0447\u0438\u0439",
+    "\u041D\u0435\u0432\u0435\u0437\u0443\u0447\u0438\u0439",
+    "\u0425\u0438\u0442\u0440\u044B\u0439",
+    "\u0425\u043C\u0443\u0440\u044B\u0439",
+    "\u0422\u0438\u0445\u0438\u0439",
+    "\u0411\u044B\u0441\u0442\u0440\u044B\u0439",
+    "\u0420\u0435\u0437\u0432\u044B\u0439",
+    "\u0423\u043F\u0451\u0440\u0442\u044B\u0439",
+    "\u0417\u043E\u0440\u043A\u0438\u0439",
+    "\u0413\u0440\u043E\u0437\u0430",
+    "\u0428\u0442\u043E\u043F\u043E\u0440",
+    "\u041A\u0430\u0440\u0430\u0441\u044C",
+    "\u0411\u0430\u0440\u0441\u0443\u043A",
+    "\u0421\u0443\u0441\u043B\u0438\u043A",
+    "\u0412\u043E\u0440\u043E\u043D",
+    "\u0421\u043E\u043A\u043E\u043B",
+    "\u042F\u0441\u0442\u0440\u0435\u0431",
+    "\u041A\u043E\u0440\u0448\u0443\u043D",
+    "\u041A\u043E\u0442",
+    "\u0412\u043E\u043B\u043A",
+    "\u0411\u043E\u0431\u0451\u0440",
+    "\u0401\u0436\u0438\u043A",
+    "\u0425\u043E\u043C\u044F\u043A",
+    "\u041A\u0430\u0431\u0430\u043D",
+    "\u041B\u043E\u0441\u044C",
+    "\u041C\u0435\u0434\u0432\u0435\u0434\u044C",
+    "\u0420\u044B\u0441\u044C",
+    "\u041F\u0441\u0435\u0432\u0434\u043E\u043F\u0451\u0441",
+    "\u041A\u0440\u043E\u0432\u043E\u0441\u043E\u0441",
+    "\u0421\u043D\u043E\u0440\u043A",
+    "\u0411\u044E\u0440\u0435\u0440",
+    "\u041A\u043E\u043D\u0442\u0440\u043E\u043B\u0451\u0440",
+    "\u041F\u043E\u043B\u0442\u0435\u0440\u0433\u0435\u0439\u0441\u0442",
+    "\u0425\u0438\u043C\u0435\u0440\u0430",
+    "\u0413\u0438\u0433\u0430\u043D\u0442",
+    "\u0421\u043B\u0435\u043F\u044B\u0448",
+    "\u0422\u0443\u0448\u043A\u0430\u043D",
+    "\u041A\u0440\u044B\u0441\u0430",
+    "\u0422\u0440\u0430\u043C\u043F\u043B\u0438\u043D",
+    "\u0412\u043E\u0440\u043E\u043D\u043A\u0430",
+    "\u041A\u0430\u0440\u0443\u0441\u0435\u043B\u044C",
+    "\u042D\u043B\u0435\u043A\u0442\u0440\u0430",
+    "\u0416\u0430\u0440\u043A\u0430",
+    "\u041A\u0438\u0441\u0435\u043B\u044C",
+    "\u0411\u0430\u0442\u0443\u0442",
+    "\u0417\u0430\u0441\u0442\u043E\u0439",
+    "\u041A\u043E\u043C\u043F\u0430\u0441",
+    "\u041E\u0441\u043A\u043E\u043B\u043E\u043A",
+    "\u041F\u0443\u0437\u044B\u0440\u044C",
+    "\u041F\u043B\u0430\u043C\u044F",
+    "\u0421\u0432\u0435\u0442\u043B\u044F\u043A",
+    "\u041A\u043E\u043B\u043E\u0431\u043E\u043A",
+    "\u0414\u0443\u0448\u0430",
+    "\u0421\u043D\u0435\u0436\u0438\u043D\u043A\u0430",
+    "\u0411\u0443\u0441\u044B",
+    "\u0412\u044B\u0432\u0435\u0440\u0442",
+    "\u041C\u0435\u0434\u0443\u0437\u0430",
+    "\u0413\u0440\u0430\u0432\u0438",
+    "\u0421\u043F\u0438\u0440\u0430\u043B\u044C",
+    "\u0410\u0442\u043E\u043C",
+    "\u041F\u0440\u0438\u0437\u043C\u0430",
+    "\u041F\u0440\u043E\u0442\u043E\u043C\u0435\u0434\u0443\u0437\u0430",
+    "\u0421\u043E\u043B\u043D\u0446\u0435",
+    "\u0413\u0435\u043B\u0438\u0439",
+    "\u0416\u0438\u043B\u044C\u043D\u0438\u043A",
+    "\u041C\u043E\u0440\u043E\u0437\u043D\u0438\u043A",
+    "\u041F\u043B\u0430\u0437\u043C\u0430",
+    "\u0411\u0430\u0442\u0430\u0440\u0435\u0439\u043A\u0430",
+    "\u0412\u0438\u0445\u0440\u044C",
+    "\u0411\u0443\u0440\u0430\u043D",
+    "\u0421\u043C\u0435\u0440\u0447",
+    "\u0412\u044B\u0431\u0440\u043E\u0441",
+    "\u0413\u0440\u0430\u043D\u0438\u0442",
+    "\u0411\u0430\u0437\u0430\u043B\u044C\u0442",
+    "\u041A\u0432\u0430\u0440\u0446",
+    "\u0423\u0433\u043E\u043B\u044C",
+    "\u041F\u0435\u043F\u0435\u043B",
+    "\u0422\u0443\u043C\u0430\u043D",
+    "\u0418\u043D\u0435\u0439",
+    "\u041C\u043E\u0440\u043E\u0437",
+    "\u041A\u0435\u0444\u0438\u0440",
+    "\u0422\u0443\u0448\u0451\u043D\u043A\u0430",
+    "\u0411\u0430\u0442\u043E\u043D",
+    "\u0421\u0433\u0443\u0449\u0451\u043D\u043A\u0430",
+    "\u042D\u043D\u0435\u0440\u0433\u0435\u0442\u0438\u043A",
+    "\u0421\u0443\u0445\u0430\u0440\u044C",
+    "\u0422\u0435\u0440\u043C\u043E\u0441",
+    "\u0410\u043F\u0442\u0435\u0447\u043A\u0430",
+    "\u0411\u0438\u043D\u0442",
+    "\u0410\u043D\u0442\u0438\u0440\u0430\u0434",
+    "\u041F\u0441\u0438\u0411\u043B\u043E\u043A",
+    "\u0411\u043E\u043B\u0442",
+    "\u0414\u0435\u0442\u0435\u043A\u0442\u043E\u0440",
+    "\u0411\u0443\u0440\u044F\u0442",
+    "\u042D\u043B\u044C\u0431\u0440\u0443\u0441",
+    "\u0411\u043E\u043B\u0442\u043E\u0440\u0435\u0437",
+    "\u041B\u043E\u043C",
+    "\u0424\u043E\u043D\u0430\u0440\u044C",
+    "\u041F\u041D\u0412",
+    "\u0413\u0438\u043B\u044C\u0437\u0430",
+    "\u041F\u0430\u0442\u0440\u043E\u043D",
+    "\u0411\u0440\u043E\u043D\u0435\u0431\u043E\u0439",
+    "\u0421\u043F\u0438\u0447\u043A\u0430",
+    "\u041A\u043E\u0441\u0442\u0451\u0440",
+    "\u0413\u0438\u0442\u0430\u0440\u0430",
+    "\u0420\u0430\u0446\u0438\u044F",
+    "\u041F\u0414\u0410",
+    "\u041A\u0430\u0440\u0430\u0431\u0438\u043D",
+    "\u0428\u043E\u043C\u043F\u043E\u043B",
+    "\u041F\u0440\u0438\u0446\u0435\u043B",
+    "\u0413\u043B\u0443\u0448\u0438\u0442\u0435\u043B\u044C",
+    "\u0422\u0430\u043A\u0442\u0438\u043A",
+    "\u0421\u044B\u0442\u044B\u0439"
+  ];
+  var PLACE_TAGS = [
+    "\u0418\u0437\u041B\u0438\u043C\u0430\u043D\u0441\u043A\u0430",
+    "\u0421\u0417\u0430\u0442\u043E\u043D\u0430",
+    "\u0418\u0437\u0411\u0430\u0440\u0430",
+    "\u0421\u041A\u043E\u0440\u0434\u043E\u043D\u0430",
+    "\u0421\u0411\u043E\u043B\u043E\u0442",
+    "\u0421\u043E\u0421\u0432\u0430\u043B\u043A\u0438",
+    "\u0418\u0437\u041B\u044E\u0431\u0435\u0447\u0430",
+    "\u0418\u0437\u041F\u0440\u0438\u043F\u044F\u0442\u0438",
+    "\u0421\u041A\u0443\u0437\u043D\u0438",
+    "\u0418\u0437\u0428\u0430\u0445\u0442",
+    "4\u0411\u0438\u043E",
+    "\u041D\u0430\u0412\u044B\u043D\u043E\u0441\u0435",
+    "\u0418\u0437\u0421\u0445\u0440\u043E\u043D\u0430",
+    "\u041F\u043E\u0434\u0412\u044B\u0431\u0440\u043E\u0441",
+    "\u041D\u0430\u0411\u0430\u0440\u0442\u0435\u0440\u0435",
+    "\u0411\u0435\u0437\u041F\u0430\u0442\u0440\u043E\u043D\u043E\u0432",
+    "\u0421\u0422\u0430\u0439\u043D\u0438\u043A\u0430",
+    "\u0418\u0437\u0411\u0443\u043D\u043A\u0435\u0440\u0430",
+    "\u041D\u0430\u041F\u0435\u0440\u0435\u0445\u043E\u0434\u0435",
+    "\u0421\u0420\u044B\u0436\u0435\u0433\u043E\u041B\u0435\u0441\u0430",
+    "\u0418\u0437\u0417\u0430\u0441\u0442\u043E\u044F",
+    "\u0421\u0410\u0440\u043C\u043E\u0432",
+    "\u041D\u0430\u041C\u0430\u0441\u0442\u0435\u0440\u043A\u0430\u0445",
+    "\u0412\u0422\u044F\u0436\u0435",
+    "\u0412\u041A\u043E\u043C\u0431\u0435\u0437\u0435",
+    "\u0421\u0411\u043E\u043B\u0442\u043E\u043C"
+  ];
+  function pick(arr) {
+    return arr[Math.floor(Math.random() * arr.length)];
+  }
+  function generateUniqueCallsign(usedNames) {
+    for (let i = 0; i < 80; i++) {
+      const first = pick(FIRST_NAMES);
+      const second = Math.random() < 0.18 ? pick(PLACE_TAGS) : pick(EPITHETS);
+      const candidate = first + second;
+      if (!usedNames.has(candidate)) {
+        usedNames.add(candidate);
+        return candidate;
+      }
+    }
+    const fallback = pick(FIRST_NAMES) + pick(EPITHETS) + String(Math.floor(10 + Math.random() * 899));
+    usedNames.add(fallback);
+    return fallback;
+  }
+
+  // src/modules/extension/plugins/zone-anonymizer/gearQuotes.ts
+  var QUOTES_BY_SUBCAT = {
+    armor_combat: [
+      "\u041B\u044E\u0431\u043B\u044E \u0444\u0430\u0440\u043C\u0438\u0442\u044C \u0430\u0440\u0442\u044B \u0432 4 \u0431\u0438\u043E.",
+      "\u041F\u0443\u043B\u0435\u0441\u0442\u043E\u0439\u043A\u043E\u0441\u0442\u044C 400+, \u043D\u043E \u0432\u0441\u0451 \u0440\u0430\u0432\u043D\u043E \u0441\u0434\u0443\u043B\u043E \u0437\u0430 \u043F\u043E\u043B\u0441\u0435\u043A\u0443\u043D\u0434\u044B.",
+      "\u041A\u0443\u043F\u0438\u043B \u0431\u0440\u043E\u043D\u044E \u043D\u0430 \u043F\u043E\u0441\u043B\u0435\u0434\u043D\u0438\u0435 \u0434\u0435\u043D\u044C\u0433\u0438, \u0437\u0430\u0442\u043E \u043A\u0440\u0430\u0441\u0438\u0432\u044B\u0439.",
+      "\u0412\u0435\u0448\u0443 120 \u043A\u0433, \u0431\u0435\u0433\u0430\u044E \u0442\u043E\u043B\u044C\u043A\u043E \u0441 \u0433\u043E\u0440\u043A\u0438.",
+      "\u0417\u0430\u0442\u043E\u0447\u043A\u0430 \u043D\u0430 +15 \u0441\u043E\u0436\u0440\u0430\u043B\u0430 \u0432\u0441\u044E \u0441\u0442\u0438\u043F\u0435\u043D\u0434\u0438\u044E \u0438 \u0442\u0440\u0438 \u043D\u0435\u0440\u0432\u043D\u044B\u0435 \u043A\u043B\u0435\u0442\u043A\u0438.",
+      "\u0412\u0440\u044B\u0432\u0430\u0442\u044C\u0441\u044F \u0432 \u0442\u043E\u043B\u043F\u0443 \u043F\u0435\u0440\u0432\u044B\u043C \u2014 \u043C\u043E\u044F \u0433\u043B\u0430\u0432\u043D\u0430\u044F \u043E\u0448\u0438\u0431\u043A\u0430.",
+      "\u041F\u0435\u0440\u0435\u0441\u0442\u0440\u0435\u043B\u043A\u0443 \u043F\u0435\u0440\u0435\u0436\u0438\u043B, \u0437\u0430\u0442\u043E \u0432 \u0432\u043E\u0440\u043E\u043D\u043A\u0443 \u0432\u043B\u0435\u0442\u0435\u043B \u043A\u0430\u043A \u043C\u0435\u0442\u0435\u043E\u0440\u0438\u0442.",
+      "\u0421\u043A\u043E\u0440\u043E\u0441\u0442\u044C \u043F\u0435\u0440\u0435\u0434\u0432\u0438\u0436\u0435\u043D\u0438\u044F \u043A\u0430\u043A \u0443 \u0442\u043E\u0432\u0430\u0440\u043D\u043E\u0433\u043E \u0432\u0430\u0433\u043E\u043D\u0430, \u0437\u0430\u0442\u043E \u0441 \u0445\u0430\u0440\u0430\u043A\u0442\u0435\u0440\u043E\u043C.",
+      "\u0422\u0430\u043D\u043A\u0443\u044E \u043B\u0438\u0446\u043E\u043C \u0432\u0441\u0451, \u043A\u0440\u043E\u043C\u0435 \u0441\u043E\u0431\u0441\u0442\u0432\u0435\u043D\u043D\u043E\u0433\u043E \u043F\u0438\u043D\u0433\u0430.",
+      "\u0420\u0435\u043C\u043E\u043D\u0442 \u043A\u043E\u0441\u0442\u044E\u043C\u0430 \u0441\u0442\u043E\u0438\u0442 \u0434\u043E\u0440\u043E\u0436\u0435, \u0447\u0435\u043C \u0432\u0435\u0441\u044C \u043C\u043E\u0439 \u0432\u044B\u043D\u043E\u0441 \u0437\u0430 \u0432\u0435\u0447\u0435\u0440.",
+      "\u0412 \u0431\u043E\u0435\u0432\u043E\u0439 \u0431\u0440\u043E\u043D\u0435 \u0447\u0443\u0432\u0441\u0442\u0432\u0443\u044E \u0441\u0435\u0431\u044F \u0448\u043A\u0430\u0444\u043E\u043C, \u043A\u043E\u0442\u043E\u0440\u044B\u0439 \u0432\u0441\u0435 \u0444\u043E\u043A\u0443\u0441\u044F\u0442.",
+      "\u0417\u0430\u0431\u044B\u043B \u0430\u043D\u0442\u0438\u0440\u0430\u0434, \u043F\u043E\u0448\u0451\u043B \u0432 \u0437\u0430\u043A\u0443\u043F \u0438 \u0432\u043C\u0435\u0440 \u0432 \u043F\u0435\u0440\u0432\u043E\u0439 \u0436\u0435 \u043B\u0443\u0436\u0435.",
+      "\u0413\u043B\u0430\u0432\u043D\u043E\u0435 \u0432 \u0431\u043E\u0451\u0432\u043A\u0435 \u2014 \u0433\u0440\u043E\u043C\u043A\u043E \u0442\u043E\u043F\u0430\u0442\u044C, \u0447\u0442\u043E\u0431\u044B \u0432\u0440\u0430\u0433 \u0441\u0430\u043C \u0443\u0448\u0451\u043B.",
+      "\u041F\u043B\u0430\u0441\u0442\u0438\u043D\u044B \u0446\u0435\u043B\u044B\u0435, \u043F\u0441\u0438\u0445\u0438\u043A\u0430 \u043F\u043E\u0441\u043B\u0435 \u041A\u0412 \u2014 \u043D\u0435 \u043E\u0447\u0435\u043D\u044C.",
+      "\u041F\u0440\u044B\u0433\u0430\u044E \u0432 \u0442\u043E\u043B\u043F\u0443 \u0441 \u043A\u0440\u0438\u043A\u043E\u043C \xAB\u043F\u0440\u0438\u043A\u0440\u043E\u0439\u0442\u0435\xBB, \u043F\u043E\u043A\u0430 \u0432\u0441\u0435 \u0445\u0438\u043B\u044F\u0442\u0441\u044F."
+    ],
+    armor_combined: [
+      "\u0418 \u0432 \u0430\u043D\u043E\u043C\u0430\u043B\u0438\u044E \u0437\u0430\u043B\u0435\u0437\u0442\u044C, \u0438 \u043E\u0442 \u041F\u041A\u0448\u0435\u0440\u0430 \u0443\u0431\u0435\u0436\u0430\u0442\u044C (\u0438\u043D\u043E\u0433\u0434\u0430).",
+      "\u0423\u043D\u0438\u0432\u0435\u0440\u0441\u0430\u043B\u044C\u043D\u044B\u0439 \u043A\u043E\u0441\u0442\u044E\u043C \u2014 \u0443\u043D\u0438\u0432\u0435\u0440\u0441\u0430\u043B\u044C\u043D\u043E \u043F\u043E\u043B\u0443\u0447\u0430\u044E \u043F\u043E \u0448\u0430\u043F\u043A\u0435 \u0432\u0435\u0437\u0434\u0435.",
+      "\u0421\u0431\u043E\u0440\u043A\u0430 \u043D\u0430 \u0441\u043A\u043E\u0440\u043E\u0441\u0442\u044C, \u0447\u0442\u043E\u0431\u044B \u0431\u044B\u0441\u0442\u0440\u0435\u0435 \u0434\u043E\u0431\u0435\u0436\u0430\u0442\u044C \u0434\u043E \u0441\u0445\u0440\u043E\u043D\u0430.",
+      "\u041B\u044E\u0431\u043B\u044E \u0444\u0430\u0440\u043C\u0438\u0442\u044C \u0430\u0440\u0442\u044B \u0432 4 \u0431\u0438\u043E \u0438 \u043D\u0435 \u043A\u0440\u0430\u0441\u043D\u0435\u0442\u044C.",
+      "\u041F\u043E\u043B\u043E\u0441\u044B \u0437\u0430\u0449\u0438\u0442\u044B \u043A\u0440\u0430\u0441\u0438\u0432\u044B\u0435, \u0436\u0430\u043B\u044C \u043C\u043E\u0437\u0433\u043E\u0432 \u043D\u0435 \u0434\u043E\u0431\u0430\u0432\u043B\u044F\u044E\u0442.",
+      "\u041F\u043E\u043B\u043E\u0432\u0438\u043D\u0430 \u043A\u043E\u043D\u0442\u0435\u0439\u043D\u0435\u0440\u0430 \u0432 \u0436\u0438\u0440\u0435, \u043F\u043E\u043B\u043E\u0432\u0438\u043D\u0430 \u0432 \u0441\u043A\u043E\u0440\u043E\u0441\u0442\u0438 \u2014 \u0438\u0434\u0435\u0430\u043B.",
+      "\u041D\u0438 \u0431\u043E\u0451\u0432\u043A\u0430, \u043D\u0438 \u043D\u0430\u0443\u043A\u0430, \u0437\u0430\u0442\u043E \u0432\u0435\u0437\u0434\u0435 \u0447\u0443\u0432\u0441\u0442\u0432\u0443\u044E \u0441\u0435\u0431\u044F \u0434\u043E\u043C\u0430.",
+      "\u0412\u044B\u043D\u0435\u0441 \u043D\u0430 300\u043A, \u043F\u043E\u0442\u0440\u0430\u0442\u0438\u043B 250\u043A \u043D\u0430 \u0437\u0430\u043A\u0443\u043F \u0438 \u0440\u0435\u043C\u043E\u043D\u0442.",
+      "\u0412 \u043A\u043E\u043C\u0431\u0435\u0437\u0435 \u0433\u043B\u0430\u0432\u043D\u043E\u0435 \u2014 \u0432\u043E\u0432\u0440\u0435\u043C\u044F \u043F\u0440\u0438\u0442\u0432\u043E\u0440\u0438\u0442\u044C\u0441\u044F \u043A\u0443\u0441\u0442\u043E\u043C.",
+      "\u041F\u0435\u0440\u0435\u0445\u043E\u0436\u0443 \u0432 \u043B\u044E\u0431\u0443\u044E \u043B\u043E\u043A\u0430\u0446\u0438\u044E \u0441 \u043B\u0438\u0446\u043E\u043C \xAB\u044F \u043F\u0440\u043E\u0441\u0442\u043E \u043C\u0438\u043C\u043E \u0448\u0451\u043B\xBB.",
+      "\u0421\u0431\u0430\u043B\u0430\u043D\u0441\u0438\u0440\u043E\u0432\u0430\u043D \u043D\u0430\u0441\u0442\u043E\u043B\u044C\u043A\u043E, \u0447\u0442\u043E \u043E\u0434\u0438\u043D\u0430\u043A\u043E\u0432\u043E \u0441\u0442\u0440\u0430\u0434\u0430\u044E \u0438 \u043E\u0442 \u043F\u0443\u043B\u044C, \u0438 \u043E\u0442 \u0436\u0430\u0440\u043E\u043A.",
+      "\u041F\u0440\u044F\u0447\u0443\u0441\u044C \u0432 \u0430\u043D\u043E\u043C\u0430\u043B\u0438\u0438 \u043E\u0442 \u043E\u0442\u0440\u044F\u0434\u0430 \u2014 \u043E\u043D\u0438 \u0442\u0443\u0434\u0430 \u0432\u0441\u0451 \u0440\u0430\u0432\u043D\u043E \u043D\u0435 \u043F\u043E\u043B\u0435\u0437\u0443\u0442.",
+      "\u041A\u043E\u0433\u0434\u0430 \u0432 \u0441\u0443\u043C\u043A\u0435 \u043A\u0440\u0430\u0441\u043D\u044B\u0439 \u0430\u0440\u0442, \u0431\u0435\u0433\u0443 \u0431\u044B\u0441\u0442\u0440\u0435\u0435 \u0445\u0438\u043C\u0435\u0440\u044B.",
+      "\u0418 \u043D\u0430 \u0430\u0432\u0430\u043D\u043F\u043E\u0441\u0442 \u0437\u0430\u043B\u0435\u0447\u0443, \u0438 \u0441\u0438\u0433\u043D\u0430\u043B \u043F\u043E\u0439\u043C\u0430\u044E \u043F\u043E \u043F\u0443\u0442\u0438 \u043D\u0430\u0437\u0430\u0434.",
+      "\u041D\u0430\u0434\u0435\u0432\u0430\u044E \u043A\u043E\u043C\u0431\u0435\u0437 \u0442\u043E\u043B\u044C\u043A\u043E \u0447\u0442\u043E\u0431\u044B \u043D\u0435 \u0442\u0430\u0441\u043A\u0430\u0442\u044C \u0434\u0432\u0430 \u043A\u043E\u0441\u0442\u044E\u043C\u0430 \u0432 \u0440\u044E\u043A\u0437\u0430\u043A\u0435."
+    ],
+    armor_scientist: [
+      "\u0416\u0438\u0432\u0443 \u0432 \u0430\u0440\u0445\u0438\u0430\u043D\u043E\u043C\u0430\u043B\u0438\u0438 \u0434\u043E\u043B\u044C\u0448\u0435, \u0447\u0435\u043C \u043D\u0430 \u0431\u0430\u0437\u0435.",
+      "\u0412\u0438\u0436\u0443 4 \u0431\u0438\u043E \u2014 \u0438\u0434\u0443 \u0431\u0435\u0437 \u0441\u043E\u043C\u043D\u0435\u043D\u0438\u0439 \u0438 \u0431\u0435\u0437 \u0448\u0430\u043D\u0441\u043E\u0432.",
+      "\u0423\u0447\u0451\u043D\u044B\u0439 \u043D\u0430 \u0432\u044B\u043D\u043E\u0441\u0435: 15 \u043A\u0433 \u0430\u0440\u0442\u043E\u0432 \u0438 0 \u043F\u0443\u043B\u0435\u0441\u0442\u043E\u044F.",
+      "\u041B\u044E\u0431\u043B\u044E \u0444\u0430\u0440\u043C\u0438\u0442\u044C \u0430\u0440\u0442\u044B \u0432 4 \u0431\u0438\u043E, \u043F\u043E\u043A\u0430 \u0432\u0441\u0435 \u0441\u0442\u0440\u0435\u043B\u044F\u044E\u0442\u0441\u044F \u0443 \u043F\u0435\u0440\u0435\u0445\u043E\u0434\u0430.",
+      "\u0417\u0430\u0447\u0435\u043C \u043C\u043D\u0435 \u0431\u0440\u043E\u043D\u044F, \u0435\u0441\u043B\u0438 \u044F \u043F\u0440\u043E\u0441\u0442\u043E \u043D\u0435 \u0432\u0441\u0442\u0440\u0435\u0447\u0430\u044E\u0441\u044C \u0441 \u043B\u044E\u0434\u044C\u043C\u0438?",
+      "\u041E\u0442 \u043B\u044E\u0431\u043E\u0439 \u043F\u0443\u043B\u0438 \u043F\u0430\u0434\u0430\u044E, \u0437\u0430\u0442\u043E \u0440\u0430\u0434\u0438\u0430\u0446\u0438\u044E \u043F\u044C\u044E \u043A\u0430\u043A \u0443\u0442\u0440\u0435\u043D\u043D\u0438\u0439 \u043A\u043E\u0444\u0435.",
+      "\u0417\u0430\u0433\u043B\u044F\u043D\u0443\u043B \u0432 \u0430\u0440\u0445\u0438\u0430\u043D\u043E\u043C\u0430\u043B\u0438\u044E \u043D\u0430 \u043F\u044F\u0442\u044C \u043C\u0438\u043D\u0443\u0442, \u0432\u044B\u0448\u0435\u043B \u0447\u0435\u0440\u0435\u0437 \u0442\u0440\u0438 \u0432\u044B\u0431\u0440\u043E\u0441\u0430.",
+      "\u041C\u043E\u0439 \u0433\u043B\u0430\u0432\u043D\u044B\u0439 \u0432\u0440\u0430\u0433 \u2014 \u043D\u0435 \u041F\u041A\u0448\u0435\u0440, \u0430 \u0441\u043B\u0443\u0447\u0430\u0439\u043D\u0430\u044F \u0433\u0440\u0430\u043D\u0430\u0442\u0430 \u0432 \u043A\u0443\u0441\u0442\u0430\u0445.",
+      "\u041F\u0441\u0438-\u0438\u0437\u043B\u0443\u0447\u0435\u043D\u0438\u0435 \u043D\u0435 \u0431\u0435\u0440\u0451\u0442, \u0430 \u0432\u043E\u0442 \u0441\u043D\u043E\u0440\u043A \u0441\u0437\u0430\u0434\u0438 \u2014 \u0435\u0449\u0451 \u043A\u0430\u043A.",
+      "\u041F\u043E\u043A\u0430 \u0432\u0441\u0435 \u0434\u0435\u043B\u044F\u0442 \u0430\u0432\u0430\u043D\u043F\u043E\u0441\u0442, \u044F \u0432\u044B\u0447\u0438\u0449\u0430\u044E \u0437\u0430\u0441\u0442\u043E\u0439 \u043F\u043E\u0434 \u043D\u043E\u043B\u044C.",
+      "\u0423\u0447\u0451\u043D\u044B\u0439 \u0431\u0435\u0437 \u0431\u0443\u0440\u044F\u0442\u0430 \u2014 \u043F\u0440\u043E\u0441\u0442\u043E \u0442\u0443\u0440\u0438\u0441\u0442 \u0432 \u0441\u043A\u0430\u0444\u0430\u043D\u0434\u0440\u0435.",
+      "\u0421\u043B\u044B\u0448\u0443 \u0448\u0430\u0433\u0438 \u2014 \u0441\u0440\u0430\u0437\u0443 \u043F\u0440\u044B\u0433\u0430\u044E \u0432 4 \u0440\u0430\u0434\u0443, \u0442\u0430\u043C \u043C\u0435\u043D\u044F \u0442\u043E\u0447\u043D\u043E \u043D\u0435 \u0434\u043E\u0433\u043E\u043D\u044F\u0442.",
+      "\u041C\u043E\u0439 \u0433\u0435\u0439\u043C\u043F\u043B\u0435\u0439: \u043F\u0438\u043A-\u043F\u0438\u043A \u0434\u0435\u0442\u0435\u043A\u0442\u043E\u0440\u0430 \u0438 \u043C\u043E\u043B\u0438\u0442\u0432\u0430 \u043F\u0435\u0440\u0435\u0434 \u0432\u044B\u043D\u043E\u0441\u043E\u043C.",
+      "\u0421\u0434\u0435\u043B\u0430\u043B \u0441\u0431\u043E\u0440\u043A\u0443 \u043D\u0430 \u0432\u044B\u0432\u043E\u0434 \u043F\u0441\u0438, \u043D\u043E \u0437\u0430\u0431\u044B\u043B \u0441\u0434\u0435\u043B\u0430\u0442\u044C \u0441\u0431\u043E\u0440\u043A\u0443 \u043D\u0430 \u043C\u043E\u0437\u0433\u0438.",
+      "\u0417\u0430\u0442\u043E \u043C\u043D\u0435 \u043D\u0435 \u043D\u0443\u0436\u0435\u043D \u0430\u043D\u0442\u0438\u0440\u0430\u0434, \u0441\u044D\u043A\u043E\u043D\u043E\u043C\u043B\u044E \u0446\u0435\u043B\u044B\u0445 400 \u0440\u0443\u0431\u043B\u0435\u0439."
+    ],
+    weapon_sniper: [
+      "\u0421\u0438\u0436\u0443 \u043D\u0430 \u043A\u0440\u044B\u0448\u0435 \u0432 \u041B\u0438\u043C\u0430\u043D\u0441\u043A\u0435, \u043D\u0438\u043A\u043E\u0433\u043E \u043D\u0435 \u0442\u0440\u043E\u0433\u0430\u044E.",
+      "\u041E\u0434\u0438\u043D \u0432\u044B\u0441\u0442\u0440\u0435\u043B \u2014 \u0442\u0440\u0438 \u043C\u0438\u043D\u0443\u0442\u044B \u043F\u0435\u0440\u0435\u0437\u0430\u0440\u044F\u0434\u043A\u0438 \u0438 \u0441\u043C\u0435\u043D\u044B \u043F\u043E\u0437\u0438\u0446\u0438\u0438.",
+      "\u041F\u0440\u0438\u0446\u0435\u043B \u0441\u0442\u043E\u0438\u0442 \u0434\u043E\u0440\u043E\u0436\u0435 \u043C\u043E\u0435\u0439 \u0431\u0430\u0437\u044B.",
+      "\u041F\u043E\u043F\u0430\u043B \u0432 \u043F\u0438\u043A\u0441\u0435\u043B\u044C \u0437\u0430 150 \u043C\u0435\u0442\u0440\u043E\u0432, \u043F\u043E\u0442\u043E\u043C \u043F\u0440\u043E\u043C\u0430\u0437\u0430\u043B \u0432 \u0443\u043F\u043E\u0440.",
+      "\u041B\u044E\u0431\u043B\u044E \u0441\u0447\u0438\u0442\u0430\u0442\u044C \u0447\u0443\u0436\u0438\u0435 \u0448\u0430\u0433\u0438 \u0447\u0435\u0440\u0435\u0437 8x \u043E\u043F\u0442\u0438\u043A\u0443.",
+      "\u041F\u043E\u043A\u0430 \u043A\u0440\u0443\u0447\u0443 \u0431\u043E\u043B\u0442, \u0446\u0435\u043B\u044C \u0443\u0441\u043F\u0435\u0432\u0430\u0435\u0442 \u043F\u043E\u043E\u0431\u0435\u0434\u0430\u0442\u044C \u0438 \u0443\u0439\u0442\u0438 \u043D\u0430 \u0431\u0430\u0437\u0443.",
+      "\u0421\u043D\u0430\u0439\u043F\u0435\u0440 \u043D\u0430 \u0434\u0438\u0441\u0442\u0430\u043D\u0446\u0438\u0438 15 \u043C\u0435\u0442\u0440\u043E\u0432: \u043F\u0430\u043D\u0438\u043A\u0430 \u0438 \u0432\u044B\u0441\u0442\u0440\u0435\u043B \u0432 \u043D\u0435\u0431\u043E.",
+      "\u0414\u0432\u0430 \u0447\u0430\u0441\u0430 \u043A\u0430\u0440\u0430\u0443\u043B\u0438\u043B \u043F\u0435\u0440\u0435\u0445\u043E\u0434 \u2014 \u043F\u043E\u0439\u043C\u0430\u043B \u043F\u0443\u0441\u0442\u043E\u0439 \u0440\u044E\u043A\u0437\u0430\u043A \u0438 \u0442\u0443\u0448\u043A\u0430\u043D\u0430.",
+      "\u041A\u0440\u0430\u0441\u0438\u0432\u044B\u0439 \u0432\u0430\u043D\u0448\u043E\u0442 \u0441 120 \u043C\u0435\u0442\u0440\u043E\u0432, \u043D\u043E \u0432\u0440\u0430\u0433\u0430 \u0432\u0441\u0451 \u0440\u0430\u0432\u043D\u043E \u043F\u043E\u0434\u043D\u044F\u043B\u0438.",
+      "\u0414\u0435\u0440\u0436\u0443 \u0446\u0435\u043B\u044B\u0439 \u0441\u0435\u043A\u0442\u043E\u0440, \u043F\u043E\u043A\u0430 \u0441\u0430\u043C \u043D\u0435 \u043F\u043E\u043B\u0443\u0447\u0430\u044E \u043D\u043E\u0436 \u0432 \u0441\u043F\u0438\u043D\u0443.",
+      "\u041F\u043E\u0442\u0440\u0430\u0442\u0438\u043B \u043D\u0430 \u0421\u0411\u041F \u043F\u0430\u0442\u0440\u043E\u043D\u044B \u0431\u043E\u043B\u044C\u0448\u0435, \u0447\u0435\u043C \u0441\u0442\u043E\u0438\u043B \u043B\u0443\u0442 \u043F\u0440\u043E\u0442\u0438\u0432\u043D\u0438\u043A\u0430.",
+      "\u041B\u044E\u0431\u0438\u043C\u0430\u044F \u0442\u0430\u043A\u0442\u0438\u043A\u0430: \u0432\u044B\u0441\u0442\u0440\u0435\u043B\u0438\u043B \u0438 \u0443\u0431\u0435\u0436\u0430\u043B \u0437\u0430 \u0442\u0440\u0438 \u043A\u0432\u0430\u0434\u0440\u0430\u0442\u0430.",
+      "\u0415\u0441\u043B\u0438 \u043F\u043E\u043F\u0430\u043B \u0432 \u0433\u043E\u043B\u043E\u0432\u0443 \u0441 \u043F\u0435\u0440\u0432\u043E\u0433\u043E \u0440\u0430\u0437\u0430 \u2014 \u0434\u0435\u043D\u044C \u0443\u0436\u0435 \u043F\u0440\u043E\u0436\u0438\u0442 \u043D\u0435 \u0437\u0440\u044F.",
+      "\u041D\u0435 \u043A\u0435\u043C\u043F\u0435\u0440, \u0430 \u0442\u0430\u043A\u0442\u0438\u0447\u0435\u0441\u043A\u0438\u0439 \u043D\u0430\u0431\u043B\u044E\u0434\u0430\u0442\u0435\u043B\u044C \u0437\u0430 \u0434\u0432\u0438\u0436\u0435\u043D\u0438\u0435\u043C \u0445\u0430\u0431\u0430\u0440\u0430."
+    ],
+    weapon_heavy: [
+      "\u0422\u044F\u0436\u0451\u043B\u044B\u0439 \u043A\u0430\u043B\u0438\u0431\u0440 \u2014 \u043B\u0451\u0433\u043A\u0438\u0435 \u043F\u0435\u0440\u0435\u0433\u043E\u0432\u043E\u0440\u044B.",
+      "\u041D\u043E\u0448\u0443 \u0441 \u0441\u043E\u0431\u043E\u0439 \u0430\u0440\u0433\u0443\u043C\u0435\u043D\u0442 \u0432\u0435\u0441\u043E\u043C \u0441 \u0445\u043E\u043B\u043E\u0434\u0438\u043B\u044C\u043D\u0438\u043A.",
+      "\u041F\u0440\u043E\u0431\u0438\u0432\u0430\u0435\u0442 \u0443\u043A\u0440\u044B\u0442\u0438\u044F, \u0431\u0440\u043E\u043D\u044E \u0438 \u0447\u0443\u0432\u0441\u0442\u0432\u043E \u0441\u0430\u043C\u043E\u0441\u043E\u0445\u0440\u0430\u043D\u0435\u043D\u0438\u044F.",
+      "\u041E\u0434\u0438\u043D \u0432\u044B\u0441\u0442\u0440\u0435\u043B \u0431\u0443\u0434\u0438\u0442 \u043F\u043E\u043B-\u043B\u043E\u043A\u0430\u0446\u0438\u0438 \u0438 \u0432\u0441\u0435\u0445 \u043C\u0443\u0442\u0430\u043D\u0442\u043E\u0432 \u0432\u043E\u043A\u0440\u0443\u0433.",
+      "\u041E\u0442\u0434\u0430\u0447\u0430 \u0442\u0430\u043A\u0430\u044F, \u0447\u0442\u043E \u043F\u0440\u043E\u0432\u0435\u0440\u044F\u044E \u043F\u043E\u0442\u043E\u043B\u043E\u043A \u043F\u043E\u0441\u043B\u0435 \u043A\u0430\u0436\u0434\u043E\u0433\u043E \u0437\u0430\u043B\u043F\u0430.",
+      "\u041F\u0435\u0440\u0435\u0437\u0430\u0440\u044F\u0434\u043A\u0430 \u0434\u043B\u0438\u0442\u0441\u044F \u0434\u043E\u043B\u044C\u0448\u0435, \u0447\u0435\u043C \u0441\u0430\u043C \u0431\u043E\u0439.",
+      "\u0411\u0440\u0430\u043B \u0447\u0438\u0441\u0442\u043E \u0440\u0430\u0434\u0438 \u0437\u0432\u0443\u043A\u0430 \u0432\u044B\u0441\u0442\u0440\u0435\u043B\u0430, \u043D\u0438 \u043E \u0447\u0451\u043C \u043D\u0435 \u0436\u0430\u043B\u0435\u044E.",
+      "\u0414\u0432\u0435 \u043F\u0430\u0447\u043A\u0438 \u043F\u0430\u0442\u0440\u043E\u043D\u043E\u0432 \u0432\u0435\u0441\u044F\u0442 \u0431\u043E\u043B\u044C\u0448\u0435, \u0447\u0435\u043C \u043C\u043E\u0439 \u0432\u044B\u043D\u043E\u0441 \u0441 \u0421\u0435\u0432\u0435\u0440\u0430."
+    ],
+    weapon_mg: [
+      "\u041A\u043E\u0440\u043E\u0431 \u043D\u0430 100 \u043F\u0430\u0442\u0440\u043E\u043D\u043E\u0432 \u0437\u0430\u043A\u0430\u043D\u0447\u0438\u0432\u0430\u0435\u0442\u0441\u044F \u0440\u0430\u043D\u044C\u0448\u0435, \u0447\u0435\u043C \u043F\u0435\u0440\u0435\u0437\u0430\u0440\u044F\u0434\u043A\u0430.",
+      "\u0422\u043E\u0447\u043D\u043E\u0441\u0442\u044C \u043D\u0435 \u043D\u0443\u0436\u043D\u0430, \u043A\u043E\u0433\u0434\u0430 \u0441\u0432\u0438\u043D\u0446\u0430 \u0431\u043E\u043B\u044C\u0448\u0435, \u0447\u0435\u043C \u0432\u043E\u0437\u0434\u0443\u0445\u0430.",
+      "\u0423\u0434\u0435\u0440\u0436\u0438\u0432\u0430\u044E \u043F\u0440\u043E\u0445\u043E\u0434 \u043E\u0434\u043D\u0438\u043C \u0442\u043E\u043B\u044C\u043A\u043E \u0437\u0432\u0443\u043A\u043E\u043C \u0437\u0430\u0436\u0438\u043C\u0430.",
+      "\u041F\u043E\u0442\u0440\u0430\u0442\u0438\u043B \u043F\u043E\u043B\u043E\u0432\u0438\u043D\u0443 \u0432\u044B\u043D\u043E\u0441\u0430 \u043D\u0430 \u043E\u0434\u043D\u0438 \u0431\u043E\u0435\u043F\u0440\u0438\u043F\u0430\u0441\u044B.",
+      "\u0414\u043E\u0441\u0442\u0430\u044E \u043F\u0443\u043B\u0435\u043C\u0451\u0442 \u0434\u043E\u043B\u044C\u0448\u0435, \u0447\u0435\u043C \u0432\u0440\u0430\u0433 \u0443\u0441\u043F\u0435\u0432\u0430\u0435\u0442 \u043C\u0435\u043D\u044F \u0437\u0430\u0431\u0440\u0430\u0442\u044C.",
+      "\u041F\u0435\u0440\u0435\u0433\u0440\u0435\u043B \u0441\u0442\u0432\u043E\u043B, \u0440\u0430\u0441\u043F\u0443\u0433\u0430\u043B \u043A\u0430\u0431\u0430\u043D\u043E\u0432, \u043D\u043E \u043F\u043E\u0434\u0430\u0432\u043B\u0435\u043D\u0438\u0435 10 \u0438\u0437 10.",
+      "\u0421 \u043F\u0443\u043B\u0435\u043C\u0451\u0442\u043E\u043C \u0431\u0435\u0433\u0430\u0442\u044C \u0442\u044F\u0436\u0435\u043B\u043E, \u0437\u0430\u0442\u043E \u043B\u043E\u0431\u0431\u0438\u0440\u043E\u0432\u0430\u0442\u044C \u043A\u043E\u0440\u0438\u0434\u043E\u0440 \u2014 \u043A\u0430\u0439\u0444.",
+      "\u041D\u0430\u0436\u0430\u043B \u041B\u041A\u041C \u0432 \u043F\u043E\u043D\u0435\u0434\u0435\u043B\u044C\u043D\u0438\u043A, \u043E\u0442\u043F\u0443\u0441\u0442\u0438\u043B \u0432 \u0441\u0440\u0435\u0434\u0443.",
+      "\u0415\u0441\u043B\u0438 \u0432\u0440\u0430\u0433 \u0437\u0430 \u0441\u0442\u0435\u043D\u043E\u0439 \u2014 \u043F\u0440\u043E\u0441\u0442\u043E \u043F\u0438\u043B\u044E \u0441\u0442\u0435\u043D\u0443 \u043E\u0447\u0435\u0440\u0435\u0434\u044C\u044E.",
+      "\u0411\u0435\u0440\u0443 \u0432\u0442\u043E\u0440\u043E\u0439 \u043A\u043E\u0440\u043E\u0431, \u043F\u043E\u0442\u043E\u043C\u0443 \u0447\u0442\u043E \u043F\u0435\u0440\u0432\u044B\u0439 \u0443\u0445\u043E\u0434\u0438\u0442 \u0432 \u043E\u0434\u043D\u043E\u0433\u043E \u0441\u043D\u043E\u0440\u043A\u0430."
+    ],
+    weapon_shotgun: [
+      "\u041A\u043E\u0440\u043E\u043B\u044C \u043F\u043E\u0434\u0437\u0435\u043C\u0435\u043B\u0438\u0439 \u0438 \u0440\u0435\u0437\u043A\u0438\u0445 \u043F\u043E\u0432\u043E\u0440\u043E\u0442\u043E\u0432.",
+      "\u0411\u043B\u0438\u0436\u0435 \u0442\u0440\u0451\u0445 \u043C\u0435\u0442\u0440\u043E\u0432 \u0430\u0440\u0433\u0443\u043C\u0435\u043D\u0442\u043E\u0432 \u043D\u0435 \u0441\u0443\u0449\u0435\u0441\u0442\u0432\u0443\u0435\u0442.",
+      "\u041F\u0435\u0440\u0435\u0437\u0430\u0440\u044F\u0436\u0430\u044E\u0441\u044C \u0431\u044B\u0441\u0442\u0440\u0435\u0435, \u0447\u0435\u043C \u043C\u0443\u0442\u0430\u043D\u0442\u044B \u043F\u043E\u043D\u0438\u043C\u0430\u044E\u0442, \u0447\u0442\u043E \u043F\u0440\u043E\u0438\u0437\u043E\u0448\u043B\u043E.",
+      "\u0423\u0434\u043E\u0431\u043D\u043E \u043E\u0442\u0431\u0438\u0432\u0430\u0442\u044C\u0441\u044F \u043E\u0442 \u043A\u0430\u0431\u0430\u043D\u043E\u0432 \u0438 \u043D\u0435\u0436\u0434\u0430\u043D\u043D\u044B\u0445 \u0433\u043E\u0441\u0442\u0435\u0439.",
+      "\u041D\u0430 \u0434\u0438\u0441\u0442\u0430\u043D\u0446\u0438\u0438 25 \u043C\u0435\u0442\u0440\u043E\u0432 \u0441\u0442\u0440\u0435\u043B\u044F\u044E \u0447\u0438\u0441\u0442\u043E \u0434\u043B\u044F \u043F\u0441\u0438\u0445\u043E\u043B\u043E\u0433\u0438\u0447\u0435\u0441\u043A\u043E\u0433\u043E \u0434\u0430\u0432\u043B\u0435\u043D\u0438\u044F.",
+      "\u0414\u0432\u0430 \u0432\u044B\u0441\u0442\u0440\u0435\u043B\u0430 \u0432 \u0443\u043F\u043E\u0440 \u2014 \u0438 \u043C\u043E\u0436\u043D\u043E \u0438\u0434\u0442\u0438 \u043B\u0443\u0442\u0430\u0442\u044C \u0447\u0443\u0436\u043E\u0439 \u0440\u044E\u043A\u0437\u0430\u043A.",
+      "\u0412 \u041B\u0438\u043C\u0430\u043D\u0441\u043A\u0435 \u043D\u0430 \u043B\u0435\u0441\u0442\u043D\u0438\u0446\u0435 \u043C\u043D\u0435 \u0440\u0430\u0432\u043D\u044B\u0445 \u043D\u0435\u0442, \u0434\u0430\u043B\u044C\u0448\u0435 10 \u043C\u0435\u0442\u0440\u043E\u0432 \u2014 \u0443\u0432\u044B.",
+      "\u0417\u0430\u0440\u044F\u0434\u0438\u043B \u0434\u0440\u043E\u0431\u044C \u0432\u043C\u0435\u0441\u0442\u043E \u043F\u0443\u043B\u0438 \u0438 \u0442\u0440\u0438 \u043C\u0438\u043D\u0443\u0442\u044B \u0449\u0435\u043A\u043E\u0442\u0430\u043B \u0446\u0435\u043B\u044C.",
+      "\u041B\u044E\u0431\u0438\u043C\u044B\u0439 \u0437\u0432\u0443\u043A \u2014 \u0445\u0440\u0443\u0441\u0442 \u043F\u0430\u0447\u043A\u0438 \u043A\u0430\u0431\u0430\u043D\u043E\u0432 \u0441 \u043E\u0434\u043D\u043E\u0439 \u043E\u0431\u043E\u0439\u043C\u044B.",
+      "\u0414\u0440\u043E\u0431\u043E\u0432\u0438\u043A \u0432\u0441\u0435\u0433\u0434\u0430 \u0441\u043E \u043C\u043D\u043E\u0439: \u043D\u0430 \u0432\u0441\u044F\u043A\u0438\u0439 \u043F\u043E\u0436\u0430\u0440\u043D\u044B\u0439 \u0441\u043B\u0443\u0447\u0430\u0439 \u0432 \u043A\u0443\u0441\u0442\u0430\u0445."
+    ],
+    weapon_smg: [
+      "\u0421\u043A\u043E\u0440\u043E\u0441\u0442\u0440\u0435\u043B\u044C\u043D\u043E\u0441\u0442\u044C \u0442\u0430\u043A\u0430\u044F, \u0447\u0442\u043E \u043C\u0430\u0433\u0430\u0437\u0438\u043D \u0438\u0441\u043F\u0430\u0440\u044F\u0435\u0442\u0441\u044F \u0437\u0430 \u0441\u0435\u043A\u0443\u043D\u0434\u0443.",
+      "\u0411\u0435\u0433\u0430\u044E \u043A\u0440\u0443\u0433\u0430\u043C\u0438 \u0438 \u043D\u0430\u0434\u0435\u044E\u0441\u044C, \u0447\u0442\u043E \u0443 \u0432\u0440\u0430\u0433\u0430 \u043A\u043E\u043D\u0447\u0430\u0442\u0441\u044F \u043F\u0430\u0442\u0440\u043E\u043D\u044B \u0440\u0430\u043D\u044C\u0448\u0435.",
+      "\u0418\u0434\u0435\u0430\u043B\u044C\u043D\u043E \u0434\u043B\u044F \u0437\u0430\u0441\u0430\u0434 \u0437\u0430 \u0443\u0433\u043B\u043E\u043C \u0443 \u043F\u0435\u0440\u0435\u0445\u043E\u0434\u0430.",
+      "\u0412\u044B\u043F\u043B\u044E\u043D\u0443\u043B 45 \u043F\u0430\u0442\u0440\u043E\u043D\u043E\u0432 \u0432 \u043C\u043E\u043B\u043E\u043A\u043E, \u0437\u0430\u0442\u043E \u0441 \u043A\u043E\u0441\u043C\u0438\u0447\u0435\u0441\u043A\u043E\u0439 \u0441\u043A\u043E\u0440\u043E\u0441\u0442\u044C\u044E.",
+      "\u041C\u043E\u0431\u0438\u043B\u044C\u043D\u043E\u0441\u0442\u044C 100%, \u0434\u0438\u0441\u0442\u0430\u043D\u0446\u0438\u044F \u0431\u043E\u044F \u2014 \u0434\u043B\u0438\u043D\u0430 \u0432\u044B\u0442\u044F\u043D\u0443\u0442\u043E\u0439 \u0440\u0443\u043A\u0438.",
+      "\u0412\u0440\u044B\u0432\u0430\u0442\u044C\u0441\u044F \u0432 \u0434\u043E\u043C \u0441 \u041F\u041F \u2014 \u0447\u0438\u0441\u0442\u044B\u0439 \u0430\u0434\u0440\u0435\u043D\u0430\u043B\u0438\u043D \u0431\u0435\u0437 \u0442\u043E\u0440\u043C\u043E\u0437\u043E\u0432.",
+      "\u041E\u0434\u043D\u043E\u0433\u043E \u043C\u0430\u0433\u0430\u0437\u0438\u043D\u0430 \u0445\u0432\u0430\u0442\u0430\u0435\u0442 \u0440\u043E\u0432\u043D\u043E \u043D\u0430 \u0442\u043E, \u0447\u0442\u043E\u0431\u044B \u043D\u0430\u043F\u0443\u0433\u0430\u0442\u044C \u0442\u0440\u043E\u0438\u0445.",
+      "\u041F\u0430\u0442\u0440\u043E\u043D\u044B \u0443\u043B\u0435\u0442\u0430\u044E\u0442 \u0431\u044B\u0441\u0442\u0440\u0435\u0435, \u0447\u0435\u043C \u044F \u0443\u0441\u043F\u0435\u0432\u0430\u044E \u0438\u0445 \u043A\u0440\u0430\u0444\u0442\u0438\u0442\u044C.",
+      "\u041F\u0435\u0440\u0435\u043A\u0440\u0443\u0442\u0438\u043B \u0447\u0435\u043B\u0430 \u0432\u043E\u043A\u0440\u0443\u0433 \u0434\u0435\u0440\u0435\u0432\u0430 \u0438 \u0441\u0430\u043C \u0437\u0430\u043F\u0443\u0442\u0430\u043B\u0441\u044F \u0432 \u0432\u0435\u0442\u043A\u0430\u0445.",
+      "\u041D\u0430 \u0431\u043B\u0438\u0436\u043D\u0435\u0439 \u0434\u0438\u0441\u0442\u0430\u043D\u0446\u0438\u0438 \u043F\u0435\u0440\u0435\u0441\u0442\u0440\u0435\u043B\u044F\u044E \u0432\u0441\u0451, \u043A\u0440\u043E\u043C\u0435 \u0434\u0440\u043E\u0431\u043E\u0432\u0438\u043A\u0430."
+    ],
+    weapon_pistol: [
+      "\u0414\u043E\u0441\u0442\u0430\u043B \u0437\u0430\u043F\u0430\u0441\u043A\u0443 \u2014 \u0437\u043D\u0430\u0447\u0438\u0442 \u043E\u0441\u043D\u043E\u0432\u043D\u043E\u0439 \u0441\u0442\u0432\u043E\u043B \u0443\u0436\u0435 \u043F\u0443\u0441\u0442\u043E\u0439.",
+      "\u041A\u043E\u0432\u0431\u043E\u0439 \u0417\u043E\u043D\u044B: \u043C\u0430\u043B\u0435\u043D\u044C\u043A\u0438\u0439 \u043A\u0430\u043B\u0438\u0431\u0440, \u0431\u043E\u043B\u044C\u0448\u0438\u0435 \u0430\u043C\u0431\u0438\u0446\u0438\u0438.",
+      "\u041F\u043E\u043B\u043E\u0432\u0438\u043D\u0430 \u043F\u043E\u0431\u0435\u0434 \u0441\u0434\u0435\u043B\u0430\u043D\u0430 \u0438\u043C\u0435\u043D\u043D\u043E \u043D\u0430 \u0434\u043E\u0431\u043E\u0440\u0435 \u0441 \u043F\u0438\u0441\u0442\u043E\u043B\u0435\u0442\u0430.",
+      "\u0421\u0442\u0440\u0435\u043B\u044F\u044E \u0441 \u043F\u0438\u0441\u0442\u043E\u043B\u0435\u0442\u0430 \u0447\u0430\u0449\u0435, \u0447\u0435\u043C \u0441 \u043E\u0441\u043D\u043E\u0432\u043D\u043E\u0433\u043E \u2014 \u0437\u0430\u0431\u044B\u0432\u0430\u044E \u043F\u0435\u0440\u0435\u0437\u0430\u0440\u044F\u0436\u0430\u0442\u044C\u0441\u044F.",
+      "\u041B\u0451\u0433\u043A\u0438\u0439, \u0431\u044B\u0441\u0442\u0440\u044B\u0439 \u0438 \u0441\u043F\u0430\u0441\u0430\u0435\u0442 \u0448\u043A\u0443\u0440\u0443 \u0432 \u043F\u043E\u0441\u043B\u0435\u0434\u043D\u0438\u0439 \u043C\u0438\u043B\u043B\u0438\u043C\u0435\u0442\u0440 \u0425\u041F.",
+      "\u041A\u043E\u0433\u0434\u0430 \u043A\u043E\u043D\u0447\u0438\u043B\u0438\u0441\u044C \u0432\u0441\u0435 \u043F\u0430\u0442\u0440\u043E\u043D\u044B \u0432 \u0430\u0432\u0442\u043E\u043C\u0430\u0442\u0435 \u2014 \u0432\u0441\u044F \u043D\u0430\u0434\u0435\u0436\u0434\u0430 \u043D\u0430 \u043F\u0438\u0441\u0442\u043E\u043B\u0435\u0442.",
+      "\u0412\u0437\u044F\u043B \u0432 \u0440\u0435\u0439\u0434 \u0447\u0438\u0441\u0442\u043E \u0447\u0442\u043E\u0431\u044B \u0434\u043E\u0431\u0438\u0432\u0430\u0442\u044C \u0442\u0443\u0448\u043A\u0430\u043D\u043E\u0432 \u0431\u0435\u0437 \u0442\u0440\u0430\u0442\u044B 5.56.",
+      "\u0423\u0431\u0438\u0442\u044C \u0444\u0443\u043B\u043B-\u043C\u0430\u0441\u0442\u0435\u0440\u0430 \u0441 \u043F\u0438\u0441\u0442\u043E\u043B\u0435\u0442\u0430 \u2014 \u043B\u0438\u0447\u043D\u0430\u044F \u0430\u0447\u0438\u0432\u043A\u0430 \u043D\u0430 \u0432\u0435\u0441\u044C \u0432\u0430\u0439\u043F."
+    ],
+    weapon_melee: [
+      "\u0421 \u0445\u043E\u043B\u043E\u0434\u043D\u044B\u043C \u043E\u0440\u0443\u0436\u0438\u0435\u043C \u0431\u0435\u0433\u0430\u044E \u0431\u044B\u0441\u0442\u0440\u0435\u0435 \u0432\u0435\u0442\u0440\u0430.",
+      "\u041A\u043E\u0433\u0434\u0430 \u0437\u0430\u043A\u043E\u043D\u0447\u0438\u043B\u0438\u0441\u044C \u0432\u0441\u0435 \u043F\u0430\u0442\u0440\u043E\u043D\u044B \u2014 \u043D\u0430\u0447\u0438\u043D\u0430\u0435\u0442\u0441\u044F \u043D\u0430\u0441\u0442\u043E\u044F\u0449\u0438\u0439 \u0433\u0435\u0439\u043C\u043F\u043B\u0435\u0439.",
+      "\u0418\u0434\u0435\u0430\u043B\u044C\u043D\u043E \u0434\u043B\u044F \u044D\u043A\u043E\u043D\u043E\u043C\u0438\u0438 \u0440\u0435\u043C\u043E\u043D\u0442\u0430 \u0438 \u0431\u044B\u0441\u0442\u0440\u044B\u0445 \u0437\u0430\u0431\u0435\u0433\u043E\u0432.",
+      "\u041F\u043E\u0441\u043B\u0435\u0434\u043D\u0438\u0439 \u0430\u0440\u0433\u0443\u043C\u0435\u043D\u0442 \u0432 \u0442\u0435\u0441\u043D\u043E\u043C \u043A\u043E\u0440\u0438\u0434\u043E\u0440\u0435.",
+      "90% \u0432\u0440\u0435\u043C\u0435\u043D\u0438 \u0432 \u0440\u0435\u0439\u0434\u0435 \u0432 \u0440\u0443\u043A\u0430\u0445 \u0438\u043C\u0435\u043D\u043D\u043E \u0431\u043B\u0438\u0436\u043D\u0438\u0439 \u0431\u043E\u0439.",
+      "\u041F\u043E\u0434\u043A\u0440\u0430\u043B\u0441\u044F \u0441\u0437\u0430\u0434\u0438 \u043D\u0430 \u0441\u043A\u043E\u0440\u043E\u0441\u0442\u0438 \u0438 \u0443\u0441\u0442\u0440\u043E\u0438\u043B \u0432\u043D\u0435\u0437\u0430\u043F\u043D\u044B\u0439 \u043C\u0435\u0434\u043E\u0441\u043C\u043E\u0442\u0440.",
+      "\u0412 \u041B\u0438\u043C\u0430\u043D\u0441\u043A\u0435 \u043D\u0430 \u0432\u0440\u044B\u0432\u0435 \u043D\u043E\u0436 \u043D\u0430\u0434\u0451\u0436\u043D\u0435\u0435, \u0447\u0435\u043C \u043F\u0435\u0440\u0435\u0437\u0430\u0440\u044F\u0434\u043A\u0430.",
+      "\u041F\u0440\u044B\u0433\u0430\u044E \u0441 \u043D\u043E\u0436\u043E\u043C \u043D\u0430 \u043C\u0443\u0442\u0430\u043D\u0442\u0430 \u0440\u0430\u0434\u0438 \u044D\u043A\u043E\u043D\u043E\u043C\u0438\u0438 \u0442\u0440\u0451\u0445 \u043F\u0430\u0442\u0440\u043E\u043D\u043E\u0432.",
+      "\u0413\u043B\u0430\u0432\u043D\u043E\u0435 \u043E\u0440\u0443\u0436\u0438\u0435 \u0432\u044B\u043D\u043E\u0441\u0430 \u2014 \u0431\u0435\u0436\u0430\u0442\u044C \u0441 \u043D\u043E\u0436\u043E\u043C \u0432 \u0440\u0443\u043A\u0435 \u0438 \u043D\u0435 \u043E\u0433\u043B\u044F\u0434\u044B\u0432\u0430\u0442\u044C\u0441\u044F.",
+      "\u0415\u0441\u043B\u0438 \u043F\u043E\u0434\u043E\u0448\u0451\u043B \u043D\u0430 \u043C\u0435\u0442\u0440 \u2014 \u0443\u0436\u0435 \u043F\u043E\u0437\u0434\u043D\u043E \u043F\u0435\u0440\u0435\u0437\u0430\u0440\u044F\u0436\u0430\u0442\u044C\u0441\u044F."
+    ],
+    weapon_rifle: [
+      "\u0412\u0430\u043B\u0438\u0442 \u0431\u044B\u0441\u0442\u0440\u0435\u0435, \u0447\u0435\u043C \u044F \u0443\u0441\u043F\u0435\u0432\u0430\u044E \u043B\u0443\u0442\u0430\u0442\u044C \u0440\u044E\u043A\u0437\u0430\u043A.",
+      "\u0417\u0430\u0436\u0438\u043C \u043D\u0430 60 \u043C\u0435\u0442\u0440\u043E\u0432 \u2014 \u044D\u0442\u043E \u043D\u0435 \u0431\u0430\u0433, \u044D\u0442\u043E \u043A\u043E\u043D\u0442\u0440\u043E\u043B\u044C \u043E\u0442\u0434\u0430\u0447\u0438.",
+      "\u0421\u0442\u0432\u043E\u043B \u0442\u043E\u043F\u043E\u0432\u044B\u0439, \u043E\u0441\u0442\u0430\u043B\u043E\u0441\u044C \u043D\u0430\u0443\u0447\u0438\u0442\u044C\u0441\u044F \u043D\u0430\u0432\u043E\u0434\u0438\u0442\u044C\u0441\u044F.",
+      "\u041E\u0442\u0434\u0430\u043B \u043F\u043E\u043B\u043E\u0432\u0438\u043D\u0443 \u0431\u0430\u0440\u0442\u0435\u0440\u0430 \u0440\u0430\u0434\u0438 +2 \u043A \u0441\u043A\u043E\u0440\u043E\u0441\u0442\u0440\u0435\u043B\u044C\u043D\u043E\u0441\u0442\u0438.",
+      "\u041D\u0430\u0434\u0451\u0436\u043D\u0435\u0435, \u0447\u0435\u043C \u043E\u0431\u0435\u0449\u0430\u043D\u0438\u044F \u0442\u043E\u0440\u0433\u043E\u0432\u0446\u0430 \u043D\u0430 \u0431\u0430\u0437\u0435.",
+      "\u0423\u0441\u0442\u0430\u043D\u043E\u0432\u0438\u043B \u043E\u0431\u0432\u0435\u0441\u044B \u043D\u0430 20\u043A\u043A, \u0441\u0442\u0440\u0435\u043B\u044F\u044E \u0432\u0441\u0451 \u0440\u0430\u0432\u043D\u043E \u043F\u043E \u0432\u043E\u0440\u043E\u0431\u044C\u044F\u043C.",
+      "\u0421\u0442\u0430\u0431\u0438\u043B\u044C\u043D\u044B\u0439 \u0437\u0430\u0436\u0438\u043C \u0432 \u043E\u0434\u043D\u0443 \u0442\u043E\u0447\u043A\u0443 \u2014 \u0435\u0441\u043B\u0438 \u0446\u0435\u043B\u044C \u0441\u0442\u043E\u0438\u0442 \u0438 \u043D\u0435 \u0434\u044B\u0448\u0438\u0442.",
+      "\u0423\u043D\u0438\u0432\u0435\u0440\u0441\u0430\u043B\u044C\u043D\u044B\u0439 \u0430\u0432\u0442\u043E\u043C\u0430\u0442: \u0438 \u043F\u043E\u0444\u0430\u0440\u043C\u0438\u0442\u044C, \u0438 \u043E\u0442\u0431\u0438\u0442\u044C\u0441\u044F \u043F\u043E \u0434\u043E\u0440\u043E\u0433\u0435.",
+      "\u0421\u043E\u0431\u0440\u0430\u043B \u043B\u0430\u0437\u0435\u0440\u0433\u0430\u043D \u0431\u0435\u0437 \u043E\u0442\u0434\u0430\u0447\u0438, \u0442\u0435\u043F\u0435\u0440\u044C \u0432\u0438\u043D\u0438\u0442\u044C \u043C\u043E\u0436\u043D\u043E \u0442\u043E\u043B\u044C\u043A\u043E \u0430\u0438\u043C.",
+      "\u0415\u0449\u0451 \u043E\u0434\u043D\u0430 \u0437\u0430\u0442\u043E\u0447\u043A\u0430 \u043D\u0430 +15 \u2014 \u0438 \u0442\u043E\u0447\u043D\u043E \u0437\u0430\u0438\u0433\u0440\u0430\u044E \u043B\u0443\u0447\u0448\u0435 (\u043D\u0435\u0442).",
+      "\u0412\u0437\u044F\u043B \u0431\u0430\u0440\u0430\u0431\u0430\u043D, \u043F\u043E\u0442\u043E\u043C\u0443 \u0447\u0442\u043E \u043F\u043E\u043F\u0430\u0434\u0430\u044E \u0442\u043E\u043B\u044C\u043A\u043E \u0441 40-\u0433\u043E \u043F\u0430\u0442\u0440\u043E\u043D\u0430.",
+      "\u0417\u0432\u0443\u0447\u0438\u0442 \u0433\u0440\u043E\u0437\u043D\u043E, \u0432\u044B\u0433\u043B\u044F\u0434\u0438\u0442 \u0441\u043E\u043B\u0438\u0434\u043D\u043E, \u0441\u0442\u0440\u0435\u043B\u044F\u0435\u0442 \u043F\u0440\u044F\u043C\u043E \u0432 \u043D\u0435\u0431\u043E.",
+      "\u041F\u043E\u043A\u0430 \u0438\u0441\u043A\u0430\u043B \u043E\u0431\u0432\u0435\u0441 \u043D\u0430 \u044D\u0440\u0433\u043E\u043D\u043E\u043C\u0438\u043A\u0443, \u0437\u0430\u043A\u043E\u043D\u0447\u0438\u043B\u0438\u0441\u044C \u0434\u0435\u043D\u044C\u0433\u0438 \u043D\u0430 \u043F\u0430\u0442\u0440\u043E\u043D\u044B.",
+      "\u0418\u0434\u0435\u0430\u043B\u044C\u043D\u0430\u044F \u0440\u0430\u0431\u043E\u0447\u0430\u044F \u043B\u043E\u0448\u0430\u0434\u043A\u0430 \u0434\u043B\u044F \u043B\u044E\u0431\u043E\u0433\u043E \u0440\u0435\u0439\u0434\u0430 \u043D\u0430 \u0421\u0435\u0432\u0435\u0440."
+    ],
+    skin_arm: [
+      "\u0421\u043A\u0438\u043D \u0431\u0440\u043E\u043D\u0438 \u043D\u0435 \u0434\u0430\u0451\u0442, \u0437\u0430\u0442\u043E +100 \u043A \u0443\u0432\u0430\u0436\u0435\u043D\u0438\u044E \u043D\u0430 \u0431\u0430\u0437\u0435.",
+      "\u0414\u043E\u043D\u0430\u0442 \u043E\u0441\u0443\u0436\u0434\u0430\u044E, \u043D\u043E \u043E\u0431\u043B\u0438\u043A \u0441\u043B\u0438\u0448\u043A\u043E\u043C \u043A\u0440\u0430\u0441\u0438\u0432\u044B\u0439.",
+      "\u041F\u0435\u0440\u0435\u043A\u0440\u0430\u0441\u0438\u043B \u043A\u043E\u0441\u0442\u044E\u043C \u2014 \u0442\u0435\u043F\u0435\u0440\u044C \u043F\u0443\u043B\u0438 \u043E\u0442\u043B\u0435\u0442\u0430\u044E\u0442 \u043E\u0442 \u0441\u0442\u0438\u043B\u044F.",
+      "\u0412\u044B\u0431\u0438\u043B \u0441\u0442\u0438\u043B\u044C \u0440\u0430\u043D\u044C\u0448\u0435, \u0447\u0435\u043C \u0441\u0430\u043C\u0443 \u0431\u0440\u043E\u043D\u044E \u043F\u043E\u0434 \u043D\u0435\u0433\u043E.",
+      "\u0424\u043B\u0435\u043A\u0441\u044E \u043D\u0430 \u0431\u0430\u0437\u0435 \u0432 \u043D\u043E\u0432\u043E\u043C \u043E\u0431\u043B\u0438\u043A\u0435, \u043F\u043E\u043A\u0430 \u043E\u0442\u0440\u044F\u0434 \u0441\u043E\u0431\u0438\u0440\u0430\u0435\u0442\u0441\u044F.",
+      "\u0423\u043C\u0438\u0440\u0430\u044E \u043A\u0440\u0430\u0441\u0438\u0432\u043E, \u0447\u0442\u043E\u0431\u044B \u0432 \u043A\u0438\u043B\u043B-\u043B\u0438\u0441\u0442\u0435 \u043D\u0435 \u0431\u044B\u043B\u043E \u0441\u0442\u044B\u0434\u043D\u043E.",
+      "\u041F\u043E\u043B\u043E\u0432\u0438\u043D\u0430 \u0431\u044E\u0434\u0436\u0435\u0442\u0430 \u0443\u0448\u043B\u0430 \u043D\u0435 \u0432 \u0437\u0430\u0442\u043E\u0447\u043A\u0443, \u0430 \u0432 \u0432\u043D\u0435\u0448\u043D\u0438\u0439 \u0432\u0438\u0434.",
+      "\u0413\u043B\u0430\u0432\u043D\u043E\u0435 \u043D\u0435 \u043F\u0443\u043B\u0435\u0441\u0442\u043E\u0439\u043A\u043E\u0441\u0442\u044C, \u0433\u043B\u0430\u0432\u043D\u043E\u0435 \u2014 \u0447\u0442\u043E\u0431\u044B \u0440\u0430\u0441\u0446\u0432\u0435\u0442\u043A\u0430 \u043A \u0440\u044E\u043A\u0437\u0430\u043A\u0443 \u043F\u043E\u0434\u0445\u043E\u0434\u0438\u043B\u0430.",
+      "\u0412 \u044D\u0442\u043E\u043C \u043E\u0431\u043B\u0438\u043A\u0435 \u0434\u0430\u0436\u0435 \u043F\u0440\u043E\u0438\u0433\u0440\u044B\u0432\u0430\u0442\u044C \u043F\u0435\u0440\u0435\u0441\u0442\u0440\u0435\u043B\u043A\u0443 \u043F\u0440\u0438\u044F\u0442\u043D\u0435\u0435.",
+      "\u041C\u043E\u0434\u043D\u0438\u043A\u0438 \u0417\u043E\u043D\u044B \u043D\u0435 \u0431\u0435\u0433\u0430\u044E\u0442 \u0432 \u0431\u0430\u0437\u043E\u0432\u043E\u0439 \u043F\u043E\u043A\u0440\u0430\u0441\u043A\u0435.",
+      "\u0421 \u0442\u0430\u043A\u0438\u043C \u0441\u0442\u0438\u043B\u0435\u043C \u0432\u0440\u0430\u0433\u0438 \u0441\u043D\u0430\u0447\u0430\u043B\u0430 \u0440\u0430\u0437\u0433\u043B\u044F\u0434\u044B\u0432\u0430\u044E\u0442 \u043A\u043E\u0441\u0442\u044E\u043C, \u043F\u043E\u0442\u043E\u043C \u0441\u0442\u0440\u0435\u043B\u044F\u044E\u0442.",
+      "\u041A\u0440\u0430\u0441\u0438\u0432\u044B\u0439 \u043E\u0431\u043B\u0438\u043A \u0434\u043E\u0431\u0430\u0432\u043B\u044F\u0435\u0442 +15% \u043A \u0443\u0432\u0435\u0440\u0435\u043D\u043D\u043E\u0441\u0442\u0438 \u0438 -0% \u043A \u0431\u0440\u043E\u043D\u0435."
+    ],
+    skin_wpn: [
+      "\u041C\u043E\u0442\u0438\u0432 \u0443\u0440\u043E\u043D\u0430 \u043D\u0435 \u0434\u043E\u0431\u0430\u0432\u043B\u044F\u0435\u0442, \u043D\u043E \u0437\u0430\u0436\u0438\u043C \u0441\u0440\u0430\u0437\u0443 \u043E\u0449\u0443\u0449\u0430\u0435\u0442\u0441\u044F \u0434\u043E\u0440\u043E\u0436\u0435.",
+      "\u041A\u0443\u043F\u0438\u043B \u0441\u043A\u0438\u043D \u043D\u0430 \u043F\u0443\u0448\u043A\u0443 \u0438 \u0441\u0440\u0430\u0437\u0443 \u0441\u0442\u0430\u043B \u0438\u0433\u0440\u0430\u0442\u044C \u043D\u0430 \u0443\u0440\u043E\u0432\u043D\u0435 \u043A\u0438\u0431\u0435\u0440\u0441\u043F\u043E\u0440\u0442\u0430.",
+      "\u041F\u0443\u0441\u0442\u044C \u043F\u0440\u043E\u0438\u0433\u0440\u0430\u044E \u043F\u0435\u0440\u0435\u0441\u0442\u0440\u0435\u043B\u043A\u0443, \u0437\u0430\u0442\u043E \u043A\u0440\u0430\u0441\u0438\u0432\u043E.",
+      "\u0421\u0442\u0432\u043E\u043B \u0431\u043B\u0435\u0441\u0442\u0438\u0442 \u0442\u0430\u043A, \u0447\u0442\u043E \u0432\u0438\u0434\u0435\u043D \u0434\u0430\u0436\u0435 \u0432 \u043D\u043E\u0447\u0438 \u043D\u0430 \u0417\u0430\u0442\u043E\u043D\u0435.",
+      "\u041F\u0435\u0440\u0435\u043A\u0440\u0430\u0441\u0438\u043B \u043F\u0443\u0448\u043A\u0443 \u043F\u043E\u0434 \u0446\u0432\u0435\u0442 \u043A\u043E\u043D\u0442\u0435\u0439\u043D\u0435\u0440\u0430 \u2014 \u0444\u044D\u043D-\u0448\u0443\u0439 \u0441\u043E\u0431\u043B\u044E\u0434\u0451\u043D.",
+      "\u041C\u0430\u0441\u043A\u0438\u0440\u043E\u0432\u043A\u0430? \u041D\u0435 \u0441\u043B\u044B\u0448\u0430\u043B, \u0443 \u043C\u0435\u043D\u044F \u0441\u043A\u0438\u043D \u0441\u0432\u0435\u0442\u0438\u0442\u0441\u044F \u0437\u0430 \u043A\u0438\u043B\u043E\u043C\u0435\u0442\u0440.",
+      "\u0411\u0435\u0437 \u044D\u0442\u043E\u0433\u043E \u043C\u043E\u0442\u0438\u0432\u0430 \u0441\u0442\u0432\u043E\u043B \u0432\u043E\u043E\u0431\u0449\u0435 \u043D\u0435 \u0441\u0442\u0440\u0435\u043B\u044F\u043B, \u0447\u0435\u0441\u0442\u043D\u043E.",
+      "\u041E\u0440\u0443\u0436\u0438\u0435 \u0431\u0435\u0437 \u0441\u043A\u0438\u043D\u0430 \u2014 \u0434\u0435\u043D\u044C\u0433\u0438 \u043D\u0430 \u0432\u0435\u0442\u0435\u0440.",
+      "\u0412\u0437\u044F\u043B \u043E\u0431\u043B\u0438\u043A \u0440\u0430\u0434\u0438 \u0430\u043D\u0438\u043C\u0430\u0446\u0438\u0438 \u043E\u0441\u043C\u043E\u0442\u0440\u0430, \u0442\u0435\u043F\u0435\u0440\u044C \u043A\u0440\u0443\u0447\u0443 \u043F\u0443\u0448\u043A\u0443 \u0432 \u043A\u0430\u0436\u0434\u043E\u043C \u0431\u043E\u044E.",
+      "\u041F\u0440\u043E\u0442\u0438\u0432\u043D\u0438\u043A \u043F\u043E\u0434\u043E\u0431\u0440\u0430\u043B \u043C\u043E\u0439 \u0441\u0442\u0432\u043E\u043B \u0447\u0438\u0441\u0442\u043E \u0447\u0442\u043E\u0431\u044B \u043F\u043E\u043B\u044E\u0431\u043E\u0432\u0430\u0442\u044C\u0441\u044F \u0440\u0430\u0441\u043A\u0440\u0430\u0441\u043A\u043E\u0439.",
+      "\u0421\u043E\u0431\u0438\u0440\u0430\u044E \u043A\u043E\u043B\u043B\u0435\u043A\u0446\u0438\u044E \u043E\u0431\u043B\u0438\u043A\u043E\u0432 \u0431\u044B\u0441\u0442\u0440\u0435\u0435, \u0447\u0435\u043C \u0431\u0430\u0440\u0442\u0435\u0440\u044E \u0441\u0430\u043C\u0438 \u043F\u0443\u0448\u043A\u0438.",
+      "\u041A\u0440\u0430\u0441\u0438\u0432\u0430\u044F \u043F\u0443\u0448\u043A\u0430 \u0441\u0430\u043C\u0430 \u043F\u043E\u043F\u0430\u0434\u0430\u0435\u0442 \u0432 \u0433\u043E\u043B\u043E\u0432\u0443 (\u043F\u043E \u043A\u0440\u0430\u0439\u043D\u0435\u0439 \u043C\u0435\u0440\u0435, \u0432 \u043C\u0435\u0447\u0442\u0430\u0445)."
+    ],
+    skin_melee: [
+      "\u0414\u0430\u0436\u0435 \u0431\u0435\u0433\u0430\u0442\u044C \u0441 \u043F\u0443\u0441\u0442\u044B\u043C\u0438 \u0440\u0443\u043A\u0430\u043C\u0438 \u0442\u0435\u043F\u0435\u0440\u044C \u043D\u0443\u0436\u043D\u043E \u044D\u0441\u0442\u0435\u0442\u0438\u0447\u043D\u043E.",
+      "\u041A\u0440\u0430\u0441\u0438\u0432\u044B\u0439 \u043E\u0431\u043B\u0438\u043A \u0434\u043B\u044F \u0441\u0442\u0440\u0435\u043C\u0438\u0442\u0435\u043B\u044C\u043D\u044B\u0445 \u043E\u0442\u0441\u0442\u0443\u043F\u043B\u0435\u043D\u0438\u0439.",
+      "\u0412\u0435\u0440\u0447\u0443 \u043D\u043E\u0436\u0438\u043A \u0432\u0441\u044E \u0434\u043E\u0440\u043E\u0433\u0443 \u0441 \u0431\u0430\u0437\u044B \u0434\u043E \u043F\u0435\u0440\u0435\u0445\u043E\u0434\u0430 \u2014 \u043A\u0430\u043A \u0432 \u0448\u0443\u0442\u0435\u0440\u0430\u0445.",
+      "\u0411\u043E\u0435\u0432\u043E\u0439 \u043D\u043E\u0436 \u043D\u0435 \u043D\u0443\u0436\u0435\u043D, \u043D\u043E \u0441 \u044D\u0442\u0438\u043C \u0441\u043A\u0438\u043D\u043E\u043C \u0431\u0435\u0436\u0438\u0442\u0441\u044F \u0431\u044B\u0441\u0442\u0440\u0435\u0435.",
+      "\u041F\u043E\u0442\u0440\u0430\u0442\u0438\u043B \u043D\u0430 \u043E\u0431\u043B\u0438\u043A \u043D\u043E\u0436\u0430 \u0431\u043E\u043B\u044C\u0448\u0435, \u0447\u0435\u043C \u043D\u0430 \u043F\u043E\u043B\u043E\u0432\u0438\u043D\u0443 \u0441\u0432\u043E\u0435\u0439 \u0431\u0440\u043E\u043D\u0438.",
+      "\u0413\u043B\u0430\u0432\u043D\u044B\u0439 \u0430\u043A\u0441\u0435\u0441\u0441\u0443\u0430\u0440 \u043B\u044E\u0431\u043E\u0433\u043E \u0432\u044B\u043D\u043E\u0441\u0430 \u0441 \u0417\u0430\u0442\u043E\u043D\u0430.",
+      "\u0421 \u0442\u0430\u043A\u0438\u043C \u043E\u0431\u043B\u0438\u043A\u043E\u043C \u0434\u0430\u0436\u0435 \u043E\u0442 \u043A\u0430\u0431\u0430\u043D\u043E\u0432 \u0443\u0431\u0435\u0433\u0430\u0435\u0448\u044C \u0441 \u0434\u043E\u0441\u0442\u043E\u0438\u043D\u0441\u0442\u0432\u043E\u043C.",
+      "\u041A\u0440\u0443\u0447\u0443 \u043D\u043E\u0436 \u0432 \u0440\u0443\u043A\u0430\u0445, \u043F\u043E\u043A\u0430 \u0436\u0434\u0443 \u043A\u043E\u043D\u0446\u0430 \u0432\u044B\u0431\u0440\u043E\u0441\u0430 \u0432 \u043F\u043E\u0434\u0432\u0430\u043B\u0435."
+    ]
+  };
+  var SPECIAL_ITEM_QUOTES = [
+    ["\u0430\u043B\u044C\u0431\u0430\u0442\u0440\u043E\u0441", ["\u0412 \u0410\u043B\u044C\u0431\u0430\u0442\u0440\u043E\u0441\u0435 \u0431\u0435\u0433\u0430\u044E \u043F\u043E \u0430\u043D\u043E\u043C\u0430\u043B\u0438\u044F\u043C \u0442\u0430\u043A, \u0431\u0443\u0434\u0442\u043E \u0432\u044B\u043D\u043E\u0441 \u0431\u0435\u0441\u043A\u043E\u043D\u0435\u0447\u043D\u044B\u0439.", "\u0410\u043B\u044C\u0431\u0430\u0442\u0440\u043E\u0441 \u0435\u0441\u0442\u044C \u2014 \u0437\u043D\u0430\u0447\u0438\u0442 \u043F\u043E\u0440\u0430 \u0437\u0430\u0434\u0443\u043C\u0430\u0442\u044C\u0441\u044F \u043E \u043F\u0440\u043E\u0434\u0430\u0436\u0435 \u043F\u043E\u0447\u043A\u0438 \u043D\u0430 \u0437\u0430\u0442\u043E\u0447\u043A\u0443."]],
+    ["zivcas", ["\u041A\u043E\u0440\u043F\u043E\u0440\u0430\u0442\u0438\u0432\u043D\u044B\u0439 \u0441\u0442\u0438\u043B\u044C ZIVCAS \u043E\u0431\u044F\u0437\u044B\u0432\u0430\u0435\u0442 \u0444\u0430\u0440\u043C\u0438\u0442\u044C 4 \u0431\u0438\u043E \u0432 \u043F\u0438\u0434\u0436\u0430\u043A\u0435.", "ZIVCAS \u043F\u043B\u0430\u0442\u0438\u0442 \u0437\u0430 \u0437\u0430\u0449\u0438\u0442\u0443 \u043E\u0442 \u0430\u043D\u043E\u043C\u0430\u043B\u0438\u0439, \u0430 \u043D\u0435 \u043E\u0442 \u0442\u0432\u043E\u0435\u0439 \u043C\u0435\u0442\u043A\u043E\u0441\u0442\u0438."]],
+    ["\u0437\u0438\u0432\u043A\u0430\u0441", ["\u0421\u0442\u0438\u043B\u044C ZIVCAS \u2014 \u043A\u043E\u0433\u0434\u0430 \u0434\u0430\u0436\u0435 \u0432 \u0432\u044B\u0431\u0440\u043E\u0441\u0435 \u0432\u044B\u0433\u043B\u044F\u0434\u0438\u0448\u044C \u043A\u0430\u043A \u043C\u0435\u043D\u0435\u0434\u0436\u0435\u0440."]],
+    ["\u0446\u0435\u043D\u0442\u0443\u0440\u0438\u043E\u043D", ["\u0426\u0435\u043D\u0442\u0443\u0440\u0438\u043E\u043D \u0442\u0430\u043D\u043A\u0443\u0435\u0442 \u0432\u0441\u0451, \u043D\u043E \u043D\u0430 \u043B\u0435\u0441\u0442\u043D\u0438\u0446\u0435 \u0437\u0430\u0441\u0442\u0440\u0435\u0432\u0430\u0435\u0442 \u0432 \u0434\u0432\u0435\u0440\u044F\u0445.", "\u041F\u0440\u043E\u0447\u043D\u044B\u0439 \u043A\u0430\u043A \u0442\u0430\u043D\u043A, \u043D\u0435\u043F\u043E\u0432\u043E\u0440\u043E\u0442\u043B\u0438\u0432\u044B\u0439 \u043A\u0430\u043A \u0445\u043E\u043B\u043E\u0434\u0438\u043B\u044C\u043D\u0438\u043A."]],
+    ["\u0433\u0435\u043A\u0442\u043E\u0440", ["\u0412 \u0413\u0435\u043A\u0442\u043E\u0440\u0435 \u0432\u043B\u0435\u0442\u0430\u044E \u0432 \u043B\u044E\u0431\u0443\u044E \u0437\u0430\u0432\u0430\u0440\u0443\u0448\u043A\u0443 \u0441 \u0434\u0432\u0443\u0445 \u043D\u043E\u0433."]],
+    ["tank", ["SBA TANK: 150 \u043A\u0433 \u0447\u0438\u0441\u0442\u043E\u0433\u043E \u043F\u0430\u0444\u043E\u0441\u0430 \u0438 \u043D\u043E\u043B\u044C \u0448\u0430\u043D\u0441\u043E\u0432 \u0443\u0431\u0435\u0436\u0430\u0442\u044C \u043E\u0442 \u0432\u044B\u0431\u0440\u043E\u0441\u0430."]],
+    ["\u0441\u043A\u0438\u0444", ["\u0421\u043A\u0438\u0444 \u2014 \u0437\u043E\u043B\u043E\u0442\u0430\u044F \u0441\u0435\u0440\u0435\u0434\u0438\u043D\u0430, \u0447\u0442\u043E\u0431\u044B \u043D\u0435 \u0442\u0430\u0441\u043A\u0430\u0442\u044C \u0434\u0432\u0430 \u043A\u043E\u0441\u0442\u044E\u043C\u0430."]],
+    ["\u0440\u0438\u0433\u0435\u043B\u044C", ["\u0420\u0438\u0433\u0435\u043B\u044C \u0441\u0438\u044F\u0435\u0442 \u0442\u0430\u043A, \u0447\u0442\u043E \u0434\u0430\u0436\u0435 \u0432 \u043D\u043E\u0447\u0438 \u041B\u0438\u043C\u0430\u043D\u0441\u043A\u0430 \u043C\u0435\u043D\u044F \u0432\u0438\u0434\u044F\u0442 \u043F\u0435\u0440\u0432\u044B\u043C."]],
+    ["\u0430\u0442\u043B\u0430\u0441", ["\u041A\u0418\u041C-\u0425 \u0410\u0422\u041B\u0410\u0421: \u0440\u043E\u0434\u0438\u043B\u0441\u044F \u0432 4 \u0431\u0438\u043E, \u0442\u0430\u043C \u0436\u0435 \u0438 \u043F\u0440\u043E\u043F\u0438\u0441\u0430\u043B\u0441\u044F."]],
+    ["\u0430\u043D\u0442\u0430\u0440\u0435\u0441", ["\u0412 \u0410\u043D\u0442\u0430\u0440\u0435\u0441\u0435 \u0440\u0430\u0434\u0438\u0430\u0446\u0438\u044F \u043E\u0442\u0441\u043A\u0430\u043A\u0438\u0432\u0430\u0435\u0442, \u0437\u0430\u0442\u043E \u043E\u0442 \u043A\u0430\u0436\u0434\u043E\u0439 \u043F\u0443\u043B\u0438 \u0441\u0442\u0440\u0430\u0448\u043D\u043E."]],
+    ["\u0433\u0430\u0443\u0441\u0441", ["\u0413\u0430\u0443\u0441\u0441 \u043D\u0435 \u043F\u0440\u043E\u0449\u0430\u0435\u0442 \u043F\u0440\u043E\u043C\u0430\u0445\u043E\u0432: \u043E\u0434\u0438\u043D \u043A\u043B\u0438\u043A \u2014 \u0438 \u0432 \u0447\u0430\u0442\u0435 \u0443\u0436\u0435 \u0436\u0430\u043B\u0443\u044E\u0442\u0441\u044F.", "\u041F\u043E\u043F\u0430\u043B \u0441 \u0413\u0430\u0443\u0441\u0441\u0430 \u2014 \u043C\u0438\u043D\u0443\u0441 \u043A\u043E\u0441\u0442\u044E\u043C, \u043F\u0440\u043E\u043C\u0430\u0437\u0430\u043B \u2014 \u0442\u0440\u0438 \u043C\u0438\u043D\u0443\u0442\u044B \u0441\u0442\u044B\u0434\u0430."]],
+    ["cr-380", ["CR-380: \u044D\u043B\u0435\u043A\u0442\u0440\u043E\u043C\u0430\u0433\u043D\u0438\u0442\u043D\u0430\u044F \u043F\u0443\u0448\u043A\u0430 \u0434\u043B\u044F \u0442\u0435\u0445, \u043A\u043E\u043C\u0443 \u043C\u0430\u043B\u043E \u043E\u0431\u044B\u0447\u043D\u043E\u0439 \u043E\u043F\u0442\u0438\u043A\u0438."]],
+    ["\u0432\u044B\u0445\u043B\u043E\u043F", ["\u0412\u044B\u0445\u043B\u043E\u043F \u0431\u044C\u0451\u0442 \u0442\u0430\u043A \u0442\u0438\u0445\u043E, \u0447\u0442\u043E \u0441\u043B\u044B\u0448\u043D\u043E \u0442\u043E\u043B\u044C\u043A\u043E \u0432 \u0441\u043E\u0441\u0435\u0434\u043D\u0435\u043C \u043A\u0432\u0430\u0434\u0440\u0430\u0442\u0435."]],
+    ["\u0432\u0438\u043D\u0442\u043E\u0440\u0435\u0437", ["\u0412\u0421\u0421-\u041C: \u043A\u043B\u0430\u0441\u0441\u0438\u043A\u0430 \u0417\u043E\u043D\u044B, \u0441 \u043A\u043E\u0442\u043E\u0440\u043E\u0439 \u043D\u0435 \u0441\u0442\u044B\u0434\u043D\u043E \u0438 \u0432 \u041B\u0438\u043C\u0430\u043D\u0441\u043A\u0435, \u0438 \u043D\u0430 \u0417\u0430\u0442\u043E\u043D\u0435."]],
+    ["\u043F\u0435\u0447\u0435\u043D\u0435\u0433", ["\u041F\u041A\u041F \xAB\u041F\u0435\u0447\u0435\u043D\u0435\u0433\xBB: \u0430\u0440\u0433\u0443\u043C\u0435\u043D\u0442, \u0441 \u043A\u043E\u0442\u043E\u0440\u044B\u043C \u043D\u0435 \u0441\u043F\u043E\u0440\u044F\u0442 \u0432 \u0443\u0437\u043A\u0438\u0445 \u043A\u043E\u0440\u0438\u0434\u043E\u0440\u0430\u0445."]],
+    ["\u0430-545", ["\u0410-545 \u0432\u044B\u043F\u043B\u0451\u0432\u044B\u0432\u0430\u0435\u0442 \u043C\u0430\u0433\u0430\u0437\u0438\u043D \u0431\u044B\u0441\u0442\u0440\u0435\u0435, \u0447\u0435\u043C \u0432\u0440\u0430\u0433 \u043E\u0442\u043A\u0440\u044B\u0432\u0430\u0435\u0442 \u0438\u043D\u0432\u0435\u043D\u0442\u0430\u0440\u044C."]],
+    ["f2000", ["FN F2000: \u043A\u043E\u0441\u043C\u0438\u0447\u0435\u0441\u043A\u0438\u0439 \u0442\u043E\u0441\u0442\u0435\u0440 \u0441 \u043B\u0430\u0437\u0435\u0440\u043D\u044B\u043C \u0437\u0430\u0436\u0438\u043C\u043E\u043C."]],
+    ["\u0430\u0448-12", ["\u0410\u0428-12: \u043A\u0440\u0443\u043F\u043D\u044B\u0439 \u043A\u0430\u043B\u0438\u0431\u0440 \u0434\u043B\u044F \u043E\u0447\u0435\u043D\u044C \u043A\u043E\u0440\u043E\u0442\u043A\u0438\u0445 \u0438 \u0443\u0431\u0435\u0434\u0438\u0442\u0435\u043B\u044C\u043D\u044B\u0445 \u0431\u0435\u0441\u0435\u0434."]],
+    ["\u0430\u043C\u0431-17", ["\u0410\u041C\u0411-17 \u0448\u0435\u043F\u0447\u0435\u0442 \u0442\u0438\u0445\u043E, \u043D\u043E \u043E\u0442\u043F\u0440\u0430\u0432\u043B\u044F\u0435\u0442 \u043D\u0430 \u0431\u0430\u0437\u0443 \u0433\u0440\u043E\u043C\u043A\u043E."]],
+    ["\u0430\u043A-15", ["\u0410\u041A-15: \u0442\u044F\u0436\u0451\u043B\u044B\u0439 \u0445\u0430\u0440\u0430\u043A\u0442\u0435\u0440 \u0438 \u0435\u0449\u0451 \u0431\u043E\u043B\u0435\u0435 \u0442\u044F\u0436\u0451\u043B\u044B\u0439 \u0443\u0440\u043E\u043D \u043F\u043E \u0431\u0440\u043E\u043D\u0435."]],
+    ["vector", ["KRISS Vector: 1200 \u0432\u044B\u0441\u0442\u0440\u0435\u043B\u043E\u0432 \u0432 \u043C\u0438\u043D\u0443\u0442\u0443 \u2014 \u043F\u0430\u0442\u0440\u043E\u043D\u044B \u043A\u043E\u043D\u0447\u0430\u044E\u0442\u0441\u044F \u0432 \u0432\u043E\u0437\u0434\u0443\u0445\u0435."]],
+    ["\u043A\u0443\u0432\u0430\u043B\u0434\u0430", ["\u0421 \u041A\u0443\u0432\u0430\u043B\u0434\u043E\u0439 \u0431\u0435\u0433\u0430\u044E \u043D\u0435 \u0437\u0430 \u043B\u0443\u0442\u043E\u043C, \u0430 \u0437\u0430 \u0443\u0432\u0430\u0436\u0435\u043D\u0438\u0435\u043C \u0432 \u0431\u043B\u0438\u0436\u043D\u0435\u043C \u0431\u043E\u044E."]]
+  ];
+  function pick2(arr) {
+    return arr[Math.floor(Math.random() * arr.length)];
+  }
+  function pickRandomGearAndQuote(catalog, includeSkins) {
+    const pool = includeSkins ? catalog : catalog.filter((it) => it.category !== "skin");
+    const usable = pool.length > 0 ? pool : catalog;
+    const gear = pick2(usable);
+    const lowerName = gear.name.toLowerCase();
+    for (const [needle, specialLines] of SPECIAL_ITEM_QUOTES) {
+      if (lowerName.includes(needle) && Math.random() < 0.48) {
+        return { gear, quote: pick2(specialLines) };
+      }
+    }
+    const quotes = QUOTES_BY_SUBCAT[gear.subcategory] || QUOTES_BY_SUBCAT.weapon_rifle;
+    return { gear, quote: pick2(quotes) };
+  }
+
+  // src/modules/extension/plugins/zone-anonymizer/namesAndFactions.ts
+  var ZONE_FACTIONS = [
+    { id: "zavet", name: "\u0417\u0430\u0432\u0435\u0442", accent: "#9E5AE3", bgTop: "#1a1622", bgBottom: "#0e0c12" },
+    { id: "zarya", name: "\u0417\u0430\u0440\u044F", accent: "#46C954", bgTop: "#151c17", bgBottom: "#0c100d" },
+    { id: "merc", name: "\u041D\u0430\u0451\u043C\u043D\u0438\u043A\u0438", accent: "#34BDF9", bgTop: "#131920", bgBottom: "#0b0e13" },
+    { id: "rubezh", name: "\u0420\u0443\u0431\u0435\u0436", accent: "#DC3535", bgTop: "#1e1416", bgBottom: "#100b0c" },
+    { id: "bandit", name: "\u0411\u0430\u043D\u0434\u0438\u0442\u044B", accent: "#E2E2E2", bgTop: "#191a1d", bgBottom: "#0e0f11" },
+    { id: "stalker", name: "\u0421\u0442\u0430\u043B\u043A\u0435\u0440\u044B", accent: "#E0A32A", bgTop: "#1c1913", bgBottom: "#100e0b" },
+    { id: "zivcas", name: "ZIVCAS", accent: "#4CC2C4", bgTop: "#131b1d", bgBottom: "#0b1011" }
+  ];
+  var ZARYA_WOLF_PATH = "M29.8,12.6 L31.0,12.6 L34.1,14.5 L36.6,17.0 L38.4,20.1 L39.7,19.1 L40.3,20.7 L41.5,21.3 L42.2,23.8 L46.8,29.4 L47.4,35.3 L48.7,38.4 L47.1,38.0 L47.1,40.5 L45.3,41.5 L44.3,45.5 L42.5,48.0 L42.5,46.1 L41.9,45.8 L38.8,48.6 L39.4,46.4 L38.8,46.1 L32.2,50.1 L28.5,51.1 L29.8,48.0 L25.4,48.6 L27.3,46.4 L27.0,45.8 L22.0,46.4 L18.9,45.5 L21.4,44.9 L26.0,42.1 L29.4,37.7 L29.4,34.9 L27.9,33.7 L26.3,33.7 L19.5,35.9 L15.2,33.4 L13.3,30.3 L20.5,26.6 L20.5,24.4 L30.7,20.1 L28.8,20.1 L28.5,18.5 L27.0,16.7 L27.3,16.0 L30.4,17.3 L30.7,19.1 L30.7,14.2Z M32.6,16.0 L32.2,19.8 L36.6,20.7 L36.3,19.4Z M30.4,23.8 L25.7,25.0 L25.4,25.6 L26.0,26.6 L28.5,26.9 L28.5,25.6Z M40.0,26.9 L40.3,29.7 L38.4,30.3 L39.4,31.8 L37.5,31.8 L37.2,32.5 L42.2,33.4 L40.3,31.2 L40.3,30.6 L41.9,29.7Z";
+  var MERC_EAGLE_PATH = "M23.1,14.2 L30.8,14.8 L34.8,17.2 L44.3,20.6 L43.4,22.8 L48.6,24.3 L51.1,26.8 L50.8,31.7 L48.6,36.0 L47.7,32.3 L45.5,31.4 L38.8,29.8 L36.0,29.8 L34.2,31.4 L33.5,32.9 L33.5,37.5 L34.2,39.4 L36.0,42.2 L39.7,44.9 L39.7,45.5 L37.2,45.5 L32.0,43.4 L32.6,46.2 L35.1,48.9 L34.8,49.5 L32.0,48.9 L31.4,48.9 L31.4,49.5 L29.8,49.5 L26.8,48.6 L22.2,45.8 L19.1,42.5 L19.1,44.3 L18.5,44.3 L15.4,37.8 L15.1,32.9 L14.5,33.8 L14.5,35.7 L13.8,35.7 L13.2,34.5 L12.9,28.3 L13.5,25.5 L16.0,20.9 L17.5,19.7 L16.0,19.7 L16.0,19.1 L19.1,16.6 L23.7,15.1 L22.5,14.8Z M33.2,21.8 L31.7,22.5 L34.8,22.8 L38.8,24.6 L37.5,22.2Z M40.0,23.1 L39.7,23.7 L40.6,24.0 L40.9,23.1Z M42.2,23.4 L41.2,24.9 L38.8,24.9 L39.7,25.8 L42.8,25.2 L43.1,24.6Z";
+  var BANDIT_SKULL_PATH = "M28.5,12.3 L35.5,12.3 L41.8,14.5 L45.5,19.2 L46.8,22.1 L47.4,25.9 L47.4,30.0 L45.5,34.0 L45.9,35.9 L48.1,38.1 L47.4,41.0 L44.9,43.8 L43.0,42.5 L40.8,42.5 L39.9,43.2 L38.6,45.1 L39.6,49.2 L32.3,51.7 L30.4,51.0 L30.4,47.9 L29.5,48.5 L29.5,50.7 L25.4,50.1 L24.4,49.2 L25.4,46.3 L24.4,43.5 L22.9,42.5 L21.0,42.5 L19.1,43.8 L15.9,40.0 L15.9,38.1 L18.1,35.6 L18.1,33.1 L16.6,30.3 L16.9,24.6 L18.8,23.7 L20.7,23.7 L22.9,24.6 L22.2,23.3 L18.8,20.5 L19.4,17.7 L22.2,14.5Z M21.9,31.8 L21.0,32.5 L20.0,35.0 L20.4,37.2 L21.9,39.1 L25.1,39.4 L29.8,36.6 L30.1,35.6Z M41.4,31.8 L39.2,33.4 L33.9,35.6 L33.9,36.2 L38.0,39.1 L42.1,39.1 L43.6,36.9 L43.6,34.0 L43.0,32.5Z M31.7,37.8 L30.7,38.8 L29.8,43.2 L30.7,43.8 L33.3,43.8 L34.2,43.2 L33.9,40.7 L32.6,37.8Z";
+  var RUBEZH_LEAVES_PATH = "M50.8,25.2 L51.4,25.8 L51.1,28.3 L50.2,29.3 L48.6,29.6 L48.6,27.1Z M12.9,25.5 L14.2,25.5 L15.1,26.4 L15.8,29.6 L13.2,28.7 L12.6,27.1Z M12.2,30.9 L14.5,31.2 L15.8,32.5 L16.1,34.4 L13.5,34.1 L12.6,33.1Z M50.5,30.9 L51.8,30.9 L51.4,33.1 L50.2,34.4 L47.9,34.4 L48.6,32.2Z M13.5,36.3 L15.8,36.3 L17.0,36.9 L18.0,38.8 L15.1,39.2 L13.5,37.6Z M48.2,36.3 L50.5,36.3 L50.8,36.9 L50.2,38.2 L48.9,39.2 L46.0,38.8 L46.7,37.3Z M17.3,40.8 L19.6,41.1 L21.2,42.4 L19.9,43.3 L17.7,43.3 L16.1,42.0 L16.1,41.4Z M45.4,40.8 L47.6,41.1 L47.9,42.0 L46.3,43.3 L43.5,43.0 L43.2,41.7Z M21.5,44.3 L24.0,44.3 L25.0,44.6 L25.0,45.2 L24.4,46.2 L21.8,46.8 L19.9,45.9Z M39.6,44.3 L42.5,44.3 L44.1,45.9 L42.5,46.8 L40.9,46.8 L39.3,45.9 L39.0,44.6Z M28.2,45.9 L29.5,46.2 L29.5,47.5 L28.5,48.4 L25.0,48.4 L26.3,46.5Z M34.5,46.2 L37.7,46.5 L39.0,47.8 L39.0,48.7 L35.5,48.4Z";
+  function getFactionEmblemSvg(factionId, accent) {
+    switch (factionId) {
+      case "zavet":
+        return `<path d="M17.2,19.9 A19,19 0 0 1 27.4,13.6 M13.7,27.1 A19,19 0 0 0 13.7,36.9 M27.4,50.4 A19,19 0 0 1 17.2,44.1 M46.8,44.1 A19,19 0 0 1 36.6,50.4 M50.3,36.9 A19,19 0 0 0 50.3,27.1" fill="none" stroke="${accent}" stroke-width="3.2" stroke-linecap="butt"/><line x1="32" y1="13" x2="32" y2="51" stroke="${accent}" stroke-width="3.4"/><path d="M32,14.5 H36.2 A4.8,4.8 0 0 1 36.2,24.1 H32" fill="none" stroke="${accent}" stroke-width="3.2" stroke-linejoin="round"/><line x1="15.5" y1="24" x2="48.5" y2="40" stroke="${accent}" stroke-width="3.3"/><line x1="15.5" y1="40" x2="48.5" y2="24" stroke="${accent}" stroke-width="3.3"/>`;
+      case "zarya":
+        return `<path d="${ZARYA_WOLF_PATH}" fill="${accent}" fill-rule="evenodd" stroke="#0b0e12" stroke-width="1.3" stroke-linejoin="round"/>`;
+      case "merc":
+        return `<path d="${MERC_EAGLE_PATH}" fill="${accent}" fill-rule="evenodd" stroke="#0b0e12" stroke-width="1.3" stroke-linejoin="round"/>`;
+      case "rubezh":
+        return `<path d="M32,14.5 L47,20 V29.6 C47,37.8 40.4,43.3 32,46.6 C23.6,43.3 17,37.8 17,29.6 V20 Z" fill="${accent}" stroke="#0b0e12" stroke-width="1.3" stroke-linejoin="round"/><circle cx="32" cy="30.5" r="8.2" fill="none" stroke="#111317" stroke-width="2.5"/><path d="M32,19.4 V24.8 M32,36.2 V41.6 M20.9,30.5 H26.3 M37.7,30.5 H43.1" stroke="#111317" stroke-width="2.6" stroke-linecap="butt"/><circle cx="32" cy="30.5" r="1.9" fill="#111317"/><path d="${RUBEZH_LEAVES_PATH}" fill="${accent}" stroke="#0b0e12" stroke-width="0.9" stroke-linejoin="round"/>`;
+      case "bandit":
+        return `<path d="${BANDIT_SKULL_PATH}" fill="${accent}" fill-rule="evenodd" stroke="#0b0e12" stroke-width="1.3" stroke-linejoin="round"/>`;
+      case "stalker":
+        return `<circle cx="32" cy="32" r="16.2" fill="none" stroke="${accent}" stroke-width="2.3"/><path d="M26.2,32 A5.8,5.8 0 0 1 29.1,27 L22.5,15.5 A19,19 0 0 0 13,32 Z M34.9,27 A5.8,5.8 0 0 1 37.8,32 H51 A19,19 0 0 0 41.5,15.5 Z M34.9,37 A5.8,5.8 0 0 1 29.1,37 L22.5,48.5 A19,19 0 0 0 41.5,48.5 Z" fill="${accent}" stroke="#101216" stroke-width="1.6" stroke-linejoin="round"/><circle cx="32" cy="32" r="5.6" fill="#111317"/><circle cx="32" cy="32" r="3.6" fill="${accent}"/>`;
+      default:
+        return `<rect x="13" y="18" width="38" height="28" fill="none" stroke="${accent}" stroke-width="3.1"/><line x1="32" y1="18" x2="32" y2="46" stroke="${accent}" stroke-width="3.1"/><polyline points="14.5,45.5 32,19 49.5,45.5" fill="none" stroke="${accent}" stroke-width="3.1" stroke-linejoin="miter"/>`;
+    }
+  }
+  function buildFactionAvatarDataUrl(faction, _variant) {
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs><radialGradient id="g" cx="50%" cy="42%" r="65%"><stop offset="0%" stop-color="${faction.bgTop}"/><stop offset="100%" stop-color="${faction.bgBottom}"/></radialGradient></defs><circle cx="32" cy="32" r="32" fill="url(#g)"/><circle cx="32" cy="32" r="30.5" fill="none" stroke="${faction.accent}" stroke-opacity="0.28" stroke-width="1.5"/>` + getFactionEmblemSvg(faction.id, faction.accent) + `</svg>`;
+    return "data:image/svg+xml;utf8," + encodeURIComponent(svg);
+  }
+
+  // src/modules/extension/plugins/zone-anonymizer/domEngine.ts
+  function extractThreadIdentity() {
+    const path = window.location.pathname || "/";
+    const match = path.match(/^\/d\/(\d+)/);
+    if (match) return "d:" + match[1];
+    const sandboxTitle = document.querySelector(".exbo-thread-title");
+    if (sandboxTitle) return "sb:" + (sandboxTitle.textContent || "").trim();
+    return "";
+  }
+  function createZoneAnonymizerEngine(initialSettings) {
+    let settings = { ...initialSettings };
+    let destroyed = false;
+    let sessionNonce = 1;
+    let activeThreadKey = extractThreadIdentity();
+    let wasInThread = Boolean(activeThreadKey);
+    const personaMap = /* @__PURE__ */ new Map();
+    const usedNames = /* @__PURE__ */ new Set();
+    const avatarCache = /* @__PURE__ */ new Map();
+    let rafId = 0;
+    function resetPersonas() {
+      personaMap.clear();
+      usedNames.clear();
+      sessionNonce += 1;
+    }
+    function getOrCreatePersona(origName) {
+      const cleanOrig = origName.replace(/\s+/g, " ").trim();
+      const key = cleanOrig.toLowerCase();
+      const existing = personaMap.get(key);
+      if (existing) return existing;
+      const fakeName = generateUniqueCallsign(usedNames);
+      const faction = ZONE_FACTIONS[Math.floor(Math.random() * ZONE_FACTIONS.length)];
+      const variant = Math.floor(Math.random() * 12);
+      const avKey = faction.id + ":" + variant;
+      let avatarDataUrl = avatarCache.get(avKey);
+      if (!avatarDataUrl) {
+        avatarDataUrl = buildFactionAvatarDataUrl(faction, variant);
+        avatarCache.set(avKey, avatarDataUrl);
+      }
+      const catalog = getActiveCatalog();
+      const { gear, quote } = pickRandomGearAndQuote(catalog, settings.includeSkins);
+      const persona = {
+        origName: cleanOrig,
+        origKey: key,
+        fakeName,
+        faction,
+        avatarDataUrl,
+        gear,
+        quote
+      };
+      personaMap.set(key, persona);
+      return persona;
+    }
+    function restoreAllDom() {
+      document.querySelectorAll("[data-fp-za-orig]").forEach(restoreTextEl);
+      document.querySelectorAll(".fp-za-has-avatar").forEach(restoreAvatarWrap);
+      document.querySelectorAll(".fp-za-avatar-wrap").forEach((el) => el.remove());
+      document.querySelectorAll(".fp-za-sig").forEach((el) => el.remove());
+      document.querySelectorAll("[data-fp-za-author]").forEach((el) => {
+        el.removeAttribute("data-fp-za-author");
+      });
+    }
+    function applyNow() {
+      if (destroyed) return;
+      const currentThread = extractThreadIdentity();
+      if (!currentThread) {
+        if (wasInThread) {
+          wasInThread = false;
+          activeThreadKey = "";
+          resetPersonas();
+          restoreAllDom();
+        }
+        return;
+      }
+      if (!wasInThread || currentThread !== activeThreadKey) {
+        wasInThread = true;
+        activeThreadKey = currentThread;
+        resetPersonas();
+      }
+      if (!settings.enabled) {
+        restoreAllDom();
+        return;
+      }
+      const posts = document.querySelectorAll(".PostStream .CommentPost, .exbo-thread-posts .exbo-post");
+      posts.forEach((post) => {
+        const userEl = post.querySelector(".PostUser-name .username, .exbo-post-author");
+        if (!userEl) return;
+        const origName = (userEl.getAttribute("data-fp-za-orig") || post.getAttribute("data-fp-za-author") || userEl.textContent || "").replace(/\s+/g, " ").trim();
+        if (!origName) return;
+        post.setAttribute("data-fp-za-author", origName);
+        const persona = getOrCreatePersona(origName);
+        if (settings.replaceNames) {
+          applyTextEl(userEl, persona, sessionNonce);
+        } else {
+          restoreTextEl(userEl);
+        }
+        const postUserScope = post.querySelector(".PostUser, .exbo-post-head");
+        if (postUserScope) {
+          if (settings.replaceAvatars) {
+            const origAv = findOriginalAvatarNode(postUserScope);
+            if (origAv) {
+              applyAvatarWrap(postUserScope, origAv, persona, sessionNonce);
+            }
+          } else {
+            restoreAvatarWrap(postUserScope);
+          }
+        }
+        const postBody = post.querySelector(".Post-body, .exbo-post-body");
+        const existingSig = post.querySelector(".fp-za-sig");
+        if (settings.showGearSignature && postBody && postBody.parentElement) {
+          const sigKey = sessionNonce + ":" + persona.origKey + ":" + persona.gear.id;
+          if (!existingSig || existingSig.getAttribute("data-fp-za-sig-key") !== sigKey) {
+            if (existingSig) existingSig.remove();
+            postBody.insertAdjacentElement("afterend", buildSignatureEl(persona, sigKey));
+          }
+        } else if (existingSig) {
+          existingSig.remove();
+        }
+      });
+      const mentions = document.querySelectorAll(
+        ".PostStream .PostMention, .PostStream .Post-mentionedBy-summary a"
+      );
+      mentions.forEach((mEl) => {
+        if (!settings.replaceNames) {
+          restoreTextEl(mEl);
+          return;
+        }
+        const cleanName = getRawTargetText(mEl).replace(/^@/, "").replace(/\s+/g, " ").trim();
+        if (!cleanName) return;
+        const persona = getOrCreatePersona(cleanName);
+        applyTextEl(mEl, persona, sessionNonce);
+      });
+    }
+    function scheduleApply() {
+      if (destroyed || rafId) return;
+      rafId = window.requestAnimationFrame(() => {
+        rafId = 0;
+        applyNow();
+      });
+    }
+    return {
+      tick() {
+        scheduleApply();
+      },
+      reroll() {
+        resetPersonas();
+        applyNow();
+      },
+      updateSettings(next) {
+        const prevSkins = settings.includeSkins;
+        settings = { ...next };
+        if (prevSkins !== settings.includeSkins) {
+          resetPersonas();
+        }
+        applyNow();
+      },
+      destroy() {
+        destroyed = true;
+        if (rafId) {
+          window.cancelAnimationFrame(rafId);
+          rafId = 0;
+        }
+        restoreAllDom();
+        personaMap.clear();
+        usedNames.clear();
+      },
+      getAssignedCount() {
+        return personaMap.size;
+      }
+    };
+  }
+
+  // src/modules/extension/plugins/zone-anonymizer/panel.ts
+  function makeToggleRow(labelText, checked, onChange) {
+    const row = document.createElement("label");
+    row.className = "fp-za-panel-row";
+    const span = document.createElement("span");
+    span.textContent = labelText;
+    const input = document.createElement("input");
+    input.type = "checkbox";
+    input.className = "fp-switch";
+    input.checked = checked;
+    input.addEventListener("change", () => onChange(input.checked));
+    row.append(span, input);
+    return row;
+  }
+  function renderZoneAnonymizerPanel(container, deps) {
+    const { settings, assignedCount, refreshing } = deps.getState();
+    container.innerHTML = "";
+    const root = document.createElement("div");
+    root.className = "fp-za-panel";
+    const card1 = document.createElement("div");
+    card1.className = "fp-za-panel-card";
+    card1.append(
+      makeToggleRow("\u0412\u043A\u043B\u044E\u0447\u0438\u0442\u044C \u0432 \u0442\u0435\u043C\u0430\u0445", settings.enabled, (v) => void deps.onSavePartial({ enabled: v })),
+      makeToggleRow(
+        "\u0421\u043B\u0443\u0447\u0430\u0439\u043D\u044B\u0435 \u0441\u0442\u0430\u043B\u043A\u0435\u0440\u0441\u043A\u0438\u0435 \u043D\u0438\u043A\u0438",
+        settings.replaceNames,
+        (v) => void deps.onSavePartial({ replaceNames: v })
+      ),
+      makeToggleRow(
+        "\u0424\u0440\u0430\u043A\u0446\u0438\u043E\u043D\u043D\u044B\u0435 \u0430\u0432\u0430\u0442\u0430\u0440\u043A\u0438",
+        settings.replaceAvatars,
+        (v) => void deps.onSavePartial({ replaceAvatars: v })
+      ),
+      makeToggleRow(
+        "\u041F\u043E\u0434\u043F\u0438\u0441\u044C: \u043F\u0440\u0435\u0434\u043C\u0435\u0442 + \u0444\u0440\u0430\u0437\u0430",
+        settings.showGearSignature,
+        (v) => void deps.onSavePartial({ showGearSignature: v })
+      ),
+      makeToggleRow(
+        "\u0412\u043A\u043B\u044E\u0447\u0430\u0442\u044C \u0441\u043A\u0438\u043D\u044B \u0438 \u043C\u043E\u0442\u0438\u0432\u044B",
+        settings.includeSkins,
+        (v) => void deps.onSavePartial({ includeSkins: v })
+      )
+    );
+    const card2 = document.createElement("div");
+    card2.className = "fp-za-panel-card";
+    const rerollBtn = document.createElement("button");
+    rerollBtn.type = "button";
+    rerollBtn.className = "fp-za-panel-btn";
+    rerollBtn.textContent = "\u{1F3B2} \u041F\u0435\u0440\u0435\u0433\u0435\u043D\u0435\u0440\u0438\u0440\u043E\u0432\u0430\u0442\u044C \u0442\u0435\u043A\u0443\u0449\u0443\u044E \u0442\u0435\u043C\u0443";
+    rerollBtn.addEventListener("click", () => deps.onRerollThread());
+    const refreshBtn = document.createElement("button");
+    refreshBtn.type = "button";
+    refreshBtn.className = "fp-za-panel-btn is-secondary";
+    refreshBtn.disabled = refreshing;
+    refreshBtn.textContent = refreshing ? "\u041E\u0431\u043D\u043E\u0432\u043B\u0435\u043D\u0438\u0435 \u0431\u0430\u0437\u044B..." : "\u{1F504} \u041E\u0431\u043D\u043E\u0432\u0438\u0442\u044C \u0431\u0430\u0437\u0443 stalzone.wiki";
+    refreshBtn.addEventListener("click", () => void deps.onRefreshCatalog());
+    const meta = document.createElement("div");
+    meta.className = "fp-za-panel-meta";
+    meta.textContent = "\u041A\u0430\u0442\u0430\u043B\u043E\u0433 (\u041C\u0430\u0441\u0442\u0435\u0440 / \u041B\u0435\u0433\u0435\u043D\u0434\u0430): " + getCatalogStatusText() + (assignedCount > 0 ? " \xB7 \u0412 \u0442\u0435\u043C\u0435: " + assignedCount + " \u0447\u0435\u043B." : "");
+    card2.append(rerollBtn, refreshBtn, meta);
+    root.append(card1, card2);
+    container.appendChild(root);
+  }
+
+  // src/modules/extension/plugins/zone-anonymizer/styles.ts
+  var ZONE_ANONYMIZER_CSS = `
+.PostUser.fp-za-has-avatar .Avatar:not(.fp-za-avatar-wrap),
+.PostUser.fp-za-has-avatar .PostUser-avatar:not(.fp-za-avatar-wrap),
+.PostUser.fp-za-has-avatar .fp-post-avatar-host,
+.PostUser.fp-za-has-avatar .fp-post-avatar-native-freeze,
+.exbo-post-head.fp-za-has-avatar .exbo-avatar:not(.fp-za-avatar-wrap) {
+  display: none !important;
+}
+.fp-za-avatar-wrap {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  padding: 0 !important;
+  background: transparent !important;
+  background-image: none !important;
+  border-radius: 9999px !important;
+  overflow: hidden !important;
+  flex-shrink: 0 !important;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.38);
+}
+.exbo-post-head .fp-za-avatar-wrap {
+  width: 40px !important;
+  height: 40px !important;
+}
+.fp-za-avatar-img {
+  width: 100% !important;
+  height: 100% !important;
+  object-fit: cover !important;
+  display: block !important;
+  border-radius: 9999px !important;
+}
+
+.fp-za-sig {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 10px 0 6px;
+  padding: 7px 11px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.56);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  backdrop-filter: blur(6px);
+  max-width: 100%;
+}
+.fp-za-sig.is-legend {
+  border-color: rgba(251, 191, 36, 0.45);
+  background: linear-gradient(90deg, rgba(245, 158, 11, 0.13), rgba(15, 23, 42, 0.58) 55%);
+}
+.fp-za-sig.is-master {
+  border-color: rgba(244, 63, 94, 0.4);
+  background: linear-gradient(90deg, rgba(225, 29, 72, 0.13), rgba(15, 23, 42, 0.58) 55%);
+}
+.fp-za-sig-icon-box {
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(2, 6, 23, 0.65);
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  overflow: hidden;
+}
+.fp-za-sig.is-legend .fp-za-sig-icon-box {
+  border-color: rgba(251, 191, 36, 0.55);
+  box-shadow: 0 0 10px rgba(251, 191, 36, 0.2);
+}
+.fp-za-sig.is-master .fp-za-sig-icon-box {
+  border-color: rgba(244, 63, 94, 0.5);
+  box-shadow: 0 0 10px rgba(244, 63, 94, 0.18);
+}
+.fp-za-sig-icon {
+  width: 28px;
+  height: 28px;
+  object-fit: contain;
+  display: block;
+}
+.fp-za-sig-info {
+  min-width: 0;
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.fp-za-sig-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  line-height: 1.25;
+}
+.fp-za-sig-rarity {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  padding: 1px 6px;
+  border-radius: 5px;
+}
+.fp-za-sig.is-legend .fp-za-sig-rarity {
+  color: #fde68a;
+  background: rgba(245, 158, 11, 0.24);
+  border: 1px solid rgba(251, 191, 36, 0.45);
+}
+.fp-za-sig.is-master .fp-za-sig-rarity {
+  color: #fecdd3;
+  background: rgba(225, 29, 72, 0.24);
+  border: 1px solid rgba(244, 63, 94, 0.45);
+}
+.fp-za-sig-name {
+  font-weight: 700;
+  color: #f8fafc;
+}
+.fp-za-sig-quote {
+  font-size: 11.5px;
+  font-style: italic;
+  color: #cbd5e1;
+  line-height: 1.3;
+  white-space: normal;
+  word-break: break-word;
+}
+
+.fp-za-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-size: 12px;
+  color: var(--fp-ext-text, #f1f5f9);
+}
+.fp-za-panel-card {
+  padding: 10px;
+  border-radius: 10px;
+  border: 1px solid var(--fp-ext-border, rgba(148, 163, 184, 0.22));
+  background: var(--fp-ext-card, rgba(15, 23, 42, 0.48));
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.fp-za-panel-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+}
+.fp-za-panel-btn {
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(56, 189, 248, 0.42);
+  background: rgba(56, 189, 248, 0.16);
+  color: inherit;
+  font-weight: 650;
+  font-size: 12px;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+.fp-za-panel-btn:hover {
+  background: rgba(56, 189, 248, 0.28);
+}
+.fp-za-panel-btn.is-secondary {
+  border-color: var(--fp-ext-border, rgba(148, 163, 184, 0.3));
+  background: rgba(148, 163, 184, 0.12);
+}
+.fp-za-panel-meta {
+  font-size: 11px;
+  color: var(--fp-ext-muted, #94a3b8);
+  line-height: 1.35;
+}
+`;
+
+  // src/modules/extension/plugins/zone-anonymizer/index.ts
+  var activeCleanup3 = null;
+  var zoneAnonymizerPlugin = {
+    id: "zone-anonymizer",
+    name: "\u0421\u0442\u0430\u043B\u043A\u0435\u0440\u0441\u043A\u0430\u044F \u0430\u043D\u043E\u043D\u0438\u043C\u0438\u0437\u0430\u0446\u0438\u044F",
+    author: "Med0nt \xB7 Forum+",
+    description: "\u041F\u0440\u0438 \u043A\u0430\u0436\u0434\u043E\u043C \u043E\u0442\u043A\u0440\u044B\u0442\u0438\u0438 \u0442\u0435\u043C\u044B \u0432\u044B\u0434\u0430\u0451\u0442 \u0430\u0432\u0442\u043E\u0440\u0430\u043C \u0441\u043B\u0443\u0447\u0430\u0439\u043D\u044B\u0435 \u043F\u043E\u0437\u044B\u0432\u043D\u044B\u0435, \u0444\u0440\u0430\u043A\u0446\u0438\u043E\u043D\u043D\u044B\u0435 \u0430\u0432\u0430\u0442\u0430\u0440\u043A\u0438 \u0438 \u043F\u043E\u0434\u043F\u0438\u0441\u0438 \u0441 \u043C\u0430\u0441\u0442\u0435\u0440\u0441\u043A\u0438\u043C/\u043B\u0435\u0433\u0435\u043D\u0434\u0430\u0440\u043D\u044B\u043C \u0441\u043D\u0430\u0440\u044F\u0436\u0435\u043D\u0438\u0435\u043C.\n\u041F\u043E\u0437\u044B\u0432\u043D\u044B\u0435: 120 \u0438\u043C\u0451\u043D/\u043A\u043B\u0438\u0447\u0435\u043A \u0438 220+ \u0441\u0442\u0430\u043B\u043A\u0435\u0440\u0441\u043A\u0438\u0445 \u044D\u043F\u0438\u0442\u0435\u0442\u043E\u0432 \u0438 \u043B\u043E\u043A\u0430\u0446\u0438\u043E\u043D\u043D\u044B\u0445 \u043F\u0440\u0438\u0441\u0442\u0430\u0432\u043E\u043A (\u0431\u043E\u043B\u0435\u0435 26 000 \u0443\u043D\u0438\u043A\u0430\u043B\u044C\u043D\u044B\u0445 \u043A\u043E\u043C\u0431\u0438\u043D\u0430\u0446\u0438\u0439).\n\u041F\u043E\u0434\u043F\u0438\u0441\u0438 \u043A \u0441\u043D\u0430\u0440\u044F\u0436\u0435\u043D\u0438\u044E: \u043F\u043E 8\u201315 \u0442\u0435\u043C\u0430\u0442\u0438\u0447\u0435\u0441\u043A\u0438\u0445 \u0448\u0443\u0442\u043E\u043A \u043D\u0430 \u043A\u0430\u0436\u0434\u0443\u044E \u043F\u043E\u0434\u043A\u0430\u0442\u0435\u0433\u043E\u0440\u0438\u044E \u0431\u0440\u043E\u043D\u0438, \u043E\u0440\u0443\u0436\u0438\u044F \u0438 \u043E\u0431\u043B\u0438\u043A\u043E\u0432, \u043F\u043B\u044E\u0441 \u0441\u043F\u0435\u0446\u0438\u0430\u043B\u044C\u043D\u044B\u0435 \u0444\u0440\u0430\u0437\u044B \u043F\u043E\u0434 \u0438\u0437\u0432\u0435\u0441\u0442\u043D\u044B\u0435 \u043F\u0440\u0435\u0434\u043C\u0435\u0442\u044B (\u0410\u043B\u044C\u0431\u0430\u0442\u0440\u043E\u0441, ZIVCAS, \u0426\u0435\u043D\u0442\u0443\u0440\u0438\u043E\u043D, \u0413\u0430\u0443\u0441\u0441, \u0412\u044B\u0445\u043B\u043E\u043F, \u041F\u0435\u0447\u0435\u043D\u0435\u0433, \u0410-545 \u0438 \u0434\u0440.).",
+    version: "1.0.0",
+    status: "active",
+    enabledByDefault: false,
+    init(ctx) {
+      if (activeCleanup3) activeCleanup3();
+      let destroyed = false;
+      let cleaned = false;
+      let refreshing = false;
+      let settings = { ...DEFAULT_ZA_SETTINGS };
+      const disposables = [];
+      const runCleanup = () => {
+        if (cleaned) return;
+        cleaned = true;
+        destroyed = true;
+        while (disposables.length) {
+          const fn = disposables.pop();
+          try {
+            fn?.();
+          } catch (err) {
+            console.error("[Forum+ Isolated Plugin Error]", ctx.pluginId, err);
+          }
+        }
+        if (activeCleanup3 === runCleanup) activeCleanup3 = null;
+      };
+      ctx.onCleanup(runCleanup);
+      activeCleanup3 = runCleanup;
+      const engine = createZoneAnonymizerEngine(settings);
+      disposables.push(() => engine.destroy());
+      const addListener = (target, type, listener) => {
+        const wrapped = listener;
+        target.addEventListener(type, wrapped);
+        disposables.push(() => target.removeEventListener(type, wrapped));
+      };
+      ctx.registerStyle(ZONE_ANONYMIZER_CSS);
+      ctx.registerPanel({
+        title: "\u041C\u043E\u0434\u0443\u043B\u044C \xB7 \u0421\u0442\u0430\u043B\u043A\u0435\u0440\u0441\u043A\u0430\u044F \u0430\u043D\u043E\u043D\u0438\u043C\u0438\u0437\u0430\u0446\u0438\u044F",
+        subtitle: "\u0418\u0434\u0435\u044F: Med0nt \xB7 \u0411\u0430\u0437\u0430: stalzone.wiki (\u041C\u0430\u0441\u0442\u0435\u0440 / \u041B\u0435\u0433\u0435\u043D\u0434\u0430)",
+        render: (container) => renderZoneAnonymizerPanel(container, {
+          getState: () => ({
+            settings,
+            assignedCount: engine.getAssignedCount(),
+            refreshing
+          }),
+          onSavePartial: async (partial) => {
+            settings = normalizeZaSettings({ ...settings, ...partial });
+            engine.updateSettings(settings);
+            await ctx.storage.set({ [KEY_ZA_SETTINGS]: settings });
+            ctx.refreshPanel();
+          },
+          onRerollThread: () => {
+            engine.reroll();
+            ctx.refreshPanel();
+            ctx.notify("\u041F\u043E\u0437\u044B\u0432\u043D\u044B\u0435 \u0438 \u0441\u043D\u0430\u0440\u044F\u0436\u0435\u043D\u0438\u0435 \u0432 \u0442\u0435\u043C\u0435 \u043F\u0435\u0440\u0435\u0433\u0435\u043D\u0435\u0440\u0438\u0440\u043E\u0432\u0430\u043D\u044B");
+          },
+          onRefreshCatalog: async () => {
+            if (refreshing || destroyed) return;
+            refreshing = true;
+            ctx.refreshPanel();
+            try {
+              const res = await loadGearCatalog(ctx.storage, true);
+              if (!destroyed) {
+                engine.reroll();
+                ctx.notify("\u0417\u0430\u0433\u0440\u0443\u0436\u0435\u043D\u043E \u043F\u0440\u0435\u0434\u043C\u0435\u0442\u043E\u0432 (\u041C\u0430\u0441\u0442\u0435\u0440/\u041B\u0435\u0433\u0435\u043D\u0434\u0430): " + res.items.length);
+              }
+            } finally {
+              refreshing = false;
+              if (!destroyed) ctx.refreshPanel();
+            }
+          }
+        })
+      });
+      const onRoute = () => {
+        if (!destroyed) engine.tick();
+      };
+      addListener(document, "fpp-qr:route-change", onRoute);
+      addListener(window, "popstate", onRoute);
+      disposables.push(ctx.observeDom(() => engine.tick()));
+      disposables.push(
+        addChromeStorageChangeListener((changes, area) => {
+          if (destroyed || area !== "local") return;
+          const fullKey = ctx.storage.prefix + KEY_ZA_SETTINGS;
+          if (Object.prototype.hasOwnProperty.call(changes, fullKey)) {
+            settings = normalizeZaSettings(changes[fullKey].newValue);
+            engine.updateSettings(settings);
+            ctx.refreshPanel();
+          }
+        })
+      );
+      void (async () => {
+        const stored = await ctx.storage.get([KEY_ZA_SETTINGS]);
+        if (destroyed) return;
+        if (stored[KEY_ZA_SETTINGS]) {
+          settings = normalizeZaSettings(stored[KEY_ZA_SETTINGS]);
+          engine.updateSettings(settings);
+        }
+        engine.tick();
+        ctx.refreshPanel();
+        await loadGearCatalog(ctx.storage, false);
+        if (!destroyed) {
+          engine.tick();
+          ctx.refreshPanel();
+        }
+      })();
+    },
+    destroy() {
+      if (activeCleanup3) {
+        activeCleanup3();
+        activeCleanup3 = null;
+      }
+    }
+  };
+
   // src/modules/extension/plugins/registry.ts
   var PLUGIN_REGISTRY = [
     quickReactionPlugin,
     threadPreviewPlugin,
-    trueIgnorePlugin
+    trueIgnorePlugin,
+    zoneAnonymizerPlugin
   ];
   function getPluginById(pluginId) {
     return PLUGIN_REGISTRY.find((p) => p.id === pluginId);
@@ -6057,7 +7529,7 @@ ${TRUE_IGNORE_PANEL_CSS}`;
   var openNotePopoverHook = null;
   var openProfileEditorHook = null;
   var syncProfileEnhancementsHook = null;
-  var syncThreadAvatarsHook = null;
+  var syncThreadAvatarsHook = null, syncDevBadgesHook = null, recordVerifiedUserIdHook = null;
   var recordUserProfileCacheHook = null;
   var invalidateUserProfileCacheHook = null;
   var syncProfileCacheStatsHook = null;
@@ -12156,6 +13628,7 @@ ${TRUE_IGNORE_PANEL_CSS}`;
       syncFooterWaveCleanup();
       if (typeof syncProfileEnhancementsHook === 'function') syncProfileEnhancementsHook();
       if (typeof syncThreadAvatarsHook === 'function') syncThreadAvatarsHook();
+      if (typeof syncDevBadgesHook === 'function') syncDevBadgesHook(true);
       if (typeof syncComposerHelpersHook === 'function') syncComposerHelpersHook();
 
       if (!anyFeatureActive && !postEnhancementsActiveBefore) return;
@@ -18998,7 +20471,7 @@ ${TRUE_IGNORE_PANEL_CSS}`;
       ].forEach(function (prop) {
         card.style.removeProperty(prop);
       });
-      card.querySelectorAll('.fp-profile-bg-layer, .fp-profile-banner, .fp-profile-avatar-frame, .fp-profile-status-pill, .fp-profile-links-bar, .fp-av-clip, .fp-profile-custom-avatar, .fp-profile-bio-warn').forEach(function (n) {
+      card.querySelectorAll('.fp-profile-bg-layer, .fp-profile-banner, .fp-profile-avatar-frame, .fp-profile-status-row, .fp-profile-status-pill, .fp-profile-links-bar, .fp-av-clip, .fp-profile-custom-avatar, .fp-profile-bio-warn').forEach(function (n) {
         n.remove();
       });
       var avatarWrap = card.querySelector('.UserCard-avatar');
@@ -19458,14 +20931,23 @@ ${TRUE_IGNORE_PANEL_CSS}`;
 
       var infoEl = card.querySelector('.UserCard-info') || card.querySelector('.UserCard-identity') || card.querySelector('.UserCard-profile');
       if (prof.status && infoEl) {
+        var identityEl = card.querySelector('.UserCard-identity');
+        var badgesEl = card.querySelector('.UserCard-badges');
+        var statusRow = document.createElement(infoEl.tagName === 'UL' && (!identityEl || !infoEl.contains(identityEl)) ? 'li' : 'div');
+        statusRow.className = 'fp-profile-status-row';
         var statusPill = document.createElement('div');
         statusPill.className = 'fp-profile-status-pill';
         statusPill.textContent = prof.status;
-        var identityEl = card.querySelector('.UserCard-identity');
-        if (identityEl && identityEl.parentElement) {
-          identityEl.insertAdjacentElement('afterend', statusPill);
+        statusRow.appendChild(statusPill);
+        if (infoEl.classList.contains('UserCard-info') && (!identityEl || !infoEl.contains(identityEl))) {
+          infoEl.insertBefore(statusRow, infoEl.firstChild);
         } else {
-          infoEl.appendChild(statusPill);
+          var anchorEl = (badgesEl && badgesEl.parentElement) ? badgesEl : identityEl;
+          if (anchorEl && anchorEl.parentElement) {
+            anchorEl.insertAdjacentElement('afterend', statusRow);
+          } else {
+            infoEl.appendChild(statusRow);
+          }
         }
       }
 
@@ -19834,9 +21316,14 @@ ${TRUE_IGNORE_PANEL_CSS}`;
       if (Array.isArray(payload.apiDocument.included)) nodes = nodes.concat(payload.apiDocument.included);
       for (var i = 0; i < nodes.length; i++) {
         var rec = typeof core.extractFlarumUserBioRecord === 'function' ? core.extractFlarumUserBioRecord(nodes[i]) : null;
-        if (rec && rec.hasBioField) {
-          if (rec.username) map[rec.username.toLowerCase()] = rec;
-          if (rec.slug) map[rec.slug.toLowerCase()] = rec;
+        if (rec) {
+          if (rec.userId && typeof recordVerifiedUserIdHook === 'function') {
+            recordVerifiedUserIdHook(rec.username, rec.slug, rec.userId);
+          }
+          if (rec.hasBioField) {
+            if (rec.username) map[rec.username.toLowerCase()] = rec;
+            if (rec.slug) map[rec.slug.toLowerCase()] = rec;
+          }
         }
       }
       return map;
@@ -19866,6 +21353,9 @@ ${TRUE_IGNORE_PANEL_CSS}`;
           if (!rec) {
             recordUserProfileCacheEntry(task.key, null, false);
             return null;
+          }
+          if (rec.userId && typeof recordVerifiedUserIdHook === 'function') {
+            recordVerifiedUserIdHook(rec.username || task.username, rec.slug || task.slug, rec.userId);
           }
           return resolveExtractedBioAndCache(task.key, rec.bioText, rec.hrefs);
         });
@@ -19943,6 +21433,9 @@ ${TRUE_IGNORE_PANEL_CSS}`;
       requestUserBiosFromBridge(bridgeLookupNames).then(function (bridgeUsers) {
         bridgeCandidates.forEach(function (cand) {
           var hit = bridgeUsers[cand.key] || bridgeUsers[cand.slug.toLowerCase()];
+          if (hit && hit.id && typeof recordVerifiedUserIdHook === 'function') {
+            recordVerifiedUserIdHook(cand.username, cand.slug, hit.id);
+          }
           var hitHasContent = Boolean(hit && hit.hasBioField && ((hit.bio && hit.bio.trim()) || (hit.bioHtml && hit.bioHtml.trim())));
           if (hitHasContent) {
             var htmlInfo = typeof core.extractBioLinksFromHtml === 'function' ? core.extractBioLinksFromHtml(hit.bioHtml || '') : { plainText: '', hrefs: [] };
@@ -20291,6 +21784,269 @@ ${TRUE_IGNORE_PANEL_CSS}`;
     document.addEventListener('pointerleave', function () {
       clearHoveredGifAvatarFreeze();
     });
+    var DEV_BADGE_USER_IDS = { '1695813': 1, '559948': 1 };
+    var verifiedUserIdMap = Object.create(null);
+    var verifiedIdLookupInflight = Object.create(null);
+    var verifiedIdNotFoundSet = Object.create(null);
+    var devBadgeSvgSeq = 0;
+
+    function normIdLookupKey(raw) {
+      return typeof core.normalizeProfileCacheUsername === 'function'
+        ? core.normalizeProfileCacheUsername(raw)
+        : String(raw || '').replace(/^@+/, '').trim().toLowerCase();
+    }
+
+    function recordVerifiedUserId(username, slug, userId) {
+      var strId = userId != null ? String(userId).trim() : '';
+      if (!/^\d+$/.test(strId)) return;
+      var k1 = normIdLookupKey(username);
+      var k2 = normIdLookupKey(slug);
+      if (k1) verifiedUserIdMap[k1] = strId;
+      if (k2) verifiedUserIdMap[k2] = strId;
+    }
+
+    recordVerifiedUserIdHook = recordVerifiedUserId;
+
+    function learnVerifiedIdsFromInitialPayload() {
+      var payload = typeof readFlarumInitialPayload === 'function' ? readFlarumInitialPayload() : null;
+      if (!payload || !payload.apiDocument) return;
+      var nodes = [];
+      if (payload.apiDocument.data) nodes.push(payload.apiDocument.data);
+      if (Array.isArray(payload.apiDocument.included)) nodes = nodes.concat(payload.apiDocument.included);
+      for (var i = 0; i < nodes.length; i++) {
+        var n = nodes[i];
+        if (!n || n.type !== 'users' || n.id == null) continue;
+        var attrs = n.attributes || {};
+        recordVerifiedUserId(attrs.username, attrs.slug, n.id);
+      }
+    }
+
+    function resolveVerifiedUserId(username, slug) {
+      var sTrim = String(slug || '').trim();
+      if (/^\d+$/.test(sTrim) && Object.prototype.hasOwnProperty.call(DEV_BADGE_USER_IDS, sTrim)) {
+        return sTrim;
+      }
+      var k1 = normIdLookupKey(username);
+      var k2 = normIdLookupKey(slug);
+      if (k1 && verifiedUserIdMap[k1]) return verifiedUserIdMap[k1];
+      if (k2 && verifiedUserIdMap[k2]) return verifiedUserIdMap[k2];
+      learnVerifiedIdsFromInitialPayload();
+      if (k1 && verifiedUserIdMap[k1]) return verifiedUserIdMap[k1];
+      if (k2 && verifiedUserIdMap[k2]) return verifiedUserIdMap[k2];
+      return '';
+    }
+
+    function extractSlugFromAnchorContainer(container) {
+      if (!container) return '';
+      var link = container.querySelector('a[href*="/u/"]');
+      if (!link) return '';
+      var m = String(link.getAttribute('href') || '').match(/\/u\/([^/?#]+)/i);
+      if (!m || !m[1]) return '';
+      try { return decodeURIComponent(m[1]); } catch (_e) { return m[1]; }
+    }
+
+    function fetchUserIdFromApiIfNeeded(username, slug) {
+      var target = String(slug || username || '').trim();
+      var key = normIdLookupKey(target);
+      if (!key || detectSandboxEnv() || typeof fetch !== 'function') return;
+      if (verifiedUserIdMap[key] || verifiedIdLookupInflight[key] || verifiedIdNotFoundSet[key]) return;
+      verifiedIdLookupInflight[key] = true;
+      var isNum = /^\d+$/.test(target);
+      var url = getForumOrigin() + '/api/users/' + encodeURIComponent(target) + (isNum ? '' : '?bySlug=true');
+      fetch(url, {
+        method: 'GET',
+        credentials: 'same-origin',
+        headers: { Accept: 'application/vnd.api+json' }
+      }).then(function (resp) {
+        if (!resp || !resp.ok) {
+          verifiedIdNotFoundSet[key] = true;
+          return null;
+        }
+        return resp.json().then(function (json) {
+          var d = json && json.data;
+          if (d && d.type === 'users' && d.id != null) {
+            var attrs = d.attributes || {};
+            recordVerifiedUserId(attrs.username || username, attrs.slug || slug, d.id);
+            syncDevBadgesInDom(false);
+          } else {
+            verifiedIdNotFoundSet[key] = true;
+          }
+        });
+      }).catch(function () {
+        // ignore transient network errors
+      }).finally(function () {
+        delete verifiedIdLookupInflight[key];
+      });
+    }
+
+    function queryBridgeUserIdsBatch(names, profileFallbacks) {
+      if (!names.length || detectSandboxEnv() || typeof requestUserBiosFromBridge !== 'function') {
+        if (Array.isArray(profileFallbacks)) {
+          profileFallbacks.forEach(function (fb) { fetchUserIdFromApiIfNeeded(fb.username, fb.slug); });
+        }
+        return;
+      }
+      var batchKey = names.join('|').toLowerCase();
+      if (verifiedIdLookupInflight['bridge:' + batchKey]) return;
+      verifiedIdLookupInflight['bridge:' + batchKey] = true;
+      requestUserBiosFromBridge(names).then(function (usersMap) {
+        var foundDev = false;
+        Object.keys(usersMap || {}).forEach(function (k) {
+          var rec = usersMap[k];
+          if (rec && rec.id != null) {
+            recordVerifiedUserId(k, k, rec.id);
+            if (Object.prototype.hasOwnProperty.call(DEV_BADGE_USER_IDS, String(rec.id).trim())) {
+              foundDev = true;
+            }
+          }
+        });
+        if (Array.isArray(profileFallbacks)) {
+          profileFallbacks.forEach(function (fb) {
+            if (!resolveVerifiedUserId(fb.username, fb.slug)) {
+              fetchUserIdFromApiIfNeeded(fb.username, fb.slug);
+            }
+          });
+        }
+        if (foundDev) syncDevBadgesInDom(false);
+      }).finally(function () {
+        delete verifiedIdLookupInflight['bridge:' + batchKey];
+      });
+    }
+
+    function buildForumPlusDevBadgeItem(uid) {
+      var seq = ++devBadgeSvgSeq;
+      var gradId = 'fpDevGrad' + seq;
+      var bgId = 'fpDevBg' + seq;
+
+      var li = document.createElement('li');
+      li.className = 'fp-dev-badge-item';
+      li.setAttribute('data-fp-dev-badge', uid);
+
+      var badge = document.createElement('span');
+      badge.className = 'Badge fp-dev-badge';
+      badge.setAttribute('tabindex', '0');
+      badge.setAttribute('aria-label', 'forum+ dev');
+      badge.innerHTML =
+        '<svg class="fp-dev-badge-svg" width="22" height="22" viewBox="0 0 28 28" fill="none" aria-hidden="true">' +
+        '<defs>' +
+        '<radialGradient id="' + bgId + '" cx="30%" cy="25%" r="85%">' +
+        '<stop offset="0%" stop-color="#252b59"/><stop offset="100%" stop-color="#0b0f21"/>' +
+        '</radialGradient>' +
+        '<linearGradient id="' + gradId + '" x1="14" y1="7" x2="25" y2="18" gradientUnits="userSpaceOnUse">' +
+        '<stop offset="0%" stop-color="#38BDF8"/><stop offset="55%" stop-color="#818CF8"/><stop offset="100%" stop-color="#C084FC"/>' +
+        '</linearGradient>' +
+        '</defs>' +
+        '<circle cx="14" cy="14" r="14" fill="url(#' + bgId + ')"/>' +
+        '<rect x="5" y="6.2" width="3.7" height="15.6" rx="1.2" fill="#F8FAFC"/>' +
+        '<rect x="5" y="6.2" width="10.4" height="3.5" rx="1.2" fill="#F8FAFC"/>' +
+        '<rect x="5" y="12.5" width="8.0" height="3.3" rx="1.1" fill="#F8FAFC"/>' +
+        '<rect x="18.6" y="8.4" width="2.9" height="9.2" rx="1.1" fill="url(#' + gradId + ')"/>' +
+        '<rect x="15.4" y="11.6" width="9.2" height="2.9" rx="1.1" fill="url(#' + gradId + ')"/>' +
+        '</svg>';
+
+      var tip = document.createElement('span');
+      tip.className = 'fp-dev-tooltip';
+      tip.setAttribute('role', 'tooltip');
+      tip.textContent = 'forum+ dev';
+
+      badge.appendChild(tip);
+      li.appendChild(badge);
+      return li;
+    }
+
+    function removeDevBadgesInScope(scopeEl) {
+      if (!scopeEl) return;
+      scopeEl.querySelectorAll('.fp-dev-badge-item').forEach(function (el) { el.remove(); });
+      scopeEl.querySelectorAll('.fp-dev-badges-host').forEach(function (ul) {
+        if (!ul.children.length) ul.remove();
+      });
+    }
+
+    function ensureBadgesList(containerEl, listClass, insertAfterEl, uid) {
+      if (!containerEl) return;
+      var isDev = Boolean(uid && Object.prototype.hasOwnProperty.call(DEV_BADGE_USER_IDS, uid));
+      if (!isDev) {
+        removeDevBadgesInScope(containerEl);
+        return;
+      }
+      var listEl = containerEl.querySelector('.' + listClass);
+      if (!listEl) {
+        listEl = document.createElement('ul');
+        listEl.className = listClass + ' badges fp-dev-badges-host';
+        if (insertAfterEl && insertAfterEl.parentElement === containerEl) {
+          insertAfterEl.insertAdjacentElement('afterend', listEl);
+        } else {
+          containerEl.appendChild(listEl);
+        }
+      }
+      var existing = listEl.querySelectorAll('.fp-dev-badge-item');
+      if (existing.length === 1 && existing[0].getAttribute('data-fp-dev-badge') === uid) return;
+      existing.forEach(function (el) { el.remove(); });
+      listEl.appendChild(buildForumPlusDevBadgeItem(uid));
+    }
+
+    function syncDevBadgesInDom(allowNetwork) {
+      if (!isForumPlusActive()) {
+        removeDevBadgesInScope(document);
+        return;
+      }
+
+      var missingNames = [];
+      var missingSet = new Set();
+      var profileFallbacks = [];
+      var collectMissing = function (uname, slug) {
+        [uname, slug].forEach(function (n) {
+          var clean = String(n || '').trim();
+          var lk = clean.toLowerCase();
+          if (clean && !missingSet.has(lk)) {
+            missingSet.add(lk);
+            missingNames.push(clean);
+          }
+        });
+      };
+
+      var userPage = document.querySelector('.UserPage');
+      document.querySelectorAll('.UserCard').forEach(function (card) {
+        var ctx = typeof buildProfileCardContext === 'function' ? buildProfileCardContext(card, userPage) : null;
+        var profileWrap = card.querySelector('.UserCard-profile') || card;
+        var identityEl = card.querySelector('.UserCard-identity');
+        if (!ctx || !identityEl) {
+          removeDevBadgesInScope(card);
+          return;
+        }
+        var slug = extractSlugFromAnchorContainer(card) || ctx.username;
+        var uid = resolveVerifiedUserId(ctx.username, slug);
+        if (!uid && allowNetwork !== false) {
+          collectMissing(ctx.username, slug);
+          profileFallbacks.push({ username: ctx.username, slug: slug });
+        }
+        ensureBadgesList(profileWrap, 'UserCard-badges', identityEl, uid);
+      });
+
+      document.querySelectorAll('.PostStream .CommentPost').forEach(function (post) {
+        var header = post.querySelector('.Post-header');
+        var unameEl = header ? header.querySelector('.username') : null;
+        var postUserEl = header ? header.querySelector('.PostUser') : null;
+        if (!header || !unameEl || !postUserEl || unameEl.hasAttribute('data-fp-za-orig')) {
+          removeDevBadgesInScope(post);
+          return;
+        }
+        var uname = (unameEl.textContent || '').trim();
+        var slug = extractSlugFromAnchorContainer(header) || uname;
+        var uid = resolveVerifiedUserId(uname, slug);
+        if (!uid && allowNetwork !== false) {
+          collectMissing(uname, slug);
+        }
+        var nameEl = postUserEl.querySelector('.PostUser-name');
+        ensureBadgesList(postUserEl, 'PostUser-badges', nameEl, uid);
+      });
+
+      if (allowNetwork !== false && (missingNames.length || profileFallbacks.length)) {
+        queryBridgeUserIdsBatch(missingNames, profileFallbacks);
+      }
+    }
+
+    syncDevBadgesHook = syncDevBadgesInDom;
 
     function syncSingleProfileCard(ctx, forceReapply) {
       if (!ctx || !ctx.card) return;
@@ -20399,6 +22155,9 @@ ${TRUE_IGNORE_PANEL_CSS}`;
             syncSingleProfileCard(ctx, forceReapply);
           }
         });
+        if (typeof syncDevBadgesHook === 'function') {
+          syncDevBadgesHook(true);
+        }
       } finally {
         if (typeof discardObserverRecordsHook === 'function') {
           discardObserverRecordsHook();
@@ -21267,7 +23026,7 @@ ${TRUE_IGNORE_PANEL_CSS}`;
         if (!rect || rect.height < 40 || rect.width < 80) continue;
 
         var titleInput = rootComp.querySelector('.ComposerBody-header input[type="text"], .ComposerBody-header input:not([type="hidden"]), input[data-fp-topic-title]');
-        var isNewTopic = Boolean(rootComp.classList.contains('DiscussionComposer') || titleInput);
+        var isNewTopic = Boolean(rootComp.classList.contains('DiscussionComposer') || rootComp.querySelector('.DiscussionComposer') || titleInput);
         return { composer: rootComp, textarea: ta, titleInput: titleInput, isNewTopic: isNewTopic };
       }
       return null;
@@ -21441,122 +23200,7 @@ ${TRUE_IGNORE_PANEL_CSS}`;
       sideEl.style.maxHeight = maxH + 'px';
     }
 
-    var COMPOSER_COLOR_SWATCHES = ['#ff5c5c', '#f59e0b', '#34d399', '#38bdf8', '#a78bfa', '#f472b6', '#e2e8f0'];
-
-    function renderComposerTableAndReplaceTab(sideEl) {
-      var wrap = sideEl.querySelector('[data-cs-tools-list]');
-      if (!wrap || wrap.dataset.bound === '1') return;
-      wrap.dataset.bound = '1';
-      wrap.innerHTML = [
-        '<div class="fp-cs-tools-box">',
-        '  <div class="fp-cs-snippet-card">',
-        '    <div class="fp-cs-snippet-meta">',
-        '      <div class="fp-cs-snippet-title">' + DEFAULT_COMPOSER_TABLE_TEMPLATE.title + '</div>',
-        '      <div class="fp-cs-snippet-sub">' + DEFAULT_COMPOSER_TABLE_TEMPLATE.desc + '</div>',
-        '    </div>',
-        '    <button type="button" class="fp-composer-toggle" data-cs-ins-default-tbl>Вставить</button>',
-        '  </div>',
-        '  <div class="fp-cs-section-lbl">Своя таблица (строки × столбцы)</div>',
-        '  <div class="fp-cs-find-row">',
-        '    <input type="number" class="fp-cs-input" data-cs-tbl-r min="2" max="10" value="4" title="Строк">',
-        '    <input type="number" class="fp-cs-input" data-cs-tbl-c min="2" max="8" value="3" title="Столбцов">',
-        '    <select class="fp-cs-input" data-cs-tbl-align title="Выравнивание ячеек">',
-        '      <option value="left">Слева</option>',
-        '      <option value="center">Центр</option>',
-        '      <option value="right">Справа</option>',
-        '    </select>',
-        '    <button type="button" class="fp-composer-toggle" data-cs-tbl-build>Создать</button>',
-        '  </div>',
-        '</div>',
-        '<div class="fp-cs-tools-box">',
-        '  <div class="fp-cs-section-lbl">Поиск и замена в тексте</div>',
-        '  <div class="fp-cs-find-row">',
-        '    <input type="text" class="fp-cs-input" data-cs-find-q maxlength="500" placeholder="Найти...">',
-        '    <input type="text" class="fp-cs-input" data-cs-find-rep maxlength="2000" placeholder="Заменить на...">',
-        '  </div>',
-        '  <div class="fp-cs-find-row" style="justify-content:space-between;align-items:center">',
-        '    <label class="fp-cs-chk"><input type="checkbox" data-cs-find-case> Учитывать регистр</label>',
-        '    <div style="display:flex;align-items:center;gap:6px">',
-        '      <span class="fp-cs-snippet-sub" data-cs-find-status></span>',
-        '      <button type="button" class="fp-composer-toggle" data-cs-find-go>Заменить всё</button>',
-        '    </div>',
-        '  </div>',
-        '</div>'
-      ].join('');
-
-      var insTbl = wrap.querySelector('[data-cs-ins-default-tbl]');
-      if (insTbl) {
-        insTbl.addEventListener('click', function () {
-          var active = findActiveAnyComposer();
-          if (active && active.textarea) {
-            insertOrWrapComposerSelection(active.textarea, DEFAULT_COMPOSER_TABLE_TEMPLATE.body, '', '', true);
-            syncComposerHelpers();
-          }
-        });
-      }
-      var buildBtn = wrap.querySelector('[data-cs-tbl-build]');
-      if (buildBtn) {
-        buildBtn.addEventListener('click', function () {
-          var rIn = wrap.querySelector('[data-cs-tbl-r]');
-          var cIn = wrap.querySelector('[data-cs-tbl-c]');
-          var aIn = wrap.querySelector('[data-cs-tbl-align]');
-          var tbl = buildComposerMarkdownTable(rIn && rIn.value, cIn && cIn.value, aIn && aIn.value);
-          var active = findActiveAnyComposer();
-          if (active && active.textarea) {
-            insertOrWrapComposerSelection(active.textarea, tbl, '', '', true);
-            syncComposerHelpers();
-          }
-        });
-      }
-      var findBtn = wrap.querySelector('[data-cs-find-go]');
-      if (findBtn) {
-        findBtn.addEventListener('click', function () {
-          var qEl = wrap.querySelector('[data-cs-find-q]');
-          var rEl = wrap.querySelector('[data-cs-find-rep]');
-          var cEl = wrap.querySelector('[data-cs-find-case]');
-          var stEl = wrap.querySelector('[data-cs-find-status]');
-          var needle = qEl ? String(qEl.value || '') : '';
-          var repl = rEl ? String(rEl.value || '') : '';
-          var active = findActiveAnyComposer();
-          if (!needle || !active || !active.textarea) return;
-          if (needle.length > 500 || repl.length > 2000) {
-            if (stEl) stEl.textContent = 'Слишком длинный запрос';
-            return;
-          }
-          var src = String(active.textarea.value || '');
-          var flags = (cEl && cEl.checked) ? 'g' : 'gi';
-          var esc = needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-          var rx = new RegExp(esc, flags);
-          var count = 0;
-          var parts = [];
-          var lastIdx = 0;
-          var outLen = 0;
-          var aborted = false;
-          var match;
-          while ((match = rx.exec(src)) !== null) {
-            count += 1;
-            outLen += (match.index - lastIdx) + repl.length;
-            if (count > 5000 || outLen > 250000) {
-              aborted = true;
-              break;
-            }
-            parts.push(src.slice(lastIdx, match.index), repl);
-            lastIdx = match.index + match[0].length;
-            if (match[0].length === 0) break;
-          }
-          if (aborted) {
-            if (stEl) stEl.textContent = 'Слишком много замен (>5000)';
-            return;
-          }
-          if (count > 0) {
-            parts.push(src.slice(lastIdx));
-            setNativeFieldValue(active.textarea, parts.join(''));
-            syncComposerHelpers();
-          }
-          if (stEl) stEl.textContent = count > 0 ? ('Заменено: ' + count) : 'Не найдено';
-        });
-      }
-    }
+    var COMPOSER_COLOR_SWATCHES = ['#ff5c5c', '#f59e0b', '#fbbf24', '#34d399', '#2dd4bf', '#38bdf8', '#818cf8', '#a78bfa', '#f472b6', '#e2e8f0'];
 
     function openComposerInlineForm(sideEl, mode) {
       var formEl = sideEl.querySelector('[data-cs-inline-form]');
@@ -21571,8 +23215,47 @@ ${TRUE_IGNORE_PANEL_CSS}`;
       formEl.innerHTML = '';
 
       if (mode === 'color') {
+        var curAuto = typeof getComposerAutoGradState === 'function'
+          ? getComposerAutoGradState()
+          : { solidColor: '#38bdf8', enabled: false, mode: 'gradient' };
+        var selectedHex = curAuto.solidColor || '#38bdf8';
+
+        var box = document.createElement('div');
+        box.className = 'fp-cs-grad-box';
+
         var row = document.createElement('div');
         row.className = 'fp-cs-color-row';
+
+        var customColor = document.createElement('input');
+        customColor.type = 'color';
+        customColor.value = selectedHex;
+        customColor.className = 'fp-cs-color-picker';
+        customColor.title = 'Выбрать цвет текста';
+
+        var hexInput = document.createElement('input');
+        hexInput.type = 'text';
+        hexInput.className = 'fp-cs-input fp-cs-grad-code';
+        hexInput.value = selectedHex;
+        hexInput.placeholder = '#38bdf8 / rgb(...)';
+        hexInput.title = 'Поддерживается #HEX или rgb(R, G, B)';
+
+        var setChosenColor = function (nextHex) {
+          selectedHex = nextHex;
+          customColor.value = nextHex;
+          hexInput.value = nextHex;
+          hexInput.classList.remove('is-invalid');
+          if (typeof saveComposerAutoGradState === 'function') {
+            saveComposerAutoGradState({ solidColor: nextHex });
+          }
+          if (typeof syncComposerAutoGradToolbarBtn === 'function') {
+            syncComposerAutoGradToolbarBtn(sideEl);
+          }
+          var stNow = typeof getComposerAutoGradState === 'function' ? getComposerAutoGradState() : null;
+          if (stNow && stNow.enabled && stNow.mode === 'solid') {
+            syncComposerHelpers();
+          }
+        };
+
         COMPOSER_COLOR_SWATCHES.forEach(function (hex) {
           var sw = document.createElement('button');
           sw.type = 'button';
@@ -21580,45 +23263,91 @@ ${TRUE_IGNORE_PANEL_CSS}`;
           sw.style.background = hex;
           sw.title = hex;
           sw.addEventListener('click', function () {
-            var active = findActiveAnyComposer();
-            if (active && active.textarea) {
-              insertOrWrapComposerSelection(active.textarea, '[color=' + hex + ']', '[/color]', 'цветной текст');
-              syncComposerHelpers();
+            setChosenColor(hex);
+            var stNow = typeof getComposerAutoGradState === 'function' ? getComposerAutoGradState() : null;
+            if (!(stNow && stNow.enabled && stNow.mode === 'solid')) {
+              var active = findActiveAnyComposer();
+              if (active && active.textarea) {
+                insertOrWrapComposerSelection(active.textarea, '[color=' + hex + ']', '[/color]', 'цветной текст');
+                syncComposerHelpers();
+              }
             }
-            formEl.hidden = true;
-            composerSideFormMode = '';
           });
           row.appendChild(sw);
         });
-        var customColor = document.createElement('input');
-        customColor.type = 'color';
-        customColor.value = '#38bdf8';
-        customColor.className = 'fp-cs-color-picker';
+
+        customColor.addEventListener('input', function () {
+          setChosenColor(customColor.value);
+        });
+        hexInput.addEventListener('input', function () {
+          var parsed = typeof core.parseColorInputToHex === 'function'
+            ? core.parseColorInputToHex(hexInput.value, '')
+            : core.normalizeHexColor(hexInput.value, '');
+          if (parsed) {
+            selectedHex = parsed;
+            customColor.value = parsed;
+            hexInput.classList.remove('is-invalid');
+            if (typeof saveComposerAutoGradState === 'function') {
+              saveComposerAutoGradState({ solidColor: parsed });
+            }
+            if (typeof syncComposerAutoGradToolbarBtn === 'function') {
+              syncComposerAutoGradToolbarBtn(sideEl);
+            }
+            var stNow = typeof getComposerAutoGradState === 'function' ? getComposerAutoGradState() : null;
+            if (stNow && stNow.enabled && stNow.mode === 'solid') {
+              syncComposerHelpers();
+            }
+          } else {
+            hexInput.classList.add('is-invalid');
+          }
+        });
+
+        var actionRow = document.createElement('div');
+        actionRow.className = 'fp-cs-find-row';
+
         var applyCol = document.createElement('button');
         applyCol.type = 'button';
         applyCol.className = 'fp-composer-toggle';
-        applyCol.textContent = 'Применить';
+        applyCol.textContent = 'К выделению';
+        applyCol.title = 'Обернуть выделенный текст в [color=' + selectedHex + ']';
         applyCol.addEventListener('click', function () {
           var active = findActiveAnyComposer();
           if (active && active.textarea) {
-            insertOrWrapComposerSelection(active.textarea, '[color=' + customColor.value + ']', '[/color]', 'цветной текст');
+            insertOrWrapComposerSelection(active.textarea, '[color=' + selectedHex + ']', '[/color]', 'цветной текст');
             syncComposerHelpers();
           }
+        });
+
+        var autoSolidBtn = typeof createComposerAutoSolidToggleBtn === 'function'
+          ? createComposerAutoSolidToggleBtn(function () { return selectedHex; }, sideEl)
+          : null;
+
+        var closeColorBtn = document.createElement('button');
+        closeColorBtn.type = 'button';
+        closeColorBtn.className = 'fp-composer-toggle';
+        closeColorBtn.textContent = '✕';
+        closeColorBtn.title = 'Свернуть';
+        closeColorBtn.addEventListener('click', function () {
           formEl.hidden = true;
           composerSideFormMode = '';
         });
-        row.append(customColor, applyCol);
-        formEl.appendChild(row);
+
+        actionRow.append(customColor, hexInput, applyCol);
+        if (autoSolidBtn) actionRow.appendChild(autoSolidBtn);
+        actionRow.appendChild(closeColorBtn);
+        box.append(row, actionRow);
+        formEl.appendChild(box);
       } else if (mode === 'gradient') {
         if (typeof renderComposerGradientForm === 'function') {
           renderComposerGradientForm(formEl, sideEl);
         }
       } else if (mode === 'size') {
         var sizes = [
+          { px: 10, label: '10px Микро' },
           { px: 11, label: '11px Мелкий' },
           { px: 14, label: '14px Обычный' },
           { px: 18, label: '18px Крупный' },
-          { px: 24, label: '24px Заголовок' },
+          { px: 22, label: '22px Заголовок' },
           { px: 28, label: '28px Баннер' }
         ];
         sizes.forEach(function (sz) {
@@ -21670,6 +23399,8 @@ ${TRUE_IGNORE_PANEL_CSS}`;
           composerSideFormMode = '';
         });
         formEl.append(rIn, cIn, alSel, okBtn);
+      } else if (typeof openComposerExtraInlineForm === 'function') {
+        openComposerExtraInlineForm(formEl, sideEl, mode);
       }
     }
 
@@ -21688,9 +23419,15 @@ ${TRUE_IGNORE_PANEL_CSS}`;
       var statsEl = sideEl.querySelector('[data-fp-composer-stats]');
       var titleOut = sideEl.querySelector('[data-fp-topic-preview-title]');
       var bodyOut = sideEl.querySelector('[data-fp-composer-preview]');
+      var aboveBtn = sideEl.querySelector('[data-cs-above-toggle]');
       var rawTitle = active.titleInput ? String(active.titleInput.value || '').trim() : '';
       var rawBody = active.textarea ? String(active.textarea.value || '') : '';
 
+      if (aboveBtn) {
+        aboveBtn.hidden = !active.isNewTopic;
+        var isAboveShown = Boolean(active.isNewTopic && active.composer && active.composer.dataset.fpAbovePreviewDismissed !== '1');
+        aboveBtn.classList.toggle('is-active', isAboveShown);
+      }
       if (titleOut) {
         titleOut.hidden = !active.isNewTopic;
         if (active.isNewTopic) {
@@ -21724,6 +23461,7 @@ ${TRUE_IGNORE_PANEL_CSS}`;
         '  <span class="fp-topic-preview-badge"><span>✦ Студия редактора</span><span class="fp-inline-new-bang" data-new-badge="f-composer-preview">!</span></span>',
         '  <div class="fp-topic-preview-head-right">',
         '    <span class="fp-composer-stats" data-fp-composer-stats="1"></span>',
+        '    <button type="button" class="fp-composer-toggle" data-cs-above-toggle title="Показать / скрыть предпросмотр темы над редактором" hidden>👁 Тема</button>',
         '    <button type="button" class="fp-composer-toggle" data-cs-flip title="Переместить влево / вправо от редактора">⇄</button>',
         '    <button type="button" class="fp-composer-toggle" data-fp-preview-collapse="1">▾</button>',
         '    <button type="button" class="fp-composer-toggle" data-cs-close title="Скрыть студию для этого ответа">✕</button>',
@@ -21734,19 +23472,31 @@ ${TRUE_IGNORE_PANEL_CSS}`;
         '  <button type="button" class="fp-cs-tab" data-cs-tab="tools">Таблица и правка</button>',
         '</div>',
         '<div class="fp-cs-toolbar">',
-        '  <button type="button" class="fp-cs-fmt-btn" data-cs-fmt="underline" title="Подчёркнутый текст ([u]...[/u])"><u>U</u></button>',
-        '  <button type="button" class="fp-cs-fmt-btn" data-cs-fmt="color" title="Цвет текста ([color=#...])">🎨 Цвет</button>',
+        '  <button type="button" class="fp-cs-fmt-btn" data-cs-fmt="bold" title="Жирный (**текст**)"><strong>B</strong></button>',
+        '  <button type="button" class="fp-cs-fmt-btn" data-cs-fmt="italic" title="Курсив (*текст*)"><em>I</em></button>',
+        '  <button type="button" class="fp-cs-fmt-btn" data-cs-fmt="underline" title="Подчёркнутый ([u]...[/u])"><u>U</u></button>',
+        '  <button type="button" class="fp-cs-fmt-btn" data-cs-fmt="strike" title="Зачёркнутый (~~текст~~)"><s>S</s></button>',
+        '  <button type="button" class="fp-cs-fmt-btn" data-cs-fmt="color" title="Цвет текста ([color=#...]) и постоянный цвет">🎨 Цвет</button>',
         '  <button type="button" class="fp-cs-fmt-btn" data-cs-fmt="gradient" title="Градиентный перелив цвета текста">🌈 Град.</button>',
         '  <button type="button" class="fp-cs-fmt-btn" data-cs-fmt="size" title="Размер шрифта ([size=...])">T↕ Размер</button>',
-        '  <button type="button" class="fp-cs-fmt-btn" data-cs-fmt="center" title="Выравнивание по центру ([center]...[/center])">≡ Центр</button>',
-        '  <button type="button" class="fp-cs-fmt-btn" data-cs-fmt="sup" title="Надстрочный текст ([sup]...[/sup])">x²</button>',
-        '  <button type="button" class="fp-cs-fmt-btn" data-cs-fmt="sub" title="Подстрочный текст ([sub]...[/sub])">x₂</button>',
-        '  <button type="button" class="fp-cs-fmt-btn" data-cs-fmt="checklist" title="Чек-лист (- [ ] Пункт)">☑ Чек</button>',
+        '  <button type="button" class="fp-cs-fmt-btn" data-cs-fmt="heading" title="Заголовки H1 / H2 / H3">H Заг.</button>',
+        '  <button type="button" class="fp-cs-fmt-btn" data-cs-fmt="center" title="По центру ([center]...[/center])">≡ Центр</button>',
+        '  <button type="button" class="fp-cs-fmt-btn" data-cs-fmt="sup" title="Надстрочный ([sup]...[/sup])">x²</button>',
+        '  <button type="button" class="fp-cs-fmt-btn" data-cs-fmt="sub" title="Подстрочный ([sub]...[/sub])">x₂</button>',
+        '  <button type="button" class="fp-cs-fmt-btn" data-cs-fmt="quote" title="Цитата (> / [quote=Автор])">❝ Цитата</button>',
+        '  <button type="button" class="fp-cs-fmt-btn" data-cs-fmt="spoiler" title="Спойлер (>!...!< / [spoiler=...])">👁 Спойлер</button>',
+        '  <button type="button" class="fp-cs-fmt-btn" data-cs-fmt="code" title="Встроенный код или блок кода">‹/› Код</button>',
+        '  <button type="button" class="fp-cs-fmt-btn" data-cs-fmt="ul" title="Маркированный список (- пункт)">• Список</button>',
+        '  <button type="button" class="fp-cs-fmt-btn" data-cs-fmt="ol" title="Нумерованный список (1. пункт)">1. Список</button>',
+        '  <button type="button" class="fp-cs-fmt-btn" data-cs-fmt="checklist" title="Чек-лист (- [ ] пункт)">☑ Чек</button>',
         '  <button type="button" class="fp-cs-fmt-btn" data-cs-fmt="hr" title="Разделительная линия (---)">— Линия</button>',
         '  <button type="button" class="fp-cs-fmt-btn" data-cs-fmt="table" title="Вставить Markdown-таблицу">📊 Табл.</button>',
+        '  <button type="button" class="fp-cs-fmt-btn" data-cs-fmt="link" title="Вставить ссылку ([текст](url))">🔗 Ссылка</button>',
+        '  <button type="button" class="fp-cs-fmt-btn" data-cs-fmt="image" title="Вставить изображение (![alt](url) / [img])">🖼 Фото</button>',
         '  <button type="button" class="fp-cs-fmt-btn" data-cs-fmt="case" title="Сменить регистр выделения (ВСЕ / Как в заг. / строчные)">Aa</button>',
         '  <button type="button" class="fp-cs-fmt-btn" data-cs-fmt="typography" title="Типограф: «ёлочки», длинное тире —, …">«»</button>',
         '  <button type="button" class="fp-cs-fmt-btn" data-cs-fmt="cleanup" title="Убрать лишние пробелы и пустые строки">🧹</button>',
+        '  <button type="button" class="fp-cs-fmt-btn" data-cs-fmt="strip" title="Снять теги форматирования ([color], [b], [size]...)">Tx</button>',
         '  <button type="button" class="fp-cs-fmt-btn" data-cs-fmt="layout" title="Исправить раскладку En⇄Ru">En⇄Ru</button>',
         '</div>',
         '<div class="fp-cs-inline-form" data-cs-inline-form hidden></div>',
@@ -21764,6 +23514,8 @@ ${TRUE_IGNORE_PANEL_CSS}`;
       var bang = sideEl.querySelector('[data-new-badge="f-composer-preview"]');
       if (bang) bang.hidden = seenFeaturesSet.has('f-composer-preview');
 
+      var INLINE_FORM_KINDS = { color: 1, gradient: 1, size: 1, table: 1, heading: 1, quote: 1, spoiler: 1, code: 1, link: 1, image: 1 };
+
       sideEl.querySelectorAll('[data-cs-fmt]').forEach(function (btn) {
         btn.addEventListener('mousedown', function (e) { e.preventDefault(); });
         btn.addEventListener('click', function () {
@@ -21771,16 +23523,27 @@ ${TRUE_IGNORE_PANEL_CSS}`;
           var active = findActiveAnyComposer();
           var ta = active && active.textarea;
           markFeatureSeen('f-composer-preview');
-          if (kind === 'color' || kind === 'gradient' || kind === 'size' || kind === 'table') {
+          if (INLINE_FORM_KINDS[kind]) {
             openComposerInlineForm(sideEl, kind);
             return;
           }
           if (!ta) return;
-          if (kind === 'underline') insertOrWrapComposerSelection(ta, '[u]', '[/u]', 'подчёркнутый текст');
+          if (kind === 'bold') insertOrWrapComposerSelection(ta, '**', '**', 'жирный текст');
+          else if (kind === 'italic') insertOrWrapComposerSelection(ta, '*', '*', 'курсив');
+          else if (kind === 'underline') insertOrWrapComposerSelection(ta, '[u]', '[/u]', 'подчёркнутый текст');
+          else if (kind === 'strike') insertOrWrapComposerSelection(ta, '~~', '~~', 'зачёркнутый текст');
           else if (kind === 'center') insertOrWrapComposerSelection(ta, '[center]', '[/center]', 'Текст по центру', true);
           else if (kind === 'sup') insertOrWrapComposerSelection(ta, '[sup]', '[/sup]', '2');
           else if (kind === 'sub') insertOrWrapComposerSelection(ta, '[sub]', '[/sub]', '2');
-          else if (kind === 'checklist') insertOrWrapComposerSelection(ta, '- [ ] ', '', 'Пункт списка', true);
+          else if (kind === 'ul' || kind === 'ol' || kind === 'checklist') {
+            var hasSelList = typeof ta.selectionStart === 'number' && typeof ta.selectionEnd === 'number' && ta.selectionEnd > ta.selectionStart;
+            if (hasSelList && typeof core.formatComposerListLines === 'function') {
+              applyComposerTransformToSelection(ta, function (slice) { return core.formatComposerListLines(slice, kind); });
+            } else {
+              var pfx = kind === 'ol' ? '1. ' : (kind === 'checklist' ? '- [ ] ' : '- ');
+              insertOrWrapComposerSelection(ta, pfx, '', 'Пункт списка', true);
+            }
+          }
           else if (kind === 'hr') insertOrWrapComposerSelection(ta, '\n---\n', '', '', true);
           else if (kind === 'case' && typeof core.cycleComposerTextCase === 'function') {
             applyComposerTransformToSelection(ta, core.cycleComposerTextCase);
@@ -21788,6 +23551,8 @@ ${TRUE_IGNORE_PANEL_CSS}`;
             applyComposerTransformToSelection(ta, core.applyComposerTypography);
           } else if (kind === 'cleanup' && typeof core.cleanupComposerWhitespace === 'function') {
             applyComposerTransformToSelection(ta, core.cleanupComposerWhitespace);
+          } else if (kind === 'strip' && typeof core.stripComposerFormatting === 'function') {
+            applyComposerTransformToSelection(ta, core.stripComposerFormatting);
           } else if (kind === 'layout') {
             fixComposerFieldLayout(ta, null);
           }
@@ -21803,6 +23568,19 @@ ${TRUE_IGNORE_PANEL_CSS}`;
         });
       });
 
+      var aboveToggleBtn = sideEl.querySelector('[data-cs-above-toggle]');
+      if (aboveToggleBtn) {
+        aboveToggleBtn.addEventListener('click', function () {
+          var compRef = sideEl._fpComposerRef;
+          if (!compRef) return;
+          if (compRef.dataset.fpAbovePreviewDismissed === '1') {
+            delete compRef.dataset.fpAbovePreviewDismissed;
+          } else {
+            compRef.dataset.fpAbovePreviewDismissed = '1';
+          }
+          syncComposerHelpers();
+        });
+      }
       var flipBtn = sideEl.querySelector('[data-cs-flip]');
       if (flipBtn) {
         flipBtn.addEventListener('click', function () {
@@ -21844,6 +23622,8 @@ ${TRUE_IGNORE_PANEL_CSS}`;
     function getComposerAutoGradState() {
       if (composerAutoGradState) return composerAutoGradState;
       var colors = ['#38bdf8', '#f472b6'];
+      var solidColor = '#38bdf8';
+      var mode = 'gradient';
       var enabled = false;
       try {
         var raw = window.localStorage ? window.localStorage.getItem(COMPOSER_AUTO_GRAD_STORAGE_KEY) : '';
@@ -21851,6 +23631,10 @@ ${TRUE_IGNORE_PANEL_CSS}`;
           var parsed = JSON.parse(raw);
           if (parsed && typeof parsed === 'object') {
             enabled = parsed.enabled === true;
+            mode = parsed.mode === 'solid' ? 'solid' : 'gradient';
+            if (typeof parsed.solidColor === 'string' && typeof core.parseColorInputToHex === 'function') {
+              solidColor = core.parseColorInputToHex(parsed.solidColor, '#38bdf8');
+            }
             if (Array.isArray(parsed.colors) && parsed.colors.length >= 2) {
               colors = normalizeAutoGradColorsList(parsed.colors);
             } else {
@@ -21863,6 +23647,8 @@ ${TRUE_IGNORE_PANEL_CSS}`;
       }
       composerAutoGradState = {
         enabled: enabled,
+        mode: mode,
+        solidColor: solidColor,
         colors: colors,
         c1: colors[0],
         c2: colors[colors.length - 1]
@@ -21880,8 +23666,17 @@ ${TRUE_IGNORE_PANEL_CSS}`;
         nextColors[nextColors.length - 1] = patch.c2 || nextColors[nextColors.length - 1];
         nextColors = normalizeAutoGradColorsList(nextColors, cur.colors[0], cur.colors[cur.colors.length - 1]);
       }
+      var nextSolid = cur.solidColor || '#38bdf8';
+      if (patch && typeof patch.solidColor === 'string' && typeof core.parseColorInputToHex === 'function') {
+        nextSolid = core.parseColorInputToHex(patch.solidColor, nextSolid);
+      }
+      var nextMode = (patch && (patch.mode === 'solid' || patch.mode === 'gradient'))
+        ? patch.mode
+        : (cur.mode === 'solid' ? 'solid' : 'gradient');
       composerAutoGradState = {
         enabled: patch && typeof patch.enabled === 'boolean' ? patch.enabled : Boolean(cur.enabled),
+        mode: nextMode,
+        solidColor: nextSolid,
         colors: nextColors,
         c1: nextColors[0],
         c2: nextColors[nextColors.length - 1]
@@ -21890,6 +23685,8 @@ ${TRUE_IGNORE_PANEL_CSS}`;
         if (window.localStorage) {
           window.localStorage.setItem(COMPOSER_AUTO_GRAD_STORAGE_KEY, JSON.stringify({
             enabled: composerAutoGradState.enabled,
+            mode: composerAutoGradState.mode,
+            solidColor: composerAutoGradState.solidColor,
             colors: composerAutoGradState.colors,
             c1: composerAutoGradState.c1,
             c2: composerAutoGradState.c2
@@ -21905,7 +23702,11 @@ ${TRUE_IGNORE_PANEL_CSS}`;
       var text = String(rawBody == null ? '' : rawBody);
       if (text.length > 12000) return text;
       var st = getComposerAutoGradState();
-      if (isForumPlusActive() && st.enabled && typeof core.applyAutoGradientToComposerText === 'function') {
+      if (!isForumPlusActive() || !st.enabled) return text;
+      if (st.mode === 'solid' && typeof core.applyAutoSolidColorToComposerText === 'function') {
+        return core.applyAutoSolidColorToComposerText(text, st.solidColor);
+      }
+      if (typeof core.applyAutoGradientToComposerText === 'function') {
         return core.applyAutoGradientToComposerText(text, st.colors);
       }
       return text;
@@ -21914,35 +23715,61 @@ ${TRUE_IGNORE_PANEL_CSS}`;
     function syncComposerAutoGradToolbarBtn(sideEl) {
       if (!sideEl) return;
       var st = getComposerAutoGradState();
+      var isGradOn = Boolean(st.enabled && st.mode !== 'solid');
+      var isSolidOn = Boolean(st.enabled && st.mode === 'solid');
       var gradCss = 'linear-gradient(90deg, ' + st.colors.join(', ') + ')';
+
       var gradToolbarBtn = sideEl.querySelector('[data-cs-fmt="gradient"]');
       if (gradToolbarBtn) {
-        gradToolbarBtn.classList.toggle('is-active', Boolean(st.enabled));
-        gradToolbarBtn.setAttribute('aria-pressed', String(Boolean(st.enabled)));
+        gradToolbarBtn.classList.toggle('is-active', isGradOn);
+        gradToolbarBtn.setAttribute('aria-pressed', String(isGradOn));
         gradToolbarBtn.style.setProperty('--fp-auto-grad-preview', gradCss);
-        gradToolbarBtn.title = st.enabled
+        gradToolbarBtn.title = isGradOn
           ? 'Градиентный перелив текста (постоянный режим: ВКЛ · ' + st.colors.length + ' цв.)'
           : 'Градиентный перелив цвета текста';
       }
+
+      var colorToolbarBtn = sideEl.querySelector('[data-cs-fmt="color"]');
+      if (colorToolbarBtn) {
+        colorToolbarBtn.classList.toggle('is-active', isSolidOn);
+        colorToolbarBtn.setAttribute('aria-pressed', String(isSolidOn));
+        colorToolbarBtn.style.setProperty('--fp-auto-solid-preview', st.solidColor);
+        colorToolbarBtn.title = isSolidOn
+          ? 'Обычный цвет текста (постоянный режим: ВКЛ · ' + st.solidColor + ')'
+          : 'Цвет текста ([color=#...]) и постоянный цветной текст';
+      }
+
       var autoBtn = sideEl.querySelector('[data-cs-auto-grad]');
       if (autoBtn) {
-        autoBtn.classList.toggle('is-active', Boolean(st.enabled));
-        autoBtn.setAttribute('aria-pressed', String(Boolean(st.enabled)));
+        autoBtn.classList.toggle('is-active', isGradOn);
+        autoBtn.setAttribute('aria-pressed', String(isGradOn));
         autoBtn.style.setProperty('--fp-auto-grad-preview', gradCss);
         var lblEl = autoBtn.querySelector('[data-auto-grad-lbl]');
         if (lblEl) {
-          lblEl.textContent = st.enabled ? 'Всегда: Вкл' : 'Всегда: Выкл';
+          lblEl.textContent = isGradOn ? 'Всегда: Вкл' : 'Всегда: Выкл';
+        }
+      }
+
+      var autoSolidBtn = sideEl.querySelector('[data-cs-auto-solid]');
+      if (autoSolidBtn) {
+        autoSolidBtn.classList.toggle('is-active', isSolidOn);
+        autoSolidBtn.setAttribute('aria-pressed', String(isSolidOn));
+        autoSolidBtn.style.setProperty('--fp-auto-solid-preview', st.solidColor);
+        var solidLbl = autoSolidBtn.querySelector('[data-auto-solid-lbl]');
+        if (solidLbl) {
+          solidLbl.textContent = isSolidOn ? 'Всегда цветом: Вкл' : 'Всегда цветом: Выкл';
         }
       }
     }
 
     function createComposerAutoGradToggleBtn(getStopsFn, sideEl) {
       var st = getComposerAutoGradState();
+      var isGradOn = Boolean(st.enabled && st.mode !== 'solid');
       var btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = 'fp-composer-toggle fp-cs-auto-grad-btn' + (st.enabled ? ' is-active' : '');
+      btn.className = 'fp-composer-toggle fp-cs-auto-grad-btn' + (isGradOn ? ' is-active' : '');
       btn.setAttribute('data-cs-auto-grad', '1');
-      btn.setAttribute('aria-pressed', String(Boolean(st.enabled)));
+      btn.setAttribute('aria-pressed', String(isGradOn));
       btn.title = 'Всегда писать выбранным градиентом (применяется ко всем новым сообщениям, по умолчанию выкл)';
       btn.style.setProperty('--fp-auto-grad-preview', 'linear-gradient(90deg, ' + st.colors.join(', ') + ')');
 
@@ -21951,15 +23778,51 @@ ${TRUE_IGNORE_PANEL_CSS}`;
       dot.setAttribute('aria-hidden', 'true');
       var lbl = document.createElement('span');
       lbl.setAttribute('data-auto-grad-lbl', '1');
-      lbl.textContent = st.enabled ? 'Всегда: Вкл' : 'Всегда: Выкл';
+      lbl.textContent = isGradOn ? 'Всегда: Вкл' : 'Всегда: Выкл';
       btn.append(dot, lbl);
 
       btn.addEventListener('click', function () {
         var cur = getComposerAutoGradState();
+        var curGradOn = Boolean(cur.enabled && cur.mode !== 'solid');
         var latestColors = typeof getStopsFn === 'function' ? getStopsFn() : cur.colors;
         saveComposerAutoGradState({
-          enabled: !cur.enabled,
+          enabled: !curGradOn,
+          mode: 'gradient',
           colors: latestColors
+        });
+        syncComposerAutoGradToolbarBtn(sideEl);
+        if (typeof syncComposerHelpersHook === 'function') syncComposerHelpersHook();
+      });
+      return btn;
+    }
+
+    function createComposerAutoSolidToggleBtn(getColorFn, sideEl) {
+      var st = getComposerAutoGradState();
+      var isSolidOn = Boolean(st.enabled && st.mode === 'solid');
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'fp-composer-toggle fp-cs-auto-solid-btn' + (isSolidOn ? ' is-active' : '');
+      btn.setAttribute('data-cs-auto-solid', '1');
+      btn.setAttribute('aria-pressed', String(isSolidOn));
+      btn.title = 'Всегда писать выбранным обычным цветом (применяется ко всем новым сообщениям и темам)';
+      btn.style.setProperty('--fp-auto-solid-preview', st.solidColor);
+
+      var dot = document.createElement('span');
+      dot.className = 'fp-cs-auto-solid-dot';
+      dot.setAttribute('aria-hidden', 'true');
+      var lbl = document.createElement('span');
+      lbl.setAttribute('data-auto-solid-lbl', '1');
+      lbl.textContent = isSolidOn ? 'Всегда цветом: Вкл' : 'Всегда цветом: Выкл';
+      btn.append(dot, lbl);
+
+      btn.addEventListener('click', function () {
+        var cur = getComposerAutoGradState();
+        var curSolidOn = Boolean(cur.enabled && cur.mode === 'solid');
+        var latestColor = typeof getColorFn === 'function' ? getColorFn() : cur.solidColor;
+        saveComposerAutoGradState({
+          enabled: !curSolidOn,
+          mode: 'solid',
+          solidColor: latestColor
         });
         syncComposerAutoGradToolbarBtn(sideEl);
         if (typeof syncComposerHelpersHook === 'function') syncComposerHelpersHook();
@@ -21970,10 +23833,15 @@ ${TRUE_IGNORE_PANEL_CSS}`;
     function applyAutoGradientToTextareaBeforeSubmit(ta) {
       if (!ta || !isForumPlusActive()) return false;
       var st = getComposerAutoGradState();
-      if (!st.enabled || typeof core.applyAutoGradientToComposerText !== 'function') return false;
+      if (!st.enabled) return false;
       var raw = String(ta.value || '');
       if (!raw.trim()) return false;
-      var next = core.applyAutoGradientToComposerText(raw, st.colors);
+      var next = '';
+      if (st.mode === 'solid' && typeof core.applyAutoSolidColorToComposerText === 'function') {
+        next = core.applyAutoSolidColorToComposerText(raw, st.solidColor);
+      } else if (typeof core.applyAutoGradientToComposerText === 'function') {
+        next = core.applyAutoGradientToComposerText(raw, st.colors);
+      }
       if (!next || next === raw) return false;
       setNativeFieldValue(ta, next);
       return true;
@@ -22245,6 +24113,493 @@ ${TRUE_IGNORE_PANEL_CSS}`;
       formEl.appendChild(wrap);
       rebuildStopsUi();
     }
+    function renderComposerTableAndReplaceTab(sideEl) {
+      var wrap = sideEl.querySelector('[data-cs-tools-list]');
+      if (!wrap || wrap.dataset.bound === '1') return;
+      wrap.dataset.bound = '1';
+      wrap.innerHTML = [
+        '<div class="fp-cs-tools-box">',
+        '  <div class="fp-cs-snippet-card">',
+        '    <div class="fp-cs-snippet-meta">',
+        '      <div class="fp-cs-snippet-title">' + DEFAULT_COMPOSER_TABLE_TEMPLATE.title + '</div>',
+        '      <div class="fp-cs-snippet-sub">' + DEFAULT_COMPOSER_TABLE_TEMPLATE.desc + '</div>',
+        '    </div>',
+        '    <button type="button" class="fp-composer-toggle" data-cs-ins-default-tbl>Вставить</button>',
+        '  </div>',
+        '  <div class="fp-cs-section-lbl">Своя таблица (строки × столбцы)</div>',
+        '  <div class="fp-cs-find-row">',
+        '    <input type="number" class="fp-cs-input" data-cs-tbl-r min="2" max="10" value="4" title="Строк">',
+        '    <input type="number" class="fp-cs-input" data-cs-tbl-c min="2" max="8" value="3" title="Столбцов">',
+        '    <select class="fp-cs-input" data-cs-tbl-align title="Выравнивание ячеек">',
+        '      <option value="left">Слева</option>',
+        '      <option value="center">Центр</option>',
+        '      <option value="right">Справа</option>',
+        '    </select>',
+        '    <button type="button" class="fp-composer-toggle" data-cs-tbl-build>Создать</button>',
+        '  </div>',
+        '</div>',
+        '<div class="fp-cs-tools-box">',
+        '  <div class="fp-cs-section-lbl">Поиск и замена в тексте</div>',
+        '  <div class="fp-cs-find-row">',
+        '    <input type="text" class="fp-cs-input" data-cs-find-q maxlength="500" placeholder="Найти...">',
+        '    <input type="text" class="fp-cs-input" data-cs-find-rep maxlength="2000" placeholder="Заменить на...">',
+        '  </div>',
+        '  <div class="fp-cs-find-row" style="justify-content:space-between;align-items:center">',
+        '    <label class="fp-cs-chk"><input type="checkbox" data-cs-find-case> Учитывать регистр</label>',
+        '    <div style="display:flex;align-items:center;gap:6px">',
+        '      <span class="fp-cs-snippet-sub" data-cs-find-status></span>',
+        '      <button type="button" class="fp-composer-toggle" data-cs-find-go>Заменить всё</button>',
+        '    </div>',
+        '  </div>',
+        '</div>'
+      ].join('');
+
+      var insTbl = wrap.querySelector('[data-cs-ins-default-tbl]');
+      if (insTbl) {
+        insTbl.addEventListener('click', function () {
+          var active = findActiveAnyComposer();
+          if (active && active.textarea) {
+            insertOrWrapComposerSelection(active.textarea, DEFAULT_COMPOSER_TABLE_TEMPLATE.body, '', '', true);
+            syncComposerHelpers();
+          }
+        });
+      }
+      var buildBtn = wrap.querySelector('[data-cs-tbl-build]');
+      if (buildBtn) {
+        buildBtn.addEventListener('click', function () {
+          var rIn = wrap.querySelector('[data-cs-tbl-r]');
+          var cIn = wrap.querySelector('[data-cs-tbl-c]');
+          var aIn = wrap.querySelector('[data-cs-tbl-align]');
+          var tbl = buildComposerMarkdownTable(rIn && rIn.value, cIn && cIn.value, aIn && aIn.value);
+          var active = findActiveAnyComposer();
+          if (active && active.textarea) {
+            insertOrWrapComposerSelection(active.textarea, tbl, '', '', true);
+            syncComposerHelpers();
+          }
+        });
+      }
+      var findBtn = wrap.querySelector('[data-cs-find-go]');
+      if (findBtn) {
+        findBtn.addEventListener('click', function () {
+          var qEl = wrap.querySelector('[data-cs-find-q]');
+          var rEl = wrap.querySelector('[data-cs-find-rep]');
+          var cEl = wrap.querySelector('[data-cs-find-case]');
+          var stEl = wrap.querySelector('[data-cs-find-status]');
+          var needle = qEl ? String(qEl.value || '') : '';
+          var repl = rEl ? String(rEl.value || '') : '';
+          var active = findActiveAnyComposer();
+          if (!needle || !active || !active.textarea) return;
+          if (needle.length > 500 || repl.length > 2000) {
+            if (stEl) stEl.textContent = 'Слишком длинный запрос';
+            return;
+          }
+          var src = String(active.textarea.value || '');
+          var flags = (cEl && cEl.checked) ? 'g' : 'gi';
+          var esc = needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+          var rx = new RegExp(esc, flags);
+          var count = 0;
+          var parts = [];
+          var lastIdx = 0;
+          var outLen = 0;
+          var aborted = false;
+          var match;
+          while ((match = rx.exec(src)) !== null) {
+            count += 1;
+            outLen += (match.index - lastIdx) + repl.length;
+            if (count > 5000 || outLen > 250000) {
+              aborted = true;
+              break;
+            }
+            parts.push(src.slice(lastIdx, match.index), repl);
+            lastIdx = match.index + match[0].length;
+            if (match[0].length === 0) break;
+          }
+          if (aborted) {
+            if (stEl) stEl.textContent = 'Слишком много замен (>5000)';
+            return;
+          }
+          if (count > 0) {
+            parts.push(src.slice(lastIdx));
+            setNativeFieldValue(active.textarea, parts.join(''));
+            syncComposerHelpers();
+          }
+          if (stEl) stEl.textContent = count > 0 ? ('Заменено: ' + count) : 'Не найдено';
+        });
+      }
+    }
+
+    var topicPreviewAboveExpanded = true;
+
+    function collectNewTopicComposerTags(composerEl) {
+      var tags = [];
+      if (!composerEl) return tags;
+      var tagNodes = composerEl.querySelectorAll('.ComposerBody-header .TagLabel, .DiscussionComposer-changeTags .TagLabel, .TagsLabel .TagLabel');
+      tagNodes.forEach(function (node) {
+        if (!node || node.classList.contains('untagged')) return;
+        var labelEl = node.querySelector('.TagLabel-text') || node;
+        var txt = String(labelEl.textContent || '').trim();
+        if (!txt || /^(выбрать теги|choose tags|теги)$/i.test(txt)) return;
+        var bg = '';
+        try {
+          bg = node.style.backgroundColor || node.style.getPropertyValue('--tag-bg') || '';
+        } catch (_e) {}
+        tags.push({ text: txt, bg: bg });
+      });
+      var pollInput = composerEl.querySelector('.DiscussionComposer-poll input, [data-fp-topic-poll]');
+      if (pollInput && String(pollInput.value || '').trim()) {
+        tags.push({ text: '📊 Опрос: ' + String(pollInput.value).trim(), bg: '' });
+      }
+      return tags;
+    }
+
+    function positionTopicPreviewAbove(aboveEl, composerEl) {
+      if (!aboveEl || !composerEl) return;
+      if (aboveEl.parentElement !== document.body && document.body) {
+        document.body.appendChild(aboveEl);
+      }
+      if (composerEl.classList.contains('fullScreen') || composerEl.classList.contains('minimized')) {
+        aboveEl.hidden = true;
+        return;
+      }
+      var rect = composerEl.getBoundingClientRect();
+      var vw = window.innerWidth || 1280;
+      var vh = window.innerHeight || 720;
+      var topReserve = 58;
+      var availH = Math.round(rect.top - topReserve - 10);
+      if (!rect || rect.width < 120 || availH < 120) {
+        aboveEl.hidden = true;
+        return;
+      }
+      var panelW = Math.min(vw - 24, Math.max(300, Math.round(rect.width)));
+      var leftPos = Math.max(12, Math.min(vw - panelW - 12, Math.round(rect.left)));
+      var bottomPos = Math.max(12, Math.round(vh - rect.top + 8));
+      var maxH = Math.max(150, Math.min(520, availH));
+
+      aboveEl.hidden = false;
+      aboveEl.style.left = leftPos + 'px';
+      aboveEl.style.width = panelW + 'px';
+      aboveEl.style.bottom = bottomPos + 'px';
+      aboveEl.style.maxHeight = maxH + 'px';
+    }
+
+    function ensureTopicPreviewAbove() {
+      var aboveEl = document.getElementById('forumplus-topic-preview-above');
+      if (aboveEl) return aboveEl;
+
+      aboveEl = document.createElement('section');
+      aboveEl.id = 'forumplus-topic-preview-above';
+      aboveEl.className = 'fp-topic-preview-above is-fixed-docked' + (topicPreviewAboveExpanded ? '' : ' is-collapsed');
+      aboveEl.setAttribute('aria-label', 'Предпросмотр создаваемой темы Forum+');
+
+      aboveEl.innerHTML = [
+        '<div class="fp-topic-preview-head">',
+        '  <span class="fp-topic-preview-badge"><span>✦ Предпросмотр новой темы</span></span>',
+        '  <div class="fp-topic-preview-head-right">',
+        '    <span class="fp-composer-stats" data-fp-above-stats="1"></span>',
+        '    <button type="button" class="fp-composer-toggle" data-fp-above-collapse="1" title="Свернуть / развернуть предпросмотр">▾</button>',
+        '    <button type="button" class="fp-composer-toggle" data-fp-above-close="1" title="Скрыть предпросмотр над редактором">✕</button>',
+        '  </div>',
+        '</div>',
+        '<div class="fp-topic-preview-body-wrap">',
+        '  <div class="fp-topic-preview-tags" data-fp-above-tags="1" hidden></div>',
+        '  <h3 class="fp-topic-preview-title is-placeholder" data-fp-above-title="1">Заголовок новой темы...</h3>',
+        '  <div class="fp-composer-preview" data-fp-above-body="1"></div>',
+        '</div>'
+      ].join('');
+
+      var colBtn = aboveEl.querySelector('[data-fp-above-collapse]');
+      if (colBtn) {
+        colBtn.addEventListener('click', function () {
+          topicPreviewAboveExpanded = !topicPreviewAboveExpanded;
+          aboveEl.classList.toggle('is-collapsed', !topicPreviewAboveExpanded);
+          colBtn.textContent = topicPreviewAboveExpanded ? '▾' : '▴';
+        });
+      }
+      var closeBtn = aboveEl.querySelector('[data-fp-above-close]');
+      if (closeBtn) {
+        closeBtn.addEventListener('click', function () {
+          if (aboveEl._fpComposerRef) {
+            aboveEl._fpComposerRef.dataset.fpAbovePreviewDismissed = '1';
+          }
+          aboveEl.hidden = true;
+          var sideEl = document.getElementById('forumplus-composer-side');
+          var aboveToggle = sideEl ? sideEl.querySelector('[data-cs-above-toggle]') : null;
+          if (aboveToggle) aboveToggle.classList.remove('is-active');
+        });
+      }
+      return aboveEl;
+    }
+
+    function updateTopicPreviewAbove(active) {
+      var aboveEl = document.getElementById('forumplus-topic-preview-above');
+      if (!aboveEl || aboveEl.hidden || !active) return;
+
+      var tagsEl = aboveEl.querySelector('[data-fp-above-tags]');
+      var titleEl = aboveEl.querySelector('[data-fp-above-title]');
+      var bodyEl = aboveEl.querySelector('[data-fp-above-body]');
+      var statsEl = aboveEl.querySelector('[data-fp-above-stats]');
+
+      var rawTitle = active.titleInput ? String(active.titleInput.value || '').trim() : '';
+      var rawBody = active.textarea ? String(active.textarea.value || '') : '';
+
+      if (tagsEl) {
+        var tags = collectNewTopicComposerTags(active.composer);
+        tagsEl.innerHTML = '';
+        tagsEl.hidden = tags.length === 0;
+        tags.forEach(function (tag) {
+          var chip = document.createElement('span');
+          chip.className = 'fp-topic-preview-tag';
+          chip.textContent = tag.text;
+          if (tag.bg) chip.style.borderColor = tag.bg;
+          tagsEl.appendChild(chip);
+        });
+      }
+      if (titleEl) {
+        titleEl.textContent = rawTitle || 'Заголовок новой темы...';
+        titleEl.classList.toggle('is-placeholder', !rawTitle);
+      }
+      if (statsEl && typeof core.countComposerStats === 'function') {
+        var st = core.countComposerStats(rawBody);
+        var sec = Math.max(1, Math.round(st.words / 3.2));
+        statsEl.textContent = st.chars + ' симв. · ' + st.words + ' сл. · ~' + sec + 'с';
+      }
+      if (bodyEl && typeof core.renderComposerMarkupPreview === 'function') {
+        bodyEl.innerHTML = core.renderComposerMarkupPreview(formatComposerBodyForPreview(rawBody));
+      }
+    }
+
+    function syncTopicPreviewAbove(active, enabled) {
+      var existing = document.getElementById('forumplus-topic-preview-above');
+      if (!enabled || !active || !active.isNewTopic) {
+        if (existing) existing.remove();
+        return;
+      }
+      if (active.composer.dataset.fpAbovePreviewDismissed === '1') {
+        if (existing) existing.hidden = true;
+        return;
+      }
+      var aboveEl = ensureTopicPreviewAbove();
+      aboveEl._fpComposerRef = active.composer;
+      aboveEl.classList.toggle('is-collapsed', !topicPreviewAboveExpanded);
+      var colBtn = aboveEl.querySelector('[data-fp-above-collapse]');
+      if (colBtn) colBtn.textContent = topicPreviewAboveExpanded ? '▾' : '▴';
+      positionTopicPreviewAbove(aboveEl, active.composer);
+      updateTopicPreviewAbove(active);
+    }
+    function openComposerExtraInlineForm(formEl, _sideEl, mode) {
+      var closeInline = function () {
+        formEl.hidden = true;
+        composerSideFormMode = '';
+      };
+
+      if (mode === 'heading') {
+        [
+          { pfx: '# ', lbl: 'H1 Крупный' },
+          { pfx: '## ', lbl: 'H2 Средний' },
+          { pfx: '### ', lbl: 'H3 Подзаголовок' }
+        ].forEach(function (h) {
+          var hb = document.createElement('button');
+          hb.type = 'button';
+          hb.className = 'fp-cs-fmt-btn';
+          hb.textContent = h.lbl;
+          hb.addEventListener('click', function () {
+            var active = findActiveAnyComposer();
+            if (active && active.textarea) {
+              insertOrWrapComposerSelection(active.textarea, h.pfx, '', 'Заголовок', true);
+              syncComposerHelpers();
+            }
+            closeInline();
+          });
+          formEl.appendChild(hb);
+        });
+      } else if (mode === 'quote') {
+        var qAuthor = document.createElement('input');
+        qAuthor.type = 'text';
+        qAuthor.className = 'fp-cs-input';
+        qAuthor.placeholder = 'Автор цитаты (необязательно)';
+
+        var mdQ = document.createElement('button');
+        mdQ.type = 'button';
+        mdQ.className = 'fp-composer-toggle';
+        mdQ.textContent = '> Цитата';
+        mdQ.addEventListener('click', function () {
+          var active = findActiveAnyComposer();
+          var ta = active && active.textarea;
+          if (!ta) return;
+          var hasSel = typeof ta.selectionStart === 'number' && typeof ta.selectionEnd === 'number' && ta.selectionEnd > ta.selectionStart;
+          if (hasSel && typeof core.formatComposerListLines === 'function') {
+            applyComposerTransformToSelection(ta, function (slice) { return core.formatComposerListLines(slice, 'quote'); });
+          } else {
+            insertOrWrapComposerSelection(ta, '> ', '', 'Текст цитаты', true);
+          }
+          syncComposerHelpers();
+          closeInline();
+        });
+
+        var bbQ = document.createElement('button');
+        bbQ.type = 'button';
+        bbQ.className = 'fp-composer-toggle';
+        bbQ.textContent = '[quote] Блок';
+        bbQ.addEventListener('click', function () {
+          var active = findActiveAnyComposer();
+          if (active && active.textarea) {
+            var who = String(qAuthor.value || '').trim().replace(/[\[\]]/g, '');
+            var openTag = who ? ('[quote="' + who + '"]\n') : '[quote]\n';
+            insertOrWrapComposerSelection(active.textarea, openTag, '\n[/quote]', 'Текст цитаты', true);
+            syncComposerHelpers();
+          }
+          closeInline();
+        });
+        formEl.append(qAuthor, mdQ, bbQ);
+      } else if (mode === 'spoiler') {
+        var spTitle = document.createElement('input');
+        spTitle.type = 'text';
+        spTitle.className = 'fp-cs-input';
+        spTitle.placeholder = 'Заголовок спойлера (для [spoiler=...])';
+
+        var inlineSp = document.createElement('button');
+        inlineSp.type = 'button';
+        inlineSp.className = 'fp-composer-toggle';
+        inlineSp.textContent = '>! Скрытый текст !<';
+        inlineSp.addEventListener('click', function () {
+          var active = findActiveAnyComposer();
+          if (active && active.textarea) {
+            insertOrWrapComposerSelection(active.textarea, '>!', '!<', 'скрытый текст');
+            syncComposerHelpers();
+          }
+          closeInline();
+        });
+
+        var bbSp = document.createElement('button');
+        bbSp.type = 'button';
+        bbSp.className = 'fp-composer-toggle';
+        bbSp.textContent = '[spoiler] Блок';
+        bbSp.addEventListener('click', function () {
+          var active = findActiveAnyComposer();
+          if (active && active.textarea) {
+            var cap = String(spTitle.value || '').trim().replace(/[\[\]]/g, '');
+            var openTag = cap ? ('[spoiler=' + cap + ']\n') : '[spoiler]\n';
+            insertOrWrapComposerSelection(active.textarea, openTag, '\n[/spoiler]', 'Содержимое спойлера', true);
+            syncComposerHelpers();
+          }
+          closeInline();
+        });
+        formEl.append(spTitle, inlineSp, bbSp);
+      } else if (mode === 'code') {
+        var langSel = document.createElement('select');
+        langSel.className = 'fp-cs-input';
+        langSel.innerHTML = [
+          '<option value="">Обычный блок</option>',
+          '<option value="js">JavaScript</option>',
+          '<option value="ts">TypeScript</option>',
+          '<option value="json">JSON</option>',
+          '<option value="css">CSS</option>',
+          '<option value="lua">Lua</option>',
+          '<option value="bash">Bash</option>'
+        ].join('');
+
+        var inCodeBtn = document.createElement('button');
+        inCodeBtn.type = 'button';
+        inCodeBtn.className = 'fp-composer-toggle';
+        inCodeBtn.textContent = '`В строке`';
+        inCodeBtn.addEventListener('click', function () {
+          var active = findActiveAnyComposer();
+          if (active && active.textarea) {
+            insertOrWrapComposerSelection(active.textarea, '`', '`', 'код');
+            syncComposerHelpers();
+          }
+          closeInline();
+        });
+
+        var blkCodeBtn = document.createElement('button');
+        blkCodeBtn.type = 'button';
+        blkCodeBtn.className = 'fp-composer-toggle';
+        blkCodeBtn.textContent = '``` Блок кода';
+        blkCodeBtn.addEventListener('click', function () {
+          var active = findActiveAnyComposer();
+          if (active && active.textarea) {
+            var lang = String(langSel.value || '');
+            insertOrWrapComposerSelection(active.textarea, '```' + lang + '\n', '\n```', '// код', true);
+            syncComposerHelpers();
+          }
+          closeInline();
+        });
+        formEl.append(langSel, inCodeBtn, blkCodeBtn);
+      } else if (mode === 'link') {
+        var lText = document.createElement('input');
+        lText.type = 'text';
+        lText.className = 'fp-cs-input';
+        lText.placeholder = 'Текст ссылки';
+        var lUrl = document.createElement('input');
+        lUrl.type = 'url';
+        lUrl.className = 'fp-cs-input';
+        lUrl.placeholder = 'https://...';
+
+        var insLinkBtn = document.createElement('button');
+        insLinkBtn.type = 'button';
+        insLinkBtn.className = 'fp-composer-toggle';
+        insLinkBtn.textContent = 'Вставить';
+        insLinkBtn.addEventListener('click', function () {
+          var active = findActiveAnyComposer();
+          var ta = active && active.textarea;
+          var url = String(lUrl.value || '').trim() || 'https://';
+          var txt = String(lText.value || '').trim();
+          if (ta) {
+            if (txt) {
+              insertOrWrapComposerSelection(ta, '[' + txt + '](' + url + ')', '', '', false);
+            } else {
+              insertOrWrapComposerSelection(ta, '[', '](' + url + ')', 'текст ссылки', false);
+            }
+            syncComposerHelpers();
+          }
+          closeInline();
+        });
+        formEl.append(lText, lUrl, insLinkBtn);
+      } else if (mode === 'image') {
+        var imgUrl = document.createElement('input');
+        imgUrl.type = 'url';
+        imgUrl.className = 'fp-cs-input';
+        imgUrl.placeholder = 'URL картинки (https://...)';
+        var imgAlt = document.createElement('input');
+        imgAlt.type = 'text';
+        imgAlt.className = 'fp-cs-input';
+        imgAlt.placeholder = 'Описание (alt, необязательно)';
+
+        var mdImgBtn = document.createElement('button');
+        mdImgBtn.type = 'button';
+        mdImgBtn.className = 'fp-composer-toggle';
+        mdImgBtn.textContent = 'Markdown';
+        mdImgBtn.addEventListener('click', function () {
+          var active = findActiveAnyComposer();
+          if (active && active.textarea) {
+            var u = String(imgUrl.value || '').trim() || 'https://';
+            var a = String(imgAlt.value || '').trim() || 'Изображение';
+            insertOrWrapComposerSelection(active.textarea, '![' + a + '](' + u + ')', '', '', false);
+            syncComposerHelpers();
+          }
+          closeInline();
+        });
+
+        var bbImgBtn = document.createElement('button');
+        bbImgBtn.type = 'button';
+        bbImgBtn.className = 'fp-composer-toggle';
+        bbImgBtn.textContent = '[img]';
+        bbImgBtn.addEventListener('click', function () {
+          var active = findActiveAnyComposer();
+          if (active && active.textarea) {
+            var u = String(imgUrl.value || '').trim();
+            if (u) {
+              insertOrWrapComposerSelection(active.textarea, '[img]' + u + '[/img]', '', '', false);
+            } else {
+              insertOrWrapComposerSelection(active.textarea, '[img]', '[/img]', 'https://...', false);
+            }
+            syncComposerHelpers();
+          }
+          closeInline();
+        });
+        formEl.append(imgUrl, imgAlt, mdImgBtn, bbImgBtn);
+      }
+    }
 
     function syncComposerLayoutTools() {
       var layoutEnabled = Boolean(isForumPlusActive() && settings.ui.composerLayoutFixEnabled);
@@ -22351,9 +24706,12 @@ ${TRUE_IGNORE_PANEL_CSS}`;
         if (!el.hidden) {
           updateComposerSideContent(el, cur);
           positionComposerSidePanel(el, cur.composer);
-          if ((cur.textarea.value || '').length > 0 || (cur.titleInput && cur.titleInput.value)) {
-            markFeatureSeen('f-composer-preview');
-          }
+        }
+        if (typeof syncTopicPreviewAbove === 'function') {
+          syncTopicPreviewAbove(cur, Boolean(isForumPlusActive() && settings.ui.composerPreviewEnabled));
+        }
+        if ((cur.textarea.value || '').length > 0 || (cur.titleInput && cur.titleInput.value)) {
+          markFeatureSeen('f-composer-preview');
         }
       };
       if (immediate) { run(); return; }
@@ -22374,15 +24732,20 @@ ${TRUE_IGNORE_PANEL_CSS}`;
     }
 
     function syncComposerHelpers() {
-      document.querySelectorAll('.fp-composer-bar[data-fp-composer-helper], .fp-topic-preview-above').forEach(function (oldEl) { oldEl.remove(); });
+      document.querySelectorAll('.fp-composer-bar[data-fp-composer-helper]').forEach(function (oldEl) { oldEl.remove(); });
       syncComposerLayoutTools();
       if (typeof ensureComposerAutoGradSubmitHooks === 'function') ensureComposerAutoGradSubmitHooks();
 
       var enabled = Boolean(isForumPlusActive() && settings.ui.composerPreviewEnabled);
       var existingSide = document.getElementById('forumplus-composer-side');
+      var active = findActiveAnyComposer();
+
+      if (typeof syncTopicPreviewAbove === 'function') {
+        syncTopicPreviewAbove(active, enabled);
+      }
+
       if (!enabled) { if (existingSide) existingSide.remove(); return; }
 
-      var active = findActiveAnyComposer();
       if (!active || active.composer.dataset.fpPreviewDismissed === '1') {
         if (existingSide) existingSide.hidden = true;
         return;
@@ -22440,12 +24803,18 @@ ${TRUE_IGNORE_PANEL_CSS}`;
           syncComposerHelpers();
         }
       }, true);
-      window.addEventListener('resize', function () {
+      var syncComposerFloatingPositions = function () {
         var el = document.getElementById('forumplus-composer-side');
         if (el && !el.hidden && el._fpComposerRef && el._fpComposerRef.isConnected) {
           positionComposerSidePanel(el, el._fpComposerRef);
         }
-      }, { passive: true });
+        var above = document.getElementById('forumplus-topic-preview-above');
+        if (above && !above.hidden && above._fpComposerRef && above._fpComposerRef.isConnected && typeof positionTopicPreviewAbove === 'function') {
+          positionTopicPreviewAbove(above, above._fpComposerRef);
+        }
+      };
+      window.addEventListener('resize', syncComposerFloatingPositions, { passive: true });
+      window.addEventListener('scroll', syncComposerFloatingPositions, { passive: true });
     }
 
     // New feature (!) badge visibility, view-to-dismiss & persistence
@@ -23000,7 +25369,7 @@ ${TRUE_IGNORE_PANEL_CSS}`;
       '#exbo-qr-theme-panel .fp-mod-badge.is-off{background:rgba(148,163,184,0.14);color:var(--fp-ext-muted);border:1px solid var(--fp-ext-border-soft);}',
       '#exbo-qr-theme-panel .fp-mod-badge.is-soon{background:rgba(245,158,11,0.14);color:#fbbf24;border:1px solid rgba(245,158,11,0.34);}',
       '#exbo-qr-theme-panel .fp-mod-badge.is-err{background:rgba(239,68,68,0.18);color:#fca5a5;border:1px solid rgba(239,68,68,0.42);}',
-      '#exbo-qr-theme-panel .fp-mod-desc{font-size:11.5px;line-height:1.4;color:var(--fp-ext-text);}',
+      '#exbo-qr-theme-panel .fp-mod-desc{font-size:11.5px;line-height:1.4;color:var(--fp-ext-text);white-space:pre-line;}',
       '#exbo-qr-theme-panel .fp-mod-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;padding-top:4px;border-top:1px solid var(--fp-ext-border-soft);}',
       '#exbo-qr-theme-panel .fp-mod-open-btn{padding:4px 9px;font-size:11px;font-weight:650;border-radius:calc(var(--fp-ext-btn-radius) - 1px);}',
       '#exbo-qr-theme-panel .fp-mod-switch-wrap{display:inline-flex;align-items:center;gap:6px;margin-left:auto;font-size:11px;color:var(--fp-ext-muted);cursor:pointer;}',
@@ -24027,7 +26396,7 @@ ${TRUE_IGNORE_PANEL_CSS}`;
       'forumplus-layout-editor-modal': 1, 'forumplus-profile-editor-modal': 1, 'forumplus-ny-snow': 1,
       'forumplus-ny-garland': 1, 'forumplus-ambient-canvas': 1, 'forumplus-liquid-glass': 1,
       'forumplus-aurora': 1, 'forumplus-hover-card': 1, 'forumplus-note-popover': 1,
-      'forumplus-composer-side': 1, 'forumplus-plugin-side-panel': 1, 'forumplus-media-lightbox': 1
+      'forumplus-composer-side': 1, 'forumplus-topic-preview-above': 1, 'forumplus-plugin-side-panel': 1, 'forumplus-media-lightbox': 1
     };
     var FP_OWN_CHILD_CLASSES = [
       'fp-author-badge', 'fp-expand-post-btn', 'fp-expand-quote-btn', 'fp-user-note-badge', 'fp-user-note-btn',
@@ -24037,14 +26406,15 @@ ${TRUE_IGNORE_PANEL_CSS}`;
       'fp-hero-bar', 'fp-hero-btn', 'fp-hero-chip', 'fp-feed-pinned-btn', 'fp-feed-toolbar-btn',
       'fp-feed-actions', 'fp-feed-pin-btn', 'fp-hot-flame', 'fp-thread-age', 'fp-personal-pins-bar', 'fp-kw-hit',
       'fp-profile-edit-btn', 'fp-profile-bg-layer', 'fp-profile-banner', 'fp-profile-avatar-frame',
-      'fp-profile-status-pill', 'fp-profile-links-bar', 'fp-profile-bio-chip', 'fp-profile-bio-warn',
+      'fp-profile-status-row', 'fp-profile-status-pill', 'fp-profile-links-bar', 'fp-profile-bio-chip', 'fp-profile-bio-warn',
       'fp-profile-custom-avatar', 'fp-profile-bg-img', 'fp-profile-bg-tint', 'fp-qr-bar',
       'fp-post-avatar-host', 'fp-post-avatar-img', 'fp-post-avatar-letter', 'fp-post-avatar-frame',
       'fp-av-clip', 'fp-post-avatar-freeze', 'fp-post-avatar-native-freeze', 'fp-profile-copy-btn',
-      'fp-media-pop-btn', 'fp-media-pop-wrap'
+      'fp-media-pop-btn', 'fp-media-pop-wrap', 'fp-dev-badge', 'fp-dev-badge-item', 'fp-dev-badges-host'
     ];
     function isFpExtensionNode(node) {
       if (!node || node.nodeType !== 1) return false;
+      if (node.getAttribute && node.getAttribute('data-fpp-plugin-node')) return true;
       if (node.id && Object.prototype.hasOwnProperty.call(FP_OWN_ROOT_IDS, node.id)) return true;
       var cl = node.classList;
       if (!cl) return false;

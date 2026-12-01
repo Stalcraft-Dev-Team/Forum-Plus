@@ -2400,6 +2400,7 @@
     var parsedHtml = extractBioLinksFromHtml(rawBioHtml);
     var combinedText = [rawBio, parsedHtml.plainText].filter(Boolean).join(' ').trim();
     return {
+      userId: userNode.id != null ? String(userNode.id).trim() : '',
       username: username,
       slug: slug,
       hasBioField: hasBioField,
@@ -2586,6 +2587,9 @@
       .replace(/```([a-z0-9_-]*)\n?([\s\S]*?)```/gi, function (_m, _lang, inner) {
         return stashCode(inner, true);
       })
+      .replace(/~~~([a-z0-9_-]*)\n?([\s\S]*?)~~~/gi, function (_m, _lang, inner) {
+        return stashCode(inner, true);
+      })
       .replace(/\[code\]([\s\S]*?)\[\/code\]/gi, function (_m, inner) {
         return stashCode(inner, true);
       })
@@ -2636,17 +2640,34 @@
     html = html.replace(/&gt;!([\s\S]*?)!&lt;/g, function (_m, body) {
       return '<details class="fp-prev-spoiler" open><summary>Спойлер</summary><div>' + body.trim() + '</div></details>';
     });
+    html = html.replace(/\|\|([^|\n]+)\|\|/g, function (_m, body) {
+      return '<details class="fp-prev-spoiler" open><summary>Спойлер</summary><div>' + body.trim() + '</div></details>';
+    });
     html = html.replace(/(^|\n)((?:&gt;(?!!)[ \t]?[^\n]*(?:\n|$))+)/g, function (_m, lead, qBlock) {
       var lines = qBlock.replace(/\n$/, '').split('\n').map(function (l) {
         return l.replace(/^&gt;[ \t]?/, '');
       });
       return lead + '<blockquote class="fp-prev-quote">' + lines.join('\n') + '</blockquote>';
     });
-    html = html.replace(/(^|\n)#{1,3}[ \t]+([^\n]+)/g, '$1<div class="fp-prev-h">$2</div>');
-    html = html.replace(/(^|\n)(?:---|\*\*\*)[ \t]*(?=\n|$)/g, '$1<hr class="fp-prev-hr">');
-    html = html.replace(/(^|\n)- \[( |x|X)\] ([^\n]+)/g, function (_m, lead, checked, label) {
+    html = html.replace(/(^|\n)(#{1,3})[ \t]+([^\n]+)/g, function (_m, lead, hashes, heading) {
+      return lead + '<div class="fp-prev-h fp-prev-h' + hashes.length + '">' + heading + '</div>';
+    });
+    html = html.replace(/(^|\n)(?:---|\*\*\*|___)[ \t]*(?=\n|$)/g, '$1<hr class="fp-prev-hr">');
+    html = html.replace(/(^|\n)[-*+] \[( |x|X)\] ([^\n]+)/g, function (_m, lead, checked, label) {
       var mark = checked.toLowerCase() === 'x' ? '☑' : '☐';
       return lead + '<div class="fp-prev-task"><span class="fp-prev-task-box">' + mark + '</span> ' + label + '</div>';
+    });
+    html = html.replace(/(^|\n)((?:[ \t]*[-*+][ \t]+[^\n]+(?:\n|$))+)/g, function (_m, lead, listBlock) {
+      var items = listBlock.replace(/\n$/, '').split('\n').map(function (l) {
+        return '<li>' + l.replace(/^[ \t]*[-*+][ \t]+/, '') + '</li>';
+      }).join('');
+      return lead + '<ul class="fp-prev-list">' + items + '</ul>';
+    });
+    html = html.replace(/(^|\n)((?:[ \t]*\d+[.)][ \t]+[^\n]+(?:\n|$))+)/g, function (_m, lead, listBlock) {
+      var items = listBlock.replace(/\n$/, '').split('\n').map(function (l) {
+        return '<li>' + l.replace(/^[ \t]*\d+[.)][ \t]+/, '') + '</li>';
+      }).join('');
+      return lead + '<ol class="fp-prev-list">' + items + '</ol>';
     });
 
     // Images & links (https/http only)
@@ -2692,7 +2713,7 @@
         var clamped = clampNumber(sz, 10, 32, 14);
         return '<span style="font-size:' + clamped + 'px">' + inner + '</span>';
       })
-      .replace(/\[color=(#[0-9a-f]{3,6}|[a-z]{3,20})\]([\s\S]*?)\[\/color\]/gi, '<span style="color:$1">$2</span>')
+      .replace(/\[color=(#[0-9a-f]{3,6}|rgb\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}\s*\)|[a-z]{3,20})\]([\s\S]*?)\[\/color\]/gi, '<span style="color:$1">$2</span>')
       .replace(/\[sup\]([\s\S]*?)\[\/sup\]/gi, '<sup>$1</sup>')
       .replace(/\[sub\]([\s\S]*?)\[\/sub\]/gi, '<sub>$1</sub>')
       .replace(/\[b\]([\s\S]*?)\[\/b\]/gi, '<strong>$1</strong>')
@@ -3037,6 +3058,144 @@
     if (parsed.plainCharTotal === 0) return text;
     var stepSize = computeGradientStepSize(parsed.plainCharTotal, stops.length);
     return renderMultiStopGradientParts(parsed, stops, 0, stepSize);
+  }
+
+  function wrapPlainSegmentSolidColor(segment, hexColor) {
+    if (!segment) return '';
+    var chunks = String(segment).split(/(\r?\n)/);
+    var out = '';
+    for (var i = 0; i < chunks.length; i++) {
+      var chunk = chunks[i];
+      if (!chunk || chunk === '\n' || chunk === '\r\n' || !/\S/.test(chunk)) {
+        out += chunk;
+        continue;
+      }
+      var leadM = chunk.match(/^([ \t]*)/);
+      var trailM = chunk.match(/([ \t]*)$/);
+      var lead = leadM ? leadM[1] : '';
+      var trail = trailM ? trailM[1] : '';
+      var endIdx = trail.length ? chunk.length - trail.length : chunk.length;
+      var inner = chunk.slice(lead.length, endIdx);
+      if (inner) {
+        out += lead + '[color=' + hexColor + ']' + inner + '[/color]' + trail;
+      } else {
+        out += chunk;
+      }
+    }
+    return out;
+  }
+
+  function buildComposerSolidColorBbcode(rawText, colorInput) {
+    var text = String(rawText == null ? '' : rawText);
+    if (!text || !/\S/.test(text)) return text;
+    var hex = parseColorInputToHex(colorInput, '#38bdf8');
+    var parsed = splitComposerGradientParts(text);
+    if (parsed.plainCharTotal === 0) return text;
+    var out = '';
+    for (var p = 0; p < parsed.parts.length; p++) {
+      var part = parsed.parts[p];
+      if (part.type === 'keep') {
+        out += part.text;
+      } else {
+        out += wrapPlainSegmentSolidColor(part.text, hex);
+      }
+    }
+    return out;
+  }
+
+  function applyAutoSolidColorToComposerText(rawText, colorInput) {
+    return buildComposerSolidColorBbcode(rawText, colorInput);
+  }
+
+  function stripComposerFormatting(rawText) {
+    var text = String(rawText == null ? '' : rawText);
+    if (!text) return '';
+    var prev = '';
+    var cur = text;
+    for (var pass = 0; pass < 4 && cur !== prev; pass++) {
+      prev = cur;
+      cur = cur
+        .replace(/\[color=[^\]]+\]([\s\S]*?)\[\/color\]/gi, '$1')
+        .replace(/\[size=\d{1,2}\]([\s\S]*?)\[\/size\]/gi, '$1')
+        .replace(/\[(b|i|u|s|sup|sub|center)\]([\s\S]*?)\[\/\1\]/gi, '$2');
+    }
+    return cur
+      .replace(/\*\*([^*\n]+)\*\*/g, '$1')
+      .replace(/__([^_\n]+)__/g, '$1')
+      .replace(/~~([^~\n]+)~~/g, '$1')
+      .replace(/(^|[\s(])\*([^*\n]+)\*(?=[\s).,!?:;]|$)/g, '$1$2');
+  }
+
+  function formatComposerListLines(rawText, mode) {
+    var text = String(rawText == null ? '' : rawText);
+    var lines = text.split(/\r\n|\r|\n/);
+    if (mode === 'quote') {
+      return lines.map(function (line) {
+        return /^\s*>/.test(line) ? line : ('> ' + line);
+      }).join('\n');
+    }
+    if (mode === 'ordered') {
+      var idx = 1;
+      return lines.map(function (line) {
+        if (!line.trim()) return line;
+        var clean = line.replace(/^\s*(?:\d+[.)]|[-*+]\s+\[[ xX]\]|[-*+])\s+/, '');
+        var numbered = idx + '. ' + clean;
+        idx += 1;
+        return numbered;
+      }).join('\n');
+    }
+    if (mode === 'checklist') {
+      return lines.map(function (line) {
+        if (!line.trim()) return line;
+        if (/^\s*[-*+]\s+\[[ xX]\]\s+/.test(line)) return line;
+        var clean = line.replace(/^\s*(?:\d+[.)]|[-*+])\s+/, '');
+        return '- [ ] ' + clean;
+      }).join('\n');
+    }
+    return lines.map(function (line) {
+      if (!line.trim()) return line;
+      if (/^\s*[-*+]\s+/.test(line)) return line;
+      var clean = line.replace(/^\s*\d+[.)]\s+/, '');
+      return '- ' + clean;
+    }).join('\n');
+  }
+
+  var EN_TO_RU_LAYOUT_MAP = {
+    '`': 'ё', '~': 'Ё',
+    'q': 'й', 'w': 'ц', 'e': 'у', 'r': 'к', 't': 'е', 'y': 'н', 'u': 'г', 'i': 'ш', 'o': 'щ', 'p': 'з', '[': 'х', ']': 'ъ',
+    'Q': 'Й', 'W': 'Ц', 'E': 'У', 'R': 'К', 'T': 'Е', 'Y': 'Н', 'U': 'Г', 'I': 'Ш', 'O': 'Щ', 'P': 'З', '{': 'Х', '}': 'Ъ',
+    'a': 'ф', 's': 'ы', 'd': 'в', 'f': 'а', 'g': 'п', 'h': 'р', 'j': 'о', 'k': 'л', 'l': 'д', ';': 'ж', "'": 'э',
+    'A': 'Ф', 'S': 'Ы', 'D': 'В', 'F': 'А', 'G': 'П', 'H': 'Р', 'J': 'О', 'K': 'Л', 'L': 'Д', ':': 'Ж', '"': 'Э',
+    'z': 'я', 'x': 'ч', 'c': 'с', 'v': 'м', 'b': 'и', 'n': 'т', 'm': 'ь', ',': 'б', '.': 'ю', '/': '.',
+    'Z': 'Я', 'X': 'Ч', 'C': 'С', 'V': 'М', 'B': 'И', 'N': 'Т', 'M': 'Ь', '<': 'Б', '>': 'Ю', '?': ','
+  };
+
+  var RU_TO_EN_LAYOUT_MAP = {
+    'ё': '`', 'Ё': '~',
+    'й': 'q', 'ц': 'w', 'у': 'e', 'к': 'r', 'е': 't', 'н': 'y', 'г': 'u', 'ш': 'i', 'щ': 'o', 'з': 'p', 'х': '[', 'ъ': ']',
+    'Й': 'Q', 'Ц': 'W', 'У': 'E', 'К': 'R', 'Е': 'T', 'Н': 'Y', 'Г': 'U', 'Ш': 'I', 'Щ': 'O', 'З': 'P', 'Х': '{', 'Ъ': '}',
+    'ф': 'a', 'ы': 's', 'в': 'd', 'а': 'f', 'п': 'g', 'р': 'h', 'о': 'j', 'л': 'k', 'д': 'l', 'ж': ';', 'э': "'",
+    'Ф': 'A', 'Ы': 'S', 'В': 'D', 'А': 'F', 'П': 'G', 'Р': 'H', 'О': 'J', 'Л': 'K', 'Д': 'L', 'Ж': ':', 'Э': '"',
+    'я': 'z', 'ч': 'x', 'с': 'c', 'м': 'v', 'и': 'b', 'т': 'n', 'ь': 'm', 'б': ',', 'ю': '.',
+    'Я': 'Z', 'Ч': 'X', 'С': 'C', 'М': 'V', 'И': 'B', 'Т': 'N', 'Ь': 'M', 'Б': '<', 'Ю': '>'
+  };
+
+  function convertKeyboardLayout(rawText, direction) {
+    var text = String(rawText == null ? '' : rawText);
+    if (!text) return '';
+    var dir = direction === 'en-to-ru' || direction === 'ru-to-en' ? direction : 'auto';
+    if (dir === 'auto') {
+      var latCount = (text.match(/[A-Za-z]/g) || []).length;
+      var cyrCount = (text.match(/[А-Яа-яЁё]/g) || []).length;
+      dir = latCount >= cyrCount ? 'en-to-ru' : 'ru-to-en';
+    }
+    var map = dir === 'en-to-ru' ? EN_TO_RU_LAYOUT_MAP : RU_TO_EN_LAYOUT_MAP;
+    var out = '';
+    for (var i = 0; i < text.length; i++) {
+      var ch = text[i];
+      out += Object.prototype.hasOwnProperty.call(map, ch) ? map[ch] : ch;
+    }
+    return out;
   }
 
   function deriveThemePaletteFromPixels(rgbaData, options) {
@@ -3539,44 +3698,6 @@
     };
   }
 
-  var EN_TO_RU_LAYOUT_MAP = {
-    '`': 'ё', '~': 'Ё',
-    'q': 'й', 'w': 'ц', 'e': 'у', 'r': 'к', 't': 'е', 'y': 'н', 'u': 'г', 'i': 'ш', 'o': 'щ', 'p': 'з', '[': 'х', ']': 'ъ',
-    'Q': 'Й', 'W': 'Ц', 'E': 'У', 'R': 'К', 'T': 'Е', 'Y': 'Н', 'U': 'Г', 'I': 'Ш', 'O': 'Щ', 'P': 'З', '{': 'Х', '}': 'Ъ',
-    'a': 'ф', 's': 'ы', 'd': 'в', 'f': 'а', 'g': 'п', 'h': 'р', 'j': 'о', 'k': 'л', 'l': 'д', ';': 'ж', "'": 'э',
-    'A': 'Ф', 'S': 'Ы', 'D': 'В', 'F': 'А', 'G': 'П', 'H': 'Р', 'J': 'О', 'K': 'Л', 'L': 'Д', ':': 'Ж', '"': 'Э',
-    'z': 'я', 'x': 'ч', 'c': 'с', 'v': 'м', 'b': 'и', 'n': 'т', 'm': 'ь', ',': 'б', '.': 'ю', '/': '.',
-    'Z': 'Я', 'X': 'Ч', 'C': 'С', 'V': 'М', 'B': 'И', 'N': 'Т', 'M': 'Ь', '<': 'Б', '>': 'Ю', '?': ','
-  };
-
-  var RU_TO_EN_LAYOUT_MAP = {
-    'ё': '`', 'Ё': '~',
-    'й': 'q', 'ц': 'w', 'у': 'e', 'к': 'r', 'е': 't', 'н': 'y', 'г': 'u', 'ш': 'i', 'щ': 'o', 'з': 'p', 'х': '[', 'ъ': ']',
-    'Й': 'Q', 'Ц': 'W', 'У': 'E', 'К': 'R', 'Е': 'T', 'Н': 'Y', 'Г': 'U', 'Ш': 'I', 'Щ': 'O', 'З': 'P', 'Х': '{', 'Ъ': '}',
-    'ф': 'a', 'ы': 's', 'в': 'd', 'а': 'f', 'п': 'g', 'р': 'h', 'о': 'j', 'л': 'k', 'д': 'l', 'ж': ';', 'э': "'",
-    'Ф': 'A', 'Ы': 'S', 'В': 'D', 'А': 'F', 'П': 'G', 'Р': 'H', 'О': 'J', 'Л': 'K', 'Д': 'L', 'Ж': ':', 'Э': '"',
-    'я': 'z', 'ч': 'x', 'с': 'c', 'м': 'v', 'и': 'b', 'т': 'n', 'ь': 'm', 'б': ',', 'ю': '.',
-    'Я': 'Z', 'Ч': 'X', 'С': 'C', 'М': 'V', 'И': 'B', 'Т': 'N', 'Ь': 'M', 'Б': '<', 'Ю': '>'
-  };
-
-  function convertKeyboardLayout(rawText, direction) {
-    var text = String(rawText == null ? '' : rawText);
-    if (!text) return '';
-    var dir = direction === 'en-to-ru' || direction === 'ru-to-en' ? direction : 'auto';
-    if (dir === 'auto') {
-      var latCount = (text.match(/[A-Za-z]/g) || []).length;
-      var cyrCount = (text.match(/[А-Яа-яЁё]/g) || []).length;
-      dir = latCount >= cyrCount ? 'en-to-ru' : 'ru-to-en';
-    }
-    var map = dir === 'en-to-ru' ? EN_TO_RU_LAYOUT_MAP : RU_TO_EN_LAYOUT_MAP;
-    var out = '';
-    for (var i = 0; i < text.length; i++) {
-      var ch = text[i];
-      out += Object.prototype.hasOwnProperty.call(map, ch) ? map[ch] : ch;
-    }
-    return out;
-  }
-
   var api = {
     EXTENSION_VERSION: EXTENSION_VERSION,
     DEFAULT_CUSTOM_THEME: DEFAULT_CUSTOM_THEME,
@@ -3616,6 +3737,10 @@
     normalizeComposerGradientStops: normalizeComposerGradientStops,
     buildComposerGradientBbcode: buildComposerGradientBbcode,
     applyAutoGradientToComposerText: applyAutoGradientToComposerText,
+    buildComposerSolidColorBbcode: buildComposerSolidColorBbcode,
+    applyAutoSolidColorToComposerText: applyAutoSolidColorToComposerText,
+    stripComposerFormatting: stripComposerFormatting,
+    formatComposerListLines: formatComposerListLines,
     sanitizeGalleryImageUrl: sanitizeGalleryImageUrl,
     isLikelyEmojiOrIconImage: isLikelyEmojiOrIconImage,
     isDirectImageUrl: isDirectImageUrl,

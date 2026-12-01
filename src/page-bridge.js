@@ -764,14 +764,17 @@
       var keySlug = String(uslug || '').trim().toLowerCase();
       if ((!keyName || !wanted[keyName]) && (!keySlug || !wanted[keySlug])) continue;
 
+      var uid = typeof u.id === 'function' ? u.id() : (u.data && u.data.id);
+      var strId = uid != null ? String(uid).trim() : '';
       var attrs = (u.data && u.data.attributes) || {};
       var rawBio = typeof u.bio === 'function' ? u.bio() : attrs.bio;
       var rawBioHtml = typeof u.bioHtml === 'function' ? u.bioHtml() : attrs.bioHtml;
       var hasBioField = typeof rawBio === 'string' || typeof rawBioHtml === 'string';
-      if (!hasBioField) continue;
+      if (!hasBioField && !strId) continue;
 
       var rec = {
-        hasBioField: true,
+        id: strId,
+        hasBioField: hasBioField,
         bio: typeof rawBio === 'string' ? rawBio : '',
         bioHtml: typeof rawBioHtml === 'string' ? rawBioHtml : ''
       };
