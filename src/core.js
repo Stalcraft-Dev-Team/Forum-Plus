@@ -2643,8 +2643,14 @@
       return lead + '<table class="fp-prev-table">' + thead + tbody + '</table>';
     });
 
-    html = html.replace(/&gt;!([\s\S]*?)!&lt;/g, function (_m, body) {
+    html = html.replace(/&gt;!([^\n]*?)!&lt;/g, function (_m, body) {
       return '<details class="fp-prev-spoiler" open><summary>Спойлер</summary><div>' + body.trim() + '</div></details>';
+    });
+    html = html.replace(/(^|\n)((?:&gt;![^\n]*(?:\n|$))+)/g, function (_m, lead, block) {
+      var body = block.trimEnd().split('\n').map(function (line) {
+        return line.replace(/^&gt;! ?/, '');
+      }).join('\n');
+      return lead + '<details class="fp-prev-spoiler" open><summary>Спойлер</summary><div>' + body + '</div></details>';
     });
     html = html.replace(/\|\|([^|\n]+)\|\|/g, function (_m, body) {
       return '<details class="fp-prev-spoiler" open><summary>Спойлер</summary><div>' + body.trim() + '</div></details>';
@@ -2713,6 +2719,11 @@
     });
 
     // Inline BBCode + Markdown emphasis
+    html = html.replace(/(<[^>]+>)|([\^~])\(([^<>()\n]+)\)/g, function (match, tag, marker, value) {
+      if (tag) return match;
+      var element = marker === '^' ? 'sup' : 'sub';
+      return '<' + element + '>' + value + '</' + element + '>';
+    });
     html = html
       .replace(/\[center\]([\s\S]*?)\[\/center\]/gi, '<div class="fp-prev-center">$1</div>')
       .replace(/\[size=(\d{1,2})\]([\s\S]*?)\[\/size\]/gi, function (_m, sz, inner) {
@@ -3126,6 +3137,7 @@
         .replace(/\[(b|i|u|s|sup|sub|center)\]([\s\S]*?)\[\/\1\]/gi, '$2');
     }
     return cur
+      .replace(/[\^~]\(([^()\n]+)\)/g, '$1')
       .replace(/\*\*([^*\n]+)\*\*/g, '$1')
       .replace(/__([^_\n]+)__/g, '$1')
       .replace(/~~([^~\n]+)~~/g, '$1')

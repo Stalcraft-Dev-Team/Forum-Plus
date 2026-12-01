@@ -23062,7 +23062,7 @@ ${TRUE_IGNORE_PANEL_CSS}`;
         var rect = rootComp.getBoundingClientRect();
         if (!rect || rect.height < 40 || rect.width < 80) continue;
 
-        var titleInput = rootComp.querySelector('.ComposerBody-header input[type="text"], .ComposerBody-header input:not([type="hidden"]), input[data-fp-topic-title]');
+        var titleInput = rootComp.querySelector('.ComposerBody-header input[type="text"], .ComposerBody-header input:not([type]), input[data-fp-topic-title]');
         var isNewTopic = Boolean(rootComp.classList.contains('DiscussionComposer') || rootComp.querySelector('.DiscussionComposer') || titleInput);
         return { composer: rootComp, textarea: ta, titleInput: titleInput, isNewTopic: isNewTopic };
       }
@@ -23192,49 +23192,68 @@ ${TRUE_IGNORE_PANEL_CSS}`;
     var composerSideAlign = 'auto';
     var composerSideFormMode = '';
 
-    function positionComposerSidePanel(sideEl, composerEl) {
-      if (!sideEl || !composerEl) return;
-      if (sideEl.parentElement !== document.body && document.body) {
-        document.body.appendChild(sideEl);
+    function getComposerPanelLayout(composer) {
+      var rect = composer.getBoundingClientRect();
+      var vw = document.documentElement.clientWidth;
+      var vh = document.documentElement.clientHeight;
+      var margin = 12;
+      var gap = 10;
+      var headerReserve = 60;
+      var minSideWidth = 300;
+      var leftSpace = Math.floor(rect.left - margin - gap);
+      var rightSpace = Math.floor(vw - rect.right - margin - gap);
+      var canFlip = leftSpace >= minSideWidth && rightSpace >= minSideWidth;
+      var alignment = canFlip && composerSideAlign !== 'auto'
+        ? composerSideAlign
+        : (rightSpace >= leftSpace ? 'right' : 'left');
+      var sideSpace = alignment === 'left' ? leftSpace : rightSpace;
+      var composerBottom = Math.min(vh - margin, Math.floor(rect.bottom));
+      var previewBottom = Math.floor(Math.min(rect.top, vh - rect.height) - gap);
+      var aboveSpace = previewBottom - headerReserve;
+      var overlayWidth = Math.min(410, vw - margin * 2);
+
+      if (!composer.classList.contains('fullScreen') && sideSpace >= minSideWidth && composerBottom - headerReserve >= 200) {
+        var width = Math.min(410, sideSpace);
+        var aboveWidth = Math.min(vw - margin * 2, Math.floor(rect.width));
+        return {
+          left: alignment === 'left' ? Math.floor(rect.left - gap - width) : Math.ceil(rect.right + gap),
+          width: width,
+          bottom: vh - composerBottom,
+          maxHeight: Math.min(540, composerBottom - headerReserve),
+          alignment: alignment,
+          canFlip: canFlip,
+          above: aboveSpace >= 128 && aboveWidth >= 120 ? {
+            left: Math.max(margin, Math.min(vw - aboveWidth - margin, Math.floor(rect.left))),
+            width: aboveWidth,
+            bottom: vh - previewBottom,
+            maxHeight: Math.min(520, aboveSpace)
+          } : null
+        };
       }
-      var rect = composerEl.getBoundingClientRect();
-      var vw = window.innerWidth || 1280;
-      var vh = window.innerHeight || 720;
-      var spaceRight = vw - rect.right - 16;
-      var spaceLeft = rect.left - 16;
 
-      var sideChoice = composerSideAlign;
-      if (sideChoice === 'auto') {
-        if (spaceRight >= 310) sideChoice = 'right';
-        else if (spaceLeft >= 310) sideChoice = 'left';
-        else sideChoice = spaceRight >= spaceLeft ? 'right' : 'left';
+      if (aboveSpace >= 220) {
+        return {
+          left: Math.max(margin, Math.min(vw - overlayWidth - margin, Math.round((rect.left + rect.right - overlayWidth) / 2))),
+          width: overlayWidth,
+          bottom: vh - previewBottom,
+          maxHeight: Math.min(420, aboveSpace)
+        };
       }
 
-      var availSide = sideChoice === 'left' ? spaceLeft : spaceRight;
-      var panelWidth = availSide >= 300
-        ? Math.min(410, Math.max(300, Math.round(availSide)))
-        : Math.min(370, Math.max(280, vw - 24));
+      return {
+        left: Math.round((vw - overlayWidth) / 2),
+        width: overlayWidth,
+        bottom: margin,
+        maxHeight: Math.min(540, vh - margin * 2),
+        overlay: true
+      };
+    }
 
-      var leftPos;
-      if (availSide >= 300) {
-        leftPos = sideChoice === 'left'
-          ? Math.max(12, Math.round(rect.left - panelWidth - 10))
-          : Math.min(vw - panelWidth - 12, Math.round(rect.right + 10));
-      } else {
-        leftPos = sideChoice === 'left' ? 12 : Math.max(12, vw - panelWidth - 12);
-      }
-
-      var bottomPos = availSide >= 300
-        ? Math.max(12, Math.round(vh - rect.bottom))
-        : Math.max(12, Math.round(vh - rect.top + 8));
-      var maxH = availSide >= 300
-        ? Math.max(240, Math.min(540, vh - bottomPos - 64))
-        : Math.max(200, Math.min(340, Math.round(rect.top - 72)));
-
-      sideEl.style.left = leftPos + 'px';
-      sideEl.style.width = panelWidth + 'px';
-      sideEl.style.bottom = bottomPos + 'px';
-      sideEl.style.maxHeight = maxH + 'px';
+    function positionComposerPanel(panel, layout) {
+      panel.style.left = layout.left + 'px';
+      panel.style.width = layout.width + 'px';
+      panel.style.bottom = layout.bottom + 'px';
+      panel.style.maxHeight = layout.maxHeight + 'px';
     }
 
     var COMPOSER_COLOR_SWATCHES = ['#ff5c5c', '#f59e0b', '#fbbf24', '#34d399', '#2dd4bf', '#38bdf8', '#818cf8', '#a78bfa', '#f472b6', '#e2e8f0'];
@@ -23443,7 +23462,9 @@ ${TRUE_IGNORE_PANEL_CSS}`;
 
     function syncComposerSideTabs(sideEl) {
       sideEl.querySelectorAll('[data-cs-tab]').forEach(function (b) {
-        b.classList.toggle('is-active', b.getAttribute('data-cs-tab') === composerSideTab);
+        var selected = b.getAttribute('data-cs-tab') === composerSideTab;
+        b.classList.toggle('is-active', selected);
+        b.setAttribute('aria-pressed', String(selected));
       });
       var prevWrap = sideEl.querySelector('[data-cs-preview-wrap]');
       var toolsWrap = sideEl.querySelector('[data-cs-tools-wrap]');
@@ -23451,39 +23472,53 @@ ${TRUE_IGNORE_PANEL_CSS}`;
       if (toolsWrap) toolsWrap.hidden = composerSideTab !== 'tools';
     }
 
-    function updateComposerSideContent(sideEl, active) {
-      if (!sideEl || !active) return;
-      var statsEl = sideEl.querySelector('[data-fp-composer-stats]');
-      var titleOut = sideEl.querySelector('[data-fp-topic-preview-title]');
-      var bodyOut = sideEl.querySelector('[data-fp-composer-preview]');
-      var aboveBtn = sideEl.querySelector('[data-cs-above-toggle]');
-      var rawTitle = active.titleInput ? String(active.titleInput.value || '').trim() : '';
-      var rawBody = active.textarea ? String(active.textarea.value || '') : '';
+    function updateComposerPreview(panel, active) {
+      var statsEl = panel.querySelector('[data-fp-composer-stats]');
+      var tagsEl = panel.querySelector('[data-fp-composer-tags]');
+      var titleEl = panel.querySelector('[data-fp-composer-title]');
+      var bodyEl = panel.querySelector('[data-fp-composer-preview]');
+      var rawTitle = active.titleInput ? active.titleInput.value.trim() : '';
+      var rawBody = active.textarea.value || '';
 
-      if (aboveBtn) {
-        aboveBtn.hidden = !active.isNewTopic;
-        var isAboveShown = Boolean(active.isNewTopic && active.composer && active.composer.dataset.fpAbovePreviewDismissed !== '1');
-        aboveBtn.classList.toggle('is-active', isAboveShown);
-      }
-      if (titleOut) {
-        titleOut.hidden = !active.isNewTopic;
-        if (active.isNewTopic) {
-          titleOut.textContent = rawTitle || 'Заголовок новой темы...';
-          titleOut.classList.toggle('is-placeholder', !rawTitle);
-        }
-      }
-      if (statsEl && typeof core.countComposerStats === 'function') {
+      var tags = active.isNewTopic ? collectNewTopicComposerTags(active.composer) : [];
+      tagsEl.hidden = tags.length === 0;
+      tagsEl.replaceChildren(...tags.map(function (tag) {
+        var chip = document.createElement('span');
+        chip.className = 'fp-topic-preview-tag';
+        chip.textContent = tag.text;
+        if (tag.bg) chip.style.borderColor = tag.bg;
+        return chip;
+      }));
+      titleEl.hidden = !active.isNewTopic;
+      titleEl.textContent = rawTitle || 'Заголовок новой темы...';
+      titleEl.classList.toggle('is-placeholder', !rawTitle);
+
+      if (typeof core.countComposerStats === 'function') {
         var st = core.countComposerStats(rawBody);
         var sec = Math.max(1, Math.round(st.words / 3.2));
         statsEl.textContent = st.chars + ' симв. · ' + st.words + ' сл. · ~' + sec + 'с';
       }
-      if (bodyOut && typeof core.renderComposerMarkupPreview === 'function') {
-        bodyOut.innerHTML = core.renderComposerMarkupPreview(formatComposerBodyForPreview(rawBody));
+      if (typeof core.renderComposerMarkupPreview === 'function') {
+        bodyEl.innerHTML = core.renderComposerMarkupPreview(formatComposerBodyForPreview(rawBody));
       }
-      syncComposerAutoGradToolbarBtn(sideEl);
     }
 
-    function ensureComposerSidePanel(composerEl) {
+    function preserveComposerSelection(event) {
+      if (event.target.closest('button')) event.preventDefault();
+    }
+
+    function setComposerMoreOpen(sideEl, open) {
+      sideEl.querySelector('#forumplus-composer-more').hidden = !open;
+      sideEl.querySelector('[data-cs-more]').setAttribute('aria-expanded', String(open));
+    }
+
+    function setComposerStudioVisibility(composer, open) {
+      composer.dataset.fpStudioVisibility = open ? 'open' : 'closed';
+      if (open) composerPreviewExpanded = true;
+      syncComposerHelpers();
+    }
+
+    function ensureComposerSidePanel() {
       var sideEl = document.getElementById('forumplus-composer-side');
       if (sideEl) return sideEl;
 
@@ -23491,77 +23526,93 @@ ${TRUE_IGNORE_PANEL_CSS}`;
       sideEl.id = 'forumplus-composer-side';
       sideEl.className = 'fp-composer-side' + (composerPreviewExpanded ? '' : ' is-collapsed');
       sideEl.setAttribute('data-fp-topic-preview', '1');
-      sideEl.setAttribute('aria-label', 'Боковая студия редактора Forum+');
+      sideEl.setAttribute('aria-label', 'Студия редактора Forum+');
+      sideEl.hidden = true;
 
-      sideEl.innerHTML = [
-        '<div class="fp-composer-side-head">',
-        '  <span class="fp-topic-preview-badge"><span>✦ Студия редактора</span><span class="fp-inline-new-bang" data-new-badge="f-composer-preview">!</span></span>',
-        '  <div class="fp-topic-preview-head-right">',
-        '    <span class="fp-composer-stats" data-fp-composer-stats="1"></span>',
-        '    <button type="button" class="fp-composer-toggle" data-cs-above-toggle title="Показать / скрыть предпросмотр темы над редактором" hidden>👁 Тема</button>',
-        '    <button type="button" class="fp-composer-toggle" data-cs-flip title="Переместить влево / вправо от редактора">⇄</button>',
-        '    <button type="button" class="fp-composer-toggle" data-fp-preview-collapse="1">▾</button>',
-        '    <button type="button" class="fp-composer-toggle" data-cs-close title="Скрыть студию для этого ответа">✕</button>',
-        '  </div>',
-        '</div>',
-        '<div class="fp-cs-tabs">',
-        '  <button type="button" class="fp-cs-tab is-active" data-cs-tab="preview">Предпросмотр</button>',
-        '  <button type="button" class="fp-cs-tab" data-cs-tab="tools">Таблица и правка</button>',
-        '</div>',
-        '<div class="fp-cs-toolbar">',
-        '  <button type="button" class="fp-cs-fmt-btn" data-cs-fmt="bold" title="Жирный (**текст**)"><strong>B</strong></button>',
-        '  <button type="button" class="fp-cs-fmt-btn" data-cs-fmt="italic" title="Курсив (*текст*)"><em>I</em></button>',
-        '  <button type="button" class="fp-cs-fmt-btn" data-cs-fmt="underline" title="Подчёркнутый ([u]...[/u])"><u>U</u></button>',
-        '  <button type="button" class="fp-cs-fmt-btn" data-cs-fmt="strike" title="Зачёркнутый (~~текст~~)"><s>S</s></button>',
-        '  <button type="button" class="fp-cs-fmt-btn" data-cs-fmt="color" title="Цвет текста ([color=#...]) и постоянный цвет">🎨 Цвет</button>',
-        '  <button type="button" class="fp-cs-fmt-btn" data-cs-fmt="gradient" title="Градиентный перелив цвета текста">🌈 Град.</button>',
-        '  <button type="button" class="fp-cs-fmt-btn" data-cs-fmt="size" title="Размер шрифта ([size=...])">T↕ Размер</button>',
-        '  <button type="button" class="fp-cs-fmt-btn" data-cs-fmt="heading" title="Заголовки H1 / H2 / H3">H Заг.</button>',
-        '  <button type="button" class="fp-cs-fmt-btn" data-cs-fmt="center" title="По центру ([center]...[/center])">≡ Центр</button>',
-        '  <button type="button" class="fp-cs-fmt-btn" data-cs-fmt="sup" title="Надстрочный ([sup]...[/sup])">x²</button>',
-        '  <button type="button" class="fp-cs-fmt-btn" data-cs-fmt="sub" title="Подстрочный ([sub]...[/sub])">x₂</button>',
-        '  <button type="button" class="fp-cs-fmt-btn" data-cs-fmt="quote" title="Цитата (> / [quote=Автор])">❝ Цитата</button>',
-        '  <button type="button" class="fp-cs-fmt-btn" data-cs-fmt="spoiler" title="Спойлер (>!...!< / [spoiler=...])">👁 Спойлер</button>',
-        '  <button type="button" class="fp-cs-fmt-btn" data-cs-fmt="code" title="Встроенный код или блок кода">‹/› Код</button>',
-        '  <button type="button" class="fp-cs-fmt-btn" data-cs-fmt="ul" title="Маркированный список (- пункт)">• Список</button>',
-        '  <button type="button" class="fp-cs-fmt-btn" data-cs-fmt="ol" title="Нумерованный список (1. пункт)">1. Список</button>',
-        '  <button type="button" class="fp-cs-fmt-btn" data-cs-fmt="checklist" title="Чек-лист (- [ ] пункт)">☑ Чек</button>',
-        '  <button type="button" class="fp-cs-fmt-btn" data-cs-fmt="hr" title="Разделительная линия (---)">— Линия</button>',
-        '  <button type="button" class="fp-cs-fmt-btn" data-cs-fmt="table" title="Вставить Markdown-таблицу">📊 Табл.</button>',
-        '  <button type="button" class="fp-cs-fmt-btn" data-cs-fmt="link" title="Вставить ссылку ([текст](url))">🔗 Ссылка</button>',
-        '  <button type="button" class="fp-cs-fmt-btn" data-cs-fmt="image" title="Вставить изображение (![alt](url) / [img])">🖼 Фото</button>',
-        '  <button type="button" class="fp-cs-fmt-btn" data-cs-fmt="case" title="Сменить регистр выделения (ВСЕ / Как в заг. / строчные)">Aa</button>',
-        '  <button type="button" class="fp-cs-fmt-btn" data-cs-fmt="typography" title="Типограф: «ёлочки», длинное тире —, …">«»</button>',
-        '  <button type="button" class="fp-cs-fmt-btn" data-cs-fmt="cleanup" title="Убрать лишние пробелы и пустые строки">🧹</button>',
-        '  <button type="button" class="fp-cs-fmt-btn" data-cs-fmt="strip" title="Снять теги форматирования ([color], [b], [size]...)">Tx</button>',
-        '  <button type="button" class="fp-cs-fmt-btn" data-cs-fmt="layout" title="Исправить раскладку En⇄Ru">En⇄Ru</button>',
-        '</div>',
-        '<div class="fp-cs-inline-form" data-cs-inline-form hidden></div>',
-        '<div class="fp-cs-body">',
-        '  <div data-cs-preview-wrap>',
-        '    <h4 class="fp-topic-preview-title is-placeholder" data-fp-topic-preview-title="1" hidden>Заголовок новой темы...</h4>',
-        '    <div class="fp-composer-preview" data-fp-composer-preview="1"></div>',
-        '  </div>',
-        '  <div class="fp-cs-snippets" data-cs-tools-wrap hidden>',
-        '    <div class="fp-cs-snippets" data-cs-tools-list></div>',
-        '  </div>',
-        '</div>'
-      ].join('');
+      sideEl.innerHTML = `
+      <div class="fp-composer-side-head">
+        <div class="fp-cs-heading">
+          <span class="fp-topic-preview-badge">Студия редактора</span>
+          <span class="fp-composer-stats" data-fp-composer-stats></span>
+        </div>
+        <div class="fp-topic-preview-head-right">
+          <button type="button" class="fp-composer-toggle" data-cs-above-toggle aria-controls="forumplus-topic-preview-above" aria-expanded="false" title="Предпросмотр над редактором" hidden>Тема</button>
+          <button type="button" class="fp-composer-toggle" data-cs-flip aria-label="Переместить Студию на другую сторону" title="Переместить Студию на другую сторону" hidden>⇄</button>
+          <button type="button" class="fp-composer-toggle" data-fp-preview-collapse aria-controls="forumplus-composer-studio-content">▾</button>
+          <button type="button" class="fp-composer-toggle" data-cs-close aria-label="Закрыть Студию" title="Закрыть Студию">✕</button>
+        </div>
+      </div>
+      <div id="forumplus-composer-studio-content">
+        <div class="fp-cs-tabs" role="group" aria-label="Разделы Студии">
+          <button type="button" class="fp-cs-tab" data-cs-tab="preview" aria-controls="forumplus-composer-preview">Предпросмотр</button>
+          <button type="button" class="fp-cs-tab" data-cs-tab="tools" aria-controls="forumplus-composer-tools">Таблица и правка</button>
+        </div>
+        <div class="fp-cs-toolbar" role="group" aria-label="Форматирование">
+          <button type="button" class="fp-cs-fmt-btn" data-cs-fmt="bold" title="Жирный (**текст**)"><strong>B</strong></button>
+          <button type="button" class="fp-cs-fmt-btn" data-cs-fmt="italic" title="Курсив (*текст*)"><em>I</em></button>
+          <button type="button" class="fp-cs-fmt-btn" data-cs-fmt="underline" title="Подчёркнутый ([u]...[/u])"><u>U</u></button>
+          <button type="button" class="fp-cs-fmt-btn" data-cs-fmt="strike" title="Зачёркнутый (~~текст~~)"><s>S</s></button>
+          <button type="button" class="fp-cs-fmt-btn" data-cs-fmt="color" title="Цвет текста ([color=#...]) и постоянный цвет">Цвет</button>
+          <button type="button" class="fp-cs-fmt-btn" data-cs-fmt="gradient" title="Градиентный перелив цвета текста">Градиент</button>
+          <button type="button" class="fp-cs-fmt-btn" data-cs-fmt="size" title="Размер шрифта ([size=...])">Размер</button>
+          <button type="button" class="fp-cs-fmt-btn" data-cs-more aria-controls="forumplus-composer-more" aria-expanded="false">Ещё</button>
+        </div>
+        <div class="fp-cs-toolbar" id="forumplus-composer-more" role="group" aria-label="Дополнительное форматирование" hidden>
+          <button type="button" class="fp-cs-fmt-btn" data-cs-fmt="heading" title="Заголовки H1 / H2 / H3">Заголовок</button>
+          <button type="button" class="fp-cs-fmt-btn" data-cs-fmt="center" title="По центру ([center]...[/center])">По центру</button>
+          <button type="button" class="fp-cs-fmt-btn" data-cs-fmt="sup" title="Надстрочный текст">Верхний индекс</button>
+          <button type="button" class="fp-cs-fmt-btn" data-cs-fmt="sub" title="Подстрочный текст">Нижний индекс</button>
+          <button type="button" class="fp-cs-fmt-btn" data-cs-fmt="quote" title="Цитата (> / [quote=Автор])">Цитата</button>
+          <button type="button" class="fp-cs-fmt-btn" data-cs-fmt="spoiler" title="Скрыть текст под спойлером">Спойлер</button>
+          <button type="button" class="fp-cs-fmt-btn" data-cs-fmt="code" title="Встроенный код или блок кода">Код</button>
+          <button type="button" class="fp-cs-fmt-btn" data-cs-fmt="ul" title="Маркированный список (- пункт)">Список</button>
+          <button type="button" class="fp-cs-fmt-btn" data-cs-fmt="ol" title="Нумерованный список (1. пункт)">Нумерованный список</button>
+          <button type="button" class="fp-cs-fmt-btn" data-cs-fmt="checklist" title="Чек-лист (- [ ] пункт)">Чек-лист</button>
+          <button type="button" class="fp-cs-fmt-btn" data-cs-fmt="hr" title="Разделительная линия (***)">Разделитель</button>
+          <button type="button" class="fp-cs-fmt-btn" data-cs-fmt="table" title="Вставить Markdown-таблицу">Таблица</button>
+          <button type="button" class="fp-cs-fmt-btn" data-cs-fmt="link" title="Вставить ссылку ([текст](url))">Ссылка</button>
+          <button type="button" class="fp-cs-fmt-btn" data-cs-fmt="image" title="Вставить изображение (![alt](url) / [img])">Изображение</button>
+          <button type="button" class="fp-cs-fmt-btn" data-cs-fmt="case" title="Сменить регистр выделения (ВСЕ / Как в заг. / строчные)">Регистр</button>
+          <button type="button" class="fp-cs-fmt-btn" data-cs-fmt="typography" title="Типограф: «ёлочки», длинное тире —, …">Типографика</button>
+          <button type="button" class="fp-cs-fmt-btn" data-cs-fmt="cleanup" title="Убрать лишние пробелы и пустые строки">Очистить пробелы</button>
+          <button type="button" class="fp-cs-fmt-btn" data-cs-fmt="strip" title="Снять теги форматирования ([color], [b], [size]...)">Снять оформление</button>
+          <button type="button" class="fp-cs-fmt-btn" data-cs-fmt="layout" title="Исправить раскладку En⇄Ru">Исправить раскладку</button>
+        </div>
+        <div class="fp-cs-inline-form" data-cs-inline-form hidden></div>
+        <div class="fp-cs-body">
+          <div id="forumplus-composer-preview" data-cs-preview-wrap>
+            <div class="fp-topic-preview-tags" data-fp-composer-tags hidden></div>
+            <h4 class="fp-topic-preview-title is-placeholder" data-fp-composer-title hidden></h4>
+            <div class="fp-composer-preview" data-fp-composer-preview></div>
+          </div>
+          <div id="forumplus-composer-tools" data-cs-tools-wrap hidden>
+            <div class="fp-cs-snippets" data-cs-tools-list></div>
+          </div>
+        </div>
+      </div>`;
 
-      var bang = sideEl.querySelector('[data-new-badge="f-composer-preview"]');
-      if (bang) bang.hidden = seenFeaturesSet.has('f-composer-preview');
+      sideEl.addEventListener('mousedown', preserveComposerSelection);
+      var moreBtn = sideEl.querySelector('[data-cs-more]');
+      moreBtn.addEventListener('click', function () {
+        setComposerMoreOpen(sideEl, moreBtn.getAttribute('aria-expanded') === 'false');
+      });
 
       var INLINE_FORM_KINDS = { color: 1, gradient: 1, size: 1, table: 1, heading: 1, quote: 1, spoiler: 1, code: 1, link: 1, image: 1 };
 
       sideEl.querySelectorAll('[data-cs-fmt]').forEach(function (btn) {
-        btn.addEventListener('mousedown', function (e) { e.preventDefault(); });
-        btn.addEventListener('click', function () {
+        btn.addEventListener('click', function (event) {
+          var fromMore = Boolean(btn.closest('#forumplus-composer-more'));
+          if (fromMore) setComposerMoreOpen(sideEl, false);
           var kind = btn.getAttribute('data-cs-fmt');
           var active = findActiveAnyComposer();
           var ta = active && active.textarea;
           markFeatureSeen('f-composer-preview');
           if (INLINE_FORM_KINDS[kind]) {
             openComposerInlineForm(sideEl, kind);
+            if (event.detail === 0) {
+              var formControl = sideEl.querySelector('[data-cs-inline-form]:not([hidden]) :is(input, select, button)');
+              (formControl || (fromMore ? moreBtn : btn)).focus();
+            }
             return;
           }
           if (!ta) return;
@@ -23570,18 +23621,19 @@ ${TRUE_IGNORE_PANEL_CSS}`;
           else if (kind === 'underline') insertOrWrapComposerSelection(ta, '[u]', '[/u]', 'подчёркнутый текст');
           else if (kind === 'strike') insertOrWrapComposerSelection(ta, '~~', '~~', 'зачёркнутый текст');
           else if (kind === 'center') insertOrWrapComposerSelection(ta, '[center]', '[/center]', 'Текст по центру', true);
-          else if (kind === 'sup') insertOrWrapComposerSelection(ta, '[sup]', '[/sup]', '2');
-          else if (kind === 'sub') insertOrWrapComposerSelection(ta, '[sub]', '[/sub]', '2');
+          else if (kind === 'sup') insertOrWrapComposerSelection(ta, '^(', ')', '2');
+          else if (kind === 'sub') insertOrWrapComposerSelection(ta, '~(', ')', '2');
           else if (kind === 'ul' || kind === 'ol' || kind === 'checklist') {
             var hasSelList = typeof ta.selectionStart === 'number' && typeof ta.selectionEnd === 'number' && ta.selectionEnd > ta.selectionStart;
             if (hasSelList && typeof core.formatComposerListLines === 'function') {
-              applyComposerTransformToSelection(ta, function (slice) { return core.formatComposerListLines(slice, kind); });
+              var mode = kind === 'ol' ? 'ordered' : kind;
+              applyComposerTransformToSelection(ta, function (slice) { return core.formatComposerListLines(slice, mode); });
             } else {
               var pfx = kind === 'ol' ? '1. ' : (kind === 'checklist' ? '- [ ] ' : '- ');
               insertOrWrapComposerSelection(ta, pfx, '', 'Пункт списка', true);
             }
           }
-          else if (kind === 'hr') insertOrWrapComposerSelection(ta, '\n---\n', '', '', true);
+          else if (kind === 'hr') insertOrWrapComposerSelection(ta, '\n***\n', '', '', false);
           else if (kind === 'case' && typeof core.cycleComposerTextCase === 'function') {
             applyComposerTransformToSelection(ta, core.cycleComposerTextCase);
           } else if (kind === 'typography' && typeof core.applyComposerTypography === 'function') {
@@ -23594,6 +23646,7 @@ ${TRUE_IGNORE_PANEL_CSS}`;
             fixComposerFieldLayout(ta, null);
           }
           syncComposerHelpers();
+          if (fromMore && event.detail === 0 && document.activeElement === document.body) moreBtn.focus();
         });
       });
 
@@ -23601,7 +23654,7 @@ ${TRUE_IGNORE_PANEL_CSS}`;
         tabBtn.addEventListener('click', function () {
           composerSideTab = tabBtn.getAttribute('data-cs-tab') || 'preview';
           syncComposerSideTabs(sideEl);
-          if (composerSideTab === 'tools') renderComposerTableAndReplaceTab(sideEl);
+          if (composerSideTab === 'tools' && !sideEl.querySelector('[data-cs-tbl-build]')) renderComposerTableAndReplaceTab(sideEl);
         });
       });
 
@@ -23618,32 +23671,23 @@ ${TRUE_IGNORE_PANEL_CSS}`;
           syncComposerHelpers();
         });
       }
-      var flipBtn = sideEl.querySelector('[data-cs-flip]');
-      if (flipBtn) {
-        flipBtn.addEventListener('click', function () {
-          composerSideAlign = composerSideAlign === 'left' ? 'right' : 'left';
-          if (sideEl._fpComposerRef) positionComposerSidePanel(sideEl, sideEl._fpComposerRef);
-        });
-      }
-      var colBtn = sideEl.querySelector('[data-fp-preview-collapse]');
-      if (colBtn) {
-        colBtn.addEventListener('click', function () {
-          composerPreviewExpanded = !composerPreviewExpanded;
-          sideEl.classList.toggle('is-collapsed', !composerPreviewExpanded);
-          colBtn.textContent = composerPreviewExpanded ? '▾' : '▴';
-          markFeatureSeen('f-composer-preview');
-        });
-      }
-      var closeBtn = sideEl.querySelector('[data-cs-close]');
-      if (closeBtn) {
-        closeBtn.addEventListener('click', function () {
-          if (sideEl._fpComposerRef) sideEl._fpComposerRef.dataset.fpPreviewDismissed = '1';
-          sideEl.hidden = true;
-        });
-      }
+      sideEl.querySelector('[data-cs-flip]').addEventListener('click', function () {
+        var layout = getComposerPanelLayout(sideEl._fpComposerRef);
+        composerSideAlign = layout.alignment === 'left' ? 'right' : 'left';
+        syncComposerFloatingPositions();
+      });
+      sideEl.querySelector('[data-fp-preview-collapse]').addEventListener('click', function () {
+        composerPreviewExpanded = !composerPreviewExpanded;
+        syncComposerHelpers();
+        markFeatureSeen('f-composer-preview');
+      });
+      sideEl.querySelector('[data-cs-close]').addEventListener('click', function () {
+        closeComposerStudio(sideEl);
+      });
 
-      syncComposerAutoGradToolbarBtn(sideEl);
-      if (composerEl) positionComposerSidePanel(sideEl, composerEl);
+      syncComposerSideTabs(sideEl);
+      if (composerSideTab === 'tools') renderComposerTableAndReplaceTab(sideEl);
+      document.body.appendChild(sideEl);
       return sideEl;
     }
     var COMPOSER_AUTO_GRAD_STORAGE_KEY = 'forumplus_composer_grad_v1';
@@ -24120,8 +24164,9 @@ ${TRUE_IGNORE_PANEL_CSS}`;
         var typed = (gText.value || '').trim();
 
         if (sel) {
-          var resSel = core.buildComposerGradientBbcode(sel, gradColors);
-          insertOrWrapComposerSelection(ta, resSel, '', '', false);
+          applyComposerTransformToSelection(ta, function (slice) {
+            return core.buildComposerGradientBbcode(slice, gradColors);
+          });
           hintEl.textContent = '';
         } else if (typed) {
           var resTyped = core.buildComposerGradientBbcode(typed, gradColors);
@@ -24289,36 +24334,6 @@ ${TRUE_IGNORE_PANEL_CSS}`;
       return tags;
     }
 
-    function positionTopicPreviewAbove(aboveEl, composerEl) {
-      if (!aboveEl || !composerEl) return;
-      if (aboveEl.parentElement !== document.body && document.body) {
-        document.body.appendChild(aboveEl);
-      }
-      if (composerEl.classList.contains('fullScreen') || composerEl.classList.contains('minimized')) {
-        aboveEl.hidden = true;
-        return;
-      }
-      var rect = composerEl.getBoundingClientRect();
-      var vw = window.innerWidth || 1280;
-      var vh = window.innerHeight || 720;
-      var topReserve = 58;
-      var availH = Math.round(rect.top - topReserve - 10);
-      if (!rect || rect.width < 120 || availH < 120) {
-        aboveEl.hidden = true;
-        return;
-      }
-      var panelW = Math.min(vw - 24, Math.max(300, Math.round(rect.width)));
-      var leftPos = Math.max(12, Math.min(vw - panelW - 12, Math.round(rect.left)));
-      var bottomPos = Math.max(12, Math.round(vh - rect.top + 8));
-      var maxH = Math.max(150, Math.min(520, availH));
-
-      aboveEl.hidden = false;
-      aboveEl.style.left = leftPos + 'px';
-      aboveEl.style.width = panelW + 'px';
-      aboveEl.style.bottom = bottomPos + 'px';
-      aboveEl.style.maxHeight = maxH + 'px';
-    }
-
     function ensureTopicPreviewAbove() {
       var aboveEl = document.getElementById('forumplus-topic-preview-above');
       if (aboveEl) return aboveEl;
@@ -24328,101 +24343,35 @@ ${TRUE_IGNORE_PANEL_CSS}`;
       aboveEl.className = 'fp-topic-preview-above is-fixed-docked' + (topicPreviewAboveExpanded ? '' : ' is-collapsed');
       aboveEl.setAttribute('aria-label', 'Предпросмотр создаваемой темы Forum+');
 
-      aboveEl.innerHTML = [
-        '<div class="fp-topic-preview-head">',
-        '  <span class="fp-topic-preview-badge"><span>✦ Предпросмотр новой темы</span></span>',
-        '  <div class="fp-topic-preview-head-right">',
-        '    <span class="fp-composer-stats" data-fp-above-stats="1"></span>',
-        '    <button type="button" class="fp-composer-toggle" data-fp-above-collapse="1" title="Свернуть / развернуть предпросмотр">▾</button>',
-        '    <button type="button" class="fp-composer-toggle" data-fp-above-close="1" title="Скрыть предпросмотр над редактором">✕</button>',
-        '  </div>',
-        '</div>',
-        '<div class="fp-topic-preview-body-wrap">',
-        '  <div class="fp-topic-preview-tags" data-fp-above-tags="1" hidden></div>',
-        '  <h3 class="fp-topic-preview-title is-placeholder" data-fp-above-title="1">Заголовок новой темы...</h3>',
-        '  <div class="fp-composer-preview" data-fp-above-body="1"></div>',
-        '</div>'
-      ].join('');
+      aboveEl.innerHTML = `
+      <div class="fp-topic-preview-head">
+        <span class="fp-topic-preview-badge">Предпросмотр новой темы</span>
+        <div class="fp-topic-preview-head-right">
+          <span class="fp-composer-stats" data-fp-composer-stats></span>
+          <button type="button" class="fp-composer-toggle" data-fp-above-collapse aria-controls="forumplus-topic-preview-body" title="Свернуть или развернуть предпросмотр">▾</button>
+          <button type="button" class="fp-composer-toggle" data-fp-above-close aria-label="Скрыть предпросмотр над редактором" title="Скрыть предпросмотр над редактором">✕</button>
+        </div>
+      </div>
+      <div class="fp-topic-preview-body-wrap" id="forumplus-topic-preview-body">
+        <div class="fp-topic-preview-tags" data-fp-composer-tags hidden></div>
+        <h3 class="fp-topic-preview-title is-placeholder" data-fp-composer-title></h3>
+        <div class="fp-composer-preview" data-fp-composer-preview></div>
+      </div>`;
 
-      var colBtn = aboveEl.querySelector('[data-fp-above-collapse]');
-      if (colBtn) {
-        colBtn.addEventListener('click', function () {
-          topicPreviewAboveExpanded = !topicPreviewAboveExpanded;
-          aboveEl.classList.toggle('is-collapsed', !topicPreviewAboveExpanded);
-          colBtn.textContent = topicPreviewAboveExpanded ? '▾' : '▴';
-        });
-      }
-      var closeBtn = aboveEl.querySelector('[data-fp-above-close]');
-      if (closeBtn) {
-        closeBtn.addEventListener('click', function () {
-          if (aboveEl._fpComposerRef) {
-            aboveEl._fpComposerRef.dataset.fpAbovePreviewDismissed = '1';
-          }
-          aboveEl.hidden = true;
-          var sideEl = document.getElementById('forumplus-composer-side');
-          var aboveToggle = sideEl ? sideEl.querySelector('[data-cs-above-toggle]') : null;
-          if (aboveToggle) aboveToggle.classList.remove('is-active');
-        });
-      }
+      aboveEl.addEventListener('mousedown', preserveComposerSelection);
+      aboveEl.querySelector('[data-fp-above-collapse]').addEventListener('click', function () {
+        topicPreviewAboveExpanded = !topicPreviewAboveExpanded;
+        syncComposerFloatingPositions();
+      });
+      aboveEl.querySelector('[data-fp-above-close]').addEventListener('click', function () {
+        aboveEl._fpComposerRef.dataset.fpAbovePreviewDismissed = '1';
+        syncComposerFloatingPositions();
+      });
+      aboveEl.hidden = true;
+      document.body.appendChild(aboveEl);
       return aboveEl;
     }
 
-    function updateTopicPreviewAbove(active) {
-      var aboveEl = document.getElementById('forumplus-topic-preview-above');
-      if (!aboveEl || aboveEl.hidden || !active) return;
-
-      var tagsEl = aboveEl.querySelector('[data-fp-above-tags]');
-      var titleEl = aboveEl.querySelector('[data-fp-above-title]');
-      var bodyEl = aboveEl.querySelector('[data-fp-above-body]');
-      var statsEl = aboveEl.querySelector('[data-fp-above-stats]');
-
-      var rawTitle = active.titleInput ? String(active.titleInput.value || '').trim() : '';
-      var rawBody = active.textarea ? String(active.textarea.value || '') : '';
-
-      if (tagsEl) {
-        var tags = collectNewTopicComposerTags(active.composer);
-        tagsEl.innerHTML = '';
-        tagsEl.hidden = tags.length === 0;
-        tags.forEach(function (tag) {
-          var chip = document.createElement('span');
-          chip.className = 'fp-topic-preview-tag';
-          chip.textContent = tag.text;
-          if (tag.bg) chip.style.borderColor = tag.bg;
-          tagsEl.appendChild(chip);
-        });
-      }
-      if (titleEl) {
-        titleEl.textContent = rawTitle || 'Заголовок новой темы...';
-        titleEl.classList.toggle('is-placeholder', !rawTitle);
-      }
-      if (statsEl && typeof core.countComposerStats === 'function') {
-        var st = core.countComposerStats(rawBody);
-        var sec = Math.max(1, Math.round(st.words / 3.2));
-        statsEl.textContent = st.chars + ' симв. · ' + st.words + ' сл. · ~' + sec + 'с';
-      }
-      if (bodyEl && typeof core.renderComposerMarkupPreview === 'function') {
-        bodyEl.innerHTML = core.renderComposerMarkupPreview(formatComposerBodyForPreview(rawBody));
-      }
-    }
-
-    function syncTopicPreviewAbove(active, enabled) {
-      var existing = document.getElementById('forumplus-topic-preview-above');
-      if (!enabled || !active || !active.isNewTopic) {
-        if (existing) existing.remove();
-        return;
-      }
-      if (active.composer.dataset.fpAbovePreviewDismissed === '1') {
-        if (existing) existing.hidden = true;
-        return;
-      }
-      var aboveEl = ensureTopicPreviewAbove();
-      aboveEl._fpComposerRef = active.composer;
-      aboveEl.classList.toggle('is-collapsed', !topicPreviewAboveExpanded);
-      var colBtn = aboveEl.querySelector('[data-fp-above-collapse]');
-      if (colBtn) colBtn.textContent = topicPreviewAboveExpanded ? '▾' : '▴';
-      positionTopicPreviewAbove(aboveEl, active.composer);
-      updateTopicPreviewAbove(active);
-    }
     function openComposerExtraInlineForm(formEl, _sideEl, mode) {
       var closeInline = function () {
         formEl.hidden = true;
@@ -24492,36 +24441,36 @@ ${TRUE_IGNORE_PANEL_CSS}`;
         var spTitle = document.createElement('input');
         spTitle.type = 'text';
         spTitle.className = 'fp-cs-input';
-        spTitle.placeholder = 'Заголовок спойлера (для [spoiler=...])';
+        spTitle.placeholder = 'Подпись перед спойлером (необязательно)';
+        spTitle.setAttribute('aria-label', spTitle.placeholder);
 
-        var inlineSp = document.createElement('button');
-        inlineSp.type = 'button';
-        inlineSp.className = 'fp-composer-toggle';
-        inlineSp.textContent = '>! Скрытый текст !<';
-        inlineSp.addEventListener('click', function () {
+        var insertSpoiler = document.createElement('button');
+        insertSpoiler.type = 'button';
+        insertSpoiler.className = 'fp-composer-toggle';
+        insertSpoiler.textContent = 'Скрыть текст';
+        insertSpoiler.addEventListener('click', function () {
           var active = findActiveAnyComposer();
-          if (active && active.textarea) {
-            insertOrWrapComposerSelection(active.textarea, '>!', '!<', 'скрытый текст');
-            syncComposerHelpers();
+          if (!active) return;
+          var ta = active.textarea;
+          var caption = spTitle.value.trim();
+          var label = caption ? caption + '\n\n' : '';
+          var selected = ta.value.slice(ta.selectionStart, ta.selectionEnd);
+          var lead = ta.selectionStart > 0 ? '\n\n' : '';
+          if (selected.includes('\n')) {
+            applyComposerTransformToSelection(ta, function (slice) {
+              var block = slice.split('\n').map(function (line) {
+                return line ? '>! ' + line : '>!';
+              }).join('\n');
+              return lead + label + block + '\n\n';
+            });
+          } else {
+            var prefix = (caption ? lead + label : '') + '>!';
+            insertOrWrapComposerSelection(ta, prefix, '!<', 'скрытый текст');
           }
+          syncComposerHelpers();
           closeInline();
         });
-
-        var bbSp = document.createElement('button');
-        bbSp.type = 'button';
-        bbSp.className = 'fp-composer-toggle';
-        bbSp.textContent = '[spoiler] Блок';
-        bbSp.addEventListener('click', function () {
-          var active = findActiveAnyComposer();
-          if (active && active.textarea) {
-            var cap = String(spTitle.value || '').trim().replace(/[\[\]]/g, '');
-            var openTag = cap ? ('[spoiler=' + cap + ']\n') : '[spoiler]\n';
-            insertOrWrapComposerSelection(active.textarea, openTag, '\n[/spoiler]', 'Содержимое спойлера', true);
-            syncComposerHelpers();
-          }
-          closeInline();
-        });
-        formEl.append(spTitle, inlineSp, bbSp);
+        formEl.append(spTitle, insertSpoiler);
       } else if (mode === 'code') {
         var langSel = document.createElement('select');
         langSel.className = 'fp-cs-input';
@@ -24708,21 +24657,21 @@ ${TRUE_IGNORE_PANEL_CSS}`;
           var stBtn = document.createElement('button');
           stBtn.type = 'button';
           stBtn.className = 'fp-composer-side-launch-btn';
-          stBtn.title = 'Открыть / скрыть боковую студию редактора Forum+';
-          stBtn.textContent = '✦ Студия';
+          stBtn.title = 'Открыть или закрыть Студию редактора Forum+';
+          stBtn.textContent = 'Студия';
+          stBtn.setAttribute('aria-controls', 'forumplus-composer-side');
+          stBtn.setAttribute('aria-expanded', 'false');
           stBtn.addEventListener('mousedown', function (e) { e.preventDefault(); });
           stBtn.addEventListener('click', function (e) {
             e.preventDefault();
             e.stopPropagation();
-            var compNode = rootComp || editor;
+            var compNode = rootComp || editor.closest('.ComposerBody') || editor;
             var side = document.getElementById('forumplus-composer-side');
-            if (side && !side.hidden && compNode.dataset.fpPreviewDismissed !== '1') {
-              compNode.dataset.fpPreviewDismissed = '1';
-              side.hidden = true;
-            } else {
-              delete compNode.dataset.fpPreviewDismissed;
-              composerPreviewExpanded = true;
-              syncComposerHelpers();
+            var open = !side || side.hidden || side._fpComposerRef !== compNode;
+            setComposerStudioVisibility(compNode, open);
+            side = document.getElementById('forumplus-composer-side');
+            if (open && side && !side.hidden && (e.detail === 0 || side.classList.contains('is-overlay'))) {
+              side.querySelector('[data-cs-tab].is-active').focus({ preventScroll: true });
             }
           });
           host.appendChild(stBtn);
@@ -24738,15 +24687,8 @@ ${TRUE_IGNORE_PANEL_CSS}`;
         composerInputSyncTimer = null;
         var cur = findActiveAnyComposer();
         if (!cur) return;
-        var el = document.getElementById('forumplus-composer-side');
-        if (!el) { syncComposerHelpers(); return; }
-        if (!el.hidden) {
-          updateComposerSideContent(el, cur);
-          positionComposerSidePanel(el, cur.composer);
-        }
-        if (typeof syncTopicPreviewAbove === 'function') {
-          syncTopicPreviewAbove(cur, Boolean(isForumPlusActive() && settings.ui.composerPreviewEnabled));
-        }
+        var enabled = Boolean(isForumPlusActive() && settings.ui.composerPreviewEnabled);
+        syncComposerPanels(cur, enabled, true);
         if ((cur.textarea.value || '').length > 0 || (cur.titleInput && cur.titleInput.value)) {
           markFeatureSeen('f-composer-preview');
         }
@@ -24768,37 +24710,104 @@ ${TRUE_IGNORE_PANEL_CSS}`;
       }
     }
 
-    function syncComposerHelpers() {
-      document.querySelectorAll('.fp-composer-bar[data-fp-composer-helper]').forEach(function (oldEl) { oldEl.remove(); });
-      syncComposerLayoutTools();
-      if (typeof ensureComposerAutoGradSubmitHooks === 'function') ensureComposerAutoGradSubmitHooks();
+    var observedComposer = null;
+    var composerResizeObserver = new ResizeObserver(syncComposerFloatingPositions);
 
-      var enabled = Boolean(isForumPlusActive() && settings.ui.composerPreviewEnabled);
-      var existingSide = document.getElementById('forumplus-composer-side');
-      var active = findActiveAnyComposer();
+    function closeComposerStudio(sideEl) {
+      var composer = sideEl._fpComposerRef;
+      if (!composer) return;
+      var restoreFocus = sideEl.contains(document.activeElement);
+      setComposerStudioVisibility(composer, false);
+      if (restoreFocus) composer.querySelector('.fp-composer-side-launch-btn')?.focus({ preventScroll: true });
+    }
 
-      if (typeof syncTopicPreviewAbove === 'function') {
-        syncTopicPreviewAbove(active, enabled);
-      }
-
-      if (!enabled) { if (existingSide) existingSide.remove(); return; }
-
-      if (!active || active.composer.dataset.fpPreviewDismissed === '1') {
-        if (existingSide) existingSide.hidden = true;
+    function syncComposerPanels(active, enabled, refreshContent) {
+      var side = document.getElementById('forumplus-composer-side');
+      var above = document.getElementById('forumplus-topic-preview-above');
+      if (!enabled || !active) {
+        side?.remove();
+        above?.remove();
+        composerSideFormMode = '';
         return;
       }
 
-      var sideEl = ensureComposerSidePanel(active.composer);
-      sideEl._fpComposerRef = active.composer;
-      sideEl.hidden = false;
-      sideEl.classList.toggle('is-collapsed', !composerPreviewExpanded);
-      var colBtn = sideEl.querySelector('[data-fp-preview-collapse]');
-      if (colBtn) colBtn.textContent = composerPreviewExpanded ? '▾' : '▴';
+      var composer = active.composer;
+      var layout = getComposerPanelLayout(composer);
+      var visibility = composer.dataset.fpStudioVisibility;
+      var showSide = visibility === 'open' || (visibility !== 'closed' && !layout.overlay);
+      var canShowAbove = Boolean(active.isNewTopic && layout.above);
+      var showAbove = canShowAbove && composer.dataset.fpAbovePreviewDismissed !== '1';
 
-      bindComposerFieldSync(active.textarea, true);
-      bindComposerFieldSync(active.titleInput, false);
-      positionComposerSidePanel(sideEl, active.composer);
-      updateComposerSideContent(sideEl, active);
+      composer.querySelector('.fp-composer-side-launch-btn')?.setAttribute('aria-expanded', String(showSide));
+      if (showSide) {
+        side = ensureComposerSidePanel();
+        var refreshSide = refreshContent || side.hidden || side._fpComposerRef !== composer;
+        side._fpComposerRef = composer;
+        side.classList.toggle('is-overlay', Boolean(layout.overlay));
+        side.classList.toggle('is-collapsed', !composerPreviewExpanded);
+        var collapse = side.querySelector('[data-fp-preview-collapse]');
+        collapse.textContent = composerPreviewExpanded ? '▾' : '▴';
+        collapse.setAttribute('aria-label', composerPreviewExpanded ? 'Свернуть Студию' : 'Развернуть Студию');
+        collapse.setAttribute('aria-expanded', String(composerPreviewExpanded));
+        side.querySelector('[data-cs-flip]').hidden = !layout.canFlip;
+        var aboveToggle = side.querySelector('[data-cs-above-toggle]');
+        aboveToggle.hidden = !canShowAbove;
+        aboveToggle.setAttribute('aria-expanded', String(showAbove));
+        positionComposerPanel(side, layout);
+        side.hidden = false;
+        if (refreshSide) {
+          updateComposerPreview(side, active);
+          syncComposerAutoGradToolbarBtn(side);
+        }
+      } else if (side) {
+        side.hidden = true;
+      }
+
+      if (showAbove) {
+        above = ensureTopicPreviewAbove();
+        var refreshAbove = refreshContent || above.hidden || above._fpComposerRef !== composer;
+        above._fpComposerRef = composer;
+        above.classList.toggle('is-collapsed', !topicPreviewAboveExpanded);
+        var collapseAbove = above.querySelector('[data-fp-above-collapse]');
+        collapseAbove.textContent = topicPreviewAboveExpanded ? '▾' : '▴';
+        collapseAbove.setAttribute('aria-expanded', String(topicPreviewAboveExpanded));
+        positionComposerPanel(above, layout.above);
+        above.hidden = false;
+        if (refreshAbove) updateComposerPreview(above, active);
+      } else if (above) {
+        above.hidden = true;
+      }
+    }
+
+    function syncComposerFloatingPositions(event) {
+      if (event?.type === 'transitionend' && event.target !== observedComposer) return;
+      if (observedComposer) {
+        syncComposerPanels(findActiveAnyComposer(), Boolean(isForumPlusActive() && settings.ui.composerPreviewEnabled), false);
+      }
+    }
+
+    function syncComposerHelpers() {
+      document.querySelectorAll('.fp-composer-bar[data-fp-composer-helper]').forEach(function (oldEl) { oldEl.remove(); });
+      syncComposerLayoutTools();
+      ensureComposerAutoGradSubmitHooks();
+
+      var enabled = Boolean(isForumPlusActive() && settings.ui.composerPreviewEnabled);
+      var active = enabled ? findActiveAnyComposer() : null;
+      var composer = active?.composer || null;
+      if (observedComposer !== composer) {
+        composerResizeObserver.disconnect();
+        observedComposer?.removeEventListener('transitionend', syncComposerFloatingPositions);
+        observedComposer = composer;
+        if (composer) {
+          composerResizeObserver.observe(composer);
+          composer.addEventListener('transitionend', syncComposerFloatingPositions);
+        }
+      }
+      if (active) {
+        bindComposerFieldSync(active.textarea, true);
+        bindComposerFieldSync(active.titleInput, false);
+      }
+      syncComposerPanels(active, enabled, true);
     }
 
     syncComposerHelpersHook = syncComposerHelpers;
@@ -24819,6 +24828,22 @@ ${TRUE_IGNORE_PANEL_CSS}`;
         }
       }, true);
       document.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape') {
+          var studio = document.getElementById('forumplus-composer-side');
+          var overlayOwnsFocus = studio?.classList.contains('is-overlay') && studio._fpComposerRef?.contains(e.target);
+          if (studio && !studio.hidden && (studio.contains(e.target) || overlayOwnsFocus)) {
+            e.preventDefault();
+            e.stopPropagation();
+            var more = studio.querySelector('[data-cs-more]');
+            if (more.getAttribute('aria-expanded') === 'true') {
+              setComposerMoreOpen(studio, false);
+              more.focus({ preventScroll: true });
+            } else {
+              closeComposerStudio(studio);
+            }
+          }
+          return;
+        }
         if (!isForumPlusActive() || !settings.ui.composerLayoutFixEnabled) return;
         var isAltR = e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey &&
           (e.code === 'KeyR' || (e.key && e.key.toLowerCase() === 'r'));
@@ -24840,16 +24865,6 @@ ${TRUE_IGNORE_PANEL_CSS}`;
           syncComposerHelpers();
         }
       }, true);
-      var syncComposerFloatingPositions = function () {
-        var el = document.getElementById('forumplus-composer-side');
-        if (el && !el.hidden && el._fpComposerRef && el._fpComposerRef.isConnected) {
-          positionComposerSidePanel(el, el._fpComposerRef);
-        }
-        var above = document.getElementById('forumplus-topic-preview-above');
-        if (above && !above.hidden && above._fpComposerRef && above._fpComposerRef.isConnected && typeof positionTopicPreviewAbove === 'function') {
-          positionTopicPreviewAbove(above, above._fpComposerRef);
-        }
-      };
       window.addEventListener('resize', syncComposerFloatingPositions, { passive: true });
       window.addEventListener('scroll', syncComposerFloatingPositions, { passive: true });
     }
