@@ -408,16 +408,27 @@
     return favItems.concat(restItems);
   }
   function extractPostDescriptor(node) {
-    const el = node;
+    const rawNode = node;
+    const el = rawNode && rawNode.nodeType === 3 ? rawNode.parentElement : rawNode;
     if (!el || typeof el.closest !== "function") return null;
     const itemEl = el.classList?.contains("PostStream-item") ? el : el.closest(".PostStream-item");
-    if (!itemEl || itemEl.querySelector(".ReplyPlaceholder")) return null;
-    if (itemEl.getAttribute("data-type") !== "comment") return null;
+    if (!itemEl || itemEl.querySelector(".ReplyPlaceholder") || itemEl.querySelector(".EventPost")) return null;
+    const dtype = itemEl.getAttribute("data-type");
+    if (dtype && dtype !== "comment") return null;
+    if (!dtype && !itemEl.querySelector(".CommentPost")) return null;
     const postId = itemEl.getAttribute("data-id");
     if (!postId || !/^\d+$/.test(postId)) return null;
     const postEl = itemEl.querySelector(".CommentPost.Post") || itemEl.querySelector(".Post");
     if (!postEl || postEl.classList.contains("ReplyPlaceholder")) return null;
     return { postId, itemEl, postEl };
+  }
+  function resolveButtonPostDescriptor(btn) {
+    const direct = extractPostDescriptor(btn);
+    if (direct) return direct;
+    const pid = btn.dataset.postId;
+    if (!pid || !/^\d+$/.test(pid)) return null;
+    const item = document.querySelector(`.PostStream-item[data-id="${pid}"]`);
+    return item ? extractPostDescriptor(item) : null;
   }
   function isInteractiveTarget(target) {
     if (!target) return true;
@@ -576,22 +587,27 @@
     btn.setAttribute("aria-pressed", isActive ? "true" : "false");
     btn.title = isLoading ? "\u041E\u0442\u043F\u0440\u0430\u0432\u043B\u044F\u0435\u0442\u0441\u044F \u0440\u0435\u0430\u043A\u0446\u0438\u044F..." : isActive ? "\u0423\u0431\u0440\u0430\u0442\u044C \u0431\u044B\u0441\u0442\u0440\u0443\u044E \u0440\u0435\u0430\u043A\u0446\u0438\u044E: " + label : "\u0411\u044B\u0441\u0442\u0440\u0430\u044F \u0440\u0435\u0430\u043A\u0446\u0438\u044F: " + label;
     btn.setAttribute("aria-label", btn.title);
-    while (btn.firstChild) btn.removeChild(btn.firstChild);
-    const iconWrap = document.createElement("span");
-    iconWrap.className = "exbo-qr-btn__icon";
-    if (isLoading) {
-      const spinner = document.createElement("span");
-      spinner.className = "exbo-qr-spinner";
-      spinner.setAttribute("aria-hidden", "true");
-      iconWrap.appendChild(spinner);
-    } else {
-      appendReactionIcon(iconWrap, reaction, "exbo-qr-btn");
+    const iconSig = `${isLoading ? 1 : 0}:${reaction.id}:${reaction.url || ""}:${reaction.uc || ""}`;
+    let iconWrap = btn.querySelector(":scope > .exbo-qr-btn__icon");
+    let textSpan = btn.querySelector(":scope > .exbo-qr-btn__label");
+    if (!iconWrap || !textSpan || btn.dataset.fpQrIconSig !== iconSig) {
+      while (btn.firstChild) btn.removeChild(btn.firstChild);
+      iconWrap = document.createElement("span");
+      iconWrap.className = "exbo-qr-btn__icon";
+      if (isLoading) {
+        const spinner = document.createElement("span");
+        spinner.className = "exbo-qr-spinner";
+        spinner.setAttribute("aria-hidden", "true");
+        iconWrap.appendChild(spinner);
+      } else {
+        appendReactionIcon(iconWrap, reaction, "exbo-qr-btn");
+      }
+      textSpan = document.createElement("span");
+      textSpan.className = "Button-label exbo-qr-btn__label";
+      btn.append(iconWrap, textSpan);
+      btn.dataset.fpQrIconSig = iconSig;
     }
-    btn.appendChild(iconWrap);
-    const textSpan = document.createElement("span");
-    textSpan.className = "Button-label exbo-qr-btn__label";
     textSpan.textContent = isLoading ? "\u041E\u0442\u043F\u0440\u0430\u0432\u043A\u0430" : isActive ? "\u0421\u043D\u044F\u0442\u044C" : "\u0411\u044B\u0441\u0442\u0440\u043E";
-    btn.appendChild(textSpan);
     const favToggle = li.querySelector(".exbo-qr-fav-toggle");
     const favMenu = li.querySelector(".exbo-qr-fav-menu");
     const favorites = getFavoriteReactions(deps.settings, deps.reactionMap);
@@ -605,22 +621,25 @@
     }
     if (favMenu) {
       favMenu.classList.toggle("is-hidden", !menuOpen);
-      while (favMenu.firstChild) favMenu.removeChild(favMenu.firstChild);
-      if (menuOpen) {
-        favorites.forEach((fav) => {
-          const opt = document.createElement("button");
-          opt.type = "button";
-          opt.className = "exbo-qr-fav-option";
-          if (modelState && modelState.userReaction != null && String(modelState.userReaction) === String(fav.id)) {
-            opt.classList.add("is-active");
-          }
-          opt.dataset.postId = postId;
-          opt.dataset.reactionId = String(fav.id);
-          opt.title = formatReactionLabel(fav);
-          opt.setAttribute("aria-label", "\u0418\u0437\u0431\u0440\u0430\u043D\u043D\u0430\u044F \u0440\u0435\u0430\u043A\u0446\u0438\u044F: " + opt.title);
-          appendReactionIcon(opt, fav, "exbo-qr-fav-option");
-          favMenu.appendChild(opt);
-        });
+      const activeRid = modelState && modelState.userReaction != null ? String(modelState.userReaction) : "";
+      const menuSig = menuOpen ? favorites.map((f) => `${f.id}:${activeRid === String(f.id) ? 1 : 0}`).join(",") : "closed";
+      if (favMenu.dataset.fpQrMenuSig !== menuSig) {
+        while (favMenu.firstChild) favMenu.removeChild(favMenu.firstChild);
+        if (menuOpen) {
+          favorites.forEach((fav) => {
+            const opt = document.createElement("button");
+            opt.type = "button";
+            opt.className = "exbo-qr-fav-option";
+            if (activeRid && activeRid === String(fav.id)) opt.classList.add("is-active");
+            opt.dataset.postId = postId;
+            opt.dataset.reactionId = String(fav.id);
+            opt.title = formatReactionLabel(fav);
+            opt.setAttribute("aria-label", "\u0418\u0437\u0431\u0440\u0430\u043D\u043D\u0430\u044F \u0440\u0435\u0430\u043A\u0446\u0438\u044F: " + opt.title);
+            appendReactionIcon(opt, fav, "exbo-qr-fav-option");
+            favMenu.appendChild(opt);
+          });
+        }
+        favMenu.dataset.fpQrMenuSig = menuSig;
       }
     }
     const statusEl = li.querySelector(".exbo-qr-status");
@@ -762,7 +781,7 @@
     return Boolean(el.closest && el.closest(".item-exbo-qr, .item-exbo-qr-reply, .exbo-qr-toast"));
   }
   function collectDescriptors() {
-    const items = document.querySelectorAll('.PostStream-item[data-id][data-type="comment"]');
+    const items = document.querySelectorAll(".PostStream-item[data-id]");
     const list = [];
     items.forEach((el) => {
       const desc = extractPostDescriptor(el);
@@ -815,13 +834,18 @@
           const rid = raw.reactionId();
           if (rid != null && rid !== false && rid !== "") return String(rid);
         }
+        const relId = raw.data?.relationships?.reaction?.data?.id ?? raw.relationships?.reaction?.data?.id;
+        if (relId != null && relId !== "") return String(relId);
+        const attrRid = raw.data?.attributes?.reaction_id ?? raw.attributes?.reaction_id ?? raw.reaction_id;
+        if (attrRid != null && attrRid !== "") return String(attrRid);
+        const mType = raw.data?.type ?? raw.type;
+        if (mType === "post_reactions" || mType === "post-reactions") return null;
         if (typeof raw.id === "function") {
           const fid = raw.id();
           return fid != null && fid !== false && fid !== "" ? String(fid) : null;
         }
         if (raw.id != null && raw.id !== false && raw.id !== "") return String(raw.id);
-        const attrRid = raw.attributes?.reaction_id;
-        return attrRid != null && attrRid !== "" ? String(attrRid) : null;
+        return null;
       }
       return String(raw);
     };
@@ -1121,7 +1145,7 @@
         entry.timer = window.setTimeout(() => {
           if (postStatusMap.get(postId) === entry) {
             postStatusMap.delete(postId);
-            const itemEl = document.querySelector(`.PostStream-item[data-id="${postId}"][data-type="comment"]`);
+            const itemEl = document.querySelector(`.PostStream-item[data-id="${postId}"]`);
             const desc = itemEl ? extractPostDescriptor(itemEl) : null;
             if (desc) renderPostActions(desc, postStateMap.get(postId), getDeps());
           }
@@ -1261,13 +1285,14 @@
       onDocClick: (event) => {
         const s = host.getSettings();
         if (!s.enabled) return;
-        const targetEl = event.target;
+        const rawNode = event.target;
+        const targetEl = rawNode && rawNode.nodeType === 3 ? rawNode.parentElement : rawNode;
         const favOpt = targetEl?.closest(".exbo-qr-fav-option");
         if (favOpt) {
           event.preventDefault();
           event.stopPropagation();
           openFavPostId = null;
-          const optDesc = extractPostDescriptor(favOpt);
+          const optDesc = resolveButtonPostDescriptor(favOpt);
           if (optDesc && favOpt.dataset.reactionId) void triggerQuickReaction(optDesc, "button", favOpt.dataset.reactionId);
           else scheduleSync();
           return;
@@ -1276,7 +1301,7 @@
         if (favToggle) {
           event.preventDefault();
           event.stopPropagation();
-          const toggleDesc = extractPostDescriptor(favToggle);
+          const toggleDesc = resolveButtonPostDescriptor(favToggle);
           if (toggleDesc) {
             openFavPostId = openFavPostId === toggleDesc.postId ? null : toggleDesc.postId;
             scheduleSync();
@@ -1291,7 +1316,7 @@
         if (replyBtn) {
           event.preventDefault();
           event.stopPropagation();
-          const replyDesc = extractPostDescriptor(replyBtn);
+          const replyDesc = resolveButtonPostDescriptor(replyBtn);
           if (replyDesc) void triggerQuickReply(replyDesc);
           return;
         }
@@ -1300,7 +1325,7 @@
         event.preventDefault();
         event.stopPropagation();
         if (s.activationMode !== "button" && s.activationMode !== "both") return;
-        const descriptor = extractPostDescriptor(qrBtn);
+        const descriptor = resolveButtonPostDescriptor(qrBtn);
         if (descriptor) void triggerQuickReaction(descriptor, "button");
       },
       onDocDblClick: (event) => {
@@ -1319,7 +1344,7 @@
         }
         const s = host.getSettings();
         if (!s.enabled || !s.hotkey || !matchesHotkey(event, s.hotkey)) return;
-        const targetEl = lastHoveredItemEl && document.contains(lastHoveredItemEl) ? lastHoveredItemEl : document.activeElement?.closest('.PostStream-item[data-id][data-type="comment"]') || null;
+        const targetEl = lastHoveredItemEl && document.contains(lastHoveredItemEl) ? lastHoveredItemEl : document.activeElement?.closest(".PostStream-item[data-id]") || null;
         const descriptor = targetEl ? extractPostDescriptor(targetEl) : null;
         if (!descriptor) return;
         event.preventDefault();
@@ -2841,7 +2866,7 @@ ${QUICK_REACTION_POPUP_CSS}
       addListener(document, "pointerover", controller.onPointerOver, true);
       addListener(document, "pointerleave", onPointerLeave);
       addListener(window, "blur", onWindowBlur);
-      addListener(document, "click", controller.onDocClick);
+      addListener(document, "click", controller.onDocClick, true);
       addListener(document, "dblclick", controller.onDocDblClick, true);
       addListener(document, "keydown", controller.onDocKeyDown, true);
       addListener(document, ROUTE_EVENT, onRouteChange);
@@ -3972,30 +3997,27 @@ ${QUICK_REACTION_POPUP_CSS}
   // src/modules/extension/plugins/thread-preview/styles.ts
   var THREAD_PREVIEW_CSS = `
 .fp-tp-feed-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  white-space: nowrap;
-  gap: 4px;
-  height: 24px;
-  padding: 0 8px;
-  margin-left: 6px;
+  display: inline-flex; align-items: center; justify-content: center;
+  flex-shrink: 0; white-space: nowrap; gap: 4px;
+  height: 24px; padding: 0 8px; margin-left: 6px;
   border-radius: calc(min(var(--exbo-qr-card-radius, 12px), 10px));
   border: 1px solid var(--exbo-qr-theme-border, var(--fp-ext-border, rgba(148, 163, 184, 0.26)));
   background: var(--exbo-qr-theme-control, var(--fp-ext-btn, rgba(148, 163, 184, 0.12)));
   color: var(--exbo-qr-theme-muted, var(--fp-ext-muted, #94a3b8));
-  font-size: 11px;
-  font-weight: 600;
-  cursor: pointer;
-  opacity: 0;
+  font-size: 11px; font-weight: 600; cursor: pointer;
+  opacity: 0; pointer-events: none;
   transition: opacity 0.14s ease, border-color 0.14s ease, color 0.14s ease, background-color 0.14s ease, transform 0.12s ease;
 }
+.DiscussionListItem-content > .fp-tp-feed-btn {
+  position: absolute; right: 14px; bottom: 11px; z-index: 3; margin-left: 0;
+}
+.DiscussionListItem-content:has(> .fp-feed-actions) > .fp-tp-feed-btn { right: 46px; }
+html.fp-compact-feed .DiscussionListItem-content > .fp-tp-feed-btn { bottom: 7px; }
 .DiscussionListItem:hover .fp-tp-feed-btn,
 .DiscussionListItem:focus-within .fp-tp-feed-btn,
 .exbo-row:hover .fp-tp-feed-btn,
 .exbo-row:focus-within .fp-tp-feed-btn,
-.fp-tp-feed-btn.is-active { opacity: 1; }
+.fp-tp-feed-btn.is-active { opacity: 1; pointer-events: auto; }
 .fp-tp-feed-btn:hover,
 .fp-tp-feed-btn.is-active {
   color: var(--exbo-qr-theme-accent, var(--fp-ext-accent, #38bdf8));
@@ -15183,7 +15205,7 @@ ${TRUE_IGNORE_PANEL_CSS}`;
       '            <div class="qr-line" data-new-target="f-media-lightbox"><label for="fp-media-lightbox">Просмотр медиа как в мессенджере<span class="fp-new-bang" data-new-badge="f-media-lightbox" title="Новая функция">!</span><span class="fp-subhint">Открывает фото, GIF и видео на весь экран с зумом к курсору, перетаскиванием и лентой</span></label><input id="fp-media-lightbox" class="fp-switch" type="checkbox" data-ui-toggle="mediaLightboxEnabled"></div>',
       '          </div>',
       '          <div class="fp-feat-item" data-feature-item="inlineBadgesEnabled">',
-      '            <div class="qr-line" data-new-target="f-inline-badges"><label for="fp-inline-badges">Значки за ником<span class="fp-new-bang" data-new-badge="f-inline-badges" title="Новая функция">!</span><span class="fp-subhint">Переносит значки пользователей в постах за никнейм (значок Forum+ остаётся на аватаре)</span></label><input id="fp-inline-badges" class="fp-switch" type="checkbox" data-ui-toggle="inlineBadgesEnabled"></div>',
+      '            <div class="qr-line" data-new-target="f-inline-badges"><label for="fp-inline-badges">Значки за ником<span class="fp-new-bang" data-new-badge="f-inline-badges" title="Новая функция">!</span><span class="fp-subhint">Переносит значки пользователей и значок Forum+ в постах за никнейм</span></label><input id="fp-inline-badges" class="fp-switch" type="checkbox" data-ui-toggle="inlineBadgesEnabled"></div>',
       '          </div>',
       '          <div class="fp-feat-item" data-feature-item="safeLinksEnabled">',
       '            <div class="qr-line" data-new-target="f-safe-links"><label for="fp-safe-links">Проверка замаскированных ссылок<span class="fp-new-bang" data-new-badge="f-safe-links" title="Новая функция">!</span><span class="fp-subhint">Показывает реальный домен и предупреждает о подмене</span></label><input id="fp-safe-links" class="fp-switch" type="checkbox" data-ui-toggle="safeLinksEnabled"></div>',
@@ -21970,16 +21992,6 @@ ${TRUE_IGNORE_PANEL_CSS}`;
       });
     }
 
-    function isInlineBadgesActive() {
-      return Boolean(
-        typeof isForumPlusActive === 'function' &&
-        isForumPlusActive() &&
-        settings &&
-        settings.ui &&
-        settings.ui.inlineBadgesEnabled !== false
-      );
-    }
-
     function ensureBadgesList(containerEl, listClass, insertAfterEl, uid) {
       if (!containerEl) return;
       var isDev = Boolean(uid && Object.prototype.hasOwnProperty.call(DEV_BADGE_USER_IDS, uid));
@@ -21987,24 +21999,15 @@ ${TRUE_IGNORE_PANEL_CSS}`;
         removeDevBadgesInScope(containerEl);
         return;
       }
-      var separateFromPostBadges = listClass === 'PostUser-badges' && isInlineBadgesActive();
       var listEl = null;
-
-      if (separateFromPostBadges) {
-        containerEl.querySelectorAll('.' + listClass + ':not(.fp-dev-badges-host) .fp-dev-badge-item').forEach(function (el) {
-          el.remove();
+      var nativeList = containerEl.querySelector('.' + listClass + ':not(.fp-dev-badges-host)');
+      if (nativeList) {
+        containerEl.querySelectorAll('.' + listClass + '.fp-dev-badges-host').forEach(function (ul) {
+          ul.remove();
         });
-        listEl = containerEl.querySelector('.' + listClass + '.fp-dev-badges-host');
+        listEl = nativeList;
       } else {
-        var nativeList = containerEl.querySelector('.' + listClass + ':not(.fp-dev-badges-host)');
-        if (nativeList) {
-          containerEl.querySelectorAll('.' + listClass + '.fp-dev-badges-host').forEach(function (ul) {
-            ul.remove();
-          });
-          listEl = nativeList;
-        } else {
-          listEl = containerEl.querySelector('.' + listClass + '.fp-dev-badges-host');
-        }
+        listEl = containerEl.querySelector('.' + listClass + '.fp-dev-badges-host');
       }
 
       if (!listEl) {
@@ -23489,6 +23492,7 @@ ${TRUE_IGNORE_PANEL_CSS}`;
         if (tag.bg) chip.style.borderColor = tag.bg;
         return chip;
       }));
+
       titleEl.hidden = !active.isNewTopic;
       titleEl.textContent = rawTitle || 'Заголовок новой темы...';
       titleEl.classList.toggle('is-placeholder', !rawTitle);
@@ -23592,6 +23596,7 @@ ${TRUE_IGNORE_PANEL_CSS}`;
       </div>`;
 
       sideEl.addEventListener('mousedown', preserveComposerSelection);
+
       var moreBtn = sideEl.querySelector('[data-cs-more]');
       moreBtn.addEventListener('click', function () {
         setComposerMoreOpen(sideEl, moreBtn.getAttribute('aria-expanded') === 'false');
@@ -24367,11 +24372,11 @@ ${TRUE_IGNORE_PANEL_CSS}`;
         aboveEl._fpComposerRef.dataset.fpAbovePreviewDismissed = '1';
         syncComposerFloatingPositions();
       });
+
       aboveEl.hidden = true;
       document.body.appendChild(aboveEl);
       return aboveEl;
     }
-
     function openComposerExtraInlineForm(formEl, _sideEl, mode) {
       var closeInline = function () {
         formEl.hidden = true;
@@ -24470,6 +24475,7 @@ ${TRUE_IGNORE_PANEL_CSS}`;
           syncComposerHelpers();
           closeInline();
         });
+
         formEl.append(spTitle, insertSpoiler);
       } else if (mode === 'code') {
         var langSel = document.createElement('select');
@@ -24586,7 +24592,6 @@ ${TRUE_IGNORE_PANEL_CSS}`;
         formEl.append(imgUrl, imgAlt, mdImgBtn, bbImgBtn);
       }
     }
-
     function syncComposerLayoutTools() {
       var layoutEnabled = Boolean(isForumPlusActive() && settings.ui.composerLayoutFixEnabled);
       var studioEnabled = Boolean(isForumPlusActive() && settings.ui.composerPreviewEnabled);
@@ -24737,8 +24742,8 @@ ${TRUE_IGNORE_PANEL_CSS}`;
       var showSide = visibility === 'open' || (visibility !== 'closed' && !layout.overlay);
       var canShowAbove = Boolean(active.isNewTopic && layout.above);
       var showAbove = canShowAbove && composer.dataset.fpAbovePreviewDismissed !== '1';
-
       composer.querySelector('.fp-composer-side-launch-btn')?.setAttribute('aria-expanded', String(showSide));
+
       if (showSide) {
         side = ensureComposerSidePanel();
         var refreshSide = refreshContent || side.hidden || side._fpComposerRef !== composer;
@@ -24868,7 +24873,6 @@ ${TRUE_IGNORE_PANEL_CSS}`;
       window.addEventListener('resize', syncComposerFloatingPositions, { passive: true });
       window.addEventListener('scroll', syncComposerFloatingPositions, { passive: true });
     }
-
     // New feature (!) badge visibility, view-to-dismiss & persistence
     var badgeDwellTimers = {};
 

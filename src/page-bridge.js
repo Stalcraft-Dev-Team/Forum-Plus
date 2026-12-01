@@ -60,15 +60,28 @@
         var rid = raw.reactionId();
         if (rid != null && rid !== false && rid !== '') return String(rid);
       }
+      var relReaction = (raw.data && raw.data.relationships && raw.data.relationships.reaction && raw.data.relationships.reaction.data) ||
+        (raw.relationships && raw.relationships.reaction && raw.relationships.reaction.data);
+      if (relReaction && relReaction.id != null && relReaction.id !== '') {
+        return String(relReaction.id);
+      }
+      var attrs = (raw.data && raw.data.attributes) || raw.attributes;
+      if (attrs && attrs.reaction_id != null && attrs.reaction_id !== '') {
+        return String(attrs.reaction_id);
+      }
+      if (raw.reaction_id != null && raw.reaction_id !== '') {
+        return String(raw.reaction_id);
+      }
+      var modelType = (raw.data && raw.data.type) || raw.type;
+      if (modelType === 'post_reactions' || modelType === 'post-reactions') {
+        return null;
+      }
       if (typeof raw.id === 'function') {
         var fid = raw.id();
         return fid != null && fid !== false && fid !== '' ? String(fid) : null;
       }
       if (raw.id != null && raw.id !== false && raw.id !== '') {
         return String(raw.id);
-      }
-      if (raw.attributes && raw.attributes.reaction_id != null && raw.attributes.reaction_id !== '') {
-        return String(raw.attributes.reaction_id);
       }
       return null;
     }
@@ -354,7 +367,7 @@
         }
       }
 
-      if (post && typeof post.canReact === 'function' && !post.canReact()) {
+      if (post && typeof post.canReact === 'function' && post.canReact() === false) {
         return {
           ok: false,
           code: 'FORBIDDEN',

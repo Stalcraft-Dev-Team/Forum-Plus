@@ -2091,7 +2091,6 @@ html.fp-compact-feed.exbo-qr-sandbox [data-sandbox-thread-id] {
   color: var(--fp-studio-text) !important;
 }
 
-
 /* Multi-stop RGB/HEX gradient builder inside Composer Studio */
 .fp-cs-grad-box {
   display: flex;
@@ -2280,12 +2279,25 @@ ul.DiscussionList.fp-has-personal-pins {
 }
 
 /* Feed item quick actions (Peek & Pin) */
+.DiscussionListItem-content:has(> .fp-feed-actions, > .fp-tp-feed-btn) {
+  position: relative;
+}
 .fp-feed-actions {
   display: inline-flex;
   align-items: center;
   gap: 5px;
   flex-shrink: 0;
   margin-left: 6px;
+}
+.DiscussionListItem-content > .fp-feed-actions {
+  position: absolute;
+  right: 14px;
+  bottom: 10px;
+  z-index: 3;
+  margin-left: 0;
+}
+html.fp-compact-feed .DiscussionListItem-content > .fp-feed-actions {
+  bottom: 6px;
 }
 .fp-feed-icon-btn {
   display: inline-flex;
@@ -2498,13 +2510,13 @@ html .UserCard.fp-profile-customized,
   display: block !important;
   width: 100% !important;
   flex: 0 0 100% !important;
-  clear: both !important;
-  margin: 8px 0 6px !important;
+  clear: none !important;
+  margin: 4px 0 6px !important;
   padding: 0 !important;
   list-style: none !important;
 }
 .UserCard-info > .fp-profile-status-row {
-  margin: 4px 0 8px !important;
+  margin: 0 0 6px !important;
 }
 .fp-profile-status-pill {
   display: inline-flex;
@@ -2702,8 +2714,8 @@ html .UserCard.fp-profile-customized,
   visibility: visible !important;
 }
 
-/* Inline user badges after nickname (Forum+ dev badge stays on avatar) */
-html.fp-inline-badges .PostUser-badges.badges:not(.fp-dev-badges-host) {
+/* Inline user badges after nickname (including Forum+ dev badge) */
+html.fp-inline-badges .PostUser-badges.badges {
   position: static !important;
   display: inline-block !important;
   width: auto !important;
@@ -2712,17 +2724,26 @@ html.fp-inline-badges .PostUser-badges.badges:not(.fp-dev-badges-host) {
   vertical-align: middle !important;
   float: none !important;
 }
-html.fp-inline-badges .PostUser-badges.badges:not(.fp-dev-badges-host) li:not(.fp-dev-badge-item) {
+html.fp-inline-badges .PostUser-badges.badges li {
   display: inline-block !important;
   margin: 0 3px 0 0 !important;
 }
-html.fp-inline-badges .PostUser-badges.badges:not(.fp-dev-badges-host) .Badge:not(.fp-dev-badge) {
+html.fp-inline-badges .PostUser-badges.badges .Badge {
   position: static !important;
   margin: 0 !important;
   width: 18px !important;
   height: 18px !important;
   line-height: 18px !important;
   font-size: 10px !important;
+}
+html.fp-inline-badges .PostUser-badges.badges .Badge.fp-dev-badge {
+  position: relative !important;
+  min-width: 18px !important;
+  min-height: 18px !important;
+}
+html.fp-inline-badges .PostUser-badges.badges .fp-dev-badge-svg {
+  width: 18px !important;
+  height: 18px !important;
 }
 /* Avatar Crop Clipping, GIF Freeze Overlay, Copyable Profile Buttons & Editor Crop/Frame Picker */
 .fp-av-clip {
