@@ -275,6 +275,91 @@
     { id: "89", identifier: "snowman", uc: "\u26C4", url: NOTO + "26c4/512.png", type: "emoji", enabled: true }
   ];
 
+  // src/modules/extension/plugins/quick-reaction/profilePosts.ts
+  var POST_LINK_RE = /\/d\/(\d+)(?:-[^/?#]*)?(?:\/(\d+))?(?:[?#]|$)/;
+  function parseProfileItemMeta(itemEl) {
+    const linkEl = itemEl.querySelector('.PostsUserPage-discussion a[href*="/d/"]') || itemEl.querySelector('.PostMeta a[href*="/d/"]') || itemEl.querySelector('.Post-header a[href*="/d/"]');
+    const href = linkEl ? linkEl.getAttribute("href") || linkEl.pathname || "" : "";
+    const match = href ? POST_LINK_RE.exec(href) : null;
+    const discussionId = match?.[1] || "";
+    const postNumber = match ? match[2] || "1" : "";
+    const timeEl = itemEl.querySelector(".Post-header time[datetime], .PostMeta time[datetime], time[datetime]");
+    const createdAt = timeEl?.getAttribute("datetime")?.trim() || "";
+    if (!discussionId && !createdAt) return null;
+    return { discussionId, postNumber, createdAt };
+  }
+  function computeProfilePostSig(itemEl) {
+    const meta = parseProfileItemMeta(itemEl);
+    if (!meta) return "";
+    return `${meta.discussionId}:${meta.postNumber}:${meta.createdAt}`;
+  }
+  function syncProfilePostRefState(itemEl) {
+    const curSig = computeProfilePostSig(itemEl);
+    const prevSig = itemEl.dataset.fpPostRefSig || "";
+    if (itemEl.dataset.fpPostId && prevSig && curSig && prevSig !== curSig) {
+      delete itemEl.dataset.fpPostId;
+      delete itemEl.dataset.fpPostRefSig;
+    }
+  }
+  function findPostItemElementById(postId) {
+    if (!/^\d+$/.test(postId)) return null;
+    const safeId = typeof CSS !== "undefined" && typeof CSS.escape === "function" ? CSS.escape(postId) : postId;
+    return document.querySelector(
+      `.PostStream-item[data-id="${safeId}"], .PostsUserPage-list > li[data-fp-post-id="${safeId}"], .PostsUserPage-list > li[data-id="${safeId}"]`
+    );
+  }
+  function closestPostItemContainer(target) {
+    const node = target;
+    const el = node && node.nodeType === 3 ? node.parentElement : node;
+    if (!el || typeof el.closest !== "function") return null;
+    return el.closest(".PostStream-item, .PostsUserPage-list > li");
+  }
+  function resolveProfileHoveredPostItem(el) {
+    const profileItem = el.closest(".PostsUserPage-list > li");
+    if (!profileItem) return null;
+    if (profileItem.querySelector(".ReplyPlaceholder") || profileItem.querySelector(".EventPost")) return null;
+    if (!profileItem.querySelector(".CommentPost")) return null;
+    return profileItem;
+  }
+  function collectUnresolvedProfileRefs() {
+    const items = document.querySelectorAll(".PostsUserPage-list > li");
+    const refs = [];
+    items.forEach((itemEl, index) => {
+      syncProfilePostRefState(itemEl);
+      const existingId = itemEl.getAttribute("data-id") || itemEl.dataset.fpPostId || "";
+      if (/^\d+$/.test(existingId)) return;
+      if (itemEl.querySelector(".ReplyPlaceholder") || itemEl.querySelector(".EventPost")) return;
+      const postEl = itemEl.querySelector(".CommentPost.Post") || itemEl.querySelector(".Post");
+      if (!postEl || postEl.classList.contains("ReplyPlaceholder") || postEl.classList.contains("EventPost")) return;
+      const meta = parseProfileItemMeta(itemEl);
+      if (!meta) return;
+      const key = `${meta.discussionId || "t"}:${meta.postNumber || "0"}:${index}`;
+      refs.push({
+        key,
+        itemEl,
+        postEl,
+        discussionId: meta.discussionId,
+        postNumber: meta.postNumber,
+        createdAt: meta.createdAt
+      });
+    });
+    return refs;
+  }
+  function applyResolvedProfilePosts(refs, resolvedMap, descriptors) {
+    if (!resolvedMap || typeof resolvedMap !== "object" || refs.length === 0) return;
+    const map = resolvedMap;
+    for (const ref of refs) {
+      const rawId = map[ref.key];
+      const postId = rawId != null ? String(rawId).trim() : "";
+      if (!/^\d+$/.test(postId)) continue;
+      ref.itemEl.dataset.fpPostId = postId;
+      ref.itemEl.dataset.fpPostRefSig = computeProfilePostSig(ref.itemEl);
+      if (!descriptors.some((d) => d.itemEl === ref.itemEl)) {
+        descriptors.push({ postId, itemEl: ref.itemEl, postEl: ref.postEl });
+      }
+    }
+  }
+
   // src/modules/extension/plugins/quick-reaction/coreLogic.ts
   var EXTENSION_VERSION = "1.1.0";
   var DEFAULT_QUICK_REPLY_TEXT = '@"kravv285"#1459207 \u0434\u0440\u043E\u043D\u043E\u0435\u0431';
@@ -411,15 +496,21 @@
     const rawNode = node;
     const el = rawNode && rawNode.nodeType === 3 ? rawNode.parentElement : rawNode;
     if (!el || typeof el.closest !== "function") return null;
-    const itemEl = el.classList?.contains("PostStream-item") ? el : el.closest(".PostStream-item");
+    const itemEl = el.closest(".PostStream-item, .PostsUserPage-list > li");
     if (!itemEl || itemEl.querySelector(".ReplyPlaceholder") || itemEl.querySelector(".EventPost")) return null;
-    const dtype = itemEl.getAttribute("data-type");
-    if (dtype && dtype !== "comment") return null;
-    if (!dtype && !itemEl.querySelector(".CommentPost")) return null;
-    const postId = itemEl.getAttribute("data-id");
+    const isStreamItem = itemEl.classList.contains("PostStream-item");
+    if (isStreamItem) {
+      const dtype = itemEl.getAttribute("data-type");
+      if (dtype && dtype !== "comment") return null;
+      if (!dtype && !itemEl.querySelector(".CommentPost")) return null;
+    } else {
+      syncProfilePostRefState(itemEl);
+      if (!itemEl.querySelector(".CommentPost")) return null;
+    }
+    const postId = itemEl.getAttribute("data-id") || (isStreamItem ? null : itemEl.dataset.fpPostId || null);
     if (!postId || !/^\d+$/.test(postId)) return null;
     const postEl = itemEl.querySelector(".CommentPost.Post") || itemEl.querySelector(".Post");
-    if (!postEl || postEl.classList.contains("ReplyPlaceholder")) return null;
+    if (!postEl || postEl.classList.contains("ReplyPlaceholder") || postEl.classList.contains("EventPost")) return null;
     return { postId, itemEl, postEl };
   }
   function resolveButtonPostDescriptor(btn) {
@@ -427,7 +518,7 @@
     if (direct) return direct;
     const pid = btn.dataset.postId;
     if (!pid || !/^\d+$/.test(pid)) return null;
-    const item = document.querySelector(`.PostStream-item[data-id="${pid}"]`);
+    const item = findPostItemElementById(pid);
     return item ? extractPostDescriptor(item) : null;
   }
   function isInteractiveTarget(target) {
@@ -767,21 +858,17 @@
     const itemEl = el.closest('.PostStream-item[data-id][data-type="comment"]');
     if (itemEl && !itemEl.querySelector(".ReplyPlaceholder")) return itemEl;
     const fallbackItem = el.closest(".PostStream-item");
-    if (fallbackItem && fallbackItem.querySelector(".CommentPost") && !fallbackItem.querySelector(".ReplyPlaceholder")) {
-      return fallbackItem;
-    }
-    return null;
+    if (fallbackItem && fallbackItem.querySelector(".CommentPost") && !fallbackItem.querySelector(".ReplyPlaceholder")) return fallbackItem;
+    return resolveProfileHoveredPostItem(el);
   }
   function isExtensionNode(node) {
     if (!node || node.nodeType !== 1) return false;
     const el = node;
-    if (el.classList.contains("item-exbo-qr") || el.classList.contains("item-exbo-qr-reply") || el.classList.contains("exbo-qr-toast")) {
-      return true;
-    }
+    if (el.classList.contains("item-exbo-qr") || el.classList.contains("item-exbo-qr-reply") || el.classList.contains("exbo-qr-toast")) return true;
     return Boolean(el.closest && el.closest(".item-exbo-qr, .item-exbo-qr-reply, .exbo-qr-toast"));
   }
   function collectDescriptors() {
-    const items = document.querySelectorAll(".PostStream-item[data-id]");
+    const items = document.querySelectorAll(".PostStream-item[data-id], .PostsUserPage-list > li[data-fp-post-id], .PostsUserPage-list > li[data-id]");
     const list = [];
     items.forEach((el) => {
       const desc = extractPostDescriptor(el);
@@ -1145,7 +1232,7 @@
         entry.timer = window.setTimeout(() => {
           if (postStatusMap.get(postId) === entry) {
             postStatusMap.delete(postId);
-            const itemEl = document.querySelector(`.PostStream-item[data-id="${postId}"]`);
+            const itemEl = findPostItemElementById(postId);
             const desc = itemEl ? extractPostDescriptor(itemEl) : null;
             if (desc) renderPostActions(desc, postStateMap.get(postId), getDeps());
           }
@@ -1174,17 +1261,22 @@
       syncInProgress = true;
       try {
         ensureInPageBridgeIfAppPresent();
+        const profileRefs = collectUnresolvedProfileRefs();
         const descriptors = collectDescriptors();
-        document.querySelectorAll(".PostStream-item").forEach((item) => {
-          if (!extractPostDescriptor(item)) removeButtonFromPost(item);
+        document.querySelectorAll(".PostStream-item, .PostsUserPage-list > li").forEach((item) => {
+          if (!extractPostDescriptor(item) && !profileRefs.some((r) => r.itemEl === item)) removeButtonFromPost(item);
         });
-        if (descriptors.length === 0) return;
-        const res = await callBridge("get-context", { postIds: descriptors.map((d) => d.postId) }, 4e3);
+        if (descriptors.length === 0 && profileRefs.length === 0) return;
+        const res = await callBridge("get-context", {
+          postIds: descriptors.map((d) => d.postId),
+          profileRefs: profileRefs.map(({ key, discussionId, postNumber, createdAt }) => ({ key, discussionId, postNumber, createdAt }))
+        }, 4e3);
         if (!res?.ok || !res.appReady) return;
         appReadyOnce = true;
         if (Array.isArray(res.reactions) && res.reactions.length > 0) {
           host.onCatalogFromPage(res.reactions);
         }
+        applyResolvedProfilePosts(profileRefs, res.resolvedProfilePosts, descriptors);
         const posts = res.posts || {};
         descriptors.forEach((desc) => {
           const state = posts[desc.postId];
@@ -1278,7 +1370,7 @@
         if (itemEl) {
           lastHoveredItemEl = itemEl;
           updateHoveredPostHighlight(itemEl);
-        } else if (event.target?.closest && !event.target.closest(".PostStream-item")) {
+        } else if (!closestPostItemContainer(event.target)) {
           clearHoveredPostHighlight();
         }
       },
@@ -1344,7 +1436,7 @@
         }
         const s = host.getSettings();
         if (!s.enabled || !s.hotkey || !matchesHotkey(event, s.hotkey)) return;
-        const targetEl = lastHoveredItemEl && document.contains(lastHoveredItemEl) ? lastHoveredItemEl : document.activeElement?.closest(".PostStream-item[data-id]") || null;
+        const targetEl = lastHoveredItemEl && document.contains(lastHoveredItemEl) ? lastHoveredItemEl : document.activeElement?.closest(".PostStream-item[data-id], .PostsUserPage-list > li[data-fp-post-id]") || null;
         const descriptor = targetEl ? extractPostDescriptor(targetEl) : null;
         if (!descriptor) return;
         event.preventDefault();
@@ -2685,12 +2777,18 @@ html.exbo-qr-plugin-hover-enabled .PostStream-item[data-id][data-type="comment"]
 html.exbo-qr-plugin-hover-enabled .PostStream-item[data-id][data-type="comment"]:not(:has(.ReplyPlaceholder)):hover > .CommentPost,
 html.exbo-qr-plugin-hover-enabled .PostStream-item[data-id][data-type="comment"]:not(:has(.ReplyPlaceholder)):hover > .Post:not(.ReplyPlaceholder),
 html.exbo-qr-plugin-hover-enabled .PostStream-item:not(:has(.ReplyPlaceholder)):has(> .CommentPost):hover > .CommentPost,
+html.exbo-qr-plugin-hover-enabled .PostsUserPage-list > li:not(:has(.ReplyPlaceholder, .EventPost)):has(> .CommentPost):hover > .CommentPost,
 .PostStream-item.exbo-qr-plugin-hovered-post:not(:has(> .CommentPost, > .Post)),
 .PostStream-item.exbo-qr-plugin-hovered-post > .CommentPost,
-.PostStream-item.exbo-qr-plugin-hovered-post > .Post:not(.ReplyPlaceholder) {
+.PostStream-item.exbo-qr-plugin-hovered-post > .Post:not(.ReplyPlaceholder),
+.PostsUserPage-list > li.exbo-qr-plugin-hovered-post > .CommentPost,
+.PostsUserPage-list > li.exbo-qr-plugin-hovered-post > .Post:not(.ReplyPlaceholder) {
   border-radius: 10px !important;
   box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--exbo-qr-theme-accent, #40c6ff) 72%, transparent), inset 0 0 0 9999px color-mix(in srgb, var(--exbo-qr-theme-accent, #40c6ff) 6%, transparent) !important;
   transition: box-shadow 0.14s ease !important;
+}
+.Post-actions:has(.exbo-qr-fav-menu:not(.is-hidden)) {
+  opacity: 1 !important;
 }
 ${QUICK_REACTION_POPUP_CSS}
 `;
@@ -4580,16 +4678,25 @@ html.exbo-qr-smooth #fp-thread-preview-card {
   ];
   var KEY_SETTINGS3 = "settings";
   var KEY_IGNORED_USERS = "ignoredUsers";
+  var KEY_DEFAULTS_SEEDED = "defaultsSeeded";
+  var KEY_DEFAULTS_CLEARED = "defaultsCleared";
+  var DEFAULT_IGNORED_USERS = ["id:1676018", "\u041D\u043E\u043A\u0441", "NoCheateeeeer"];
   var TI_CLASSES = {
     HasEvent: "trueIgnore-hasEvent",
     HideElement: "trueIgnore-hideElement",
+    HideNode: "trueIgnore-hideNode",
     TrimmedReplies: "trueIgnore-trimmedReplies",
-    HiddenUser: "trueIgnore-hiddenUser"
+    HiddenUser: "trueIgnore-hiddenUser",
+    BlurredProfile: "trueIgnore-blurredProfile",
+    BlurredProfileCard: "trueIgnore-blurredProfileCard",
+    StripProfile: "trueIgnore-stripProfile"
   };
   var DEFAULT_SETTINGS2 = {
     hideDiscussions: true,
     hideMessages: true,
-    hideNotifications: true
+    hideNotifications: true,
+    blurIgnoredProfiles: true,
+    stripIgnoredProfiles: true
   };
   function normalizeTrueIgnoreSettings(raw) {
     const src = raw && typeof raw === "object" ? raw : {};
@@ -4597,7 +4704,9 @@ html.exbo-qr-smooth #fp-thread-preview-card {
     return {
       hideDiscussions: boolOr("hideDiscussions", DEFAULT_SETTINGS2.hideDiscussions),
       hideMessages: boolOr("hideMessages", DEFAULT_SETTINGS2.hideMessages),
-      hideNotifications: boolOr("hideNotifications", DEFAULT_SETTINGS2.hideNotifications)
+      hideNotifications: boolOr("hideNotifications", DEFAULT_SETTINGS2.hideNotifications),
+      blurIgnoredProfiles: boolOr("blurIgnoredProfiles", DEFAULT_SETTINGS2.blurIgnoredProfiles),
+      stripIgnoredProfiles: boolOr("stripIgnoredProfiles", DEFAULT_SETTINGS2.stripIgnoredProfiles)
     };
   }
   function normalizeIgnoredUsers(raw) {
@@ -4607,8 +4716,9 @@ html.exbo-qr-smooth #fp-thread-preview-card {
     for (const item of raw) {
       if (typeof item !== "string") continue;
       const clean = item.replace(/\s+/g, " ").trim();
-      if (!clean || seen.has(clean)) continue;
-      seen.add(clean);
+      const key = clean.toLowerCase();
+      if (!clean || seen.has(key)) continue;
+      seen.add(key);
       out.push(clean);
     }
     return out;
@@ -4673,6 +4783,144 @@ html.exbo-qr-smooth #fp-thread-preview-card {
     ]);
   }
 
+  // src/modules/extension/plugins/true-ignore/matcher.ts
+  var resolvedUsersById = /* @__PURE__ */ new Map();
+  var discAuthorsById = /* @__PURE__ */ new Map();
+  var postAuthorsById = /* @__PURE__ */ new Map();
+  var resolvedProfileSlugs = /* @__PURE__ */ new Set();
+  var pendingBridgeKeys = /* @__PURE__ */ new Set();
+  function norm(v) {
+    return String(v || "").replace(/\s+/g, " ").trim().toLowerCase();
+  }
+  function extractSlugFromHref(href) {
+    const raw = String(href || "").trim();
+    if (!raw) return "";
+    const match = /\/u\/([^/?#]+)/i.exec(raw);
+    if (!match?.[1]) return "";
+    try {
+      return decodeURIComponent(match[1]).replace(/\s+/g, " ").trim();
+    } catch {
+      return match[1].trim();
+    }
+  }
+  function buildIgnoredMatcher(ignoredUsers) {
+    const ids = /* @__PURE__ */ new Set();
+    const names = /* @__PURE__ */ new Set();
+    for (const entry of ignoredUsers) {
+      const clean = String(entry || "").replace(/\s+/g, " ").trim();
+      if (!clean) continue;
+      const idMatch = /^(?:id\s*:\s*)?(\d+)$/i.exec(clean);
+      if (idMatch?.[1]) {
+        const uid = idMatch[1];
+        ids.add(uid);
+        const cached = resolvedUsersById.get(uid);
+        if (cached) {
+          if (cached.displayName) names.add(norm(cached.displayName));
+          if (cached.slug) names.add(norm(cached.slug));
+          if (cached.username) names.add(norm(cached.username));
+        }
+        continue;
+      }
+      const slugMatch = /^\/?u\/([^/?#\s]+)$/i.exec(clean);
+      if (slugMatch?.[1]) {
+        names.add(norm(slugMatch[1]));
+        continue;
+      }
+      names.add(norm(clean.replace(/^@+/, "")));
+    }
+    return { ids, names };
+  }
+  function matchesUserMeta(matcher, meta) {
+    if (!meta) return false;
+    if (meta.id && matcher.ids.has(String(meta.id).trim())) return true;
+    if (meta.displayName && matcher.names.has(norm(meta.displayName))) return true;
+    if (meta.slug && matcher.names.has(norm(meta.slug))) return true;
+    if (meta.username && matcher.names.has(norm(meta.username))) return true;
+    return false;
+  }
+  function matchesNameOrHref(matcher, name, href) {
+    const cleanName = String(name || "").replace(/^@+/, "");
+    if (cleanName && matcher.names.has(norm(cleanName))) return true;
+    const slug = extractSlugFromHref(href);
+    return Boolean(slug && matcher.names.has(norm(slug)));
+  }
+  function isPostIdIgnored(matcher, postId) {
+    const cleanId = String(postId || "").trim();
+    if (!cleanId) return false;
+    return matchesUserMeta(matcher, postAuthorsById.get(cleanId));
+  }
+  function isDiscussionAuthorIgnored(matcher, li, authorName, authorHref) {
+    if (matchesNameOrHref(matcher, authorName, authorHref)) return true;
+    const discId = li.dataset?.id || li.getAttribute("data-id") || "";
+    if (discId && matchesUserMeta(matcher, discAuthorsById.get(discId))) return true;
+    return false;
+  }
+  function isPostAuthorIgnored(matcher, div, creatorName, creatorHref) {
+    if (matchesNameOrHref(matcher, creatorName, creatorHref)) return true;
+    const postId = div.dataset?.id || div.getAttribute("data-id") || "";
+    if (postId && matchesUserMeta(matcher, postAuthorsById.get(postId))) return true;
+    return false;
+  }
+  function collectUnresolvedIdsFromDom(matcher, discIds, postIds, profileSlug) {
+    const ids = Array.from(matcher.ids).filter((id) => !resolvedUsersById.has(id));
+    const missingDiscs = discIds.filter((id) => id && !discAuthorsById.has(id));
+    const missingPosts = postIds.filter((id) => id && !postAuthorsById.has(id));
+    const cleanSlug = String(profileSlug || "").trim();
+    const needSlug = Boolean(cleanSlug && matcher.ids.size > 0 && !resolvedProfileSlugs.has(cleanSlug.toLowerCase()));
+    return {
+      ids,
+      discussionIds: missingDiscs,
+      postIds: missingPosts,
+      profileSlug: needSlug ? cleanSlug : void 0
+    };
+  }
+  function requestIgnoredMetaFromBridge(payload, onResolved) {
+    if (payload.ids.length === 0 && payload.discussionIds.length === 0 && payload.postIds.length === 0 && !payload.profileSlug) return;
+    const sig = `${payload.ids.join(",")}|${payload.discussionIds.join(",")}|${payload.postIds.join(",")}|${payload.profileSlug || ""}`;
+    if (pendingBridgeKeys.has(sig)) return;
+    pendingBridgeKeys.add(sig);
+    const requestId = `ti_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      document.removeEventListener("fpp-qr:response", onResp);
+      window.setTimeout(() => pendingBridgeKeys.delete(sig), 4e3);
+    };
+    const onResp = (ev) => {
+      let parsed = null;
+      try {
+        parsed = JSON.parse(ev.detail);
+      } catch {
+        return;
+      }
+      if (!parsed || parsed.requestId !== requestId) return;
+      finish();
+      const res = parsed.result;
+      if (!res?.ok) return;
+      if (payload.profileSlug) resolvedProfileSlugs.add(payload.profileSlug.toLowerCase());
+      let updated = false;
+      const applyMap = (raw, target) => {
+        if (!raw || typeof raw !== "object") return;
+        for (const [k, v] of Object.entries(raw)) {
+          if (v && typeof v === "object") {
+            target.set(k, v);
+            updated = true;
+          }
+        }
+      };
+      applyMap(res.usersById, resolvedUsersById);
+      applyMap(res.discussionAuthors, discAuthorsById);
+      applyMap(res.postAuthors, postAuthorsById);
+      if (updated) onResolved();
+    };
+    document.addEventListener("fpp-qr:response", onResp);
+    window.setTimeout(finish, 4e3);
+    document.dispatchEvent(new CustomEvent("fpp-qr:request", {
+      detail: JSON.stringify({ requestId, action: "get-ignored-meta", payload })
+    }));
+  }
+
   // src/modules/extension/plugins/true-ignore/ignoreFeedAndNotif.ts
   function waitForElement(find, onFound, timeoutMs, isCancelled, registerObserver) {
     if (isCancelled()) return;
@@ -4725,23 +4973,31 @@ html.exbo-qr-smooth #fp-thread-preview-card {
   }
   function hideIgnoredDiscussions(ignoredUsers) {
     const currentFeed = typeof document.getElementsByClassName === "function" ? document.getElementsByClassName("DiscussionList-discussions")[0] : document.querySelector(".DiscussionList-discussions");
-    if (!currentFeed) return { feed: void 0 };
+    if (!currentFeed) return { feed: void 0, discussionIds: [] };
+    const matcher = buildIgnoredMatcher(ignoredUsers);
     const elemsToHide = [];
+    const discussionIds = [];
     const elemNodeType = typeof Node !== "undefined" ? Node.ELEMENT_NODE : 1;
     const byClassFirst = (root, cls) => typeof root.getElementsByClassName === "function" ? root.getElementsByClassName(cls)[0] : root.querySelector("." + cls);
     currentFeed.childNodes.forEach((li) => {
       if (li.nodeType !== elemNodeType) return;
       const item = li;
-      if (byClassFirst(item, "item-user-discussion-ignored")) {
+      if (item.dataset?.id) discussionIds.push(item.dataset.id);
+      const authorEl = byClassFirst(item, "DiscussionListItem-author");
+      const authorHref = authorEl?.getAttribute("href") || null;
+      if (byClassFirst(item, "item-user-discussion-ignored") || ignoredUsers.length > 0 && isDiscussionAuthorIgnored(matcher, item, GetDiscussionAuthor(item), authorHref)) {
         if (item.style.display !== "none") elemsToHide.push(item);
-      } else if (ignoredUsers.length > 0) {
+        return;
+      }
+      if (ignoredUsers.length > 0) {
         const terminalPost = byClassFirst(item, "item-terminalPost");
         const terminalPostUsername = terminalPost ? byClassFirst(terminalPost, "username") : void 0;
+        const terminalHref = terminalPost?.querySelector('a[href*="/u/"]')?.getAttribute("href") || null;
         const name = (terminalPostUsername?.textContent || "").replace(/\s+/g, " ").trim();
-        if (terminalPost && name && ignoredUsers.includes(name) && terminalPost.style.display !== "none") {
+        if (terminalPost && matchesNameOrHref(matcher, name, terminalHref) && terminalPost.style.display !== "none") {
           terminalPost.style.display = "none";
           terminalPost.classList.add(TI_CLASSES.HideElement);
-          console.log(`[True Ignore] \u0421\u043A\u0440\u044B\u0442 \u043F\u043E\u0441\u043B\u0435\u0434\u043D\u0438\u0439 \u043E\u0442\u0432\u0435\u0442 \u043E\u0442 "${name}" \u0432 \u0434\u0438\u0441\u043A\u0443\u0441\u0441\u0438\u0438: ${DescribeDiscussion(item)}`);
+          console.log(`[True Ignore] \u0421\u043A\u0440\u044B\u0442 \u043F\u043E\u0441\u043B\u0435\u0434\u043D\u0438\u0439 \u043E\u0442\u0432\u0435\u0442 \u043E\u0442 "${name || terminalHref}" \u0432 \u0434\u0438\u0441\u043A\u0443\u0441\u0441\u0438\u0438: ${DescribeDiscussion(item)}`);
         }
       }
     });
@@ -4752,9 +5008,10 @@ html.exbo-qr-smooth #fp-thread-preview-card {
         elem.classList.add(TI_CLASSES.HideElement);
       });
     }
-    return { feed: currentFeed };
+    return { feed: currentFeed, discussionIds };
   }
   function clearNotificationDropdown(content, ignoredUsers) {
+    const matcher = buildIgnoredMatcher(ignoredUsers);
     const groups = typeof content.getElementsByClassName === "function" ? content.getElementsByClassName("NotificationGroup") : content.querySelectorAll(".NotificationGroup");
     for (let i = 0; i < groups.length; i += 1) {
       const group = groups[i];
@@ -4785,12 +5042,13 @@ html.exbo-qr-smooth #fp-thread-preview-card {
         for (let j = 0; j < LIs.length; j += 1) {
           const li = LIs[j];
           const username = (li.querySelector(".username")?.textContent || "").replace(/\s+/g, " ").trim();
-          if (username && ignoredUsers.includes(username)) {
+          const notifHref = li.querySelector('a[href*="/u/"]')?.getAttribute("href") || null;
+          if (matchesNameOrHref(matcher, username, notifHref)) {
             hiddenCount += 1;
             if (!li.classList.contains(TI_CLASSES.HideElement)) {
               li.classList.add(TI_CLASSES.HideElement);
               li.style.display = "none";
-              console.log(`[True Ignore] \u0421\u043A\u0440\u044B\u0442\u043E \u0443\u0432\u0435\u0434\u043E\u043C\u043B\u0435\u043D\u0438\u0435 \u043E\u0442 "${username}"`);
+              console.log(`[True Ignore] \u0421\u043A\u0440\u044B\u0442\u043E \u0443\u0432\u0435\u0434\u043E\u043C\u043B\u0435\u043D\u0438\u0435 \u043E\u0442 "${username || notifHref}"`);
             }
           }
         }
@@ -4839,6 +5097,163 @@ html.exbo-qr-smooth #fp-thread-preview-card {
     );
   }
 
+  // src/modules/extension/plugins/true-ignore/ignoreQuotes.ts
+  function hideNode(el) {
+    el.classList.add(TI_CLASSES.HideNode);
+  }
+  function hideEmptyMentionedByContainer(mentionedBy) {
+    if (!mentionedBy) return;
+    hideNode(mentionedBy);
+    const footer = mentionedBy.closest(".Post-footer");
+    if (footer) {
+      const hasVisibleChild = Array.from(footer.children).some(
+        (child) => !child.classList.contains(TI_CLASSES.HideNode) && !child.classList.contains(TI_CLASSES.HideElement)
+      );
+      if (!hasVisibleChild) hideNode(footer);
+    }
+  }
+  function isRefAnchorIgnored(anchor, matcher, domPostAuthors) {
+    const cleanName = (anchor.textContent || "").replace(/^@+/, "").replace(/\s+(?:писал\(а\)|писал|писала|wrote|said)\s*:?$/i, "").replace(/:$/, "").replace(/\s+/g, " ").trim();
+    const href = anchor.getAttribute("href");
+    if (matchesNameOrHref(matcher, cleanName, href)) return true;
+    const postId = anchor.getAttribute("data-id") || "";
+    if (postId) {
+      if (isPostIdIgnored(matcher, postId)) return true;
+      const domAuthor = domPostAuthors.get(postId);
+      if (domAuthor && matchesNameOrHref(matcher, domAuthor.name, domAuthor.href)) return true;
+    }
+    return false;
+  }
+  function cleanQuoteAuthorText(raw) {
+    return String(raw || "").replace(/\s+/g, " ").trim().replace(/^@+/, "").replace(/\s+(?:писал\(а\)|писал|писала|wrote|said)\s*:?$/i, "").replace(/^Цитата:\s*@?/i, "").replace(/:$/, "").trim();
+  }
+  function isPlainAttributionLine(text) {
+    const clean = String(text || "").replace(/\s+/g, " ").trim();
+    if (!clean || clean.length > 90) return "";
+    const wroteMatch = /^@?([^\n:]{1,64}?)\s+(?:писал\(а\)|писал|писала|wrote|said)\s*:?$/i.exec(clean);
+    if (wroteMatch?.[1]) return wroteMatch[1].trim();
+    const colonMatch = /^@([^\s:]{1,64})\s*:$/i.exec(clean);
+    if (colonMatch?.[1]) return colonMatch[1].trim();
+    const quoteLabelMatch = /^Цитата:\s*@?([^\n:]{1,64})$/i.exec(clean);
+    if (quoteLabelMatch?.[1]) return quoteLabelMatch[1].trim();
+    return "";
+  }
+  function hasNoLeadingTextBefore(container, target) {
+    for (const node of Array.from(container.childNodes)) {
+      if (node === target || node instanceof Element && node.contains(target)) return true;
+      if ((node.textContent || "").trim().length > 0) return false;
+    }
+    return false;
+  }
+  function isQuoteFromIgnoredUser(bq, matcher, domPostAuthors) {
+    const belongsDirectly = (el) => el.closest("blockquote") === bq;
+    const cites = Array.from(bq.querySelectorAll("cite")).filter(belongsDirectly);
+    if (cites.length > 0) {
+      for (const cite of cites) {
+        const anchors = cite.querySelectorAll('a.PostMention, a.UserMention, a[href*="/u/"], .username');
+        for (const a of Array.from(anchors)) {
+          if (isRefAnchorIgnored(a, matcher, domPostAuthors)) return true;
+        }
+        const cleaned = cleanQuoteAuthorText(cite.textContent || "");
+        if (cleaned && matchesNameOrHref(matcher, cleaned, null)) return true;
+      }
+      return false;
+    }
+    const headers = Array.from(bq.querySelectorAll("header, .Quote-header")).filter(belongsDirectly);
+    for (const hdr of headers) {
+      const anchors = hdr.querySelectorAll('a.PostMention, a.UserMention, a[href*="/u/"], .username');
+      for (const a of Array.from(anchors)) {
+        if (isRefAnchorIgnored(a, matcher, domPostAuthors)) return true;
+      }
+      const cleaned = cleanQuoteAuthorText(hdr.textContent || "");
+      if (cleaned && matchesNameOrHref(matcher, cleaned, null)) return true;
+    }
+    const firstChild = Array.from(bq.children).find((el) => el.tagName !== "BLOCKQUOTE");
+    if (firstChild) {
+      const firstAnchors = Array.from(
+        firstChild.querySelectorAll('a.PostMention, a.UserMention, a[href*="/u/"], .username')
+      ).filter(belongsDirectly);
+      if (firstAnchors.length > 0) {
+        const firstAnchor = firstAnchors[0];
+        const childText = (firstChild.textContent || "").replace(/\s+/g, " ").trim();
+        const anchorText = (firstAnchor.textContent || "").replace(/\s+/g, " ").trim();
+        const startsWithAnchor = hasNoLeadingTextBefore(firstChild, firstAnchor);
+        const afterAnchor = startsWithAnchor ? childText.slice(anchorText.length).trim() : "";
+        const isHeaderLine = startsWithAnchor && (childText === anchorText || childText === `${anchorText}:` || /^(?:писал\(а\)|писал|писала|wrote|said)\s*:?$/i.test(afterAnchor) || firstAnchor.nextElementSibling?.tagName === "BR");
+        if (isHeaderLine && isRefAnchorIgnored(firstAnchor, matcher, domPostAuthors)) {
+          return true;
+        }
+      }
+      const plainAuthor = isPlainAttributionLine(firstChild.textContent || "");
+      if (plainAuthor && matchesNameOrHref(matcher, plainAuthor, null)) {
+        return true;
+      }
+    }
+    const directAnchors = Array.from(bq.children).filter(
+      (el) => el.matches('a.PostMention, a.UserMention, a[href*="/u/"]') && belongsDirectly(el)
+    );
+    for (const a of directAnchors) {
+      if (isRefAnchorIgnored(a, matcher, domPostAuthors)) return true;
+    }
+    return false;
+  }
+  function hideIgnoredQuotesAndMentionsInRoot(root, matcher, domPostAuthors, collectedPostIds) {
+    root.querySelectorAll("blockquote").forEach((bq) => {
+      bq.querySelectorAll("a.PostMention[data-id]").forEach((a) => {
+        const pid = a.getAttribute("data-id");
+        if (pid) collectedPostIds.push(pid);
+      });
+      if (bq.classList.contains(TI_CLASSES.HideNode)) return;
+      if (!isQuoteFromIgnoredUser(bq, matcher, domPostAuthors)) return;
+      hideNode(bq);
+      const next = bq.nextElementSibling;
+      if (next && (next.classList.contains("fp-quote-expand-slot") || next.classList.contains("fp-expand-quote-btn"))) {
+        hideNode(next);
+      }
+    });
+    root.querySelectorAll("a.PostMention, a.UserMention").forEach((mention) => {
+      const pid = mention.getAttribute("data-id");
+      if (pid) collectedPostIds.push(pid);
+      if (mention.classList.contains(TI_CLASSES.HideNode)) return;
+      if (mention.closest(`.${TI_CLASSES.HideNode}, .Post-mentionedBy`)) return;
+      if (isRefAnchorIgnored(mention, matcher, domPostAuthors)) {
+        hideNode(mention);
+      }
+    });
+  }
+  function hideIgnoredInPreview(preview, ignoredUsers, knownNumbers, domPostAuthors = /* @__PURE__ */ new Map()) {
+    const matcher = buildIgnoredMatcher(ignoredUsers);
+    const items = Array.from(preview.children);
+    let hiddenCount = 0;
+    items.forEach((li) => {
+      if (li.style.display === "none" || li.classList.contains(TI_CLASSES.HideNode)) {
+        hiddenCount += 1;
+        return;
+      }
+      const name = FirstText(li, [".PostPreview-content .username", ".username"]);
+      const href = li.querySelector('a[href*="/u/"]')?.getAttribute("href") || null;
+      const postId = li.getAttribute("data-id") || li.dataset?.id || "";
+      const domAuthor = postId ? domPostAuthors.get(postId) : void 0;
+      const byUser = matchesNameOrHref(matcher, name, href) || Boolean(postId && isPostIdIgnored(matcher, postId)) || Boolean(domAuthor && matchesNameOrHref(matcher, domAuthor.name, domAuthor.href));
+      const byNumber = knownNumbers.includes(li.getAttribute("data-number") || "");
+      const byNative = Boolean(li.querySelector(".Post--hidden"));
+      if (!byUser && !byNumber && !byNative) {
+        const contentEl = li.querySelector(".PostPreview-content, .Post-body");
+        if (contentEl && ignoredUsers.length > 0) {
+          hideIgnoredQuotesAndMentionsInRoot(contentEl, matcher, domPostAuthors, []);
+        }
+        return;
+      }
+      hiddenCount += 1;
+      li.style.display = "none";
+      li.classList.add(TI_CLASSES.HideElement, TI_CLASSES.HideNode);
+      console.log(`[True Ignore] \u0421\u043A\u0440\u044B\u0442 \u043E\u0442\u0432\u0435\u0442 \u043E\u0442 "${name || "(\u043D\u0438\u043A \u043D\u0435 \u043E\u043F\u0440\u0435\u0434\u0435\u043B\u0451\u043D)"}" \u0432 \u0441\u043F\u0438\u0441\u043A\u0435 \u043E\u0442\u0432\u0435\u0442\u0438\u0432\u0448\u0438\u0445`);
+    });
+    if (items.length > 0 && hiddenCount === items.length) {
+      hideNode(preview);
+    }
+  }
+
   // src/modules/extension/plugins/true-ignore/ignoreMessages.ts
   function collapseItem(item) {
     item.style.height = "0";
@@ -4857,130 +5272,169 @@ html.exbo-qr-smooth #fp-thread-preview-card {
     });
     return nodes.slice(lastAnchor + 1).filter((node) => node.nodeType === Node.TEXT_NODE).map((node) => node.nodeValue || "").join("");
   }
-  function hideIgnoredInPreview(preview, ignoredUsers, knownNumbers) {
-    Array.from(preview.children).forEach((li) => {
-      if (li.style.display === "none") return;
-      const name = FirstText(li, [".PostPreview-content .username", ".username"]);
-      const byName = name.length > 0 && ignoredUsers.includes(name);
-      const byNumber = knownNumbers.includes(li.getAttribute("data-number") || "");
-      if (!byName && !byNumber) return;
-      li.style.display = "none";
-      li.classList.add(TI_CLASSES.HideElement);
-      console.log(`[True Ignore] \u0421\u043A\u0440\u044B\u0442 \u043E\u0442\u0432\u0435\u0442 \u043E\u0442 "${name || "(\u043D\u0438\u043A \u043D\u0435 \u043E\u043F\u0440\u0435\u0434\u0435\u043B\u0451\u043D)"}" \u0432 \u0441\u043F\u0438\u0441\u043A\u0435 \u043E\u0442\u0432\u0435\u0442\u0438\u0432\u0448\u0438\u0445`);
-    });
+  function collectStreamContainers() {
+    const out = [];
+    document.querySelectorAll(".PostStream, .PostsUserPage-list").forEach((el) => out.push(el));
+    return out;
   }
   function hideIgnoredMessagesInStream(ignoredUsersOrGetter, isCancelled, registerObserver, registerDomCleanup) {
+    const containers = collectStreamContainers();
+    const primaryFeed = (typeof document.getElementsByClassName === "function" ? document.getElementsByClassName("PostStream")[0] : document.querySelector(".PostStream")) || containers[0];
+    if (containers.length === 0) return { feed: void 0, postIds: [] };
     const getIgnoredUsers = typeof ignoredUsersOrGetter === "function" ? ignoredUsersOrGetter : () => ignoredUsersOrGetter;
-    const currentFeed = typeof document.getElementsByClassName === "function" ? document.getElementsByClassName("PostStream")[0] : document.querySelector(".PostStream");
-    if (!currentFeed) return void 0;
+    const ignoredUsers = getIgnoredUsers();
+    const matcher = buildIgnoredMatcher(ignoredUsers);
     const elemsToHide = [];
+    const visibleRoots = [];
+    const postIds = [];
+    const domPostAuthors = /* @__PURE__ */ new Map();
     const ownNickname = GetExtensionUserNickname();
     const elemNodeType = typeof Node !== "undefined" ? Node.ELEMENT_NODE : 1;
-    currentFeed.childNodes.forEach((node) => {
-      if (node.nodeType !== elemNodeType) return;
-      const div = node;
-      if (ownNickname.length > 0 && ownNickname === GetMessageCreatorNickname(div)) return;
-      const hiddenPost = typeof div.getElementsByClassName === "function" ? div.getElementsByClassName("Post--hidden")[0] : div.querySelector(".Post--hidden");
-      if (hiddenPost && !isCollapsed(div)) {
-        elemsToHide.push(div);
-      }
-    });
-    if (elemsToHide.length > 0) {
-      elemsToHide.forEach((elem) => {
-        console.log(`[True Ignore] \u0421\u043A\u0440\u044B\u0442\u043E \u0441\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u0435: ${DescribePost(elem)}`);
-        collapseItem(elem);
-        elem.classList.add(TI_CLASSES.HideElement);
-      });
-    }
-    const ignoredUsers = getIgnoredUsers();
-    if (ignoredUsers.length === 0) return currentFeed;
-    currentFeed.childNodes.forEach((node) => {
-      if (node.nodeType !== Node.ELEMENT_NODE) return;
-      const div = node;
-      const summary = div.querySelector(".Post-mentionedBy-summary");
-      if (!summary) return;
-      const anchors = [];
-      const ignoredAnchors = [];
-      summary.childNodes.forEach((child) => {
-        if (child.nodeName !== "A") return;
-        const anchor = child;
-        anchors.push(anchor);
-        const cleanName = (anchor.text || "").replace(/\s+/g, " ").trim();
-        if (ignoredUsers.includes(cleanName)) {
-          ignoredAnchors.push(anchor);
+    containers.forEach((container) => {
+      container.childNodes.forEach((node) => {
+        if (node.nodeType !== elemNodeType) return;
+        const div = node;
+        const postId = div.dataset?.id || div.dataset?.fpPostId || "";
+        if (postId) postIds.push(postId);
+        const creatorNick = GetMessageCreatorNickname(div);
+        const creatorHref = div.querySelector('.PostUser-name a[href*="/u/"], .PostUser a[href*="/u/"]')?.getAttribute("href") || null;
+        if (postId && (creatorNick || creatorHref)) {
+          domPostAuthors.set(postId, { name: creatorNick, href: creatorHref });
         }
-      });
-      if (ignoredAnchors.length > 0 && !summary.classList.contains(TI_CLASSES.TrimmedReplies)) {
-        if (ignoredAnchors.length === anchors.length) {
-          if (summary.style.display !== "none") {
-            summary.style.display = "none";
-            summary.classList.add(TI_CLASSES.HideElement);
-            console.log(`[True Ignore] \u0421\u043A\u0440\u044B\u0442\u0430 \u0441\u0442\u0440\u043E\u043A\u0430 \u043E\u0442\u0432\u0435\u0442\u043E\u0432 \u0446\u0435\u043B\u0438\u043A\u043E\u043C \u043F\u043E\u0434 \u0441\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u0435\u043C: ${DescribePost(div)}`);
-          }
+        if (ownNickname.length > 0 && ownNickname === creatorNick) {
+          visibleRoots.push(div);
           return;
         }
-        summary.style.setProperty("--trueIgnore-fontSize", getComputedStyle(summary).fontSize);
-        summary.dataset.trueIgnoreTail = getRepliesTail(summary);
-        ignoredAnchors.forEach((anchor) => anchor.classList.add(TI_CLASSES.HiddenUser));
-        summary.classList.add(TI_CLASSES.TrimmedReplies);
+        const hiddenPost = typeof div.getElementsByClassName === "function" ? div.getElementsByClassName("Post--hidden")[0] : div.querySelector(".Post--hidden");
+        const matchedAuthor = ignoredUsers.length > 0 && isPostAuthorIgnored(matcher, div, creatorNick, creatorHref);
+        if ((hiddenPost || matchedAuthor) && !isCollapsed(div)) {
+          elemsToHide.push(div);
+        } else if (!isCollapsed(div) && !hiddenPost && !matchedAuthor) {
+          visibleRoots.push(div);
+        }
+      });
+    });
+    elemsToHide.forEach((elem) => {
+      console.log(`[True Ignore] \u0421\u043A\u0440\u044B\u0442\u043E \u0441\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u0435: ${DescribePost(elem)}`);
+      collapseItem(elem);
+      elem.classList.add(TI_CLASSES.HideElement);
+    });
+    if (ignoredUsers.length === 0) return { feed: primaryFeed, postIds };
+    document.querySelectorAll(".Post-mentionedBy-preview").forEach((preview) => {
+      hideIgnoredInPreview(preview, ignoredUsers, [], domPostAuthors);
+    });
+    visibleRoots.forEach((div) => {
+      const bodyRoot = div.querySelector(".Post-body");
+      if (bodyRoot) {
+        hideIgnoredQuotesAndMentionsInRoot(bodyRoot, matcher, domPostAuthors, postIds);
       }
-      if (!summary.classList.contains(TI_CLASSES.HasEvent)) {
-        summary.classList.add(TI_CLASSES.HasEvent);
-        let cancelPendingWait = null;
-        const openPreview = () => {
-          cancelPendingWait?.();
-          cancelPendingWait = null;
-          const latestIgnored = getIgnoredUsers();
-          if (latestIgnored.length === 0 || !summary.isConnected) return;
-          let localCleanup = null;
-          cancelPendingWait = () => {
-            localCleanup?.();
-            localCleanup = null;
-          };
-          waitForElement(
-            () => {
-              const preview = div.querySelector(".Post-mentionedBy-preview");
-              return preview && preview.children.length > 0 ? preview : null;
-            },
-            (preview) => {
-              localCleanup = null;
-              cancelPendingWait = null;
-              const activeIgnored = getIgnoredUsers();
-              if (activeIgnored.length === 0) return;
-              const knownNumbers = [];
-              summary.querySelectorAll("a").forEach((anchor) => {
-                const cleanName = (anchor.text || "").replace(/\s+/g, " ").trim();
-                const num = anchor.getAttribute("data-number") || "";
-                if (num && activeIgnored.includes(cleanName)) knownNumbers.push(num);
-              });
-              hideIgnoredInPreview(preview, activeIgnored, knownNumbers);
-            },
-            OPTIONAL_ELEMENT_TIMEOUT,
-            () => isCancelled() || !summary.isConnected,
-            (obs, timer) => {
-              const fn = registerObserver(obs, timer);
-              localCleanup = fn;
-              return fn;
+      const summary = div.querySelector(".Post-mentionedBy-summary");
+      if (summary) {
+        const anchors = [];
+        const ignoredAnchors = [];
+        summary.childNodes.forEach((child) => {
+          if (child.nodeName !== "A") return;
+          const anchor = child;
+          const aid = anchor.getAttribute("data-id");
+          if (aid) postIds.push(aid);
+          anchors.push(anchor);
+          if (isRefAnchorIgnored(anchor, matcher, domPostAuthors)) {
+            ignoredAnchors.push(anchor);
+          }
+        });
+        if (ignoredAnchors.length > 0) {
+          if (ignoredAnchors.length === anchors.length) {
+            if (summary.style.display !== "none") {
+              summary.style.display = "none";
+              summary.classList.add(TI_CLASSES.HideElement, TI_CLASSES.HideNode);
+              hideEmptyMentionedByContainer(summary.closest(".Post-mentionedBy"));
+              console.log(`[True Ignore] \u0421\u043A\u0440\u044B\u0442\u0430 \u0441\u0442\u0440\u043E\u043A\u0430 \u043E\u0442\u0432\u0435\u0442\u043E\u0432 \u0446\u0435\u043B\u0438\u043A\u043E\u043C \u043F\u043E\u0434 \u0441\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u0435\u043C: ${DescribePost(div)}`);
             }
-          );
-        };
-        summary.addEventListener("mouseover", openPreview);
-        summary.addEventListener("click", openPreview);
-        registerDomCleanup(() => {
-          cancelPendingWait?.();
-          cancelPendingWait = null;
-          summary.removeEventListener("mouseover", openPreview);
-          summary.removeEventListener("click", openPreview);
-          summary.classList.remove(TI_CLASSES.HasEvent);
-        }, summary);
+            return;
+          }
+          summary.style.setProperty("--trueIgnore-fontSize", getComputedStyle(summary).fontSize);
+          summary.dataset.trueIgnoreTail = getRepliesTail(summary);
+          ignoredAnchors.forEach((anchor) => anchor.classList.add(TI_CLASSES.HiddenUser));
+          summary.classList.add(TI_CLASSES.TrimmedReplies);
+        }
+        if (!summary.classList.contains(TI_CLASSES.HasEvent)) {
+          summary.classList.add(TI_CLASSES.HasEvent);
+          let cancelPendingWait = null;
+          const openPreview = () => {
+            cancelPendingWait?.();
+            cancelPendingWait = null;
+            const latestIgnored = getIgnoredUsers();
+            if (latestIgnored.length === 0 || !summary.isConnected) return;
+            let localCleanup = null;
+            cancelPendingWait = () => {
+              localCleanup?.();
+              localCleanup = null;
+            };
+            waitForElement(
+              () => {
+                const preview = div.querySelector(".Post-mentionedBy-preview");
+                return preview && preview.children.length > 0 ? preview : null;
+              },
+              (preview) => {
+                localCleanup = null;
+                cancelPendingWait = null;
+                const activeIgnored = getIgnoredUsers();
+                if (activeIgnored.length === 0) return;
+                const activeMatcher = buildIgnoredMatcher(activeIgnored);
+                const knownNumbers = [];
+                summary.querySelectorAll("a").forEach((anchor) => {
+                  const num = anchor.getAttribute("data-number") || "";
+                  if (num && isRefAnchorIgnored(anchor, activeMatcher, domPostAuthors)) knownNumbers.push(num);
+                });
+                hideIgnoredInPreview(preview, activeIgnored, knownNumbers, domPostAuthors);
+              },
+              OPTIONAL_ELEMENT_TIMEOUT,
+              () => isCancelled() || !summary.isConnected,
+              (obs, timer) => {
+                const fn = registerObserver(obs, timer);
+                localCleanup = fn;
+                return fn;
+              }
+            );
+          };
+          summary.addEventListener("mouseover", openPreview);
+          summary.addEventListener("click", openPreview);
+          registerDomCleanup(() => {
+            cancelPendingWait?.();
+            cancelPendingWait = null;
+            summary.removeEventListener("mouseover", openPreview);
+            summary.removeEventListener("click", openPreview);
+            summary.classList.remove(TI_CLASSES.HasEvent);
+          }, summary);
+        }
+        return;
+      }
+      const mentionedBy = div.querySelector(".Post-mentionedBy");
+      if (mentionedBy) {
+        const anchors = Array.from(mentionedBy.querySelectorAll('a.PostMention, a[href*="/u/"]'));
+        let ignoredCount = 0;
+        anchors.forEach((anchor) => {
+          const aid = anchor.getAttribute("data-id");
+          if (aid) postIds.push(aid);
+          if (isRefAnchorIgnored(anchor, matcher, domPostAuthors)) {
+            hideNode(anchor);
+            ignoredCount += 1;
+          }
+        });
+        if (anchors.length > 0 && ignoredCount === anchors.length) {
+          hideEmptyMentionedByContainer(mentionedBy);
+        }
       }
     });
-    return currentFeed;
+    return { feed: primaryFeed, postIds };
   }
   function restoreAllHiddenDom() {
     document.querySelectorAll(`.${TI_CLASSES.HideElement}`).forEach((el) => {
       el.classList.remove(TI_CLASSES.HideElement);
       el.style.display = "";
+    });
+    document.querySelectorAll(`.${TI_CLASSES.HideNode}`).forEach((el) => {
+      el.classList.remove(TI_CLASSES.HideNode);
     });
     document.querySelectorAll("[data-true-ignore-collapsed]").forEach((el) => {
       delete el.dataset.trueIgnoreCollapsed;
@@ -4998,17 +5452,223 @@ html.exbo-qr-smooth #fp-thread-preview-card {
     });
   }
 
+  // src/modules/extension/plugins/true-ignore/ignoreProfile.ts
+  var OVERLAY_CLASS = "trueIgnore-profile-overlay";
+  function normalizeDefaultKey(entry) {
+    const clean = String(entry || "").replace(/\s+/g, " ").trim();
+    const idMatch = /^(?:id\s*:\s*)?(\d+)$/i.exec(clean);
+    if (idMatch?.[1]) return `id:${idMatch[1]}`;
+    const slugMatch = /^\/?u\/([^/?#\s]+)$/i.exec(clean);
+    if (slugMatch?.[1]) return slugMatch[1].toLowerCase();
+    return clean.replace(/^@+/, "").toLowerCase();
+  }
+  var DEFAULT_ENTRY_KEYS = new Set(DEFAULT_IGNORED_USERS.map(normalizeDefaultKey));
+  var EYE_OFF_ICON = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
+  function getProfileRouteSlug() {
+    return extractSlugFromHref(location.pathname);
+  }
+  function clearProfileBlurDom() {
+    document.querySelectorAll(`.${TI_CLASSES.BlurredProfile}`).forEach((el) => {
+      el.classList.remove(TI_CLASSES.BlurredProfile);
+    });
+    document.querySelectorAll(`.${TI_CLASSES.BlurredProfileCard}`).forEach((el) => {
+      el.classList.remove(TI_CLASSES.BlurredProfileCard);
+    });
+    document.querySelectorAll(`.${TI_CLASSES.StripProfile}`).forEach((el) => {
+      el.classList.remove(TI_CLASSES.StripProfile);
+    });
+    document.querySelectorAll("[data-true-ignore-orig-badge]").forEach((el) => {
+      el.textContent = el.dataset.trueIgnoreOrigBadge || "";
+      delete el.dataset.trueIgnoreOrigBadge;
+    });
+    document.querySelectorAll("[data-true-ignore-profile-hidden]").forEach((el) => {
+      el.classList.remove(TI_CLASSES.HideNode);
+      delete el.dataset.trueIgnoreProfileHidden;
+    });
+    document.querySelectorAll(`.${OVERLAY_CLASS}`).forEach((el) => {
+      el.remove();
+    });
+    document.querySelectorAll("[data-true-ignore-revealed]").forEach((el) => {
+      delete el.dataset.trueIgnoreRevealed;
+    });
+  }
+  function syncProfileCounters(userPage, zeroOut) {
+    const badges = userPage.querySelectorAll(
+      ".item-posts .Button-badge, .item-discussions .Button-badge, .item-posts .badge, .item-discussions .badge, .item-posts .Badge, .item-discussions .Badge"
+    );
+    badges.forEach((badge) => {
+      if (zeroOut) {
+        if (badge.textContent?.trim() !== "0") {
+          badge.dataset.trueIgnoreOrigBadge = badge.textContent || "";
+          badge.textContent = "0";
+        }
+        return;
+      }
+      if (badge.dataset.trueIgnoreOrigBadge !== void 0) {
+        badge.textContent = badge.dataset.trueIgnoreOrigBadge;
+        delete badge.dataset.trueIgnoreOrigBadge;
+      }
+    });
+  }
+  function toggleProfileHiddenNode(el, hide) {
+    if (hide) {
+      el.classList.add(TI_CLASSES.HideNode);
+      el.dataset.trueIgnoreProfileHidden = "1";
+    } else if (el.dataset.trueIgnoreProfileHidden) {
+      el.classList.remove(TI_CLASSES.HideNode);
+      delete el.dataset.trueIgnoreProfileHidden;
+    }
+  }
+  function syncProfileExtraSections(root, strip) {
+    root.querySelectorAll(".UserCard-info > li, .UserCard-info > div").forEach((item) => {
+      const cls = item.className || "";
+      const text = (item.textContent || "").replace(/\s+/g, " ").trim();
+      const isExtraStat = /best[-_]?answer|likes|reactions|last[-_]?seen/i.test(cls) || Boolean(item.querySelector(".UserCard-lastSeen, .fa-clock")) || /(?:лучш\w*\s+ответ|одобрени|симпати|реакци|минут\w*\s+назад|час\w*\s+назад|дн\w*\s+назад|в\s+сети|онлайн|best\s*answer|likes?\s*received|reactions?\s*received)/i.test(text);
+      if (isExtraStat) toggleProfileHiddenNode(item, strip);
+    });
+    root.querySelectorAll(".UserPage-nav li, .sideNav li").forEach((li) => {
+      const cls = li.className || "";
+      if (/\bitem-(?:posts|discussions)\b/.test(cls)) return;
+      const href = li.querySelector("a")?.getAttribute("href") || "";
+      const label = (li.textContent || "").replace(/\s+/g, " ").trim();
+      const isHiddenTab = /likes|reactions|private[-_]?discussions|byobu|mentions/i.test(cls) || /\/(?:likes|reactions|private-discussions|byobu|mentions)(?:[/?#]|$)/i.test(href) || /^(?:симпатии|переписки|упоминания|likes|reactions|private\s*discussions|mentions)\b/i.test(label);
+      if (isHiddenTab) toggleProfileHiddenNode(li, strip);
+    });
+  }
+  function removeOverlayFrom(host) {
+    Array.from(host.children).forEach((child) => {
+      if (child.classList.contains(OVERLAY_CLASS)) child.remove();
+    });
+  }
+  function ensureOverlay(host, displayTarget, onReveal) {
+    const existing = Array.from(host.children).find((c) => c.classList.contains(OVERLAY_CLASS));
+    if (existing && existing.dataset.target === displayTarget) return;
+    if (existing) existing.remove();
+    const overlay = document.createElement("div");
+    overlay.className = OVERLAY_CLASS;
+    overlay.dataset.target = displayTarget;
+    overlay.setAttribute("data-fpp-plugin-node", "true-ignore");
+    const card = document.createElement("div");
+    card.className = "trueIgnore-profile-overlay-card";
+    const icon = document.createElement("div");
+    icon.className = "trueIgnore-profile-overlay-icon";
+    icon.innerHTML = EYE_OFF_ICON;
+    const title = document.createElement("div");
+    title.className = "trueIgnore-profile-overlay-title";
+    title.textContent = "\u041F\u0440\u043E\u0444\u0438\u043B\u044C \u0441\u043A\u0440\u044B\u0442";
+    const sub = document.createElement("div");
+    sub.className = "trueIgnore-profile-overlay-sub";
+    sub.textContent = "\u041F\u043E\u043B\u044C\u0437\u043E\u0432\u0430\u0442\u0435\u043B\u044C \u043D\u0430\u0445\u043E\u0434\u0438\u0442\u0441\u044F \u0432 \u0447\u0451\u0440\u043D\u043E\u043C \u0441\u043F\u0438\u0441\u043A\u0435 True Ignore";
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "trueIgnore-profile-reveal-btn";
+    btn.textContent = "\u041F\u043E\u043A\u0430\u0437\u0430\u0442\u044C \u043F\u0440\u043E\u0444\u0438\u043B\u044C";
+    btn.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      onReveal();
+    });
+    card.appendChild(icon);
+    card.appendChild(title);
+    card.appendChild(sub);
+    card.appendChild(btn);
+    overlay.appendChild(card);
+    host.appendChild(overlay);
+  }
+  function syncIgnoredProfileBlur(ignoredUsers, options, onRefresh) {
+    const { blurEnabled, stripEnabled } = options;
+    const urlSlug = getProfileRouteSlug();
+    const userPage = document.querySelector(".UserPage");
+    const matcher = buildIgnoredMatcher(ignoredUsers);
+    const activeDefaults = ignoredUsers.filter((u) => DEFAULT_ENTRY_KEYS.has(normalizeDefaultKey(u)));
+    const defaultMatcher = buildIgnoredMatcher(activeDefaults);
+    const ownNickname = GetExtensionUserNickname().toLowerCase();
+    document.querySelectorAll(".UserCard--popover").forEach((pop) => {
+      if (!blurEnabled && !stripEnabled || ignoredUsers.length === 0) {
+        pop.classList.remove(TI_CLASSES.BlurredProfileCard, TI_CLASSES.StripProfile);
+        syncProfileExtraSections(pop, false);
+        return;
+      }
+      const popName = FirstText(pop, [".UserCard-identity .username", ".UserCard-name .username", ".username"]);
+      const popHref = pop.querySelector('a[href*="/u/"]')?.getAttribute("href") || null;
+      if (ownNickname && popName && ownNickname === popName.toLowerCase()) {
+        pop.classList.remove(TI_CLASSES.BlurredProfileCard, TI_CLASSES.StripProfile);
+        syncProfileExtraSections(pop, false);
+        return;
+      }
+      const popIgnored = matchesNameOrHref(matcher, popName, popHref);
+      const popIsDefault = activeDefaults.length > 0 && matchesNameOrHref(defaultMatcher, popName, popHref);
+      pop.classList.toggle(TI_CLASSES.BlurredProfileCard, blurEnabled && popIgnored && !popIsDefault);
+      pop.classList.toggle(TI_CLASSES.StripProfile, stripEnabled && popIgnored);
+      syncProfileExtraSections(pop, stripEnabled && popIgnored);
+    });
+    if (!userPage) {
+      return { profileSlug: urlSlug, blurred: false };
+    }
+    const card = userPage.querySelector(".UserCard--profile, .UserCard:not(.UserCard--popover)");
+    const cardAttr = card?.getAttribute("data-fp-profile-username") || "";
+    const domName = FirstText(userPage, [".UserCard-identity .username", ".UserCard-name .username", ".UserCard .username"]);
+    const domHref = userPage.querySelector('.UserCard a[href*="/u/"], .UserCard-identity a[href*="/u/"]')?.getAttribute("href") || null;
+    const targetKey = (domName || cardAttr || urlSlug || "").replace(/^@+/, "").trim().toLowerCase();
+    const prevTargetKey = userPage.dataset.trueIgnoreTarget || "";
+    if (targetKey && prevTargetKey !== targetKey) {
+      userPage.dataset.trueIgnoreTarget = targetKey;
+      delete userPage.dataset.trueIgnoreRevealed;
+    }
+    const isOwn = Boolean(
+      ownNickname && (domName && domName.toLowerCase() === ownNickname || cardAttr && cardAttr.toLowerCase() === ownNickname || urlSlug && urlSlug.toLowerCase() === ownNickname)
+    );
+    const isIgnored = !isOwn && ignoredUsers.length > 0 && (matchesNameOrHref(matcher, domName, domHref) || matchesNameOrHref(matcher, cardAttr, null) || matchesNameOrHref(matcher, urlSlug, location.pathname) || /^\d+$/.test(urlSlug) && matcher.ids.has(urlSlug) || Boolean(userPage.querySelector(".UserCard .item-user-discussion-ignored")));
+    const isDefaultIgnored = isIgnored && activeDefaults.length > 0 && (matchesNameOrHref(defaultMatcher, domName, domHref) || matchesNameOrHref(defaultMatcher, cardAttr, null) || matchesNameOrHref(defaultMatcher, urlSlug, location.pathname) || /^\d+$/.test(urlSlug) && defaultMatcher.ids.has(urlSlug));
+    const shouldStrip = isIgnored && stripEnabled;
+    userPage.classList.toggle(TI_CLASSES.StripProfile, shouldStrip);
+    if (card) card.classList.toggle(TI_CLASSES.StripProfile, shouldStrip);
+    syncProfileCounters(userPage, shouldStrip);
+    syncProfileExtraSections(userPage, shouldStrip);
+    const isRevealed = Boolean(targetKey && userPage.dataset.trueIgnoreRevealed === targetKey);
+    const isSandbox = Boolean(userPage.closest(".exbo-forum-canvas"));
+    const overlayHost = isSandbox && card ? card : userPage;
+    if (!isIgnored || !blurEnabled || isRevealed || isDefaultIgnored) {
+      userPage.classList.remove(TI_CLASSES.BlurredProfile);
+      if (card) card.classList.remove(TI_CLASSES.BlurredProfileCard);
+      removeOverlayFrom(userPage);
+      if (card) removeOverlayFrom(card);
+      return { profileSlug: urlSlug, blurred: false };
+    }
+    if (isSandbox && card) {
+      userPage.classList.remove(TI_CLASSES.BlurredProfile);
+      removeOverlayFrom(userPage);
+      card.classList.add(TI_CLASSES.BlurredProfileCard);
+    } else {
+      if (card) {
+        card.classList.remove(TI_CLASSES.BlurredProfileCard);
+        removeOverlayFrom(card);
+      }
+      userPage.classList.add(TI_CLASSES.BlurredProfile);
+    }
+    ensureOverlay(overlayHost, targetKey || "ignored", () => {
+      if (targetKey) userPage.dataset.trueIgnoreRevealed = targetKey;
+      onRefresh();
+    });
+    return { profileSlug: urlSlug, blurred: true };
+  }
+
   // src/modules/extension/plugins/true-ignore/ignoreRouter.ts
   function getRouteKey() {
     const path = location.pathname;
-    return path.startsWith("/d/") ? `/d/${path.split("/")[2] || ""}` : path;
+    if (path.startsWith("/d/")) return `/d/${path.split("/")[2] || ""}`;
+    if (path.startsWith("/u/")) return `/u/${path.split("/")[2] || ""}`;
+    return path;
   }
   function isDiscussionListRoute(route) {
-    return route === "/" || route === "/following" || route.startsWith("/t/");
+    return route === "/" || route === "/following" || route.startsWith("/t/") || route.startsWith("/u/") && Boolean(document.querySelector(".DiscussionList-discussions"));
   }
   function isUserAuthenticated() {
     const headerSec = document.querySelector(".Header-secondary");
     return Boolean(headerSec && headerSec.querySelector(".item-notifications, .SessionDropdown, .item-session"));
+  }
+  function hasMessageStreamInDom() {
+    return Boolean(document.querySelector(".PostStream, .PostsUserPage-list"));
   }
   function createIgnoreEngine(deps) {
     let destroyed = false;
@@ -5087,14 +5747,50 @@ html.exbo-qr-smooth #fp-thread-preview-card {
     const runDiscussions = makeCoalescingRunner(() => {
       if (destroyed || !deps.getSettings().hideDiscussions) return;
       if (observedFeed && !observedFeed.isConnected) resetFeedObserver();
-      const { feed } = hideIgnoredDiscussions(deps.getIgnoredUsers());
+      const list = deps.getIgnoredUsers();
+      const { feed, discussionIds } = hideIgnoredDiscussions(list);
       syncFeedObserver(feed, () => runDiscussions());
+      const matcher = buildIgnoredMatcher(list);
+      if (matcher.ids.size > 0) {
+        const missing = collectUnresolvedIdsFromDom(matcher, discussionIds, []);
+        requestIgnoredMetaFromBridge(missing, () => {
+          if (!destroyed) runDiscussions();
+        });
+      }
     });
     const runMessages = makeCoalescingRunner(() => {
       if (destroyed || !deps.getSettings().hideMessages) return;
       if (observedFeed && !observedFeed.isConnected) resetFeedObserver();
-      const feed = hideIgnoredMessagesInStream(deps.getIgnoredUsers, () => destroyed, registerWaitObserver, registerDomCleanup);
+      const { feed, postIds } = hideIgnoredMessagesInStream(deps.getIgnoredUsers, () => destroyed, registerWaitObserver, registerDomCleanup);
       syncFeedObserver(feed, () => runMessages());
+      const matcher = buildIgnoredMatcher(deps.getIgnoredUsers());
+      if (matcher.ids.size > 0) {
+        const missing = collectUnresolvedIdsFromDom(matcher, [], postIds);
+        requestIgnoredMetaFromBridge(missing, () => {
+          if (!destroyed) runMessages();
+        });
+      }
+    });
+    const runProfileBlur = makeCoalescingRunner(() => {
+      if (destroyed) return;
+      const list = deps.getIgnoredUsers();
+      const { blurIgnoredProfiles, stripIgnoredProfiles } = deps.getSettings();
+      const { profileSlug } = syncIgnoredProfileBlur(
+        list,
+        { blurEnabled: blurIgnoredProfiles, stripEnabled: stripIgnoredProfiles },
+        () => {
+          if (!destroyed) runProfileBlur();
+        }
+      );
+      if ((blurIgnoredProfiles || stripIgnoredProfiles) && profileSlug) {
+        const matcher = buildIgnoredMatcher(list);
+        if (matcher.ids.size > 0) {
+          const missing = collectUnresolvedIdsFromDom(matcher, [], [], profileSlug);
+          requestIgnoredMetaFromBridge(missing, () => {
+            if (!destroyed) runProfileBlur();
+          });
+        }
+      }
     });
     const ensureRepliesModalObserver = () => {
       if (destroyed || !deps.getSettings().hideMessages || deps.getIgnoredUsers().length === 0) return;
@@ -5205,11 +5901,9 @@ html.exbo-qr-smooth #fp-thread-preview-card {
         runIgnoredCollector(launch);
         return;
       }
-      if (isDiscussionListRoute(route) && deps.getSettings().hideDiscussions) {
-        runDiscussions();
-        return;
-      }
-      if (route.startsWith("/d/") && deps.getSettings().hideMessages) {
+      if (route.startsWith("/u/") || document.querySelector(".UserPage, .UserCard--popover")) runProfileBlur();
+      if (isDiscussionListRoute(route) && deps.getSettings().hideDiscussions) runDiscussions();
+      if ((route.startsWith("/d/") || hasMessageStreamInDom()) && deps.getSettings().hideMessages) {
         ensureRepliesModalObserver();
         runMessages();
       }
@@ -5217,6 +5911,7 @@ html.exbo-qr-smooth #fp-thread-preview-card {
     return {
       refresh() {
         restoreAllHiddenDom();
+        clearProfileBlurDom();
         applyForRoute(true);
       },
       tick() {
@@ -5228,8 +5923,9 @@ html.exbo-qr-smooth #fp-thread-preview-card {
           return;
         }
         bindNotifications();
+        if (route.startsWith("/u/") || getProfileRouteSlug() || document.querySelector(".UserPage, .UserCard--popover")) runProfileBlur();
         if (isDiscussionListRoute(route) && deps.getSettings().hideDiscussions) runDiscussions();
-        else if (route.startsWith("/d/") && deps.getSettings().hideMessages) {
+        if ((route.startsWith("/d/") || hasMessageStreamInDom()) && deps.getSettings().hideMessages) {
           ensureRepliesModalObserver();
           runMessages();
         }
@@ -5252,6 +5948,7 @@ html.exbo-qr-smooth #fp-thread-preview-card {
           }
         }
         restoreAllHiddenDom();
+        clearProfileBlurDom();
       }
     };
   }
@@ -5275,8 +5972,10 @@ html.exbo-qr-smooth #fp-thread-preview-card {
     wrap.innerHTML = `
     <section class="ti-card">
       <label class="ti-row"><span>\u0423\u0434\u0430\u043B\u044F\u0442\u044C \u0434\u0438\u0441\u043A\u0443\u0441\u0441\u0438\u0438</span><input type="checkbox" class="fp-switch" data-ti-toggle="hideDiscussions"></label>
-      <label class="ti-row"><span>\u0423\u0434\u0430\u043B\u044F\u0442\u044C \u0441\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u044F \u0432 \u0434\u0438\u0441\u043A\u0443\u0441\u0441\u0438\u044F\u0445</span><input type="checkbox" class="fp-switch" data-ti-toggle="hideMessages"></label>
+      <label class="ti-row"><span>\u0423\u0434\u0430\u043B\u044F\u0442\u044C \u0441\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u044F, \u043E\u0442\u0432\u0435\u0442\u044B \u0438 \u0446\u0438\u0442\u0430\u0442\u044B</span><input type="checkbox" class="fp-switch" data-ti-toggle="hideMessages"></label>
       <label class="ti-row"><span>\u0423\u0434\u0430\u043B\u044F\u0442\u044C \u0443\u0432\u0435\u0434\u043E\u043C\u043B\u0435\u043D\u0438\u044F</span><input type="checkbox" class="fp-switch" data-ti-toggle="hideNotifications"></label>
+      <label class="ti-row"><span>\u0411\u043B\u044E\u0440\u0438\u0442\u044C \u043F\u0440\u043E\u0444\u0438\u043B\u044C \u043F\u043E \u043F\u0440\u044F\u043C\u043E\u0439 \u0441\u0441\u044B\u043B\u043A\u0435</span><input type="checkbox" class="fp-switch" data-ti-toggle="blurIgnoredProfiles"></label>
+      <label class="ti-row"><span>\u0423\u0434\u0430\u043B\u044F\u0442\u044C \u0431\u0430\u043D\u043D\u0435\u0440, \u0430\u0432\u0430\u0442\u0430\u0440, \u043E\u043F\u0438\u0441\u0430\u043D\u0438\u0435 \u0438 \u0441\u0447\u0451\u0442\u0447\u0438\u043A\u0438 (0)</span><input type="checkbox" class="fp-switch" data-ti-toggle="stripIgnoredProfiles"></label>
       <div class="ti-ignored-bar">
         <span>\u0421\u043E\u0431\u0440\u0430\u043D\u043E \u043D\u0438\u043A\u043E\u0432: <strong>${ignoredUsers.length}</strong></span>
         <div style="display:flex;gap:6px;">
@@ -5284,9 +5983,15 @@ html.exbo-qr-smooth #fp-thread-preview-card {
           ${ignoredUsers.length > 0 ? '<button type="button" class="ti-mini-btn" data-ti-clear-ignored>\u041E\u0447\u0438\u0441\u0442\u0438\u0442\u044C</button>' : ""}
         </div>
       </div>
-      ${ignoredUsers.length > 0 ? `<div class="ti-ignored-tags">${ignoredUsers.map((u) => `<span class="ti-ignored-tag">${escapeHtml(u)}</span>`).join("")}</div>` : ""}
-      <p class="ti-hint">\u0427\u0442\u043E\u0431\u044B \u0443\u0434\u0430\u043B\u0435\u043D\u0438\u0435 \u0443\u0432\u0435\u0434\u043E\u043C\u043B\u0435\u043D\u0438\u0439 \u0440\u0430\u0431\u043E\u0442\u0430\u043B\u043E \u043A\u043E\u0440\u0440\u0435\u043A\u0442\u043D\u043E, \u043E\u0442\u043A\u0440\u043E\u0439\u0442\u0435 \u0441\u043F\u0438\u0441\u043E\u043A \u0438\u0433\u043D\u043E\u0440\u0438\u0440\u0443\u0435\u043C\u044B\u0445 \u043F\u043E\u043B\u044C\u0437\u043E\u0432\u0430\u0442\u0435\u043B\u0435\u0439 \u0432 \u0432\u0430\u0448\u0435\u043C \u043F\u0440\u043E\u0444\u0438\u043B\u0435 \u0438 \u0434\u043E\u0436\u0434\u0438\u0442\u0435\u0441\u044C \u0441\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u044F \u043E\u0431 \u0443\u0441\u043F\u0435\u0448\u043D\u043E\u043C \u0441\u0431\u043E\u0440\u0435 \u0438\u043D\u0444\u043E\u0440\u043C\u0430\u0446\u0438\u0438.</p>
-      <p class="ti-hint">\u0422\u0430\u043A\u0436\u0435, \u0441\u043E\u0431\u0440\u0430\u043D\u043D\u044B\u0439 \u0441\u043F\u0438\u0441\u043E\u043A \u0438\u0433\u043D\u043E\u0440\u0438\u0440\u0443\u0435\u043C\u044B\u0445 \u043F\u043E\u043B\u044C\u0437\u043E\u0432\u0430\u0442\u0435\u043B\u0435\u0439 \u0443\u043B\u0443\u0447\u0448\u0438\u0442 \u0444\u0443\u043D\u043A\u0446\u0438\u0438 \xAB\u0423\u0434\u0430\u043B\u044F\u0442\u044C \u0441\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u044F \u0432 \u0434\u0438\u0441\u043A\u0443\u0441\u0441\u0438\u044F\u0445\xBB \u0438 \xAB\u0423\u0434\u0430\u043B\u044F\u0442\u044C \u0434\u0438\u0441\u043A\u0443\u0441\u0441\u0438\u0438\xBB, \u043A\u043E\u0442\u043E\u0440\u044B\u0435 \u0441\u043C\u043E\u0433\u0443\u0442:<br>1) \u0423\u0434\u0430\u043B\u044F\u0442\u044C \u043E\u0442\u0432\u0435\u0442\u044B \u043E\u0442 \u0438\u0433\u043D\u043E\u0440\u0438\u0440\u0443\u0435\u043C\u044B\u0445 \u043F\u043E\u043B\u044C\u0437\u043E\u0432\u0430\u0442\u0435\u043B\u0435\u0439 \u043F\u043E\u0434 \u0441\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u044F \u043E\u0442 \u041D\u0415 \u0438\u0433\u043D\u043E\u0440\u0438\u0440\u0443\u0435\u043C\u044B\u0445 \u043F\u043E\u043B\u044C\u0437\u043E\u0432\u0430\u0442\u0435\u043B\u0435\u0439<br>2) \u0423\u0434\u0430\u043B\u044F\u0442\u044C \u043E\u0442\u0432\u0435\u0442\u044B \u043E\u0442 \u0438\u0433\u043D\u043E\u0440\u0438\u0440\u0443\u0435\u043C\u044B\u0445 \u043F\u043E\u043B\u044C\u0437\u043E\u0432\u0430\u0442\u0435\u043B\u0435\u0439 \u043F\u043E\u0434 \u0434\u0438\u0441\u043A\u0443\u0441\u0441\u0438\u044F\u043C\u0438 \u0432 \u0432\u0438\u0434\u0435 \u043F\u043E\u0441\u043B\u0435\u0434\u043D\u0435\u0433\u043E \u043E\u0442\u0432\u0435\u0442\u0430 \u0434\u0438\u0441\u043A\u0443\u0441\u0441\u0438\u0438</p>
+      <div class="ti-add-row">
+        <input type="text" class="ti-add-input" data-ti-add-input placeholder="\u041D\u0438\u043A \u0438\u043B\u0438 id:..." autocomplete="off">
+        <button type="button" class="ti-mini-btn" data-ti-add-btn>\u0414\u043E\u0431\u0430\u0432\u0438\u0442\u044C</button>
+      </div>
+      ${ignoredUsers.length > 0 ? `<div class="ti-ignored-tags">${ignoredUsers.map(
+      (u) => `<span class="ti-ignored-tag"><span>${escapeHtml(u)}</span><button type="button" class="ti-tag-del" data-ti-remove="${escapeHtml(u)}" title="\u0423\u0434\u0430\u043B\u0438\u0442\u044C">\xD7</button></span>`
+    ).join("")}</div>` : ""}
+      <p class="ti-hint">\u0427\u0442\u043E\u0431\u044B \u0443\u0434\u0430\u043B\u0435\u043D\u0438\u0435 \u0443\u0432\u0435\u0434\u043E\u043C\u043B\u0435\u043D\u0438\u0439 \u0438 \u0431\u043B\u044E\u0440 \u043F\u0440\u043E\u0444\u0438\u043B\u0435\u0439 \u0440\u0430\u0431\u043E\u0442\u0430\u043B\u0438 \u043A\u043E\u0440\u0440\u0435\u043A\u0442\u043D\u043E, \u043E\u0442\u043A\u0440\u043E\u0439\u0442\u0435 \u0441\u043F\u0438\u0441\u043E\u043A \u0438\u0433\u043D\u043E\u0440\u0438\u0440\u0443\u0435\u043C\u044B\u0445 \u043F\u043E\u043B\u044C\u0437\u043E\u0432\u0430\u0442\u0435\u043B\u0435\u0439 \u0432 \u0432\u0430\u0448\u0435\u043C \u043F\u0440\u043E\u0444\u0438\u043B\u0435 \u0438\u043B\u0438 \u0434\u043E\u0431\u0430\u0432\u044C\u0442\u0435 \u043D\u0438\u043A \u0432\u0440\u0443\u0447\u043D\u0443\u044E.</p>
+      <p class="ti-hint">\u0421\u043E\u0431\u0440\u0430\u043D\u043D\u044B\u0439 \u0441\u043F\u0438\u0441\u043E\u043A \u0441\u043A\u0440\u044B\u0432\u0430\u0435\u0442 \u043E\u0442\u0432\u0435\u0442\u044B, \u0443\u043F\u043E\u043C\u0438\u043D\u0430\u043D\u0438\u044F \u0438 \u0446\u0438\u0442\u0430\u0442\u044B \u0438\u0433\u043D\u043E\u0440\u0438\u0440\u0443\u0435\u043C\u044B\u0445 \u043F\u043E\u043B\u044C\u0437\u043E\u0432\u0430\u0442\u0435\u043B\u0435\u0439 \u0432\u043D\u0443\u0442\u0440\u0438 \u0447\u0443\u0436\u0438\u0445 \u0441\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u0439, \u043E\u0442\u0432\u0435\u0442\u044B \u043F\u043E\u0434 \u0434\u0438\u0441\u043A\u0443\u0441\u0441\u0438\u044F\u043C\u0438 \u0438 \u0441\u043E\u0434\u0435\u0440\u0436\u0438\u043C\u043E\u0435 \u043F\u0440\u043E\u0444\u0438\u043B\u044F \u043F\u043E \u043F\u0440\u044F\u043C\u043E\u0439 \u0441\u0441\u044B\u043B\u043A\u0435.</p>
     </section>
 
     <div class="ti-card">
@@ -5314,12 +6019,32 @@ html.exbo-qr-smooth #fp-thread-preview-card {
       </div>
     </div>
   `;
-    ["hideDiscussions", "hideMessages", "hideNotifications"].forEach((key) => {
+    ["hideDiscussions", "hideMessages", "hideNotifications", "blurIgnoredProfiles", "stripIgnoredProfiles"].forEach((key) => {
       const inp = wrap.querySelector(`[data-ti-toggle="${key}"]`);
       if (!inp) return;
       inp.checked = Boolean(settings[key]);
       inp.addEventListener("change", () => {
         void deps.onSavePartial({ [key]: inp.checked });
+      });
+    });
+    const addInput = wrap.querySelector("[data-ti-add-input]");
+    const submitAdd = () => {
+      const val = (addInput?.value || "").trim();
+      if (!val) return;
+      if (addInput) addInput.value = "";
+      void deps.onAddIgnoredUser(val);
+    };
+    wrap.querySelector("[data-ti-add-btn]")?.addEventListener("click", submitAdd);
+    addInput?.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        submitAdd();
+      }
+    });
+    wrap.querySelectorAll("[data-ti-remove]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const target = btn.getAttribute("data-ti-remove") || "";
+        if (target) void deps.onRemoveIgnoredUser(target);
       });
     });
     wrap.querySelector("[data-ti-open-ignored]")?.addEventListener("click", () => {
@@ -5415,6 +6140,25 @@ html.exbo-qr-smooth #fp-thread-preview-card {
   max-height: 82px;
   overflow-y: auto;
 }
+.ti-add-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.ti-add-input {
+  flex: 1;
+  min-width: 0;
+  padding: 4px 8px;
+  border-radius: 7px;
+  border: 1px solid var(--fp-ext-border, rgba(148, 163, 184, 0.28));
+  background: rgba(0, 0, 0, 0.18);
+  color: var(--fp-ext-text, #f2f2f2);
+  font-size: 11.5px;
+  outline: none;
+}
+.ti-add-input:focus {
+  border-color: #3dabe1;
+}
 .ti-ignored-tag {
   display: inline-flex;
   align-items: center;
@@ -5424,6 +6168,18 @@ html.exbo-qr-smooth #fp-thread-preview-card {
   background: rgba(61, 171, 225, 0.14);
   border: 1px solid rgba(61, 171, 225, 0.35);
   font-size: 11px;
+}
+.ti-tag-del {
+  background: none;
+  border: none;
+  color: var(--fp-ext-muted, #8fa3ab);
+  cursor: pointer;
+  padding: 0 1px;
+  font-size: 12px;
+  line-height: 1;
+}
+.ti-tag-del:hover {
+  color: #f87171;
 }
 .ti-credits-title {
   font-size: 12.5px;
@@ -5479,6 +6235,9 @@ html.exbo-qr-smooth #fp-thread-preview-card {
   // src/modules/extension/plugins/true-ignore/styles.ts
   var TRUE_IGNORE_BASE_CSS = `
 /* True Ignore (for EXBO Forum) \u2014 isolated plugin styles */
+.trueIgnore-hideNode {
+  display: none !important;
+}
 .trueIgnore-trimmedReplies {
   font-size: 0 !important;
 }
@@ -5495,6 +6254,155 @@ html.exbo-qr-smooth #fp-thread-preview-card {
 .trueIgnore-trimmedReplies::after {
   content: attr(data-true-ignore-tail);
 }
+.UserPage.trueIgnore-blurredProfile {
+  position: relative !important;
+  overflow: hidden !important;
+  min-height: 360px !important;
+}
+.UserPage.trueIgnore-blurredProfile > *:not(.trueIgnore-profile-overlay) {
+  filter: blur(22px) saturate(0.6) !important;
+  opacity: 0.42 !important;
+  pointer-events: none !important;
+  user-select: none !important;
+  -webkit-user-select: none !important;
+}
+.UserCard.trueIgnore-blurredProfileCard {
+  position: relative !important;
+  overflow: hidden !important;
+}
+.UserCard.trueIgnore-blurredProfileCard > *:not(.trueIgnore-profile-overlay) {
+  filter: blur(22px) saturate(0.6) !important;
+  opacity: 0.42 !important;
+  pointer-events: none !important;
+  user-select: none !important;
+  -webkit-user-select: none !important;
+}
+.trueIgnore-profile-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 64px 16px 24px;
+  pointer-events: none;
+}
+.UserCard.trueIgnore-blurredProfileCard > .trueIgnore-profile-overlay {
+  align-items: center;
+  padding: 16px;
+}
+.trueIgnore-profile-overlay-card {
+  position: sticky;
+  top: 120px;
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  max-width: 340px;
+  padding: 16px 20px;
+  border-radius: 14px;
+  background: rgba(15, 23, 42, 0.86);
+  border: 1px solid rgba(148, 163, 184, 0.34);
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.48);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  color: #f8fafc;
+  text-align: center;
+}
+.trueIgnore-profile-overlay-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  background: rgba(61, 171, 225, 0.16);
+  border: 1px solid rgba(61, 171, 225, 0.4);
+  color: #3dabe1;
+}
+.trueIgnore-profile-overlay-title {
+  font-size: 14px;
+  font-weight: 700;
+  color: #f8fafc;
+}
+.trueIgnore-profile-overlay-sub {
+  font-size: 12px;
+  line-height: 1.4;
+  color: #94a3b8;
+}
+.trueIgnore-profile-reveal-btn {
+  margin-top: 4px;
+  padding: 6px 12px;
+  border-radius: 8px;
+  border: 1px solid rgba(61, 171, 225, 0.55);
+  background: rgba(61, 171, 225, 0.18);
+  color: #e0f2fe;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.16s ease, border-color 0.16s ease;
+}
+.trueIgnore-profile-reveal-btn:hover {
+  background: rgba(61, 171, 225, 0.3);
+  border-color: #3dabe1;
+}
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .UserPage.trueIgnore-stripProfile .UserCard.fp-profile-customized,
+html.exbo-qr-themed .UserCard.fp-profile-customized.trueIgnore-stripProfile,
+html .UserPage.trueIgnore-stripProfile .UserHero,
+html .UserPage.trueIgnore-stripProfile .UserCard,
+html .UserCard.trueIgnore-stripProfile {
+  background-image: none !important;
+  background: var(--hero-bg, var(--body-bg, #161a23)) !important;
+  background-color: var(--hero-bg, var(--body-bg, #161a23)) !important;
+  color: var(--hero-color, var(--text-color, #e2e8f0)) !important;
+  --fp-prof-bg-img: none !important;
+}
+html .trueIgnore-stripProfile .UserCard-profile,
+html .trueIgnore-stripProfile .UserCard-identity,
+html .trueIgnore-stripProfile .UserCard-name,
+html .trueIgnore-stripProfile .username,
+html .trueIgnore-stripProfile .UserCard-info,
+html .trueIgnore-stripProfile .UserCard-lastSeen {
+  color: var(--hero-color, var(--text-color, #e2e8f0)) !important;
+}
+html .trueIgnore-stripProfile .fp-profile-bg-layer,
+html .trueIgnore-stripProfile .fp-profile-banner,
+html .trueIgnore-stripProfile .UserCard-background,
+html .trueIgnore-stripProfile .Hero-background,
+html .trueIgnore-stripProfile .UserHero-banner,
+html .trueIgnore-stripProfile .Hero-banner,
+html .trueIgnore-stripProfile .UserCard-banner,
+html .trueIgnore-stripProfile .ProfileCover,
+html .trueIgnore-stripProfile .UserCard-avatar,
+html .trueIgnore-stripProfile .UserCard .Avatar,
+html .trueIgnore-stripProfile .fp-av-clip,
+html .trueIgnore-stripProfile .fp-profile-custom-avatar,
+html .trueIgnore-stripProfile .fp-profile-avatar-frame,
+html .trueIgnore-stripProfile .UserBio,
+html .trueIgnore-stripProfile .item-bio,
+html .trueIgnore-stripProfile .fp-profile-status-row,
+html .trueIgnore-stripProfile .fp-profile-links-bar,
+html .trueIgnore-stripProfile .fp-profile-bio-warn,
+html .trueIgnore-stripProfile .item-best-answer,
+html .trueIgnore-stripProfile .item-best-answer-count,
+html .trueIgnore-stripProfile .item-bestAnswerCount,
+html .trueIgnore-stripProfile .item-likes,
+html .trueIgnore-stripProfile .item-likes-received,
+html .trueIgnore-stripProfile .item-likesReceived,
+html .trueIgnore-stripProfile .item-reactions,
+html .trueIgnore-stripProfile .item-reactions-received,
+html .trueIgnore-stripProfile .item-reactionsReceived,
+html .trueIgnore-stripProfile .item-private-discussions,
+html .trueIgnore-stripProfile .item-privateDiscussions,
+html .trueIgnore-stripProfile .item-byobu,
+html .trueIgnore-stripProfile .item-mentions,
+html .trueIgnore-stripProfile .item-lastSeen,
+html .trueIgnore-stripProfile .UserCard-lastSeen,
+html .trueIgnore-stripProfile .PostsUserPage,
+html .trueIgnore-stripProfile .DiscussionsUserPage {
+  display: none !important;
+}
 `;
   var TRUE_IGNORE_CSS = `${TRUE_IGNORE_BASE_CSS}
 ${TRUE_IGNORE_PANEL_CSS}`;
@@ -5505,7 +6413,7 @@ ${TRUE_IGNORE_PANEL_CSS}`;
     id: "true-ignore",
     name: "True Ignore (for EXBO Forum)",
     author: "Nikita Bezrukov \xB7 Stalcraft Lab",
-    description: "\u0422\u0435\u043F\u0435\u0440\u044C \u0438\u0433\u043D\u043E\u0440\u0438\u0440\u0443\u0435\u043C\u044B\u0435 \u043F\u043E\u043B\u044C\u0437\u043E\u0432\u0430\u0442\u0435\u043B\u0438 \u0442\u043E\u0447\u043D\u043E \u0431\u0443\u0434\u0443\u0442 \u0441\u043A\u0440\u044B\u0442\u044B \u043E\u0442 \u0432\u0430\u0448\u0438\u0445 \u0433\u043B\u0430\u0437! \u0421\u043A\u0440\u044B\u0442\u0438\u0435 \u0434\u0438\u0441\u043A\u0443\u0441\u0441\u0438\u0439, \u0441\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u0439, \u043E\u0442\u0432\u0435\u0442\u043E\u0432 \u0438 \u0443\u0432\u0435\u0434\u043E\u043C\u043B\u0435\u043D\u0438\u0439.",
+    description: "\u0422\u0435\u043F\u0435\u0440\u044C \u0438\u0433\u043D\u043E\u0440\u0438\u0440\u0443\u0435\u043C\u044B\u0435 \u043F\u043E\u043B\u044C\u0437\u043E\u0432\u0430\u0442\u0435\u043B\u0438 \u0442\u043E\u0447\u043D\u043E \u0431\u0443\u0434\u0443\u0442 \u0441\u043A\u0440\u044B\u0442\u044B \u043E\u0442 \u0432\u0430\u0448\u0438\u0445 \u0433\u043B\u0430\u0437! \u0421\u043A\u0440\u044B\u0442\u0438\u0435 \u0434\u0438\u0441\u043A\u0443\u0441\u0441\u0438\u0439, \u0441\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u0439, \u043E\u0442\u0432\u0435\u0442\u043E\u0432, \u0446\u0438\u0442\u0430\u0442, \u0443\u0432\u0435\u0434\u043E\u043C\u043B\u0435\u043D\u0438\u0439 \u0438 \u0431\u043B\u044E\u0440 \u043F\u0440\u043E\u0444\u0438\u043B\u044F.",
     version: "0.8.3",
     status: "active",
     enabledByDefault: true,
@@ -5514,7 +6422,8 @@ ${TRUE_IGNORE_PANEL_CSS}`;
       let destroyed = false;
       let cleaned = false;
       let settings = { ...DEFAULT_SETTINGS2 };
-      let ignoredUsers = [];
+      let ignoredUsers = [...DEFAULT_IGNORED_USERS];
+      let defaultsCleared = false;
       let toastTimer = 0;
       let toastEl = null;
       const disposables = [];
@@ -5564,8 +6473,9 @@ ${TRUE_IGNORE_PANEL_CSS}`;
         getSettings: () => settings,
         getIgnoredUsers: () => ignoredUsers,
         onSaveIgnoredUsers: async (users) => {
-          ignoredUsers = normalizeIgnoredUsers(users);
+          ignoredUsers = defaultsCleared ? normalizeIgnoredUsers(users) : normalizeIgnoredUsers([...DEFAULT_IGNORED_USERS, ...users]);
           await ctx.storage.set({ [KEY_IGNORED_USERS]: ignoredUsers });
+          engine.refresh();
           ctx.refreshPanel();
         },
         showToast
@@ -5583,9 +6493,26 @@ ${TRUE_IGNORE_PANEL_CSS}`;
             engine.refresh();
             ctx.refreshPanel();
           },
+          onAddIgnoredUser: async (raw) => {
+            const next = normalizeIgnoredUsers([...ignoredUsers, raw]);
+            if (next.length === ignoredUsers.length) return;
+            ignoredUsers = next;
+            await ctx.storage.set({ [KEY_IGNORED_USERS]: ignoredUsers });
+            engine.refresh();
+            ctx.refreshPanel();
+          },
+          onRemoveIgnoredUser: async (user) => {
+            const targetKey = user.trim().toLowerCase();
+            ignoredUsers = ignoredUsers.filter((u) => u.trim().toLowerCase() !== targetKey);
+            defaultsCleared = true;
+            await ctx.storage.set({ [KEY_IGNORED_USERS]: ignoredUsers, [KEY_DEFAULTS_CLEARED]: true });
+            engine.refresh();
+            ctx.refreshPanel();
+          },
           onClearIgnoredUsers: async () => {
             ignoredUsers = [];
-            await ctx.storage.set({ [KEY_IGNORED_USERS]: [] });
+            defaultsCleared = true;
+            await ctx.storage.set({ [KEY_IGNORED_USERS]: [], [KEY_DEFAULTS_CLEARED]: true });
             engine.refresh();
             ctx.refreshPanel();
             showToast("True Ignore: \u0441\u043F\u0438\u0441\u043E\u043A \u0438\u0433\u043D\u043E\u0440\u0438\u0440\u0443\u0435\u043C\u044B\u0445 \u043E\u0447\u0438\u0449\u0435\u043D");
@@ -5623,7 +6550,7 @@ ${TRUE_IGNORE_PANEL_CSS}`;
         }
       }));
       void (async () => {
-        const stored = await ctx.storage.get([KEY_SETTINGS3, KEY_IGNORED_USERS]);
+        const stored = await ctx.storage.get([KEY_SETTINGS3, KEY_IGNORED_USERS, KEY_DEFAULTS_SEEDED, KEY_DEFAULTS_CLEARED]);
         const legacy = await ctx.storage.readLegacy([...LEGACY_STORAGE_KEYS]);
         if (destroyed) return;
         const mergedSettings = stored[KEY_SETTINGS3] ?? {
@@ -5632,7 +6559,14 @@ ${TRUE_IGNORE_PANEL_CSS}`;
           hideNotifications: legacy.hideNotifications
         };
         settings = normalizeTrueIgnoreSettings(mergedSettings);
-        ignoredUsers = normalizeIgnoredUsers(stored[KEY_IGNORED_USERS] ?? legacy.ignoredUsers);
+        defaultsCleared = Boolean(stored[KEY_DEFAULTS_CLEARED]);
+        const baseIgnored = normalizeIgnoredUsers(stored[KEY_IGNORED_USERS] ?? legacy.ignoredUsers);
+        if (!stored[KEY_DEFAULTS_SEEDED] && !defaultsCleared) {
+          ignoredUsers = normalizeIgnoredUsers([...DEFAULT_IGNORED_USERS, ...baseIgnored]);
+          await ctx.storage.set({ [KEY_IGNORED_USERS]: ignoredUsers, [KEY_DEFAULTS_SEEDED]: true });
+        } else {
+          ignoredUsers = baseIgnored;
+        }
         engine.refresh();
         ctx.refreshPanel();
       })();
@@ -15205,7 +16139,7 @@ ${TRUE_IGNORE_PANEL_CSS}`;
       '            <div class="qr-line" data-new-target="f-media-lightbox"><label for="fp-media-lightbox">Просмотр медиа как в мессенджере<span class="fp-new-bang" data-new-badge="f-media-lightbox" title="Новая функция">!</span><span class="fp-subhint">Открывает фото, GIF и видео на весь экран с зумом к курсору, перетаскиванием и лентой</span></label><input id="fp-media-lightbox" class="fp-switch" type="checkbox" data-ui-toggle="mediaLightboxEnabled"></div>',
       '          </div>',
       '          <div class="fp-feat-item" data-feature-item="inlineBadgesEnabled">',
-      '            <div class="qr-line" data-new-target="f-inline-badges"><label for="fp-inline-badges">Значки за ником<span class="fp-new-bang" data-new-badge="f-inline-badges" title="Новая функция">!</span><span class="fp-subhint">Переносит значки пользователей в постах за никнейм</span></label><input id="fp-inline-badges" class="fp-switch" type="checkbox" data-ui-toggle="inlineBadgesEnabled"></div>',
+      '            <div class="qr-line" data-new-target="f-inline-badges"><label for="fp-inline-badges">Значки за ником<span class="fp-new-bang" data-new-badge="f-inline-badges" title="Новая функция">!</span><span class="fp-subhint">Переносит значки пользователей и значок Forum+ в постах за никнейм</span></label><input id="fp-inline-badges" class="fp-switch" type="checkbox" data-ui-toggle="inlineBadgesEnabled"></div>',
       '          </div>',
       '          <div class="fp-feat-item" data-feature-item="safeLinksEnabled">',
       '            <div class="qr-line" data-new-target="f-safe-links"><label for="fp-safe-links">Проверка замаскированных ссылок<span class="fp-new-bang" data-new-badge="f-safe-links" title="Новая функция">!</span><span class="fp-subhint">Показывает реальный домен и предупреждает о подмене</span></label><input id="fp-safe-links" class="fp-switch" type="checkbox" data-ui-toggle="safeLinksEnabled"></div>',

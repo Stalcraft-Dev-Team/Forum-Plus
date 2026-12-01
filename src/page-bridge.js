@@ -165,16 +165,59 @@
     var idStr = String(postId == null ? '' : postId).trim();
     if (!/^\d+$/.test(idStr)) return false;
     var safeId = typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(idStr) : idStr;
-    var itemEl = document.querySelector('.PostStream-item[data-id="' + safeId + '"]');
+    var itemEl = document.querySelector(
+      '.PostStream-item[data-id="' + safeId + '"], .PostsUserPage-list > li[data-fp-post-id="' + safeId + '"], .PostsUserPage-list > li[data-id="' + safeId + '"]'
+    );
     if (!itemEl) return false;
     if (itemEl.querySelector('.ReplyPlaceholder') || itemEl.querySelector('.EventPost')) return false;
     var dtype = itemEl.getAttribute('data-type');
     return !dtype || dtype === 'comment';
   }
 
+  function buildPostContextEntry(post, isAuthenticated, sessionUserId) {
+    if (!post || !isCommentPostModel(post)) {
+      return {
+        exists: false,
+        isComment: false,
+        canReact: false,
+        canReply: false,
+        isOwn: false,
+        userReaction: null
+      };
+    }
+
+    var userReaction = typeof post.userReaction === 'function' ? post.userReaction() : null;
+    var canReact = typeof post.canReact === 'function' ? Boolean(post.canReact()) : false;
+    var postUser = typeof post.user === 'function' ? post.user() : null;
+    var postAuthorId = postUser && typeof postUser.id === 'function'
+      ? String(postUser.id())
+      : (post.data && post.data.relationships && post.data.relationships.user && post.data.relationships.user.data
+        ? String(post.data.relationships.user.data.id)
+        : null);
+    var isOwn = Boolean(sessionUserId && postAuthorId && sessionUserId === postAuthorId);
+
+    var disc = typeof post.discussion === 'function' ? post.discussion() : null;
+    var discCanReply = disc && typeof disc.canReply === 'function' ? Boolean(disc.canReply()) : true;
+    var postCanReply = typeof post.canReply === 'function' ? Boolean(post.canReply()) : true;
+    var isHidden = typeof post.isHidden === 'function'
+      ? Boolean(post.isHidden())
+      : Boolean(post.data && post.data.attributes && post.data.attributes.isHidden);
+
+    return {
+      exists: true,
+      isComment: true,
+      canReact: canReact,
+      canReply: Boolean(isAuthenticated && discCanReply && postCanReply && !isHidden),
+      isOwn: isOwn,
+      userReaction: extractReactionId(userReaction)
+    };
+  }
+
   function handleGetContext(payload) {
     var postIds = Array.isArray(payload && payload.postIds) ? payload.postIds : [];
+    var profileRefs = Array.isArray(payload && payload.profileRefs) ? payload.profileRefs : [];
     var posts = {};
+    var resolvedProfilePosts = {};
     var appReady = Boolean(window.app && window.app.store && window.app.forum);
     var allowAnon = appReady && typeof window.app.forum.attribute === 'function'
       ? Boolean(window.app.forum.attribute('fofReactionsAllowAnonymous'))
@@ -187,44 +230,21 @@
 
     for (var i = 0; i < postIds.length; i++) {
       var id = String(postIds[i]);
-      var post = getPostModel(id);
-      if (!post || !isCommentPostModel(post)) {
-        posts[id] = {
-          exists: false,
-          isComment: false,
-          canReact: false,
-          canReply: false,
-          isOwn: false,
-          userReaction: null
-        };
-        continue;
+      posts[id] = buildPostContextEntry(getPostModel(id), isAuthenticated, sessionUserId);
+    }
+
+    if (appReady && profileRefs.length > 0 && typeof resolveProfilePostModel === 'function') {
+      for (var rIdx = 0; rIdx < profileRefs.length; rIdx++) {
+        var ref = profileRefs[rIdx];
+        if (!ref || !ref.key) continue;
+        var matched = resolveProfilePostModel(ref);
+        var matchedId = matched ? getPostModelId(matched) : '';
+        if (!matchedId || !/^\d+$/.test(matchedId)) continue;
+        resolvedProfilePosts[String(ref.key)] = matchedId;
+        if (!posts[matchedId] || !posts[matchedId].exists) {
+          posts[matchedId] = buildPostContextEntry(matched, isAuthenticated, sessionUserId);
+        }
       }
-
-      var userReaction = typeof post.userReaction === 'function' ? post.userReaction() : null;
-      var canReact = typeof post.canReact === 'function' ? Boolean(post.canReact()) : false;
-      var postUser = typeof post.user === 'function' ? post.user() : null;
-      var postAuthorId = postUser && typeof postUser.id === 'function'
-        ? String(postUser.id())
-        : (post.data && post.data.relationships && post.data.relationships.user && post.data.relationships.user.data
-          ? String(post.data.relationships.user.data.id)
-          : null);
-      var isOwn = Boolean(sessionUserId && postAuthorId && sessionUserId === postAuthorId);
-
-      var disc = typeof post.discussion === 'function' ? post.discussion() : null;
-      var discCanReply = disc && typeof disc.canReply === 'function' ? Boolean(disc.canReply()) : true;
-      var postCanReply = typeof post.canReply === 'function' ? Boolean(post.canReply()) : true;
-      var isHidden = typeof post.isHidden === 'function'
-        ? Boolean(post.isHidden())
-        : Boolean(post.data && post.data.attributes && post.data.attributes.isHidden);
-
-      posts[id] = {
-        exists: true,
-        isComment: true,
-        canReact: canReact,
-        canReply: Boolean(isAuthenticated && discCanReply && postCanReply && !isHidden),
-        isOwn: isOwn,
-        userReaction: extractReactionId(userReaction)
-      };
     }
 
     return {
@@ -233,10 +253,77 @@
       isAuthenticated: isAuthenticated,
       allowAnonymous: allowAnon,
       reactions: serializeReactions(),
-      posts: posts
+      posts: posts,
+      resolvedProfilePosts: resolvedProfilePosts
     };
   }
 
+
+  function getPostModelId(post) {
+    if (!post) return '';
+    var pid = typeof post.id === 'function' ? post.id() : (post.data && post.data.id);
+    return pid != null ? String(pid).trim() : '';
+  }
+
+  function getPostDiscussionId(post) {
+    if (!post) return '';
+    var disc = typeof post.discussion === 'function' ? post.discussion() : null;
+    if (disc && typeof disc.id === 'function') {
+      var did = disc.id();
+      if (did != null && did !== '') return String(did);
+    }
+    var rel = post.data && post.data.relationships && post.data.relationships.discussion && post.data.relationships.discussion.data;
+    if (rel && rel.id != null && rel.id !== '') return String(rel.id);
+    if (typeof post.discussionId === 'function') {
+      var fnDid = post.discussionId();
+      if (fnDid != null && fnDid !== '') return String(fnDid);
+    }
+    return '';
+  }
+
+  function getPostNumberStr(post) {
+    if (!post) return '';
+    var num = typeof post.number === 'function'
+      ? post.number()
+      : (post.data && post.data.attributes ? post.data.attributes.number : null);
+    return num != null && num !== '' ? String(num) : '';
+  }
+
+  function getPostCreatedMs(post) {
+    if (!post) return NaN;
+    var raw = typeof post.createdAt === 'function'
+      ? post.createdAt()
+      : (post.data && post.data.attributes ? post.data.attributes.createdAt : null);
+    if (raw instanceof Date) return raw.getTime();
+    return raw ? Date.parse(String(raw)) : NaN;
+  }
+
+  function resolveProfilePostModel(ref) {
+    if (!ref || !window.app || !window.app.store || typeof window.app.store.all !== 'function') return null;
+    var list = window.app.store.all('posts');
+    if (!Array.isArray(list) || list.length === 0) return null;
+    var discId = ref.discussionId ? String(ref.discussionId).trim() : '';
+    var postNum = ref.postNumber ? String(ref.postNumber).trim() : '';
+    var i;
+    if (discId && postNum) {
+      for (i = 0; i < list.length; i++) {
+        var p = list[i];
+        if (!p || !isCommentPostModel(p)) continue;
+        if (getPostDiscussionId(p) === discId && getPostNumberStr(p) === postNum) return p;
+      }
+    }
+    var refTs = ref.createdAt ? Date.parse(String(ref.createdAt)) : NaN;
+    if (Number.isFinite(refTs)) {
+      for (i = 0; i < list.length; i++) {
+        var cp = list[i];
+        if (!cp || !isCommentPostModel(cp)) continue;
+        if (discId && getPostDiscussionId(cp) !== discId) continue;
+        var pTs = getPostCreatedMs(cp);
+        if (Number.isFinite(pTs) && Math.abs(pTs - refTs) <= 5000) return cp;
+      }
+    }
+    return null;
+  }
 
   function formatFlarumError(err) {
     if (!err) {
@@ -723,7 +810,7 @@
       ? (typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(postId) : postId)
       : '';
     var itemEl = safePostId
-      ? document.querySelector('.PostStream-item[data-id="' + safePostId + '"][data-type="comment"]')
+      ? document.querySelector('.PostStream-item[data-id="' + safePostId + '"][data-type="comment"], .PostsUserPage-list > li[data-fp-post-id="' + safePostId + '"]')
       : null;
     var nativeReplyBtn = itemEl ? itemEl.querySelector('.item-reply button') : null;
     if (nativeReplyBtn) {
@@ -797,64 +884,118 @@
     return { ok: true, users: out };
   }
 
+  function extractBridgeUserMeta(u) {
+    if (!u) return null;
+    var uid = typeof u.id === 'function' ? u.id() : (u.data && u.data.id);
+    if (uid == null || uid === '') return null;
+    var attrs = (u.data && u.data.attributes) || {};
+    return {
+      id: String(uid),
+      displayName: typeof u.displayName === 'function' ? (u.displayName() || '') : (attrs.displayName || ''),
+      slug: typeof u.slug === 'function' ? (u.slug() || '') : (attrs.slug || ''),
+      username: typeof u.username === 'function' ? (u.username() || '') : (attrs.username || '')
+    };
+  }
+
+  function handleGetIgnoredMeta(payload) {
+    var store = window.app && window.app.store;
+    if (!store) return Promise.resolve({ ok: true, usersById: {}, discussionAuthors: {}, postAuthors: {} });
+    var ids = Array.isArray(payload && payload.ids) ? payload.ids : [];
+    var discIds = Array.isArray(payload && payload.discussionIds) ? payload.discussionIds : [];
+    var postIds = Array.isArray(payload && payload.postIds) ? payload.postIds : [];
+    var profileSlug = payload && typeof payload.profileSlug === 'string' ? payload.profileSlug.trim() : '';
+    var usersById = {}, discussionAuthors = {}, postAuthors = {}, fetches = [];
+
+    ids.forEach(function (rawId) {
+      var uid = String(rawId || '').trim();
+      if (!/^\d+$/.test(uid)) return;
+      var meta = extractBridgeUserMeta(typeof store.getById === 'function' ? store.getById('users', uid) : null);
+      if (meta) usersById[uid] = meta;
+      else if (typeof store.find === 'function') {
+        fetches.push(Promise.resolve(store.find('users', uid)).then(function (loaded) {
+          var m = extractBridgeUserMeta(loaded);
+          if (m) usersById[uid] = m;
+        }).catch(function () {}));
+      }
+    });
+    if (profileSlug) {
+      var slugKey = profileSlug.toLowerCase();
+      var foundProfileUser = null;
+      var curUser = window.app && window.app.current && (
+        (typeof window.app.current.get === 'function' && window.app.current.get('user')) ||
+        (window.app.current.data && window.app.current.data.user)
+      );
+      var curMeta = extractBridgeUserMeta(curUser);
+      if (curMeta && (curMeta.id === profileSlug || curMeta.slug.toLowerCase() === slugKey || curMeta.username.toLowerCase() === slugKey)) {
+        usersById[curMeta.id] = curMeta;
+        foundProfileUser = curMeta;
+      }
+      if (!foundProfileUser && typeof store.all === 'function') {
+        var allUsers = store.all('users') || [];
+        for (var ui = 0; ui < allUsers.length; ui++) {
+          var um = extractBridgeUserMeta(allUsers[ui]);
+          if (um && (um.id === profileSlug || um.slug.toLowerCase() === slugKey || um.username.toLowerCase() === slugKey)) {
+            usersById[um.id] = um;
+            foundProfileUser = um;
+            break;
+          }
+        }
+      }
+      if (!foundProfileUser && typeof store.find === 'function') {
+        fetches.push(Promise.resolve(store.find('users', profileSlug)).then(function (loaded) {
+          var m = extractBridgeUserMeta(loaded);
+          if (m) usersById[m.id] = m;
+        }).catch(function () {}));
+      }
+    }
+    discIds.forEach(function (did) {
+      var k = String(did || '').trim();
+      var disc = k && typeof store.getById === 'function' ? store.getById('discussions', k) : null;
+      var m = disc && typeof disc.user === 'function' ? extractBridgeUserMeta(disc.user()) : null;
+      if (m) discussionAuthors[k] = m;
+    });
+    postIds.forEach(function (pid) {
+      var k = String(pid || '').trim();
+      var post = k && typeof store.getById === 'function' ? store.getById('posts', k) : null;
+      var m = post && typeof post.user === 'function' ? extractBridgeUserMeta(post.user()) : null;
+      if (m) postAuthors[k] = m;
+    });
+    return Promise.all(fetches).then(function () {
+      return { ok: true, usersById: usersById, discussionAuthors: discussionAuthors, postAuthors: postAuthors };
+    });
+  }
+
   function sendResponse(requestId, result) {
     document.dispatchEvent(new CustomEvent(RES_EVENT, {
-      detail: JSON.stringify({
-        requestId: requestId,
-        result: result
-      })
+      detail: JSON.stringify({ requestId: requestId, result: result })
     }));
   }
 
   document.addEventListener(REQ_EVENT, function (event) {
     var msg;
-    try {
-      msg = JSON.parse(event.detail);
-    } catch (_err) {
-      return;
-    }
-    if (!msg || !msg.requestId) {
-      return;
-    }
+    try { msg = JSON.parse(event.detail); } catch (_err) { return; }
+    if (!msg || !msg.requestId) return;
 
     if (msg.action === 'get-context') {
-      try {
-        sendResponse(msg.requestId, handleGetContext(msg.payload));
-      } catch (err) {
-        sendResponse(msg.requestId, { ok: false, error: formatFlarumError(err) });
-      }
+      try { sendResponse(msg.requestId, handleGetContext(msg.payload)); }
+      catch (err) { sendResponse(msg.requestId, { ok: false, error: formatFlarumError(err) }); }
       return;
     }
-
     if (msg.action === 'get-user-bios') {
-      try {
-        sendResponse(msg.requestId, handleGetUserBios(msg.payload));
-      } catch (err) {
-        sendResponse(msg.requestId, { ok: false, users: {}, error: formatFlarumError(err) });
-      }
+      try { sendResponse(msg.requestId, handleGetUserBios(msg.payload)); }
+      catch (err) { sendResponse(msg.requestId, { ok: false, users: {}, error: formatFlarumError(err) }); }
       return;
     }
-
-    if (msg.action === 'react') {
-      Promise.resolve().then(function () {
-        return handleReact(msg.payload);
-      }).then(function (res) {
-        sendResponse(msg.requestId, res);
-      }).catch(function (err) {
-        sendResponse(msg.requestId, { ok: false, code: 'REQUEST_FAILED', error: formatFlarumError(err) });
+    var asyncAction = msg.action === 'get-ignored-meta' ? handleGetIgnoredMeta
+      : msg.action === 'react' ? handleReact
+      : msg.action === 'quick-reply' ? handleQuickReply
+      : null;
+    if (!asyncAction) return;
+    Promise.resolve().then(function () { return asyncAction(msg.payload); })
+      .then(function (res) { sendResponse(msg.requestId, res); })
+      .catch(function (err) {
+        sendResponse(msg.requestId, { ok: false, code: msg.action === 'react' ? 'REQUEST_FAILED' : undefined, error: formatFlarumError(err) });
       });
-      return;
-    }
-
-    if (msg.action === 'quick-reply') {
-      Promise.resolve().then(function () {
-        return handleQuickReply(msg.payload);
-      }).then(function (res) {
-        sendResponse(msg.requestId, res);
-      }).catch(function (err) {
-        sendResponse(msg.requestId, { ok: false, error: formatFlarumError(err) });
-      });
-    }
   });
 
   function notifyRouteChange() {
