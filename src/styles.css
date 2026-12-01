@@ -2636,7 +2636,28 @@ html .UserCard.fp-profile-customized,
   visibility: visible !important;
 }
 
-
+/* Inline user badges after nickname (Forum+ dev badge stays on avatar) */
+html.fp-inline-badges .PostUser-badges.badges:not(.fp-dev-badges-host) {
+  position: static !important;
+  display: inline-block !important;
+  width: auto !important;
+  margin: -2px 0 0 6px !important;
+  padding: 0 !important;
+  vertical-align: middle !important;
+  float: none !important;
+}
+html.fp-inline-badges .PostUser-badges.badges:not(.fp-dev-badges-host) li:not(.fp-dev-badge-item) {
+  display: inline-block !important;
+  margin: 0 3px 0 0 !important;
+}
+html.fp-inline-badges .PostUser-badges.badges:not(.fp-dev-badges-host) .Badge:not(.fp-dev-badge) {
+  position: static !important;
+  margin: 0 !important;
+  width: 18px !important;
+  height: 18px !important;
+  line-height: 18px !important;
+  font-size: 10px !important;
+}
 /* Avatar Crop Clipping, GIF Freeze Overlay, Copyable Profile Buttons & Editor Crop/Frame Picker */
 .fp-av-clip {
   position: relative;

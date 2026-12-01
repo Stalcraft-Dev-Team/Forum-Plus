@@ -8994,12 +8994,16 @@ ${TRUE_IGNORE_PANEL_CSS}`;
     root.classList.toggle('fp-dim-read-threads', Boolean(active && ui.dimReadThreadsEnabled));
     root.classList.toggle('fp-compact-feed', Boolean(active && ui.compactFeedEnabled));
     root.classList.toggle('fp-media-lightbox-on', Boolean(active && ui.mediaLightboxEnabled !== false));
+    root.classList.toggle('fp-inline-badges', Boolean(active && ui.inlineBadgesEnabled !== false));
 
     syncBackgroundLayer();
     syncNewYearEffects();
     syncAmbientEffects();
     if (typeof syncExtThemeTargetsHook === 'function') {
       syncExtThemeTargetsHook();
+    }
+    if (typeof syncDevBadgesHook === 'function') {
+      syncDevBadgesHook(false);
     }
 
     if (!active || !ui.hoverHighlight) {
@@ -15178,6 +15182,9 @@ ${TRUE_IGNORE_PANEL_CSS}`;
       '          <div class="fp-feat-item" data-feature-item="mediaLightboxEnabled">',
       '            <div class="qr-line" data-new-target="f-media-lightbox"><label for="fp-media-lightbox">Просмотр медиа как в мессенджере<span class="fp-new-bang" data-new-badge="f-media-lightbox" title="Новая функция">!</span><span class="fp-subhint">Открывает фото, GIF и видео на весь экран с зумом к курсору, перетаскиванием и лентой</span></label><input id="fp-media-lightbox" class="fp-switch" type="checkbox" data-ui-toggle="mediaLightboxEnabled"></div>',
       '          </div>',
+      '          <div class="fp-feat-item" data-feature-item="inlineBadgesEnabled">',
+      '            <div class="qr-line" data-new-target="f-inline-badges"><label for="fp-inline-badges">Значки за ником<span class="fp-new-bang" data-new-badge="f-inline-badges" title="Новая функция">!</span><span class="fp-subhint">Переносит значки пользователей в постах за никнейм (значок Forum+ остаётся на аватаре)</span></label><input id="fp-inline-badges" class="fp-switch" type="checkbox" data-ui-toggle="inlineBadgesEnabled"></div>',
+      '          </div>',
       '          <div class="fp-feat-item" data-feature-item="safeLinksEnabled">',
       '            <div class="qr-line" data-new-target="f-safe-links"><label for="fp-safe-links">Проверка замаскированных ссылок<span class="fp-new-bang" data-new-badge="f-safe-links" title="Новая функция">!</span><span class="fp-subhint">Показывает реальный домен и предупреждает о подмене</span></label><input id="fp-safe-links" class="fp-switch" type="checkbox" data-ui-toggle="safeLinksEnabled"></div>',
       '          </div>',
@@ -19181,6 +19188,7 @@ ${TRUE_IGNORE_PANEL_CSS}`;
         composerLayoutFixEnabled: 'Исправление раскладки в редакторе (En⇄Ru)',
         threadGalleryEnabled: 'Галерея картинок темы',
         mediaLightboxEnabled: 'Просмотр медиа на весь экран с зумом',
+        inlineBadgesEnabled: 'Значки за ником',
         safeLinksEnabled: 'Проверка замаскированных ссылок'
       },
       authorFeatures: {
@@ -21962,6 +21970,16 @@ ${TRUE_IGNORE_PANEL_CSS}`;
       });
     }
 
+    function isInlineBadgesActive() {
+      return Boolean(
+        typeof isForumPlusActive === 'function' &&
+        isForumPlusActive() &&
+        settings &&
+        settings.ui &&
+        settings.ui.inlineBadgesEnabled !== false
+      );
+    }
+
     function ensureBadgesList(containerEl, listClass, insertAfterEl, uid) {
       if (!containerEl) return;
       var isDev = Boolean(uid && Object.prototype.hasOwnProperty.call(DEV_BADGE_USER_IDS, uid));
@@ -21969,7 +21987,26 @@ ${TRUE_IGNORE_PANEL_CSS}`;
         removeDevBadgesInScope(containerEl);
         return;
       }
-      var listEl = containerEl.querySelector('.' + listClass);
+      var separateFromPostBadges = listClass === 'PostUser-badges' && isInlineBadgesActive();
+      var listEl = null;
+
+      if (separateFromPostBadges) {
+        containerEl.querySelectorAll('.' + listClass + ':not(.fp-dev-badges-host) .fp-dev-badge-item').forEach(function (el) {
+          el.remove();
+        });
+        listEl = containerEl.querySelector('.' + listClass + '.fp-dev-badges-host');
+      } else {
+        var nativeList = containerEl.querySelector('.' + listClass + ':not(.fp-dev-badges-host)');
+        if (nativeList) {
+          containerEl.querySelectorAll('.' + listClass + '.fp-dev-badges-host').forEach(function (ul) {
+            ul.remove();
+          });
+          listEl = nativeList;
+        } else {
+          listEl = containerEl.querySelector('.' + listClass + '.fp-dev-badges-host');
+        }
+      }
+
       if (!listEl) {
         listEl = document.createElement('ul');
         listEl.className = listClass + ' badges fp-dev-badges-host';

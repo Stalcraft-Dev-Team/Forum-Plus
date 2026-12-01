@@ -464,6 +464,7 @@
       'composerLayoutFixEnabled',
       'threadGalleryEnabled',
       'mediaLightboxEnabled',
+      'inlineBadgesEnabled',
       'safeLinksEnabled'
     ],
     authorFeatures: [
@@ -523,6 +524,7 @@
     autoOpenSpoilers: false,
     threadCustomAvatarsEnabled: true,
     gifAvatarFreezeOnHover: false,
+    inlineBadgesEnabled: true,
     highlightOp: true,
     vipUsers: [],
     showUserNotes: true,
@@ -586,6 +588,7 @@
     'f-dim-read': { tab: 'features', label: 'Приглушение прочитанных тем' },
     'f-thread-gallery': { tab: 'features', label: 'Галерея картинок темы' },
     'f-media-lightbox': { tab: 'features', label: 'Просмотр медиа как в мессенджере' },
+    'f-inline-badges': { tab: 'features', label: 'Значки за ником' },
     'f-compact-feed': { tab: 'features', label: 'Компактный вид ленты тем' },
     'f-highlight-keywords': { tab: 'features', label: 'Подсветка ключевых слов в постах' },
     'f-hide-pinned': { tab: 'features', label: 'Скрытие закреплённых тем' },
@@ -1120,6 +1123,9 @@
       gifAvatarFreezeOnHover: typeof input.gifAvatarFreezeOnHover === 'boolean'
         ? input.gifAvatarFreezeOnHover
         : DEFAULT_UI_CONFIG.gifAvatarFreezeOnHover,
+      inlineBadgesEnabled: typeof input.inlineBadgesEnabled === 'boolean'
+        ? input.inlineBadgesEnabled
+        : DEFAULT_UI_CONFIG.inlineBadgesEnabled,
       highlightOp: typeof input.highlightOp === 'boolean'
         ? input.highlightOp
         : DEFAULT_UI_CONFIG.highlightOp,
