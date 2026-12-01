@@ -152,19 +152,34 @@
       }
     };
   }
+  function isExtensionOwnedElement(node) {
+    if (!node || node.nodeType !== 1) return false;
+    const el = node;
+    if (el.getAttribute("data-fpp-plugin-node") || el.getAttribute("data-fp-meta-slot") || el.getAttribute("data-fp-post-expand-slot")) return true;
+    if (el.id && (el.id === SIDE_PANEL_ID || el.id.startsWith("forumplus-") || el.id === "exbo-qr-theme-panel" || el.id === "exbo-qr-theme-launch")) return true;
+    const cls = el.classList;
+    return Boolean(
+      cls && (cls.contains("item-exbo-qr") || cls.contains("item-exbo-qr-reply") || cls.contains("exbo-qr-toast") || cls.contains("fp-post-header-actions") || cls.contains("fp-author-meta-slot") || cls.contains("fp-post-expand-slot") || cls.contains("fp-quote-expand-slot") || cls.contains("fp-post-avatar-host") || cls.contains("fp-dev-badge-item") || cls.contains("fp-dev-badges-host") || cls.contains("fp-kw-hit") || cls.contains("fp-media-pop-btn") || cls.contains("fp-hero-bar") || cls.contains("fp-za-sig") || cls.contains("fp-za-avatar-wrap"))
+    );
+  }
   function ensureSharedObserver(activePlugins2) {
     if (sharedObserver || !document.body) return;
     sharedObserver = new MutationObserver((mutations) => {
       const extMutations = [];
       for (const m of mutations) {
         const target = m.target;
-        if (target && (target.id === SIDE_PANEL_ID || target.closest?.("#" + SIDE_PANEL_ID + ", [data-fpp-plugin-node]"))) {
+        if (target && (target.id === SIDE_PANEL_ID || target.closest?.("#" + SIDE_PANEL_ID + ", #exbo-qr-theme-panel, [data-fpp-plugin-node]"))) {
+          continue;
+        }
+        if (m.removedNodes.length === 0 && m.addedNodes.length > 0 && Array.from(m.addedNodes).every((n) => isExtensionOwnedElement(n))) {
           continue;
         }
         extMutations.push(m);
       }
       if (!extMutations.length) return;
-      queuedMutations.push(...extMutations);
+      if (queuedMutations.length < 300) {
+        queuedMutations.push(...extMutations.slice(0, 300 - queuedMutations.length));
+      }
       if (mutationRaf) return;
       mutationRaf = window.requestAnimationFrame(() => {
         mutationRaf = 0;
@@ -750,6 +765,7 @@
   function createReactionGroupElement() {
     const li = document.createElement("li");
     li.className = "item-exbo-qr";
+    li.setAttribute("data-fpp-plugin-node", "exbo-quick-reaction");
     const group = document.createElement("div");
     group.className = "exbo-qr-group";
     const btn = document.createElement("button");
@@ -777,6 +793,7 @@
   function createQuickReplyButtonElement(postId, quickReplyText) {
     const li = document.createElement("li");
     li.className = "item-exbo-qr-reply";
+    li.setAttribute("data-fpp-plugin-node", "exbo-quick-reaction");
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "Button Button--link exbo-qr-reply-btn";
@@ -861,11 +878,17 @@
     if (fallbackItem && fallbackItem.querySelector(".CommentPost") && !fallbackItem.querySelector(".ReplyPlaceholder")) return fallbackItem;
     return resolveProfileHoveredPostItem(el);
   }
+  function isQuickReactionNode(node) {
+    if (!node || node.nodeType !== 1) return false;
+    const cl = node.classList;
+    return Boolean(cl && (cl.contains("item-exbo-qr") || cl.contains("item-exbo-qr-reply") || cl.contains("exbo-qr-toast")));
+  }
+  var FP_EXT_CLASSES = ["fp-post-header-actions", "fp-author-meta-slot", "fp-post-avatar-host", "fp-dev-badges-host", "fp-post-expand-slot", "fp-quote-expand-slot", "fp-hero-bar"];
   function isExtensionNode(node) {
     if (!node || node.nodeType !== 1) return false;
     const el = node;
-    if (el.classList.contains("item-exbo-qr") || el.classList.contains("item-exbo-qr-reply") || el.classList.contains("exbo-qr-toast")) return true;
-    return Boolean(el.closest && el.closest(".item-exbo-qr, .item-exbo-qr-reply, .exbo-qr-toast"));
+    if (el.hasAttribute("data-fpp-plugin-node") || isQuickReactionNode(el) || FP_EXT_CLASSES.some((c) => el.classList.contains(c))) return true;
+    return Boolean(el.closest && el.closest(".item-exbo-qr, .item-exbo-qr-reply, .exbo-qr-toast, [data-fpp-plugin-node]"));
   }
   function collectDescriptors() {
     const items = document.querySelectorAll(".PostStream-item[data-id], .PostsUserPage-list > li[data-fp-post-id], .PostsUserPage-list > li[data-id]");
@@ -1182,19 +1205,15 @@
     const postStatusMap = /* @__PURE__ */ new Map();
     const inFlightPosts = /* @__PURE__ */ new Set();
     let openFavPostId = null;
-    let syncScheduled = false;
+    let syncTimer = 0;
+    let syncRetryTimer = 0;
+    let syncRetryCount = 0;
     let syncInProgress = false;
     let syncPendingAfter = false;
     let appReadyOnce = false;
     let lastHoveredItemEl = null;
     let highlightedItemEl = null;
-    const getDeps = () => ({
-      settings: host.getSettings(),
-      reactionMap: host.getReactionMap(),
-      inFlightPosts,
-      postStatusMap,
-      openFavPostId
-    });
+    const getDeps = () => ({ settings: host.getSettings(), reactionMap: host.getReactionMap(), inFlightPosts, postStatusMap, openFavPostId });
     const clearHoveredPostHighlight = () => {
       if (highlightedItemEl) {
         highlightedItemEl.classList.remove("exbo-qr-plugin-hovered-post");
@@ -1230,23 +1249,29 @@
       const entry = { kind, text, timer: null };
       if (ttlMs > 0) {
         entry.timer = window.setTimeout(() => {
-          if (postStatusMap.get(postId) === entry) {
-            postStatusMap.delete(postId);
-            const itemEl = findPostItemElementById(postId);
-            const desc = itemEl ? extractPostDescriptor(itemEl) : null;
-            if (desc) renderPostActions(desc, postStateMap.get(postId), getDeps());
-          }
+          if (postStatusMap.get(postId) !== entry) return;
+          postStatusMap.delete(postId);
+          const itemEl = findPostItemElementById(postId);
+          const desc = itemEl ? extractPostDescriptor(itemEl) : null;
+          if (desc) renderPostActions(desc, postStateMap.get(postId), getDeps());
         }, ttlMs);
       }
       postStatusMap.set(postId, entry);
     };
     const scheduleSync = () => {
-      if (host.isDestroyed() || syncScheduled) return;
-      syncScheduled = true;
-      requestAnimationFrame(() => {
-        syncScheduled = false;
-        void syncPostsNow();
-      });
+      if (host.isDestroyed() || syncTimer) return;
+      syncTimer = window.setTimeout(() => {
+        syncTimer = 0;
+        if (!host.isDestroyed()) void syncPostsNow();
+      }, 55);
+    };
+    const scheduleSyncRetry = () => {
+      if (host.isDestroyed() || syncRetryTimer || syncRetryCount >= 4) return;
+      syncRetryCount += 1;
+      syncRetryTimer = window.setTimeout(() => {
+        syncRetryTimer = 0;
+        if (!host.isDestroyed()) scheduleSync();
+      }, 340);
     };
     const syncPostsNow = async () => {
       const s = host.getSettings();
@@ -1263,28 +1288,43 @@
         ensureInPageBridgeIfAppPresent();
         const profileRefs = collectUnresolvedProfileRefs();
         const descriptors = collectDescriptors();
+        const keepEls = /* @__PURE__ */ new Set();
+        descriptors.forEach((d) => keepEls.add(d.itemEl));
+        profileRefs.forEach((r) => keepEls.add(r.itemEl));
         document.querySelectorAll(".PostStream-item, .PostsUserPage-list > li").forEach((item) => {
-          if (!extractPostDescriptor(item) && !profileRefs.some((r) => r.itemEl === item)) removeButtonFromPost(item);
+          if (!keepEls.has(item)) removeButtonFromPost(item);
         });
-        if (descriptors.length === 0 && profileRefs.length === 0) return;
+        if (descriptors.length === 0 && profileRefs.length === 0) {
+          syncRetryCount = 0;
+          return;
+        }
         const res = await callBridge("get-context", {
           postIds: descriptors.map((d) => d.postId),
           profileRefs: profileRefs.map(({ key, discussionId, postNumber, createdAt }) => ({ key, discussionId, postNumber, createdAt }))
         }, 4e3);
-        if (!res?.ok || !res.appReady) return;
-        appReadyOnce = true;
-        if (Array.isArray(res.reactions) && res.reactions.length > 0) {
-          host.onCatalogFromPage(res.reactions);
+        if (!res?.ok || !res.appReady) {
+          scheduleSyncRetry();
+          return;
         }
+        appReadyOnce = true;
+        if (Array.isArray(res.reactions) && res.reactions.length > 0) host.onCatalogFromPage(res.reactions);
         applyResolvedProfilePosts(profileRefs, res.resolvedProfilePosts, descriptors);
         const posts = res.posts || {};
+        let hasTransientMiss = false;
         descriptors.forEach((desc) => {
           const state = posts[desc.postId];
-          if (state?.exists && state.isComment) postStateMap.set(desc.postId, state);
-          else postStateMap.delete(desc.postId);
+          if (state?.exists && state.isComment) {
+            postStateMap.set(desc.postId, state);
+          } else {
+            if (desc.itemEl.querySelector(".CommentPost")) hasTransientMiss = true;
+            postStateMap.delete(desc.postId);
+          }
           renderPostActions(desc, state, getDeps());
         });
+        if (hasTransientMiss) scheduleSyncRetry();
+        else syncRetryCount = 0;
       } catch {
+        scheduleSyncRetry();
       } finally {
         syncInProgress = false;
         if (syncPendingAfter) {
@@ -1310,12 +1350,7 @@
           return;
         }
         const prevState = postStateMap.get(postId) || { exists: true, isComment: true, canReact: true, userReaction: null };
-        postStateMap.set(postId, {
-          exists: true,
-          isComment: true,
-          canReact: prevState.canReact,
-          userReaction: res.nextReactionId ?? null
-        });
+        postStateMap.set(postId, { exists: true, isComment: true, canReact: prevState.canReact, userReaction: res.nextReactionId ?? null });
         if (shouldIncrementCounter(res)) {
           const usedId = String(res.targetReactionId || targetReactionId);
           try {
@@ -1360,6 +1395,14 @@
         openFavPostId = null;
       },
       cleanupStatuses: () => {
+        if (syncTimer) {
+          clearTimeout(syncTimer);
+          syncTimer = 0;
+        }
+        if (syncRetryTimer) {
+          clearTimeout(syncRetryTimer);
+          syncRetryTimer = 0;
+        }
         postStatusMap.forEach((entry) => {
           if (entry.timer) clearTimeout(entry.timer);
         });
@@ -1370,9 +1413,7 @@
         if (itemEl) {
           lastHoveredItemEl = itemEl;
           updateHoveredPostHighlight(itemEl);
-        } else if (!closestPostItemContainer(event.target)) {
-          clearHoveredPostHighlight();
-        }
+        } else if (!closestPostItemContainer(event.target)) clearHoveredPostHighlight();
       },
       onDocClick: (event) => {
         const s = host.getSettings();
@@ -1422,8 +1463,7 @@
       },
       onDocDblClick: (event) => {
         const s = host.getSettings();
-        if (!s.enabled || s.activationMode !== "dblclick" && s.activationMode !== "both") return;
-        if (!isDoubleClickOnPostContent(event.target)) return;
+        if (!s.enabled || s.activationMode !== "dblclick" && s.activationMode !== "both" || !isDoubleClickOnPostContent(event.target)) return;
         const descriptor = extractPostDescriptor(event.target);
         if (!descriptor) return;
         window.getSelection?.()?.removeAllRanges?.();
@@ -1436,7 +1476,8 @@
         }
         const s = host.getSettings();
         if (!s.enabled || !s.hotkey || !matchesHotkey(event, s.hotkey)) return;
-        const targetEl = lastHoveredItemEl && document.contains(lastHoveredItemEl) ? lastHoveredItemEl : document.activeElement?.closest(".PostStream-item[data-id], .PostsUserPage-list > li[data-fp-post-id]") || null;
+        const activeTarget = document.activeElement?.closest(".PostStream-item[data-id], .PostsUserPage-list > li[data-fp-post-id]") || null;
+        const targetEl = lastHoveredItemEl && document.contains(lastHoveredItemEl) ? lastHoveredItemEl : activeTarget;
         const descriptor = targetEl ? extractPostDescriptor(targetEl) : null;
         if (!descriptor) return;
         event.preventDefault();
@@ -1639,6 +1680,70 @@
     const removeTimer = window.setTimeout(cleanup, 6100);
     activeFireworksCleanup = cleanup;
     rafId = window.requestAnimationFrame(tick);
+  }
+
+  // src/modules/extension/plugins/quick-reaction/domSyncWatchers.ts
+  function isQrMissingFromTarget(target, removedNode) {
+    const el = target && target.nodeType === 1 ? target : target?.parentElement;
+    if (!el || !el.isConnected || !(removedNode instanceof HTMLElement)) return false;
+    if (removedNode.classList.contains("item-exbo-qr")) {
+      return !el.querySelector(":scope > .item-exbo-qr");
+    }
+    if (removedNode.classList.contains("item-exbo-qr-reply")) {
+      return !el.querySelector(":scope > .item-exbo-qr-reply");
+    }
+    return false;
+  }
+  function shouldSyncQrFromMutations(mutations) {
+    for (const m of mutations) {
+      if (isExtensionNode(m.target)) continue;
+      const added = m.addedNodes;
+      for (let i = 0; i < added.length; i += 1) {
+        if (!isExtensionNode(added[i])) return true;
+      }
+      const removed = m.removedNodes;
+      for (let i = 0; i < removed.length; i += 1) {
+        const rNode = removed[i];
+        if (isQuickReactionNode(rNode) && isQrMissingFromTarget(m.target, rNode)) return true;
+        if (!isExtensionNode(rNode)) return true;
+      }
+    }
+    return false;
+  }
+  function attachQrScrollSafetyNet(getSettings, isDestroyed, scheduleSync) {
+    let timer = 0;
+    const onScroll = () => {
+      if (isDestroyed()) return;
+      if (timer) window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        timer = 0;
+        if (isDestroyed()) return;
+        const s = getSettings();
+        if (!s.enabled) return;
+        const items = document.querySelectorAll(
+          ".PostStream-item[data-id], .PostsUserPage-list > li[data-fp-post-id], .PostsUserPage-list > li[data-id]"
+        );
+        for (let i = 0; i < items.length; i += 1) {
+          const item = items[i];
+          const dtype = item.getAttribute("data-type");
+          if (dtype && dtype !== "comment") continue;
+          if (item.querySelector(".ReplyPlaceholder, .EventPost")) continue;
+          const actionsUl = item.querySelector(".Post-actions ul");
+          if (!actionsUl) continue;
+          const missingQr = s.activationMode !== "dblclick" && !actionsUl.querySelector(":scope > .item-exbo-qr");
+          const missingReply = s.showQuickReplyButton && !actionsUl.querySelector(".item-reply, :scope > .item-exbo-qr-reply");
+          if (missingQr || missingReply) {
+            scheduleSync();
+            return;
+          }
+        }
+      }, 240);
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      if (timer) window.clearTimeout(timer);
+      window.removeEventListener("scroll", onScroll);
+    };
   }
 
   // src/modules/extension/plugins/quick-reaction/panelGrid.ts
@@ -2776,8 +2881,6 @@ ${S2} .qr-footer__status { font-size: 11px; color: var(--fp-ext-muted, #64748b);
 html.exbo-qr-plugin-hover-enabled .PostStream-item[data-id][data-type="comment"]:not(:has(.ReplyPlaceholder)):hover:not(:has(> .CommentPost, > .Post)),
 html.exbo-qr-plugin-hover-enabled .PostStream-item[data-id][data-type="comment"]:not(:has(.ReplyPlaceholder)):hover > .CommentPost,
 html.exbo-qr-plugin-hover-enabled .PostStream-item[data-id][data-type="comment"]:not(:has(.ReplyPlaceholder)):hover > .Post:not(.ReplyPlaceholder),
-html.exbo-qr-plugin-hover-enabled .PostStream-item:not(:has(.ReplyPlaceholder)):has(> .CommentPost):hover > .CommentPost,
-html.exbo-qr-plugin-hover-enabled .PostsUserPage-list > li:not(:has(.ReplyPlaceholder, .EventPost)):has(> .CommentPost):hover > .CommentPost,
 .PostStream-item.exbo-qr-plugin-hovered-post:not(:has(> .CommentPost, > .Post)),
 .PostStream-item.exbo-qr-plugin-hovered-post > .CommentPost,
 .PostStream-item.exbo-qr-plugin-hovered-post > .Post:not(.ReplyPlaceholder),
@@ -2970,15 +3073,9 @@ ${QUICK_REACTION_POPUP_CSS}
       addListener(document, ROUTE_EVENT, onRouteChange);
       disposables.push(ctx.observeDom((mutations) => {
         if (destroyed || !settings.enabled) return;
-        for (const m of mutations) {
-          if (isExtensionNode(m.target)) continue;
-          const nodes = [...Array.from(m.addedNodes || []), ...Array.from(m.removedNodes || [])];
-          if (nodes.some((n) => !isExtensionNode(n))) {
-            controller.scheduleSync();
-            return;
-          }
-        }
+        if (shouldSyncQrFromMutations(mutations)) controller.scheduleSync();
       }));
+      disposables.push(attachQrScrollSafetyNet(() => settings, () => destroyed, () => controller.scheduleSync()));
       disposables.push(addChromeStorageChangeListener((changes, area) => {
         if (destroyed || area !== "local") return;
         const p = ctx.storage.prefix;
@@ -4777,10 +4874,11 @@ html.exbo-qr-smooth #fp-thread-preview-card {
     return (a?.href || "/u/").split("/u/")[1] || "";
   }
   function GetExtensionUserNickname() {
-    return FirstText(document.body, [
+    const header = document.querySelector(".Header-secondary");
+    if (!header) return "";
+    return FirstText(header, [
       ".item-session .username",
       ".SessionDropdown .username",
-      ".Header-secondary .username",
       ".username"
     ]);
   }
@@ -4791,6 +4889,14 @@ html.exbo-qr-smooth #fp-thread-preview-card {
   var postAuthorsById = /* @__PURE__ */ new Map();
   var resolvedProfileSlugs = /* @__PURE__ */ new Set();
   var pendingBridgeKeys = /* @__PURE__ */ new Set();
+  var queriedUserIds = /* @__PURE__ */ new Set();
+  var queriedDiscIds = /* @__PURE__ */ new Set();
+  var queriedPostIds = /* @__PURE__ */ new Set();
+  var retriedStreamPostIds = /* @__PURE__ */ new Set();
+  var metaVersion = 0;
+  function getIgnoredMetaVersion() {
+    return metaVersion;
+  }
   function norm(v) {
     return String(v || "").replace(/\s+/g, " ").trim().toLowerCase();
   }
@@ -4863,10 +4969,32 @@ html.exbo-qr-smooth #fp-thread-preview-card {
     if (postId && matchesUserMeta(matcher, postAuthorsById.get(postId))) return true;
     return false;
   }
-  function collectUnresolvedIdsFromDom(matcher, discIds, postIds, profileSlug) {
-    const ids = Array.from(matcher.ids).filter((id) => !resolvedUsersById.has(id));
-    const missingDiscs = discIds.filter((id) => id && !discAuthorsById.has(id));
-    const missingPosts = postIds.filter((id) => id && !postAuthorsById.has(id));
+  function collectUnresolvedIdsFromDom(matcher, discIds, postIds, profileSlug, streamPostIds) {
+    if (streamPostIds) {
+      for (const pid of streamPostIds) {
+        if (pid && !postAuthorsById.has(pid) && queriedPostIds.has(pid) && !retriedStreamPostIds.has(pid)) {
+          retriedStreamPostIds.add(pid);
+          queriedPostIds.delete(pid);
+        }
+      }
+    }
+    const ids = Array.from(matcher.ids).filter((id) => !resolvedUsersById.has(id) && !queriedUserIds.has(id));
+    const missingDiscs = [];
+    const seenDiscs = /* @__PURE__ */ new Set();
+    for (const id of discIds) {
+      if (id && !seenDiscs.has(id) && !discAuthorsById.has(id) && !queriedDiscIds.has(id)) {
+        seenDiscs.add(id);
+        missingDiscs.push(id);
+      }
+    }
+    const missingPosts = [];
+    const seenPosts = /* @__PURE__ */ new Set();
+    for (const id of postIds) {
+      if (id && !seenPosts.has(id) && !postAuthorsById.has(id) && !queriedPostIds.has(id)) {
+        seenPosts.add(id);
+        missingPosts.push(id);
+      }
+    }
     const cleanSlug = String(profileSlug || "").trim();
     const needSlug = Boolean(cleanSlug && matcher.ids.size > 0 && !resolvedProfileSlugs.has(cleanSlug.toLowerCase()));
     return {
@@ -4900,21 +5028,30 @@ html.exbo-qr-smooth #fp-thread-preview-card {
       finish();
       const res = parsed.result;
       if (!res?.ok) return;
+      payload.ids.forEach((id) => queriedUserIds.add(id));
+      payload.discussionIds.forEach((id) => queriedDiscIds.add(id));
+      payload.postIds.forEach((id) => queriedPostIds.add(id));
       if (payload.profileSlug) resolvedProfileSlugs.add(payload.profileSlug.toLowerCase());
       let updated = false;
       const applyMap = (raw, target) => {
         if (!raw || typeof raw !== "object") return;
         for (const [k, v] of Object.entries(raw)) {
           if (v && typeof v === "object") {
-            target.set(k, v);
-            updated = true;
+            const prev = target.get(k);
+            if (!prev || prev.id !== v.id || prev.username !== v.username || prev.slug !== v.slug || prev.displayName !== v.displayName) {
+              target.set(k, v);
+              updated = true;
+            }
           }
         }
       };
       applyMap(res.usersById, resolvedUsersById);
       applyMap(res.discussionAuthors, discAuthorsById);
       applyMap(res.postAuthors, postAuthorsById);
-      if (updated) onResolved();
+      if (updated) {
+        metaVersion += 1;
+        onResolved();
+      }
     };
     document.addEventListener("fpp-qr:response", onResp);
     window.setTimeout(finish, 4e3);
@@ -4957,17 +5094,34 @@ html.exbo-qr-smooth #fp-thread-preview-card {
   function makeCoalescingRunner(run) {
     let running = false;
     let pending = false;
+    let scheduledFrame = 0;
+    const scheduleNext = (cb) => {
+      if (scheduledFrame) return;
+      if (typeof window !== "undefined" && typeof window.requestAnimationFrame === "function") {
+        scheduledFrame = window.requestAnimationFrame(() => {
+          scheduledFrame = 0;
+          cb();
+        });
+      } else {
+        scheduledFrame = setTimeout(() => {
+          scheduledFrame = 0;
+          cb();
+        }, 16);
+      }
+    };
     const start = () => {
       if (running) {
         pending = true;
         return;
       }
       running = true;
-      Promise.resolve(run()).finally(() => {
+      Promise.resolve(run()).then((hasMore) => {
+        if (hasMore === true) pending = true;
+      }).finally(() => {
         running = false;
         if (pending) {
           pending = false;
-          start();
+          scheduleNext(start);
         }
       });
     };
@@ -4980,28 +5134,33 @@ html.exbo-qr-smooth #fp-thread-preview-card {
     const elemsToHide = [];
     const discussionIds = [];
     const elemNodeType = typeof Node !== "undefined" ? Node.ELEMENT_NODE : 1;
-    const byClassFirst = (root, cls) => typeof root.getElementsByClassName === "function" ? root.getElementsByClassName(cls)[0] : root.querySelector("." + cls);
+    const baseSig = `${getIgnoredMetaVersion()}|${ignoredUsers.join("")}`;
+    const byClassFirst2 = (root, cls) => typeof root.getElementsByClassName === "function" ? root.getElementsByClassName(cls)[0] : root.querySelector("." + cls);
     currentFeed.childNodes.forEach((li) => {
       if (li.nodeType !== elemNodeType) return;
       const item = li;
+      const terminalPost = byClassFirst2(item, "item-terminalPost");
+      const terminalHref = terminalPost?.querySelector('a[href*="/u/"]')?.getAttribute("href") || "";
+      const itemSig = `${baseSig}|${terminalHref}`;
+      if (item.dataset.trueIgnoreDiscSig === itemSig) return;
       if (item.dataset?.id) discussionIds.push(item.dataset.id);
-      const authorEl = byClassFirst(item, "DiscussionListItem-author");
+      const authorEl = byClassFirst2(item, "DiscussionListItem-author");
       const authorHref = authorEl?.getAttribute("href") || null;
-      if (byClassFirst(item, "item-user-discussion-ignored") || ignoredUsers.length > 0 && isDiscussionAuthorIgnored(matcher, item, GetDiscussionAuthor(item), authorHref)) {
+      if (byClassFirst2(item, "item-user-discussion-ignored") || ignoredUsers.length > 0 && isDiscussionAuthorIgnored(matcher, item, GetDiscussionAuthor(item), authorHref)) {
         if (item.style.display !== "none") elemsToHide.push(item);
+        item.dataset.trueIgnoreDiscSig = itemSig;
         return;
       }
-      if (ignoredUsers.length > 0) {
-        const terminalPost = byClassFirst(item, "item-terminalPost");
-        const terminalPostUsername = terminalPost ? byClassFirst(terminalPost, "username") : void 0;
-        const terminalHref = terminalPost?.querySelector('a[href*="/u/"]')?.getAttribute("href") || null;
+      if (ignoredUsers.length > 0 && terminalPost) {
+        const terminalPostUsername = byClassFirst2(terminalPost, "username");
         const name = (terminalPostUsername?.textContent || "").replace(/\s+/g, " ").trim();
-        if (terminalPost && matchesNameOrHref(matcher, name, terminalHref) && terminalPost.style.display !== "none") {
+        if (matchesNameOrHref(matcher, name, terminalHref || null) && terminalPost.style.display !== "none") {
           terminalPost.style.display = "none";
           terminalPost.classList.add(TI_CLASSES.HideElement);
           console.log(`[True Ignore] \u0421\u043A\u0440\u044B\u0442 \u043F\u043E\u0441\u043B\u0435\u0434\u043D\u0438\u0439 \u043E\u0442\u0432\u0435\u0442 \u043E\u0442 "${name || terminalHref}" \u0432 \u0434\u0438\u0441\u043A\u0443\u0441\u0441\u0438\u0438: ${DescribeDiscussion(item)}`);
         }
       }
+      item.dataset.trueIgnoreDiscSig = itemSig;
     });
     if (elemsToHide.length > 0) {
       elemsToHide.forEach((elem) => {
@@ -5114,14 +5273,14 @@ html.exbo-qr-smooth #fp-thread-preview-card {
       if (!hasVisibleChild) hideNode(footer);
     }
   }
-  function isRefAnchorIgnored(anchor, matcher, domPostAuthors) {
+  function isRefAnchorIgnored(anchor, matcher, domPostAuthors2) {
     const cleanName = (anchor.textContent || "").replace(/^@+/, "").replace(/\s+(?:писал\(а\)|писал|писала|wrote|said)\s*:?$/i, "").replace(/:$/, "").replace(/\s+/g, " ").trim();
     const href = anchor.getAttribute("href");
     if (matchesNameOrHref(matcher, cleanName, href)) return true;
     const postId = anchor.getAttribute("data-id") || "";
     if (postId) {
       if (isPostIdIgnored(matcher, postId)) return true;
-      const domAuthor = domPostAuthors.get(postId);
+      const domAuthor = domPostAuthors2.get(postId);
       if (domAuthor && matchesNameOrHref(matcher, domAuthor.name, domAuthor.href)) return true;
     }
     return false;
@@ -5147,14 +5306,14 @@ html.exbo-qr-smooth #fp-thread-preview-card {
     }
     return false;
   }
-  function isQuoteFromIgnoredUser(bq, matcher, domPostAuthors) {
+  function isQuoteFromIgnoredUser(bq, matcher, domPostAuthors2) {
     const belongsDirectly = (el) => el.closest("blockquote") === bq;
     const cites = Array.from(bq.querySelectorAll("cite")).filter(belongsDirectly);
     if (cites.length > 0) {
       for (const cite of cites) {
         const anchors = cite.querySelectorAll('a.PostMention, a.UserMention, a[href*="/u/"], .username');
         for (const a of Array.from(anchors)) {
-          if (isRefAnchorIgnored(a, matcher, domPostAuthors)) return true;
+          if (isRefAnchorIgnored(a, matcher, domPostAuthors2)) return true;
         }
         const cleaned = cleanQuoteAuthorText(cite.textContent || "");
         if (cleaned && matchesNameOrHref(matcher, cleaned, null)) return true;
@@ -5165,7 +5324,7 @@ html.exbo-qr-smooth #fp-thread-preview-card {
     for (const hdr of headers) {
       const anchors = hdr.querySelectorAll('a.PostMention, a.UserMention, a[href*="/u/"], .username');
       for (const a of Array.from(anchors)) {
-        if (isRefAnchorIgnored(a, matcher, domPostAuthors)) return true;
+        if (isRefAnchorIgnored(a, matcher, domPostAuthors2)) return true;
       }
       const cleaned = cleanQuoteAuthorText(hdr.textContent || "");
       if (cleaned && matchesNameOrHref(matcher, cleaned, null)) return true;
@@ -5182,7 +5341,7 @@ html.exbo-qr-smooth #fp-thread-preview-card {
         const startsWithAnchor = hasNoLeadingTextBefore(firstChild, firstAnchor);
         const afterAnchor = startsWithAnchor ? childText.slice(anchorText.length).trim() : "";
         const isHeaderLine = startsWithAnchor && (childText === anchorText || childText === `${anchorText}:` || /^(?:писал\(а\)|писал|писала|wrote|said)\s*:?$/i.test(afterAnchor) || firstAnchor.nextElementSibling?.tagName === "BR");
-        if (isHeaderLine && isRefAnchorIgnored(firstAnchor, matcher, domPostAuthors)) {
+        if (isHeaderLine && isRefAnchorIgnored(firstAnchor, matcher, domPostAuthors2)) {
           return true;
         }
       }
@@ -5195,18 +5354,18 @@ html.exbo-qr-smooth #fp-thread-preview-card {
       (el) => el.matches('a.PostMention, a.UserMention, a[href*="/u/"]') && belongsDirectly(el)
     );
     for (const a of directAnchors) {
-      if (isRefAnchorIgnored(a, matcher, domPostAuthors)) return true;
+      if (isRefAnchorIgnored(a, matcher, domPostAuthors2)) return true;
     }
     return false;
   }
-  function hideIgnoredQuotesAndMentionsInRoot(root, matcher, domPostAuthors, collectedPostIds) {
+  function hideIgnoredQuotesAndMentionsInRoot(root, matcher, domPostAuthors2, collectedPostIds) {
     root.querySelectorAll("blockquote").forEach((bq) => {
       bq.querySelectorAll("a.PostMention[data-id]").forEach((a) => {
         const pid = a.getAttribute("data-id");
         if (pid) collectedPostIds.push(pid);
       });
       if (bq.classList.contains(TI_CLASSES.HideNode)) return;
-      if (!isQuoteFromIgnoredUser(bq, matcher, domPostAuthors)) return;
+      if (!isQuoteFromIgnoredUser(bq, matcher, domPostAuthors2)) return;
       hideNode(bq);
       const next = bq.nextElementSibling;
       if (next && (next.classList.contains("fp-quote-expand-slot") || next.classList.contains("fp-expand-quote-btn"))) {
@@ -5218,12 +5377,12 @@ html.exbo-qr-smooth #fp-thread-preview-card {
       if (pid) collectedPostIds.push(pid);
       if (mention.classList.contains(TI_CLASSES.HideNode)) return;
       if (mention.closest(`.${TI_CLASSES.HideNode}, .Post-mentionedBy`)) return;
-      if (isRefAnchorIgnored(mention, matcher, domPostAuthors)) {
+      if (isRefAnchorIgnored(mention, matcher, domPostAuthors2)) {
         hideNode(mention);
       }
     });
   }
-  function hideIgnoredInPreview(preview, ignoredUsers, knownNumbers, domPostAuthors = /* @__PURE__ */ new Map()) {
+  function hideIgnoredInPreview(preview, ignoredUsers, knownNumbers, domPostAuthors2 = /* @__PURE__ */ new Map()) {
     const matcher = buildIgnoredMatcher(ignoredUsers);
     const items = Array.from(preview.children);
     let hiddenCount = 0;
@@ -5235,14 +5394,14 @@ html.exbo-qr-smooth #fp-thread-preview-card {
       const name = FirstText(li, [".PostPreview-content .username", ".username"]);
       const href = li.querySelector('a[href*="/u/"]')?.getAttribute("href") || null;
       const postId = li.getAttribute("data-id") || li.dataset?.id || "";
-      const domAuthor = postId ? domPostAuthors.get(postId) : void 0;
+      const domAuthor = postId ? domPostAuthors2.get(postId) : void 0;
       const byUser = matchesNameOrHref(matcher, name, href) || Boolean(postId && isPostIdIgnored(matcher, postId)) || Boolean(domAuthor && matchesNameOrHref(matcher, domAuthor.name, domAuthor.href));
       const byNumber = knownNumbers.includes(li.getAttribute("data-number") || "");
       const byNative = Boolean(li.querySelector(".Post--hidden"));
       if (!byUser && !byNumber && !byNative) {
         const contentEl = li.querySelector(".PostPreview-content, .Post-body");
         if (contentEl && ignoredUsers.length > 0) {
-          hideIgnoredQuotesAndMentionsInRoot(contentEl, matcher, domPostAuthors, []);
+          hideIgnoredQuotesAndMentionsInRoot(contentEl, matcher, domPostAuthors2, []);
         }
         return;
       }
@@ -5257,6 +5416,13 @@ html.exbo-qr-smooth #fp-thread-preview-card {
   }
 
   // src/modules/extension/plugins/true-ignore/ignoreMessages.ts
+  var BATCH_POST_LIMIT = 24;
+  var domPostAuthors = /* @__PURE__ */ new Map();
+  var ignoredDomPostIds = /* @__PURE__ */ new Set();
+  var domIgnoredEpoch = 0;
+  function byClassFirst(root, cls) {
+    return typeof root.getElementsByClassName === "function" ? root.getElementsByClassName(cls)[0] : root.querySelector("." + cls) || void 0;
+  }
   function collapseItem(item) {
     item.style.height = "0";
     item.style.overflow = "hidden";
@@ -5279,165 +5445,212 @@ html.exbo-qr-smooth #fp-thread-preview-card {
     document.querySelectorAll(".PostStream, .PostsUserPage-list").forEach((el) => out.push(el));
     return out;
   }
+  function computeItemShapeSig(div) {
+    const hiddenPost = byClassFirst(div, "Post--hidden");
+    const postEl = byClassFirst(div, "Post");
+    const headerEl = byClassFirst(div, "Post-header");
+    const bodyEl = byClassFirst(div, "Post-body");
+    const summary = byClassFirst(div, "Post-mentionedBy-summary");
+    const mentionedBy = summary ? void 0 : byClassFirst(div, "Post-mentionedBy");
+    const replyCount = summary ? summary.children.length : mentionedBy ? mentionedBy.getElementsByTagName("a").length : 0;
+    const ready = Boolean(hiddenPost || postEl && headerEl && !byClassFirst(div, "Post--loading"));
+    return { shapeSig: `${hiddenPost ? 1 : 0}:${bodyEl ? bodyEl.children.length : -1}:${replyCount}`, ready, hiddenPost };
+  }
   function hideIgnoredMessagesInStream(ignoredUsersOrGetter, isCancelled, registerObserver, registerDomCleanup) {
     const containers = collectStreamContainers();
     const primaryFeed = (typeof document.getElementsByClassName === "function" ? document.getElementsByClassName("PostStream")[0] : document.querySelector(".PostStream")) || containers[0];
-    if (containers.length === 0) return { feed: void 0, postIds: [] };
+    if (containers.length === 0) return { feed: void 0, postIds: [], streamPostIds: [], hasMore: false };
     const getIgnoredUsers = typeof ignoredUsersOrGetter === "function" ? ignoredUsersOrGetter : () => ignoredUsersOrGetter;
     const ignoredUsers = getIgnoredUsers();
-    const matcher = buildIgnoredMatcher(ignoredUsers);
-    const elemsToHide = [];
-    const visibleRoots = [];
-    const postIds = [];
-    const domPostAuthors = /* @__PURE__ */ new Map();
     const ownNickname = GetExtensionUserNickname();
     const elemNodeType = typeof Node !== "undefined" ? Node.ELEMENT_NODE : 1;
+    const runSig = `${getIgnoredMetaVersion()}|${domIgnoredEpoch}|${ownNickname}|${ignoredUsers.join("")}`;
+    const uncached = [];
     containers.forEach((container) => {
       container.childNodes.forEach((node) => {
         if (node.nodeType !== elemNodeType) return;
         const div = node;
-        const postId = div.dataset?.id || div.dataset?.fpPostId || "";
-        if (postId) postIds.push(postId);
-        const creatorNick = GetMessageCreatorNickname(div);
-        const creatorHref = div.querySelector('.PostUser-name a[href*="/u/"], .PostUser a[href*="/u/"]')?.getAttribute("href") || null;
-        if (postId && (creatorNick || creatorHref)) {
-          domPostAuthors.set(postId, { name: creatorNick, href: creatorHref });
-        }
-        if (ownNickname.length > 0 && ownNickname === creatorNick) {
-          visibleRoots.push(div);
-          return;
-        }
-        const hiddenPost = typeof div.getElementsByClassName === "function" ? div.getElementsByClassName("Post--hidden")[0] : div.querySelector(".Post--hidden");
-        const matchedAuthor = ignoredUsers.length > 0 && isPostAuthorIgnored(matcher, div, creatorNick, creatorHref);
-        if ((hiddenPost || matchedAuthor) && !isCollapsed(div)) {
-          elemsToHide.push(div);
-        } else if (!isCollapsed(div) && !hiddenPost && !matchedAuthor) {
-          visibleRoots.push(div);
-        }
+        if (isCollapsed(div) && div.dataset.trueIgnoreSig === runSig) return;
+        const info = computeItemShapeSig(div);
+        if (info.ready && div.dataset.trueIgnoreSig === runSig && div.dataset.trueIgnoreShape === info.shapeSig) return;
+        uncached.push({ div, ...info });
       });
     });
+    if (ignoredUsers.length > 0) {
+      const previews = typeof document.getElementsByClassName === "function" ? document.getElementsByClassName("Post-mentionedBy-preview") : document.querySelectorAll(".Post-mentionedBy-preview");
+      for (let i = 0; i < previews.length; i += 1) {
+        hideIgnoredInPreview(previews[i], ignoredUsers, [], domPostAuthors);
+      }
+    }
+    let hasMore = false;
+    let batch = uncached;
+    if (uncached.length > BATCH_POST_LIMIT) {
+      const midY = (typeof window !== "undefined" ? window.innerHeight : 800) * 0.5;
+      batch = uncached.map((entry) => ({ entry, dist: Math.abs(entry.div.getBoundingClientRect().top - midY) })).sort((a, b) => a.dist - b.dist).slice(0, BATCH_POST_LIMIT).map((item) => item.entry);
+      hasMore = true;
+    }
+    const matcher = buildIgnoredMatcher(ignoredUsers);
+    const elemsToHide = [];
+    const visibleRoots = [];
+    const postIds = [];
+    const streamPostIds = [];
+    for (const item of batch) {
+      const { div, shapeSig, ready, hiddenPost } = item;
+      const postId = div.dataset?.id || div.dataset?.fpPostId || "";
+      if (postId) {
+        postIds.push(postId);
+        streamPostIds.push(postId);
+      }
+      const creatorNick = GetMessageCreatorNickname(div);
+      const creatorHref = div.querySelector('.PostUser-name a[href*="/u/"], .PostUser a[href*="/u/"]')?.getAttribute("href") || null;
+      if (postId && (creatorNick || creatorHref)) domPostAuthors.set(postId, { name: creatorNick, href: creatorHref });
+      const isOwn = ownNickname.length > 0 && ownNickname === creatorNick;
+      const matchedAuthor = !isOwn && ignoredUsers.length > 0 && isPostAuthorIgnored(matcher, div, creatorNick, creatorHref);
+      if ((hiddenPost || matchedAuthor) && !isCollapsed(div)) {
+        elemsToHide.push(div);
+        if (postId && !ignoredDomPostIds.has(postId)) {
+          ignoredDomPostIds.add(postId);
+          domIgnoredEpoch += 1;
+          hasMore = true;
+        }
+      } else if (!isCollapsed(div) && !hiddenPost && !matchedAuthor) {
+        visibleRoots.push(div);
+      }
+      if (ready) {
+        div.dataset.trueIgnoreSig = runSig;
+        div.dataset.trueIgnoreShape = shapeSig;
+      }
+    }
+    const pendingSummaryTrims = [];
+    if (ignoredUsers.length > 0) {
+      visibleRoots.forEach((div) => {
+        const bodyRoot = byClassFirst(div, "Post-body");
+        if (bodyRoot) hideIgnoredQuotesAndMentionsInRoot(bodyRoot, matcher, domPostAuthors, postIds);
+        const summary = byClassFirst(div, "Post-mentionedBy-summary");
+        if (summary) {
+          const anchors = [];
+          const ignoredAnchors = [];
+          summary.childNodes.forEach((child) => {
+            if (child.nodeName !== "A") return;
+            const anchor = child;
+            const aid = anchor.getAttribute("data-id");
+            if (aid) postIds.push(aid);
+            anchors.push(anchor);
+            if (isRefAnchorIgnored(anchor, matcher, domPostAuthors)) ignoredAnchors.push(anchor);
+          });
+          if (ignoredAnchors.length > 0) {
+            if (ignoredAnchors.length === anchors.length) {
+              if (summary.style.display !== "none" || !summary.classList.contains(TI_CLASSES.HideElement)) {
+                summary.style.display = "none";
+                summary.classList.add(TI_CLASSES.HideElement, TI_CLASSES.HideNode);
+                hideEmptyMentionedByContainer(summary.closest(".Post-mentionedBy"));
+              }
+              return;
+            }
+            const alreadyTrimmed = summary.classList.contains(TI_CLASSES.TrimmedReplies);
+            const needFont = !alreadyTrimmed || !summary.style.getPropertyValue("--trueIgnore-fontSize");
+            pendingSummaryTrims.push({ summary, tail: getRepliesTail(summary), ignoredAnchors, needFont, fontSize: "" });
+          }
+          if (!summary.classList.contains(TI_CLASSES.HasEvent)) {
+            summary.classList.add(TI_CLASSES.HasEvent);
+            let cancelPendingWait = null;
+            const openPreview = () => {
+              cancelPendingWait?.();
+              cancelPendingWait = null;
+              const latestIgnored = getIgnoredUsers();
+              if (latestIgnored.length === 0 || !summary.isConnected) return;
+              let localCleanup = null;
+              cancelPendingWait = () => {
+                localCleanup?.();
+                localCleanup = null;
+              };
+              waitForElement(
+                () => {
+                  const preview = div.querySelector(".Post-mentionedBy-preview");
+                  return preview && preview.children.length > 0 ? preview : null;
+                },
+                (preview) => {
+                  localCleanup = null;
+                  cancelPendingWait = null;
+                  const activeIgnored = getIgnoredUsers();
+                  if (activeIgnored.length === 0) return;
+                  const activeMatcher = buildIgnoredMatcher(activeIgnored);
+                  const knownNumbers = [];
+                  summary.querySelectorAll("a").forEach((anchor) => {
+                    const num = anchor.getAttribute("data-number") || "";
+                    if (num && isRefAnchorIgnored(anchor, activeMatcher, domPostAuthors)) knownNumbers.push(num);
+                  });
+                  hideIgnoredInPreview(preview, activeIgnored, knownNumbers, domPostAuthors);
+                },
+                OPTIONAL_ELEMENT_TIMEOUT,
+                () => isCancelled() || !summary.isConnected,
+                (obs, timer) => {
+                  const fn = registerObserver(obs, timer);
+                  localCleanup = fn;
+                  return fn;
+                }
+              );
+            };
+            summary.addEventListener("mouseover", openPreview);
+            summary.addEventListener("click", openPreview);
+            registerDomCleanup(() => {
+              cancelPendingWait?.();
+              cancelPendingWait = null;
+              summary.removeEventListener("mouseover", openPreview);
+              summary.removeEventListener("click", openPreview);
+              summary.classList.remove(TI_CLASSES.HasEvent);
+            }, summary);
+          }
+          return;
+        }
+        const mentionedBy = byClassFirst(div, "Post-mentionedBy");
+        if (mentionedBy) {
+          const anchors = Array.from(mentionedBy.querySelectorAll('a.PostMention, a[href*="/u/"]'));
+          let ignoredCount = 0;
+          anchors.forEach((anchor) => {
+            const aid = anchor.getAttribute("data-id");
+            if (aid) postIds.push(aid);
+            if (isRefAnchorIgnored(anchor, matcher, domPostAuthors)) {
+              hideNode(anchor);
+              ignoredCount += 1;
+            }
+          });
+          if (anchors.length > 0 && ignoredCount === anchors.length) hideEmptyMentionedByContainer(mentionedBy);
+        }
+      });
+    }
+    for (const item of pendingSummaryTrims) {
+      if (item.needFont) item.fontSize = getComputedStyle(item.summary).fontSize;
+    }
+    for (const { summary, tail, ignoredAnchors, needFont, fontSize } of pendingSummaryTrims) {
+      if (needFont && fontSize) summary.style.setProperty("--trueIgnore-fontSize", fontSize);
+      if (summary.dataset.trueIgnoreTail !== tail) summary.dataset.trueIgnoreTail = tail;
+      ignoredAnchors.forEach((anchor) => {
+        if (!anchor.classList.contains(TI_CLASSES.HiddenUser)) anchor.classList.add(TI_CLASSES.HiddenUser);
+      });
+      if (!summary.classList.contains(TI_CLASSES.TrimmedReplies)) summary.classList.add(TI_CLASSES.TrimmedReplies);
+    }
     elemsToHide.forEach((elem) => {
       console.log(`[True Ignore] \u0421\u043A\u0440\u044B\u0442\u043E \u0441\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u0435: ${DescribePost(elem)}`);
       collapseItem(elem);
       elem.classList.add(TI_CLASSES.HideElement);
     });
-    if (ignoredUsers.length === 0) return { feed: primaryFeed, postIds };
-    document.querySelectorAll(".Post-mentionedBy-preview").forEach((preview) => {
-      hideIgnoredInPreview(preview, ignoredUsers, [], domPostAuthors);
-    });
-    visibleRoots.forEach((div) => {
-      const bodyRoot = div.querySelector(".Post-body");
-      if (bodyRoot) {
-        hideIgnoredQuotesAndMentionsInRoot(bodyRoot, matcher, domPostAuthors, postIds);
-      }
-      const summary = div.querySelector(".Post-mentionedBy-summary");
-      if (summary) {
-        const anchors = [];
-        const ignoredAnchors = [];
-        summary.childNodes.forEach((child) => {
-          if (child.nodeName !== "A") return;
-          const anchor = child;
-          const aid = anchor.getAttribute("data-id");
-          if (aid) postIds.push(aid);
-          anchors.push(anchor);
-          if (isRefAnchorIgnored(anchor, matcher, domPostAuthors)) {
-            ignoredAnchors.push(anchor);
-          }
-        });
-        if (ignoredAnchors.length > 0) {
-          if (ignoredAnchors.length === anchors.length) {
-            if (summary.style.display !== "none") {
-              summary.style.display = "none";
-              summary.classList.add(TI_CLASSES.HideElement, TI_CLASSES.HideNode);
-              hideEmptyMentionedByContainer(summary.closest(".Post-mentionedBy"));
-              console.log(`[True Ignore] \u0421\u043A\u0440\u044B\u0442\u0430 \u0441\u0442\u0440\u043E\u043A\u0430 \u043E\u0442\u0432\u0435\u0442\u043E\u0432 \u0446\u0435\u043B\u0438\u043A\u043E\u043C \u043F\u043E\u0434 \u0441\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u0435\u043C: ${DescribePost(div)}`);
-            }
-            return;
-          }
-          summary.style.setProperty("--trueIgnore-fontSize", getComputedStyle(summary).fontSize);
-          summary.dataset.trueIgnoreTail = getRepliesTail(summary);
-          ignoredAnchors.forEach((anchor) => anchor.classList.add(TI_CLASSES.HiddenUser));
-          summary.classList.add(TI_CLASSES.TrimmedReplies);
-        }
-        if (!summary.classList.contains(TI_CLASSES.HasEvent)) {
-          summary.classList.add(TI_CLASSES.HasEvent);
-          let cancelPendingWait = null;
-          const openPreview = () => {
-            cancelPendingWait?.();
-            cancelPendingWait = null;
-            const latestIgnored = getIgnoredUsers();
-            if (latestIgnored.length === 0 || !summary.isConnected) return;
-            let localCleanup = null;
-            cancelPendingWait = () => {
-              localCleanup?.();
-              localCleanup = null;
-            };
-            waitForElement(
-              () => {
-                const preview = div.querySelector(".Post-mentionedBy-preview");
-                return preview && preview.children.length > 0 ? preview : null;
-              },
-              (preview) => {
-                localCleanup = null;
-                cancelPendingWait = null;
-                const activeIgnored = getIgnoredUsers();
-                if (activeIgnored.length === 0) return;
-                const activeMatcher = buildIgnoredMatcher(activeIgnored);
-                const knownNumbers = [];
-                summary.querySelectorAll("a").forEach((anchor) => {
-                  const num = anchor.getAttribute("data-number") || "";
-                  if (num && isRefAnchorIgnored(anchor, activeMatcher, domPostAuthors)) knownNumbers.push(num);
-                });
-                hideIgnoredInPreview(preview, activeIgnored, knownNumbers, domPostAuthors);
-              },
-              OPTIONAL_ELEMENT_TIMEOUT,
-              () => isCancelled() || !summary.isConnected,
-              (obs, timer) => {
-                const fn = registerObserver(obs, timer);
-                localCleanup = fn;
-                return fn;
-              }
-            );
-          };
-          summary.addEventListener("mouseover", openPreview);
-          summary.addEventListener("click", openPreview);
-          registerDomCleanup(() => {
-            cancelPendingWait?.();
-            cancelPendingWait = null;
-            summary.removeEventListener("mouseover", openPreview);
-            summary.removeEventListener("click", openPreview);
-            summary.classList.remove(TI_CLASSES.HasEvent);
-          }, summary);
-        }
-        return;
-      }
-      const mentionedBy = div.querySelector(".Post-mentionedBy");
-      if (mentionedBy) {
-        const anchors = Array.from(mentionedBy.querySelectorAll('a.PostMention, a[href*="/u/"]'));
-        let ignoredCount = 0;
-        anchors.forEach((anchor) => {
-          const aid = anchor.getAttribute("data-id");
-          if (aid) postIds.push(aid);
-          if (isRefAnchorIgnored(anchor, matcher, domPostAuthors)) {
-            hideNode(anchor);
-            ignoredCount += 1;
-          }
-        });
-        if (anchors.length > 0 && ignoredCount === anchors.length) {
-          hideEmptyMentionedByContainer(mentionedBy);
-        }
-      }
-    });
-    return { feed: primaryFeed, postIds };
+    return { feed: primaryFeed, postIds, streamPostIds, hasMore };
   }
   function restoreAllHiddenDom() {
+    domPostAuthors.clear();
+    ignoredDomPostIds.clear();
+    domIgnoredEpoch += 1;
+    document.querySelectorAll("[data-true-ignore-sig], [data-true-ignore-disc-sig]").forEach((el) => {
+      delete el.dataset.trueIgnoreSig;
+      delete el.dataset.trueIgnoreShape;
+      delete el.dataset.trueIgnoreDiscSig;
+    });
     document.querySelectorAll(`.${TI_CLASSES.HideElement}`).forEach((el) => {
       el.classList.remove(TI_CLASSES.HideElement);
       el.style.display = "";
     });
-    document.querySelectorAll(`.${TI_CLASSES.HideNode}`).forEach((el) => {
-      el.classList.remove(TI_CLASSES.HideNode);
-    });
+    document.querySelectorAll(`.${TI_CLASSES.HideNode}`).forEach((el) => el.classList.remove(TI_CLASSES.HideNode));
     document.querySelectorAll("[data-true-ignore-collapsed]").forEach((el) => {
       delete el.dataset.trueIgnoreCollapsed;
       el.style.height = "";
@@ -5449,9 +5662,7 @@ html.exbo-qr-smooth #fp-thread-preview-card {
       el.style.removeProperty("--trueIgnore-fontSize");
       delete el.dataset.trueIgnoreTail;
     });
-    document.querySelectorAll(`.${TI_CLASSES.HiddenUser}`).forEach((el) => {
-      el.classList.remove(TI_CLASSES.HiddenUser);
-    });
+    document.querySelectorAll(`.${TI_CLASSES.HiddenUser}`).forEach((el) => el.classList.remove(TI_CLASSES.HiddenUser));
   }
 
   // src/modules/extension/plugins/true-ignore/ignoreProfile.ts
@@ -5663,7 +5874,8 @@ html.exbo-qr-smooth #fp-thread-preview-card {
     return path;
   }
   function isDiscussionListRoute(route) {
-    return route === "/" || route === "/following" || route.startsWith("/t/") || route.startsWith("/u/") && Boolean(document.querySelector(".DiscussionList-discussions"));
+    if (route === "/" || route === "/following" || route.startsWith("/t/")) return true;
+    return route.startsWith("/u/") && Boolean(document.querySelector(".DiscussionList-discussions"));
   }
   function isUserAuthenticated() {
     const headerSec = document.querySelector(".Header-secondary");
@@ -5727,14 +5939,32 @@ html.exbo-qr-smooth #fp-thread-preview-card {
       feedObserver = void 0;
       observedFeed = void 0;
     };
-    const syncFeedObserver = (feed, onMutate) => {
-      if (!feed || !feed.isConnected) return;
-      if (observedFeed !== feed) {
-        resetFeedObserver();
-        observedFeed = feed;
-        feedObserver = new MutationObserver(onMutate);
-        feedObserver.observe(feed, { childList: true, subtree: true, attributes: true, attributeFilter: ["style", "class"] });
+    const shouldHandleFeedMutations = (mutations) => {
+      for (const m of mutations) {
+        if (m.type === "attributes") {
+          const el = m.target;
+          if (!el || el.nodeType !== 1) continue;
+          if (el.classList.contains("Post--hidden") || el.classList.contains("item-user-discussion-ignored")) return true;
+          if (el.matches(".PostStream-item, .DiscussionListItem, .CommentPost, .Post")) return true;
+          continue;
+        }
+        for (const n of Array.from(m.addedNodes)) {
+          if (n.nodeType !== 1) continue;
+          const el = n;
+          if (el.getAttribute("data-fpp-plugin-node") || el.classList.contains("ReplyPlaceholder") || el.classList.contains("fp-post-header-actions") || el.classList.contains("fp-author-meta-slot")) continue;
+          return true;
+        }
       }
+      return false;
+    };
+    const syncFeedObserver = (feed, onMutate) => {
+      if (!feed || !feed.isConnected || observedFeed === feed) return;
+      resetFeedObserver();
+      observedFeed = feed;
+      feedObserver = new MutationObserver((mutations) => {
+        if (shouldHandleFeedMutations(mutations)) onMutate();
+      });
+      feedObserver.observe(feed, { childList: true, subtree: true, attributes: true, attributeFilter: ["class"] });
     };
     const stopSection = () => {
       generation += 1;
@@ -5749,46 +5979,49 @@ html.exbo-qr-smooth #fp-thread-preview-card {
     const runDiscussions = makeCoalescingRunner(() => {
       if (destroyed || !deps.getSettings().hideDiscussions) return;
       if (observedFeed && !observedFeed.isConnected) resetFeedObserver();
-      const list = deps.getIgnoredUsers();
-      const { feed, discussionIds } = hideIgnoredDiscussions(list);
+      const { feed, discussionIds } = hideIgnoredDiscussions(deps.getIgnoredUsers());
       syncFeedObserver(feed, () => runDiscussions());
-      const matcher = buildIgnoredMatcher(list);
-      if (matcher.ids.size > 0) {
-        const missing = collectUnresolvedIdsFromDom(matcher, discussionIds, []);
-        requestIgnoredMetaFromBridge(missing, () => {
+      feedObserver?.takeRecords();
+      const matcher = buildIgnoredMatcher(deps.getIgnoredUsers());
+      if (matcher.ids.size > 0 && discussionIds.length > 0) {
+        requestIgnoredMetaFromBridge(collectUnresolvedIdsFromDom(matcher, discussionIds, []), () => {
           if (!destroyed) runDiscussions();
         });
       }
     });
     const runMessages = makeCoalescingRunner(() => {
-      if (destroyed || !deps.getSettings().hideMessages) return;
+      if (destroyed || !deps.getSettings().hideMessages) return false;
       if (observedFeed && !observedFeed.isConnected) resetFeedObserver();
-      const { feed, postIds } = hideIgnoredMessagesInStream(deps.getIgnoredUsers, () => destroyed, registerWaitObserver, registerDomCleanup);
+      const { feed, postIds, streamPostIds, hasMore } = hideIgnoredMessagesInStream(
+        deps.getIgnoredUsers,
+        () => destroyed,
+        registerWaitObserver,
+        registerDomCleanup
+      );
       syncFeedObserver(feed, () => runMessages());
+      feedObserver?.takeRecords();
       const matcher = buildIgnoredMatcher(deps.getIgnoredUsers());
-      if (matcher.ids.size > 0) {
-        const missing = collectUnresolvedIdsFromDom(matcher, [], postIds);
-        requestIgnoredMetaFromBridge(missing, () => {
-          if (!destroyed) runMessages();
-        });
+      if (matcher.ids.size > 0 && postIds.length > 0) {
+        requestIgnoredMetaFromBridge(
+          collectUnresolvedIdsFromDom(matcher, [], postIds, void 0, streamPostIds),
+          () => {
+            if (!destroyed) runMessages();
+          }
+        );
       }
+      return hasMore;
     });
     const runProfileBlur = makeCoalescingRunner(() => {
       if (destroyed) return;
       const list = deps.getIgnoredUsers();
       const { blurIgnoredProfiles, stripIgnoredProfiles } = deps.getSettings();
-      const { profileSlug } = syncIgnoredProfileBlur(
-        list,
-        { blurEnabled: blurIgnoredProfiles, stripEnabled: stripIgnoredProfiles },
-        () => {
-          if (!destroyed) runProfileBlur();
-        }
-      );
+      const { profileSlug } = syncIgnoredProfileBlur(list, { blurEnabled: blurIgnoredProfiles, stripEnabled: stripIgnoredProfiles }, () => {
+        if (!destroyed) runProfileBlur();
+      });
       if ((blurIgnoredProfiles || stripIgnoredProfiles) && profileSlug) {
         const matcher = buildIgnoredMatcher(list);
         if (matcher.ids.size > 0) {
-          const missing = collectUnresolvedIdsFromDom(matcher, [], [], profileSlug);
-          requestIgnoredMetaFromBridge(missing, () => {
+          requestIgnoredMetaFromBridge(collectUnresolvedIdsFromDom(matcher, [], [], profileSlug), () => {
             if (!destroyed) runProfileBlur();
           });
         }
@@ -5890,6 +6123,21 @@ html.exbo-qr-smooth #fp-thread-preview-card {
         registerWaitObserver
       );
     };
+    const classifyMutations = (mutations) => {
+      let profile = false, modal = false, externalFeed = false;
+      for (const m of mutations) {
+        if (observedFeed && observedFeed.isConnected && observedFeed.contains(m.target)) continue;
+        for (const n of Array.from(m.addedNodes)) {
+          if (n.nodeType !== 1) continue;
+          const el = n;
+          if (el.matches?.(".UserPage, .UserCard, .UserCard--popover") || el.querySelector?.(".UserPage, .UserCard--popover")) profile = true;
+          if (el.matches?.(".ModalManager, .Post-mentionedBy-preview") || el.querySelector?.(".Post-mentionedBy-preview")) modal = true;
+          if (el.matches?.(".PostStream, .PostsUserPage-list, .DiscussionList-discussions") || el.querySelector?.(".PostStream, .PostsUserPage-list, .DiscussionList-discussions")) externalFeed = true;
+        }
+        if (profile && modal && externalFeed) break;
+      }
+      return { profile, modal, externalFeed };
+    };
     const applyForRoute = (force = false) => {
       if (destroyed) return;
       const route = getRouteKey();
@@ -5916,7 +6164,7 @@ html.exbo-qr-smooth #fp-thread-preview-card {
         clearProfileBlurDom();
         applyForRoute(true);
       },
-      tick() {
+      tick(mutations) {
         if (destroyed) return;
         pruneDetachedCleanups();
         const route = getRouteKey();
@@ -5924,18 +6172,21 @@ html.exbo-qr-smooth #fp-thread-preview-card {
           applyForRoute(false);
           return;
         }
-        bindNotifications();
-        if (route.startsWith("/u/") || getProfileRouteSlug() || document.querySelector(".UserPage, .UserCard--popover")) runProfileBlur();
-        if (isDiscussionListRoute(route) && deps.getSettings().hideDiscussions) runDiscussions();
+        if (!boundNotifEl || !boundNotifEl.isConnected) bindNotifications();
+        const scope = mutations ? classifyMutations(mutations) : { profile: true, modal: true, externalFeed: true };
+        const feedMissing = !observedFeed || !observedFeed.isConnected;
+        if (scope.profile && (route.startsWith("/u/") || getProfileRouteSlug() || document.querySelector(".UserPage, .UserCard--popover"))) runProfileBlur();
+        if ((feedMissing || scope.externalFeed) && isDiscussionListRoute(route) && deps.getSettings().hideDiscussions) runDiscussions();
         if ((route.startsWith("/d/") || hasMessageStreamInDom()) && deps.getSettings().hideMessages) {
-          ensureRepliesModalObserver();
-          runMessages();
+          if (scope.modal) ensureRepliesModalObserver();
+          if (feedMissing || scope.externalFeed) runMessages();
         }
       },
       rescanIgnoredPageNow() {
-        if (getRouteKey() !== "/ignoredUsers") return;
-        stopSection();
-        runIgnoredCollector(generation);
+        if (getRouteKey() === "/ignoredUsers") {
+          stopSection();
+          runIgnoredCollector(generation);
+        }
       },
       destroy() {
         destroyed = true;
@@ -6552,9 +6803,9 @@ ${TRUE_IGNORE_PANEL_CSS}`;
       };
       addListener(document, "fpp-qr:route-change", onRouteChange);
       addListener(window, "popstate", onRouteChange);
-      disposables.push(ctx.observeDom(() => {
+      disposables.push(ctx.observeDom((mutations) => {
         if (destroyed) return;
-        engine.tick();
+        engine.tick(mutations);
       }));
       disposables.push(addChromeStorageChangeListener((changes, area) => {
         if (destroyed || area !== "local") return;
@@ -7629,8 +7880,9 @@ ${TRUE_IGNORE_PANEL_CSS}`;
       document.querySelectorAll(".fp-za-has-avatar").forEach(restoreAvatarWrap);
       document.querySelectorAll(".fp-za-avatar-wrap").forEach((el) => el.remove());
       document.querySelectorAll(".fp-za-sig").forEach((el) => el.remove());
-      document.querySelectorAll("[data-fp-za-author]").forEach((el) => {
+      document.querySelectorAll("[data-fp-za-author], [data-fp-za-done]").forEach((el) => {
         el.removeAttribute("data-fp-za-author");
+        el.removeAttribute("data-fp-za-done");
       });
     }
     function applyNow() {
@@ -7654,8 +7906,10 @@ ${TRUE_IGNORE_PANEL_CSS}`;
         restoreAllDom();
         return;
       }
+      const zaSig = [sessionNonce, settings.replaceNames ? 1 : 0, settings.replaceAvatars ? 1 : 0, settings.showGearSignature ? 1 : 0].join(":");
       const posts = document.querySelectorAll(".PostStream .CommentPost, .exbo-thread-posts .exbo-post");
       posts.forEach((post) => {
+        if (post.getAttribute("data-fp-za-done") === zaSig) return;
         const userEl = post.querySelector(".PostUser-name .username, .exbo-post-author");
         if (!userEl) return;
         const origName = (userEl.getAttribute("data-fp-za-orig") || post.getAttribute("data-fp-za-author") || userEl.textContent || "").replace(/\s+/g, " ").trim();
@@ -7689,6 +7943,7 @@ ${TRUE_IGNORE_PANEL_CSS}`;
         } else if (existingSig) {
           existingSig.remove();
         }
+        post.setAttribute("data-fp-za-done", zaSig);
       });
       const mentions = document.querySelectorAll(
         ".PostStream .PostMention, .PostStream .Post-mentionedBy-summary a"
@@ -7698,6 +7953,7 @@ ${TRUE_IGNORE_PANEL_CSS}`;
           restoreTextEl(mEl);
           return;
         }
+        if (mEl.getAttribute("data-fp-za-nonce") === String(sessionNonce)) return;
         const cleanName = getRawTargetText(mEl).replace(/^@/, "").replace(/\s+/g, " ").trim();
         if (!cleanName) return;
         const persona = getOrCreatePersona(cleanName);
@@ -8494,7 +8750,7 @@ ${TRUE_IGNORE_PANEL_CSS}`;
   var highlightedItemEl = null;
   var bgLayerEl = null;
   var bgImgEl = null;
-  var postEnhanceTimer = null;
+  var postEnhanceTimer = null, postEnhancePending = false, postEnhancePendingForce = false, postEnhanceChunkRaf = 0;
   var isApplyingPostEnhancements = false;
   var postEnhancementsActiveBefore = false;
   var isSandboxEnv = null;
@@ -11171,12 +11427,20 @@ ${TRUE_IGNORE_PANEL_CSS}`;
     return out;
   }
 
-  function collectHeroStreamMetrics(me, opName) {
+  var heroMetricsCache = { key: '', ts: 0, data: null };
+
+  function collectHeroStreamMetrics(me, opName, wantGallery) {
     var metrics = { myCount: 0, opCount: 0, galCount: 0 };
+    if (!me && !opName && !wantGallery) return metrics;
     var stream = document.querySelector('.PostStream');
     if (!stream) return metrics;
     var items = stream.querySelectorAll('.PostStream-item');
-    var seenGal = new Set();
+    var cacheKey = items.length + '|' + me + '|' + opName + '|' + (wantGallery ? 1 : 0);
+    var now = Date.now();
+    if (items.length > 40 && heroMetricsCache.data && heroMetricsCache.key === cacheKey && (now - heroMetricsCache.ts) < 400) {
+      return heroMetricsCache.data;
+    }
+    var seenGal = wantGallery ? new Set() : null;
     for (var i = 0; i < items.length; i++) {
       var item = items[i];
       var dtype = item.getAttribute('data-type');
@@ -11184,26 +11448,29 @@ ${TRUE_IGNORE_PANEL_CSS}`;
       if (item.querySelector('.ReplyPlaceholder')) continue;
       var comment = item.querySelector('.CommentPost');
       if (!comment) continue;
-      var userEl = comment.querySelector('.Post-header .username');
-      var author = userEl && userEl.textContent ? userEl.textContent.replace(/^@+/, '').trim().toLowerCase() : '';
-      if (opName && author === opName) {
-        metrics.opCount++;
+      if (opName) {
+        var userEl = comment.querySelector('.Post-header .username');
+        var author = userEl && userEl.textContent ? userEl.textContent.replace(/^@+/, '').trim().toLowerCase() : '';
+        if (author === opName) metrics.opCount++;
       }
       if (me && isPostItemMatchedByMe(item, comment, me)) {
         metrics.myCount++;
       }
-      var body = comment.querySelector('.Post-body');
-      if (body) {
-        var imgs = body.querySelectorAll('img');
-        for (var j = 0; j < imgs.length; j++) {
-          var safeSrc = resolveGalleryImgCandidate(imgs[j]);
-          if (safeSrc && !seenGal.has(safeSrc)) {
-            seenGal.add(safeSrc);
-            metrics.galCount++;
+      if (wantGallery) {
+        var body = comment.querySelector('.Post-body');
+        if (body) {
+          var imgs = body.querySelectorAll('img');
+          for (var j = 0; j < imgs.length; j++) {
+            var safeSrc = resolveGalleryImgCandidate(imgs[j]);
+            if (safeSrc && !seenGal.has(safeSrc)) {
+              seenGal.add(safeSrc);
+              metrics.galCount++;
+            }
           }
         }
       }
     }
+    heroMetricsCache = { key: cacheKey, ts: now, data: metrics };
     return metrics;
   }
 
@@ -11256,7 +11523,7 @@ ${TRUE_IGNORE_PANEL_CSS}`;
     var curThreadKey = info ? info.key : '__current__';
     var me = ui.jumpToMyPostsEnabled ? getCurrentSessionUsername() : '';
     var opName = ui.opOnlyFilterEnabled ? detectOpUsername(curThreadKey) : '';
-    var metrics = collectHeroStreamMetrics(me, opName);
+    var metrics = collectHeroStreamMetrics(me, opName, Boolean(ui.threadGalleryEnabled && !hiddenHeroSet.has('gallery')));
     var isBookmarked = Boolean(info && (threadsData.bookmarks || []).some(function (b) { return b && b.key === info.key; }));
     var isPinnedHero = Boolean(info && ui.personalPinsEnabled && (threadsData.personalPins || []).some(function (p) { return p && p.key === info.key; }));
     var isOpFilterActive = Boolean(opOnlyThreadKey && opOnlyThreadKey === curThreadKey && opName);
@@ -14603,7 +14870,13 @@ ${TRUE_IGNORE_PANEL_CSS}`;
 
   function applyPostEnhancements(forceAll) {
     if (isApplyingPostEnhancements) {
+      postEnhancePending = true;
+      if (forceAll) postEnhancePendingForce = true;
       return;
+    }
+    if (postEnhanceChunkRaf) {
+      window.cancelAnimationFrame(postEnhanceChunkRaf);
+      postEnhanceChunkRaf = 0;
     }
     var ui = settings.ui;
     var fpActive = isForumPlusActive();
@@ -14633,14 +14906,14 @@ ${TRUE_IGNORE_PANEL_CSS}`;
     );
     isApplyingPostEnhancements = true;
     try {
-      recordCurrentThreadVisit();
-      applyDiscussionFeedFilter();
-      syncDiscussionHeroBar();
-      syncFooterWaveCleanup();
-      if (typeof syncProfileEnhancementsHook === 'function') syncProfileEnhancementsHook();
-      if (typeof syncThreadAvatarsHook === 'function') syncThreadAvatarsHook();
-      if (typeof syncDevBadgesHook === 'function') syncDevBadgesHook(true);
-      if (typeof syncComposerHelpersHook === 'function') syncComposerHelpersHook();
+      try { recordCurrentThreadVisit(); } catch (_e) {}
+      try { applyDiscussionFeedFilter(); } catch (_e) {}
+      try { syncDiscussionHeroBar(); } catch (_e) {}
+      try { syncFooterWaveCleanup(); } catch (_e) {}
+      try { if (typeof syncProfileEnhancementsHook === 'function') syncProfileEnhancementsHook(); } catch (_e) {}
+      try { if (typeof syncThreadAvatarsHook === 'function') syncThreadAvatarsHook(); } catch (_e) {}
+      try { if (typeof syncDevBadgesHook === 'function') syncDevBadgesHook(true); } catch (_e) {}
+      try { if (typeof syncComposerHelpersHook === 'function') syncComposerHelpersHook(); } catch (_e) {}
 
       if (!anyFeatureActive && !postEnhancementsActiveBefore) return;
       postEnhancementsActiveBefore = anyFeatureActive;
@@ -14652,9 +14925,7 @@ ${TRUE_IGNORE_PANEL_CSS}`;
         : null;
 
       var stream = document.querySelector('.PostStream');
-      if (!stream) {
-        return;
-      }
+      if (!stream) return;
 
       var rawItems = stream.querySelectorAll('.PostStream-item');
       var postItems = [];
@@ -14665,9 +14936,7 @@ ${TRUE_IGNORE_PANEL_CSS}`;
           postItems.push(el);
         }
       }
-      if (!postItems.length) {
-        return;
-      }
+      if (!postItems.length) return;
 
       var curInfo = getCurrentThreadInfo();
       var curThreadKey = curInfo ? curInfo.key : '__current__';
@@ -14675,7 +14944,7 @@ ${TRUE_IGNORE_PANEL_CSS}`;
       var opFilterOn = Boolean(fpActive && ui.opOnlyFilterEnabled && opUsername && opOnlyThreadKey === curThreadKey);
 
       applyOpOnlyFilterClasses(stream, opFilterOn, opUsername);
-      applyExactTimestamps(document);
+      applyExactTimestamps(stream);
 
       var notesSig = (fpActive && ui.showUserNotes) ? JSON.stringify(notesMap) : 'off';
       var kwSig = kwActive ? ui.highlightKeywords.join(',') : 'off';
@@ -14737,12 +15006,16 @@ ${TRUE_IGNORE_PANEL_CSS}`;
           (expNoteBtn && !comment.querySelector('.fp-user-note-btn')) ||
           (expNoteBadge && !comment.querySelector('.fp-user-note-badge'))
         );
+        var needKwTest = Boolean(kwActive && kwRegex && itemBody && item.dataset.fpKwSig !== kwSig && !itemBody.querySelector('.fp-kw-hit'));
+        var hasKwMatch = false;
+        if (needKwTest) {
+          kwRegex.lastIndex = 0;
+          hasKwMatch = kwRegex.test(itemBody.textContent || '');
+          if (!hasKwMatch) item.dataset.fpKwSig = kwSig;
+        }
         var missingBodyState = Boolean(
           itemBody && (
-            (kwActive && kwRegex && !itemBody.querySelector('.fp-kw-hit') && (function () {
-              kwRegex.lastIndex = 0;
-              return kwRegex.test(itemBody.textContent || '');
-            })()) ||
+            hasKwMatch ||
             (fpActive && ui.collapseOverquotesEnabled && itemBody.querySelector('blockquote:not([data-fp-quote-checked="1"])')) ||
             (fpActive && ui.autoOpenSpoilers && itemBody.querySelector('details:not([open]), .Spoiler:not([data-fp-spoiler-opened])')) ||
             (fpActive && ui.collapseLongPosts && itemBody.dataset.fpWasCollapsed === '1' &&
@@ -14755,415 +15028,451 @@ ${TRUE_IGNORE_PANEL_CSS}`;
         staleItems.push({ item: item, comment: comment, body: itemBody });
       }
 
-      if (!staleItems.length) {
-        return;
+      if (!staleItems.length) return;
+
+      if (staleItems.length > 14 && typeof window.innerHeight === 'number') {
+        var viewMid = window.innerHeight * 0.5;
+        for (var vIdx = 0; vIdx < staleItems.length; vIdx++) {
+          var vRect = staleItems[vIdx].item.getBoundingClientRect();
+          var inView = vRect.bottom >= 0 && vRect.top <= window.innerHeight;
+          staleItems[vIdx].prio = inView ? 0 : Math.abs(vRect.top - viewMid);
+        }
+        staleItems.sort(function (a, b) { return a.prio - b.prio; });
       }
 
-      // Pass 1 (Write): update author badges, personal notes, reading pills, and uncollapse bodies
-      var toMeasure = [];
-      var quotesToMeasure = [];
-      for (var sIdx = 0; sIdx < staleItems.length; sIdx++) {
-        var entry = staleItems[sIdx];
-        var postItem = entry.item;
-        var postComment = entry.comment;
-        var postBody = entry.body;
-        if (!postItem.isConnected || !postComment.isConnected || !postComment.parentElement) continue;
-
-        var header = postComment.querySelector('.Post-header');
-        var usernameNode = header ? header.querySelector('.username') : null;
-        var rawUsername = usernameNode && usernameNode.textContent ? usernameNode.textContent.trim() : '';
-        var lowerUsername = rawUsername.toLowerCase();
-
-        // Auto-learn thread creation date from opened thread posts
-        if (curThreadKey && curThreadKey !== '__current__' && postItem.getAttribute('data-number') === '1') {
-          var p1Time = postComment.querySelector('.PostMeta time[datetime], .Post-header time[datetime]');
-          if (p1Time && p1Time.getAttribute('datetime')) {
-            threadCreatedCache[curThreadKey] = p1Time.getAttribute('datetime');
-          }
-        }
-
-        var isOp = Boolean(fpActive && ui.highlightOp && opUsername && lowerUsername && lowerUsername === opUsername);
-        var isVip = Boolean(fpActive && lowerUsername && vipSet.has(lowerUsername));
-
-        postItem.classList.toggle('fp-is-op', isOp);
-        postItem.classList.toggle('fp-is-vip', isVip);
-        postItem.classList.toggle('fp-op-only-hidden', Boolean(opFilterOn && lowerUsername !== opUsername));
-
-        var outsideUserAnchor = usernameNode ? (usernameNode.closest('a') || usernameNode) : null;
-        var badgeContainer = (outsideUserAnchor && outsideUserAnchor.parentElement && outsideUserAnchor.parentElement.isConnected)
-          ? outsideUserAnchor.parentElement
-          : null;
-
-        postItem.dataset.fpBadges = (isOp ? '1' : '0') + ':' + (isVip ? '1' : '0');
-        var metaSlot = null;
-        if (badgeContainer) {
-          var candSlots = badgeContainer.querySelectorAll('.fp-author-meta-slot');
-          for (var ms = 0; ms < candSlots.length; ms++) {
-            if (!metaSlot && candSlots[ms].parentElement === badgeContainer) metaSlot = candSlots[ms];
-          }
-        }
-        postComment.querySelectorAll('.fp-author-badge, .fp-user-note-badge, .fp-user-note-btn').forEach(function (n) {
-          if (!metaSlot || !metaSlot.contains(n)) n.remove();
-        });
-        postComment.querySelectorAll('.fp-author-meta-slot').forEach(function (slot) {
-          if (slot !== metaSlot) slot.remove();
-        });
-
-        var hasAuthorMeta = Boolean(fpActive && badgeContainer && (isOp || isVip || (ui.showUserNotes && rawUsername)));
-        if (!hasAuthorMeta) {
-          if (metaSlot) metaSlot.remove();
-        } else if (badgeContainer.parentElement && badgeContainer.isConnected) {
-          if (!metaSlot) {
-            metaSlot = document.createElement('span');
-            metaSlot.className = 'fp-author-meta-slot';
-            metaSlot.setAttribute('data-fp-meta-slot', '1');
-          } else {
-            metaSlot.textContent = '';
-          }
-          if (isOp) {
-            var opBadge = document.createElement('span');
-            opBadge.className = 'fp-author-badge fp-author-badge--op';
-            opBadge.textContent = 'Автор темы';
-            metaSlot.appendChild(opBadge);
-          }
-          if (isVip) {
-            var vipBadge = document.createElement('span');
-            vipBadge.className = 'fp-author-badge fp-author-badge--vip';
-            vipBadge.textContent = 'Важный';
-            metaSlot.appendChild(vipBadge);
-          }
-          if (ui.showUserNotes && rawUsername) {
-            var noteText = notesMap[lowerUsername] || '';
-            if (noteText) {
-              var noteBadge = document.createElement('span');
-              noteBadge.className = 'fp-user-note-badge';
-              noteBadge.textContent = noteText;
-              noteBadge.title = 'Личная заметка: ' + noteText;
-              metaSlot.appendChild(noteBadge);
-            }
-            var noteBtn = document.createElement('button');
-            noteBtn.type = 'button';
-            noteBtn.className = 'fp-user-note-btn';
-            noteBtn.title = noteText ? ('Изменить заметку о ' + rawUsername) : ('Добавить заметку о ' + rawUsername);
-            noteBtn.textContent = '✎';
-            metaSlot.appendChild(noteBtn);
-            (function (uname) {
-              metaSlot.querySelectorAll('.fp-user-note-badge, .fp-user-note-btn').forEach(function (el) {
-                el.addEventListener('pointerdown', function (e) { e.stopPropagation(); });
-                el.addEventListener('click', function (e) {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  if (typeof openNotePopoverHook === 'function') openNotePopoverHook(uname, el);
-                });
-              });
-            })(rawUsername);
-          }
-          if (metaSlot.parentElement !== badgeContainer && badgeContainer.parentElement && badgeContainer.isConnected) {
-            badgeContainer.appendChild(metaSlot);
-          }
-        }
-
-        postComment.querySelectorAll('.fp-post-reading-pill').forEach(function (r) { r.remove(); });
-
-        // Post header action buttons (#12 PNG Post Card + Post Bookmark)
-        if (header) {
-          header.querySelectorAll('.fp-post-header-actions, .fp-post-bookmark-btn, .fp-post-shot-btn').forEach(function (btn) { btn.remove(); });
-          header.classList.remove('fp-has-post-actions', 'fp-has-post-bookmark');
-        }
-        var showShotBtn = Boolean(fpActive && ui.postScreenshotEnabled && !hiddenPostButtonsSet.has('postShot'));
-        var showBookmarkBtn = Boolean(fpActive && ui.postBookmarksEnabled && !hiddenPostButtonsSet.has('postBookmark'));
-        if ((showShotBtn || showBookmarkBtn) && header && header.isConnected && header.parentElement) {
-          var rawPostId = String(postItem.getAttribute('data-id') || '').trim();
-          var rawPostNum = parseInt(postItem.getAttribute('data-number') || '', 10);
-          var postNumber = Number.isFinite(rawPostNum) && rawPostNum >= 1 ? rawPostNum : 1;
-          var perm = typeof core.buildPostPermalink === 'function'
-            ? core.buildPostPermalink(window.location.pathname, postNumber, getForumOrigin())
-            : { threadKey: '', path: window.location.pathname, originalUrl: window.location.href };
-
-          var postActionsWrap = document.createElement('div');
-          postActionsWrap.className = 'fp-post-header-actions';
-
-          var buildShotBtn = function () {
-            if (!showShotBtn) return null;
-            var shotBtn = document.createElement('button');
-            shotBtn.type = 'button';
-            shotBtn.className = 'fp-post-shot-btn';
-            shotBtn.title = 'Скриншот поста #' + postNumber + ' в PNG (клик — в буфер, Shift+клик — скачать)';
-            shotBtn.setAttribute('aria-label', 'Сохранить пост #' + postNumber + ' как PNG-карточку');
-            var shotIcon = document.createElement('span'); shotIcon.textContent = '📷';
-            var shotLbl = document.createElement('span'); shotLbl.setAttribute('data-shot-lbl', '1'); shotLbl.textContent = 'PNG';
-            shotBtn.append(shotIcon, shotLbl);
-            if (!seenFeaturesSet.has('f-post-screenshot')) {
-              var sBang = document.createElement('span'); sBang.className = 'fp-inline-new-bang';
-              sBang.setAttribute('data-new-badge', 'f-post-screenshot'); sBang.textContent = '!';
-              shotBtn.appendChild(sBang);
-            }
-            (function (commentEl, bodyEl, btnEl, uName, pNum, flagOp, flagVip) {
-              btnEl.addEventListener('click', function (e) {
-                e.preventDefault();
-                e.stopPropagation();
-                if (typeof markFeatureSeenHook === 'function') {
-                  markFeatureSeenHook('f-post-screenshot');
-                }
-                capturePostAsPng(commentEl, bodyEl, btnEl, uName, pNum, flagOp, flagVip, e.shiftKey);
-              });
-            })(postComment, postBody, shotBtn, rawUsername, postNumber, isOp, isVip);
-            return shotBtn;
-          };
-
-          var buildBookmarkBtn = function () {
-            if (!showBookmarkBtn) return null;
-            var bmKey = perm.threadKey ? (perm.threadKey + ':' + perm.postNumber) : (rawPostId || ('post:' + perm.postNumber));
-            var isSavedPost = (threadsData.postBookmarks || []).some(function (b) { return b && b.key === bmKey; });
-
-            var pBmBtn = document.createElement('button');
-            pBmBtn.type = 'button';
-            pBmBtn.className = 'fp-post-bookmark-btn' + (isSavedPost ? ' is-bookmarked' : '');
-            pBmBtn.title = isSavedPost
-              ? ('Убрать сообщение #' + postNumber + ' из ленты закладок')
-              : ('Добавить сообщение #' + postNumber + ' в ленту закладок (' + perm.originalUrl + ')');
-            pBmBtn.setAttribute('aria-pressed', String(isSavedPost));
-            var starSpan = document.createElement('span');
-            starSpan.textContent = isSavedPost ? '★' : '☆';
-            pBmBtn.appendChild(starSpan);
-            if (!seenFeaturesSet.has('f-post-bookmarks')) {
-              var bangSpan = document.createElement('span');
-              bangSpan.className = 'fp-inline-new-bang';
-              bangSpan.setAttribute('data-new-badge', 'f-post-bookmarks');
-              bangSpan.textContent = '!';
-              pBmBtn.appendChild(bangSpan);
-            }
-
-            (function (btnEl, pId, pNum, bKey, permInfo, authorTxt, bodyEl, commentEl) {
-              btnEl.addEventListener('click', function (e) {
-                e.stopPropagation();
-                if (typeof markFeatureSeenHook === 'function') {
-                  markFeatureSeenHook('f-post-bookmarks');
-                }
-                var exists = (threadsData.postBookmarks || []).some(function (b) { return b && b.key === bKey; });
-                if (exists) {
-                  threadsData.postBookmarks = (threadsData.postBookmarks || []).filter(function (b) { return b && b.key !== bKey; });
-                } else {
-                  var heroTitleEl = document.querySelector('.DiscussionHero-title');
-                  var threadTitle = heroTitleEl && heroTitleEl.textContent ? heroTitleEl.textContent.trim() : ('Тема #' + (permInfo.threadKey || ''));
-                  var timeEl = commentEl.querySelector('.PostMeta time, .PostMeta span');
-                  var timeTxt = timeEl && timeEl.textContent ? timeEl.textContent.trim() : '';
-                  var excerptTxt = bodyEl && bodyEl.textContent ? bodyEl.textContent.trim().replace(/\s+/g, ' ').slice(0, 280) : '';
-                  var record = {
-                    key: bKey,
-                    postId: pId,
-                    postNumber: pNum,
-                    threadKey: permInfo.threadKey,
-                    threadTitle: threadTitle,
-                    author: authorTxt || 'Аноним',
-                    createdAt: timeTxt,
-                    excerpt: excerptTxt,
-                    path: permInfo.path,
-                    originalUrl: permInfo.originalUrl,
-                    ts: Date.now()
-                  };
-                  threadsData.postBookmarks = [record].concat(
-                    (threadsData.postBookmarks || []).filter(function (b) { return b && b.key !== bKey; })
-                  );
-                }
-                persistThreadsData();
-                applyPostEnhancements(true);
-              });
-            })(pBmBtn, rawPostId, postNumber, bmKey, perm, rawUsername, postBody, postComment);
-            return pBmBtn;
-          };
-
-          (postLayout.postButtonsOrder || ['postShot', 'postBookmark']).forEach(function (actId) {
-            var btnNode = actId === 'postShot' ? buildShotBtn() : actId === 'postBookmark' ? buildBookmarkBtn() : null;
-            if (btnNode) {
-              postActionsWrap.appendChild(btnNode);
-            }
-          });
-
-          if (postActionsWrap.childNodes.length && header && header.isConnected && header.parentElement) {
-            header.classList.add('fp-has-post-actions');
-            header.appendChild(postActionsWrap);
-          }
-        }
-
-        applyExactTimestamps(postComment);
-
-        if (postBody && postBody.isConnected && postBody.parentElement) {
-          applyKeywordHighlights(postBody, kwRegex);
-          if (typeof syncPostMediaPopButtons === 'function') {
-            syncPostMediaPopButtons(postBody, Boolean(fpActive && ui.mediaLightboxEnabled !== false));
-          }
-          if (isForumPlusActive() && ui.autoOpenSpoilers) {
-            postBody.querySelectorAll('details:not([open])').forEach(function (det) {
-              det.open = true;
-            });
-            postBody.querySelectorAll('.Spoiler:not([data-fp-spoiler-opened])').forEach(function (sp) {
-              sp.setAttribute('data-fp-spoiler-opened', '1');
-              var trigger = sp.querySelector('.Spoiler-toggle, summary, button');
-              if (trigger && typeof trigger.click === 'function' && !sp.classList.contains('is-open')) {
-                trigger.click();
-              }
-            });
-          }
-
-          if (!isForumPlusActive() || !ui.collapseLongPosts) {
-            delete postBody.dataset.fpWasCollapsed;
-            postBody.classList.remove('fp-post-collapsed');
-            postComment.querySelectorAll('.fp-post-expand-slot, .fp-expand-post-btn').forEach(function (el) { el.remove(); });
-          } else {
-            if (postBody.classList.contains('fp-post-collapsed')) {
-              postBody.classList.remove('fp-post-collapsed');
-            }
-            toMeasure.push({ body: postBody, comment: postComment });
-          }
-
-          var topQuotes = postBody.querySelectorAll('blockquote');
-          for (var qIdx = 0; qIdx < topQuotes.length; qIdx++) {
-            var bq = topQuotes[qIdx];
-            if (!bq || !bq.isConnected || !bq.parentElement) continue;
-            bq.setAttribute('data-fp-quote-checked', '1');
-            if (bq.parentElement.closest('blockquote')) {
-              bq.classList.remove('fp-quote-collapsed');
-              continue;
-            }
-            if (!isForumPlusActive() || !ui.collapseOverquotesEnabled) {
-              bq.classList.remove('fp-quote-collapsed');
-              var oldQNext = bq.nextElementSibling;
-              if (oldQNext && (oldQNext.classList.contains('fp-quote-expand-slot') || oldQNext.classList.contains('fp-expand-quote-btn'))) {
-                oldQNext.remove();
-              }
-            } else {
-              if (bq.classList.contains('fp-quote-collapsed')) {
-                bq.classList.remove('fp-quote-collapsed');
-              }
-              quotesToMeasure.push(bq);
-            }
-          }
-        }
-        postItem.dataset.fpSig = configSig;
-      }
-
-      // Pass 2 (Read): measure scrollHeight in one batch to avoid layout thrashing
-      var heights = toMeasure.length ? new Array(toMeasure.length) : [];
-      for (var mIdx = 0; mIdx < toMeasure.length; mIdx++) {
-        var mBody = toMeasure[mIdx].body;
-        heights[mIdx] = (mBody && mBody.isConnected) ? mBody.scrollHeight : 0;
-      }
-      var quoteMetrics = quotesToMeasure.length ? new Array(quotesToMeasure.length) : [];
-      for (var qmIdx = 0; qmIdx < quotesToMeasure.length; qmIdx++) {
-        var qNode = quotesToMeasure[qmIdx];
-        quoteMetrics[qmIdx] = (qNode && qNode.isConnected)
-          ? { height: qNode.scrollHeight, hasNested: Boolean(qNode.querySelector('blockquote')) }
-          : { height: 0, hasNested: false };
-      }
-
-      // Pass 3 (Write): apply collapse state and buttons inside isolated wrappers
-      for (var wIdx = 0; wIdx < toMeasure.length; wIdx++) {
-        var bodyEl = toMeasure[wIdx].body;
-        var commentEl = toMeasure[wIdx].comment;
-        if (!bodyEl || !bodyEl.isConnected || !bodyEl.parentElement || !commentEl || !commentEl.isConnected || !commentEl.parentElement) {
-          continue;
-        }
-        var expandSlot = null;
-        var existingSlots = commentEl.querySelectorAll('.fp-post-expand-slot');
-        for (var es = 0; es < existingSlots.length; es++) {
-          if (!expandSlot && existingSlots[es].parentElement === commentEl) expandSlot = existingSlots[es];
-          else existingSlots[es].remove();
-        }
-        if (bodyEl.nextElementSibling && bodyEl.nextElementSibling.classList.contains('fp-expand-post-btn')) {
-          bodyEl.nextElementSibling.remove();
-        }
-        var nextBtn = expandSlot ? expandSlot.querySelector('.fp-expand-post-btn') : null;
-        var needsCollapse = heights[wIdx] > ui.longPostMaxHeight + 48;
-        var userExpanded = bodyEl.dataset.fpUserExpanded === '1';
-
-        if (needsCollapse) {
-          bodyEl.dataset.fpWasCollapsed = '1';
-          bodyEl.classList.toggle('fp-post-collapsed', !userExpanded);
-          if (!expandSlot && commentEl.isConnected && commentEl.parentElement) {
-            expandSlot = document.createElement('div');
-            expandSlot.className = 'fp-post-expand-slot';
-            expandSlot.setAttribute('data-fp-post-expand-slot', '1');
-            commentEl.appendChild(expandSlot);
-          }
-          if (expandSlot && !nextBtn) {
-            nextBtn = document.createElement('button');
-            nextBtn.type = 'button';
-            nextBtn.className = 'fp-expand-post-btn';
-            (function (targetBody, targetBtn) {
-              targetBtn.addEventListener('click', function (e) {
-                e.stopPropagation();
-                var nowExpanded = targetBody.dataset.fpUserExpanded !== '1';
-                targetBody.dataset.fpUserExpanded = nowExpanded ? '1' : '0';
-                targetBody.classList.toggle('fp-post-collapsed', !nowExpanded);
-                targetBtn.textContent = nowExpanded ? 'Свернуть пост' : 'Показать полностью';
-              });
-            })(bodyEl, nextBtn);
-            expandSlot.appendChild(nextBtn);
-          }
-          if (nextBtn) nextBtn.textContent = userExpanded ? 'Свернуть пост' : 'Показать полностью';
-        } else {
-          delete bodyEl.dataset.fpWasCollapsed;
-          bodyEl.classList.remove('fp-post-collapsed');
-          if (expandSlot) expandSlot.remove();
-        }
-      }
-
-      for (var qwIdx = 0; qwIdx < quotesToMeasure.length; qwIdx++) {
-        var quoteEl = quotesToMeasure[qwIdx];
-        if (!quoteEl || !quoteEl.isConnected || !quoteEl.parentElement || !quoteEl.parentElement.isConnected) {
-          continue;
-        }
-        var qm = quoteMetrics[qwIdx];
-        var qNext = quoteEl.nextElementSibling;
-        var qSlot = qNext && qNext.classList.contains('fp-quote-expand-slot') ? qNext : null;
-        var qBtn = qSlot ? qSlot.querySelector('.fp-expand-quote-btn') : (qNext && qNext.classList.contains('fp-expand-quote-btn') ? qNext : null);
-        var needsQuoteCollapse = qm.height > 130 || (qm.hasNested && qm.height > 95);
-        var quoteUserExpanded = quoteEl.dataset.fpQuoteExpanded === '1';
-
-        if (needsQuoteCollapse) {
-          quoteEl.classList.toggle('fp-quote-collapsed', !quoteUserExpanded);
-          if (!qSlot && quoteEl.parentElement && quoteEl.parentElement.isConnected) {
-            qSlot = document.createElement('div');
-            qSlot.className = 'fp-quote-expand-slot';
-            if (qBtn) qSlot.appendChild(qBtn);
-            quoteEl.parentElement.insertBefore(qSlot, quoteEl.nextSibling);
-          }
-          if (qSlot && !qBtn) {
-            qBtn = document.createElement('button');
-            qBtn.type = 'button';
-            qBtn.className = 'fp-expand-quote-btn';
-            (function (targetQuote, targetQBtn) {
-              targetQBtn.addEventListener('click', function (e) {
-                e.stopPropagation();
-                var nowOpen = targetQuote.dataset.fpQuoteExpanded !== '1';
-                targetQuote.dataset.fpQuoteExpanded = nowOpen ? '1' : '0';
-                targetQuote.classList.toggle('fp-quote-collapsed', !nowOpen);
-                targetQBtn.textContent = nowOpen ? 'Свернуть цитату' : 'Развернуть цитату';
-              });
-            })(quoteEl, qBtn);
-            qSlot.appendChild(qBtn);
-          }
-          if (qBtn) qBtn.textContent = quoteUserExpanded ? 'Свернуть цитату' : 'Развернуть цитату';
-        } else {
-          quoteEl.classList.remove('fp-quote-collapsed');
-          if (qSlot) qSlot.remove();
-          else if (qBtn) qBtn.remove();
-        }
+      var enhCtx = {
+        ui: ui,
+        fpActive: fpActive,
+        curThreadKey: curThreadKey,
+        opUsername: opUsername,
+        opFilterOn: opFilterOn,
+        vipSet: vipSet,
+        notesMap: notesMap,
+        kwRegex: kwRegex,
+        kwSig: kwSig,
+        configSig: configSig,
+        postLayout: postLayout,
+        showShotBtn: wantShotBtn,
+        showBookmarkBtn: wantBookmarkBtn
+      };
+      var firstBatch = staleItems.splice(0, 14);
+      runPostEnhancementSlice(firstBatch, enhCtx);
+      if (staleItems.length > 0) {
+        scheduleRemainingEnhancementChunks(staleItems, enhCtx);
       }
     } finally {
       isApplyingPostEnhancements = false;
+      if (postEnhancePending) {
+        var nextForce = postEnhancePendingForce;
+        postEnhancePending = false;
+        postEnhancePendingForce = false;
+        schedulePostEnhancements(nextForce);
+      }
+    }
+  }
+  function enhanceSingleStalePost(entry, ctx, toMeasure, quotesToMeasure) {
+    var postItem = entry.item;
+    var postComment = entry.comment;
+    var postBody = entry.body;
+    if (!postItem.isConnected || !postComment.isConnected || !postComment.parentElement) return;
+
+    var ui = ctx.ui;
+    var fpActive = ctx.fpActive;
+    var header = postComment.querySelector('.Post-header');
+    var usernameNode = header ? header.querySelector('.username') : null;
+    var rawUsername = usernameNode && usernameNode.textContent ? usernameNode.textContent.trim() : '';
+    var lowerUsername = rawUsername.toLowerCase();
+
+    if (ctx.curThreadKey && ctx.curThreadKey !== '__current__' && postItem.getAttribute('data-number') === '1') {
+      var p1Time = postComment.querySelector('.PostMeta time[datetime], .Post-header time[datetime]');
+      if (p1Time && p1Time.getAttribute('datetime')) {
+        threadCreatedCache[ctx.curThreadKey] = p1Time.getAttribute('datetime');
+      }
+    }
+
+    var isOp = Boolean(fpActive && ui.highlightOp && ctx.opUsername && lowerUsername && lowerUsername === ctx.opUsername);
+    var isVip = Boolean(fpActive && lowerUsername && ctx.vipSet.has(lowerUsername));
+
+    postItem.classList.toggle('fp-is-op', isOp);
+    postItem.classList.toggle('fp-is-vip', isVip);
+    postItem.classList.toggle('fp-op-only-hidden', Boolean(ctx.opFilterOn && lowerUsername !== ctx.opUsername));
+
+    var outsideUserAnchor = usernameNode ? (usernameNode.closest('a') || usernameNode) : null;
+    var badgeContainer = (outsideUserAnchor && outsideUserAnchor.parentElement && outsideUserAnchor.parentElement.isConnected)
+      ? outsideUserAnchor.parentElement
+      : null;
+
+    postItem.dataset.fpBadges = (isOp ? '1' : '0') + ':' + (isVip ? '1' : '0');
+    var metaSlot = null;
+    if (badgeContainer) {
+      var candSlots = badgeContainer.querySelectorAll('.fp-author-meta-slot');
+      for (var ms = 0; ms < candSlots.length; ms++) {
+        if (!metaSlot && candSlots[ms].parentElement === badgeContainer) metaSlot = candSlots[ms];
+      }
+    }
+    postComment.querySelectorAll('.fp-author-badge, .fp-user-note-badge, .fp-user-note-btn').forEach(function (n) {
+      if (!metaSlot || !metaSlot.contains(n)) n.remove();
+    });
+    postComment.querySelectorAll('.fp-author-meta-slot').forEach(function (slot) {
+      if (slot !== metaSlot) slot.remove();
+    });
+
+    var hasAuthorMeta = Boolean(fpActive && badgeContainer && (isOp || isVip || (ui.showUserNotes && rawUsername)));
+    if (!hasAuthorMeta) {
+      if (metaSlot) metaSlot.remove();
+    } else if (badgeContainer.parentElement && badgeContainer.isConnected) {
+      if (!metaSlot) {
+        metaSlot = document.createElement('span');
+        metaSlot.className = 'fp-author-meta-slot';
+        metaSlot.setAttribute('data-fp-meta-slot', '1');
+      } else {
+        metaSlot.textContent = '';
+      }
+      if (isOp) {
+        var opBadge = document.createElement('span');
+        opBadge.className = 'fp-author-badge fp-author-badge--op';
+        opBadge.textContent = 'Автор темы';
+        metaSlot.appendChild(opBadge);
+      }
+      if (isVip) {
+        var vipBadge = document.createElement('span');
+        vipBadge.className = 'fp-author-badge fp-author-badge--vip';
+        vipBadge.textContent = 'Важный';
+        metaSlot.appendChild(vipBadge);
+      }
+      if (ui.showUserNotes && rawUsername) {
+        var noteText = ctx.notesMap[lowerUsername] || '';
+        if (noteText) {
+          var noteBadge = document.createElement('span');
+          noteBadge.className = 'fp-user-note-badge';
+          noteBadge.textContent = noteText;
+          noteBadge.title = 'Личная заметка: ' + noteText;
+          metaSlot.appendChild(noteBadge);
+        }
+        var noteBtn = document.createElement('button');
+        noteBtn.type = 'button';
+        noteBtn.className = 'fp-user-note-btn';
+        noteBtn.title = noteText ? ('Изменить заметку о ' + rawUsername) : ('Добавить заметку о ' + rawUsername);
+        noteBtn.textContent = '✎';
+        metaSlot.appendChild(noteBtn);
+        (function (uname) {
+          metaSlot.querySelectorAll('.fp-user-note-badge, .fp-user-note-btn').forEach(function (el) {
+            el.addEventListener('pointerdown', function (e) { e.stopPropagation(); });
+            el.addEventListener('click', function (e) {
+              e.preventDefault();
+              e.stopPropagation();
+              if (typeof openNotePopoverHook === 'function') openNotePopoverHook(uname, el);
+            });
+          });
+        })(rawUsername);
+      }
+      if (metaSlot.parentElement !== badgeContainer && badgeContainer.parentElement && badgeContainer.isConnected) {
+        badgeContainer.appendChild(metaSlot);
+      }
+    }
+
+    postComment.querySelectorAll('.fp-post-reading-pill').forEach(function (r) { r.remove(); });
+
+    if (header) {
+      header.querySelectorAll('.fp-post-header-actions, .fp-post-bookmark-btn, .fp-post-shot-btn').forEach(function (btn) { btn.remove(); });
+      header.classList.remove('fp-has-post-actions', 'fp-has-post-bookmark');
+    }
+    if ((ctx.showShotBtn || ctx.showBookmarkBtn) && header && header.isConnected && header.parentElement) {
+      var rawPostId = String(postItem.getAttribute('data-id') || '').trim();
+      var rawPostNum = parseInt(postItem.getAttribute('data-number') || '', 10);
+      var postNumber = Number.isFinite(rawPostNum) && rawPostNum >= 1 ? rawPostNum : 1;
+      var perm = typeof core.buildPostPermalink === 'function'
+        ? core.buildPostPermalink(window.location.pathname, postNumber, getForumOrigin())
+        : { threadKey: '', path: window.location.pathname, originalUrl: window.location.href };
+
+      var postActionsWrap = document.createElement('div');
+      postActionsWrap.className = 'fp-post-header-actions';
+
+      var buildShotBtn = function () {
+        if (!ctx.showShotBtn) return null;
+        var shotBtn = document.createElement('button');
+        shotBtn.type = 'button';
+        shotBtn.className = 'fp-post-shot-btn';
+        shotBtn.title = 'Скриншот поста #' + postNumber + ' в PNG (клик — в буфер, Shift+клик — скачать)';
+        shotBtn.setAttribute('aria-label', 'Сохранить пост #' + postNumber + ' как PNG-карточку');
+        var shotIcon = document.createElement('span'); shotIcon.textContent = '📷';
+        var shotLbl = document.createElement('span'); shotLbl.setAttribute('data-shot-lbl', '1'); shotLbl.textContent = 'PNG';
+        shotBtn.append(shotIcon, shotLbl);
+        if (!seenFeaturesSet.has('f-post-screenshot')) {
+          var sBang = document.createElement('span'); sBang.className = 'fp-inline-new-bang';
+          sBang.setAttribute('data-new-badge', 'f-post-screenshot'); sBang.textContent = '!';
+          shotBtn.appendChild(sBang);
+        }
+        (function (commentEl, bodyEl, btnEl, uName, pNum, flagOp, flagVip) {
+          btnEl.addEventListener('click', function (e) {
+            e.preventDefault();
+            e.stopPropagation();
+            if (typeof markFeatureSeenHook === 'function') markFeatureSeenHook('f-post-screenshot');
+            capturePostAsPng(commentEl, bodyEl, btnEl, uName, pNum, flagOp, flagVip, e.shiftKey);
+          });
+        })(postComment, postBody, shotBtn, rawUsername, postNumber, isOp, isVip);
+        return shotBtn;
+      };
+
+      var buildBookmarkBtn = function () {
+        if (!ctx.showBookmarkBtn) return null;
+        var bmKey = perm.threadKey ? (perm.threadKey + ':' + perm.postNumber) : (rawPostId || ('post:' + perm.postNumber));
+        var isSavedPost = (threadsData.postBookmarks || []).some(function (b) { return b && b.key === bmKey; });
+
+        var pBmBtn = document.createElement('button');
+        pBmBtn.type = 'button';
+        pBmBtn.className = 'fp-post-bookmark-btn' + (isSavedPost ? ' is-bookmarked' : '');
+        pBmBtn.title = isSavedPost
+          ? ('Убрать сообщение #' + postNumber + ' из ленты закладок')
+          : ('Добавить сообщение #' + postNumber + ' в ленту закладок (' + perm.originalUrl + ')');
+        pBmBtn.setAttribute('aria-pressed', String(isSavedPost));
+        var starSpan = document.createElement('span');
+        starSpan.textContent = isSavedPost ? '★' : '☆';
+        pBmBtn.appendChild(starSpan);
+        if (!seenFeaturesSet.has('f-post-bookmarks')) {
+          var bangSpan = document.createElement('span');
+          bangSpan.className = 'fp-inline-new-bang';
+          bangSpan.setAttribute('data-new-badge', 'f-post-bookmarks');
+          bangSpan.textContent = '!';
+          pBmBtn.appendChild(bangSpan);
+        }
+        (function (btnEl, pId, pNum, bKey, permInfo, authorTxt, bodyEl, commentEl) {
+          btnEl.addEventListener('click', function (e) {
+            e.stopPropagation();
+            if (typeof markFeatureSeenHook === 'function') markFeatureSeenHook('f-post-bookmarks');
+            var exists = (threadsData.postBookmarks || []).some(function (b) { return b && b.key === bKey; });
+            if (exists) {
+              threadsData.postBookmarks = (threadsData.postBookmarks || []).filter(function (b) { return b && b.key !== bKey; });
+            } else {
+              var heroTitleEl = document.querySelector('.DiscussionHero-title');
+              var threadTitle = heroTitleEl && heroTitleEl.textContent ? heroTitleEl.textContent.trim() : ('Тема #' + (permInfo.threadKey || ''));
+              var timeEl = commentEl.querySelector('.PostMeta time, .PostMeta span');
+              var timeTxt = timeEl && timeEl.textContent ? timeEl.textContent.trim() : '';
+              var excerptTxt = bodyEl && bodyEl.textContent ? bodyEl.textContent.trim().replace(/\s+/g, ' ').slice(0, 280) : '';
+              var record = {
+                key: bKey, postId: pId, postNumber: pNum, threadKey: permInfo.threadKey,
+                threadTitle: threadTitle, author: authorTxt || 'Аноним', createdAt: timeTxt,
+                excerpt: excerptTxt, path: permInfo.path, originalUrl: permInfo.originalUrl, ts: Date.now()
+              };
+              threadsData.postBookmarks = [record].concat((threadsData.postBookmarks || []).filter(function (b) { return b && b.key !== bKey; }));
+            }
+            persistThreadsData();
+            applyPostEnhancements(true);
+          });
+        })(pBmBtn, rawPostId, postNumber, bmKey, perm, rawUsername, postBody, postComment);
+        return pBmBtn;
+      };
+
+      (ctx.postLayout.postButtonsOrder || ['postShot', 'postBookmark']).forEach(function (actId) {
+        var btnNode = actId === 'postShot' ? buildShotBtn() : actId === 'postBookmark' ? buildBookmarkBtn() : null;
+        if (btnNode) postActionsWrap.appendChild(btnNode);
+      });
+      if (postActionsWrap.childNodes.length && header && header.isConnected && header.parentElement) {
+        header.classList.add('fp-has-post-actions');
+        header.appendChild(postActionsWrap);
+      }
+    }
+
+    applyExactTimestamps(postComment);
+
+    if (postBody && postBody.isConnected && postBody.parentElement) {
+      applyKeywordHighlights(postBody, ctx.kwRegex);
+      if (ctx.kwRegex) postItem.dataset.fpKwSig = ctx.kwSig;
+      if (typeof syncPostMediaPopButtons === 'function') {
+        syncPostMediaPopButtons(postBody, Boolean(fpActive && ui.mediaLightboxEnabled !== false));
+      }
+      if (fpActive && ui.autoOpenSpoilers) {
+        postBody.querySelectorAll('details:not([open])').forEach(function (det) { det.open = true; });
+        postBody.querySelectorAll('.Spoiler:not([data-fp-spoiler-opened])').forEach(function (sp) {
+          sp.setAttribute('data-fp-spoiler-opened', '1');
+          var trigger = sp.querySelector('.Spoiler-toggle, summary, button');
+          if (trigger && typeof trigger.click === 'function' && !sp.classList.contains('is-open')) trigger.click();
+        });
+      }
+
+      if (!fpActive || !ui.collapseLongPosts) {
+        delete postBody.dataset.fpWasCollapsed;
+        postBody.classList.remove('fp-post-collapsed');
+        postComment.querySelectorAll('.fp-post-expand-slot, .fp-expand-post-btn').forEach(function (el) { el.remove(); });
+      } else {
+        if (postBody.classList.contains('fp-post-collapsed')) postBody.classList.remove('fp-post-collapsed');
+        toMeasure.push({ body: postBody, comment: postComment });
+      }
+
+      var topQuotes = postBody.querySelectorAll('blockquote');
+      for (var qIdx = 0; qIdx < topQuotes.length; qIdx++) {
+        var bq = topQuotes[qIdx];
+        if (!bq || !bq.isConnected || !bq.parentElement) continue;
+        bq.setAttribute('data-fp-quote-checked', '1');
+        if (bq.parentElement.closest('blockquote')) { bq.classList.remove('fp-quote-collapsed'); continue; }
+        if (!fpActive || !ui.collapseOverquotesEnabled) {
+          bq.classList.remove('fp-quote-collapsed');
+          var oldQNext = bq.nextElementSibling;
+          if (oldQNext && (oldQNext.classList.contains('fp-quote-expand-slot') || oldQNext.classList.contains('fp-expand-quote-btn'))) oldQNext.remove();
+        } else {
+          if (bq.classList.contains('fp-quote-collapsed')) bq.classList.remove('fp-quote-collapsed');
+          quotesToMeasure.push(bq);
+        }
+      }
+    }
+    postItem.dataset.fpSig = ctx.configSig;
+  }
+  function runPostEnhancementSlice(batch, ctx) {
+    var toMeasure = [];
+    var quotesToMeasure = [];
+    for (var sIdx = 0; sIdx < batch.length; sIdx++) {
+      enhanceSingleStalePost(batch[sIdx], ctx, toMeasure, quotesToMeasure);
+    }
+    applyBatchCollapseMeasurements(toMeasure, quotesToMeasure, ctx.ui);
+  }
+
+  function scheduleRemainingEnhancementChunks(remaining, ctx) {
+    if (!remaining || !remaining.length) return;
+    postEnhanceChunkRaf = window.requestAnimationFrame(function () {
+      postEnhanceChunkRaf = 0;
+      if (isApplyingPostEnhancements) {
+        postEnhancePending = true;
+        return;
+      }
+      isApplyingPostEnhancements = true;
+      try {
+        var nextBatch = remaining.splice(0, 14);
+        runPostEnhancementSlice(nextBatch, ctx);
+        if (remaining.length > 0) {
+          scheduleRemainingEnhancementChunks(remaining, ctx);
+        }
+      } finally {
+        isApplyingPostEnhancements = false;
+        if (postEnhancePending && !postEnhanceChunkRaf) {
+          var nextForce = postEnhancePendingForce;
+          postEnhancePending = false;
+          postEnhancePendingForce = false;
+          schedulePostEnhancements(nextForce);
+        }
+      }
+    });
+  }
+
+  function applyBatchCollapseMeasurements(toMeasure, quotesToMeasure, ui) {
+    var heights = toMeasure.length ? new Array(toMeasure.length) : [];
+    for (var mIdx = 0; mIdx < toMeasure.length; mIdx++) {
+      var mBody = toMeasure[mIdx].body;
+      heights[mIdx] = (mBody && mBody.isConnected) ? mBody.scrollHeight : 0;
+    }
+    var quoteMetrics = quotesToMeasure.length ? new Array(quotesToMeasure.length) : [];
+    for (var qmIdx = 0; qmIdx < quotesToMeasure.length; qmIdx++) {
+      var qNode = quotesToMeasure[qmIdx];
+      quoteMetrics[qmIdx] = (qNode && qNode.isConnected)
+        ? { height: qNode.scrollHeight, hasNested: Boolean(qNode.querySelector('blockquote')) }
+        : { height: 0, hasNested: false };
+    }
+
+    for (var wIdx = 0; wIdx < toMeasure.length; wIdx++) {
+      var bodyEl = toMeasure[wIdx].body;
+      var commentEl = toMeasure[wIdx].comment;
+      if (!bodyEl || !bodyEl.isConnected || !bodyEl.parentElement || !commentEl || !commentEl.isConnected || !commentEl.parentElement) {
+        continue;
+      }
+      var expandSlot = null;
+      var existingSlots = commentEl.querySelectorAll('.fp-post-expand-slot');
+      for (var es = 0; es < existingSlots.length; es++) {
+        if (!expandSlot && existingSlots[es].parentElement === commentEl) expandSlot = existingSlots[es];
+        else existingSlots[es].remove();
+      }
+      if (bodyEl.nextElementSibling && bodyEl.nextElementSibling.classList.contains('fp-expand-post-btn')) {
+        bodyEl.nextElementSibling.remove();
+      }
+      var nextBtn = expandSlot ? expandSlot.querySelector('.fp-expand-post-btn') : null;
+      var needsCollapse = heights[wIdx] > ui.longPostMaxHeight + 48;
+      var userExpanded = bodyEl.dataset.fpUserExpanded === '1';
+
+      if (needsCollapse) {
+        bodyEl.dataset.fpWasCollapsed = '1';
+        bodyEl.classList.toggle('fp-post-collapsed', !userExpanded);
+        if (!expandSlot && commentEl.isConnected && commentEl.parentElement) {
+          expandSlot = document.createElement('div');
+          expandSlot.className = 'fp-post-expand-slot';
+          expandSlot.setAttribute('data-fp-post-expand-slot', '1');
+          commentEl.appendChild(expandSlot);
+        }
+        if (expandSlot && !nextBtn) {
+          nextBtn = document.createElement('button');
+          nextBtn.type = 'button';
+          nextBtn.className = 'fp-expand-post-btn';
+          (function (targetBody, targetBtn) {
+            targetBtn.addEventListener('click', function (e) {
+              e.stopPropagation();
+              var nowExpanded = targetBody.dataset.fpUserExpanded !== '1';
+              targetBody.dataset.fpUserExpanded = nowExpanded ? '1' : '0';
+              targetBody.classList.toggle('fp-post-collapsed', !nowExpanded);
+              targetBtn.textContent = nowExpanded ? 'Свернуть пост' : 'Показать полностью';
+            });
+          })(bodyEl, nextBtn);
+          expandSlot.appendChild(nextBtn);
+        }
+        if (nextBtn) nextBtn.textContent = userExpanded ? 'Свернуть пост' : 'Показать полностью';
+      } else {
+        delete bodyEl.dataset.fpWasCollapsed;
+        bodyEl.classList.remove('fp-post-collapsed');
+        if (expandSlot) expandSlot.remove();
+      }
+    }
+
+    for (var qwIdx = 0; qwIdx < quotesToMeasure.length; qwIdx++) {
+      var quoteEl = quotesToMeasure[qwIdx];
+      if (!quoteEl || !quoteEl.isConnected || !quoteEl.parentElement || !quoteEl.parentElement.isConnected) {
+        continue;
+      }
+      var qm = quoteMetrics[qwIdx];
+      var qNext = quoteEl.nextElementSibling;
+      var qSlot = qNext && qNext.classList.contains('fp-quote-expand-slot') ? qNext : null;
+      var qBtn = qSlot ? qSlot.querySelector('.fp-expand-quote-btn') : (qNext && qNext.classList.contains('fp-expand-quote-btn') ? qNext : null);
+      var needsQuoteCollapse = qm.height > 130 || (qm.hasNested && qm.height > 95);
+      var quoteUserExpanded = quoteEl.dataset.fpQuoteExpanded === '1';
+
+      if (needsQuoteCollapse) {
+        quoteEl.classList.toggle('fp-quote-collapsed', !quoteUserExpanded);
+        if (!qSlot && quoteEl.parentElement && quoteEl.parentElement.isConnected) {
+          qSlot = document.createElement('div');
+          qSlot.className = 'fp-quote-expand-slot';
+          if (qBtn) qSlot.appendChild(qBtn);
+          quoteEl.parentElement.insertBefore(qSlot, quoteEl.nextSibling);
+        }
+        if (qSlot && !qBtn) {
+          qBtn = document.createElement('button');
+          qBtn.type = 'button';
+          qBtn.className = 'fp-expand-quote-btn';
+          (function (targetQuote, targetQBtn) {
+            targetQBtn.addEventListener('click', function (e) {
+              e.stopPropagation();
+              var nowOpen = targetQuote.dataset.fpQuoteExpanded !== '1';
+              targetQuote.dataset.fpQuoteExpanded = nowOpen ? '1' : '0';
+              targetQuote.classList.toggle('fp-quote-collapsed', !nowOpen);
+              targetQBtn.textContent = nowOpen ? 'Свернуть цитату' : 'Развернуть цитату';
+            });
+          })(quoteEl, qBtn);
+          qSlot.appendChild(qBtn);
+        }
+        if (qBtn) qBtn.textContent = quoteUserExpanded ? 'Свернуть цитату' : 'Развернуть цитату';
+      } else {
+        quoteEl.classList.remove('fp-quote-collapsed');
+        if (qSlot) qSlot.remove();
+        else if (qBtn) qBtn.remove();
+      }
     }
   }
 
   function schedulePostEnhancements(forceAll) {
+    if (forceAll) postEnhancePendingForce = true;
     if (postEnhanceTimer !== null) {
       return;
     }
     postEnhanceTimer = window.setTimeout(function () {
       postEnhanceTimer = null;
-      applyPostEnhancements(Boolean(forceAll));
-    }, 120);
+      var runForce = Boolean(forceAll || postEnhancePendingForce);
+      postEnhancePendingForce = false;
+      applyPostEnhancements(runForce);
+    }, 90);
   }
 
   function buildFPlusLogoSvg(size) {
@@ -21990,6 +22299,7 @@ ${TRUE_IGNORE_PANEL_CSS}`;
     var bridgeReqSeq = 0;
     var BRIDGE_REQ_EVENT = 'fpp-qr:request';
     var BRIDGE_RES_EVENT = 'fpp-qr:response';
+    var cachedThreadAvMetrics = null;
 
     function syncProfileCacheStats() {
       var badge = panel && panel.querySelector ? panel.querySelector('[data-profile-cache-count]') : null;
@@ -22163,7 +22473,7 @@ ${TRUE_IGNORE_PANEL_CSS}`;
 
       var existingHost = postItem.querySelector('.fp-post-avatar-host');
       if (postItem.dataset.fpPostAvatarSig === sig && ((sig === 'off' && !existingHost) || (sig !== 'off' && existingHost))) {
-        if (sig !== 'off' && existingHost) {
+        if (sig !== 'off' && existingHost && origAv.style.display !== 'none') {
           origAv.style.setProperty('display', 'none', 'important');
         }
         return;
@@ -22171,29 +22481,42 @@ ${TRUE_IGNORE_PANEL_CSS}`;
       if (existingHost) existingHost.remove();
 
       if (!hasVisual) {
-        origAv.style.removeProperty('display');
+        if (origAv.style.display) origAv.style.removeProperty('display');
         postItem.dataset.fpPostAvatarSig = 'off';
         return;
       }
 
-      if (origAv.style.display === 'none') {
-        origAv.style.removeProperty('display');
+      var isStandardThreadAv = origAv.classList.contains('PostUser-avatar') && (!origAv.closest || !origAv.closest('.UserCard'));
+      var metrics = isStandardThreadAv ? cachedThreadAvMetrics : null;
+      var avCs = null;
+      if (!metrics) {
+        if (origAv.style.display === 'none') {
+          origAv.style.removeProperty('display');
+        }
+        avCs = typeof window.getComputedStyle === 'function' ? window.getComputedStyle(origAv) : null;
+        var avRect = typeof origAv.getBoundingClientRect === 'function' ? origAv.getBoundingClientRect() : null;
+        var rawW = avRect && avRect.width >= 16 ? avRect.width : (avCs ? parseFloat(avCs.width) : 0);
+        var rawH = avRect && avRect.height >= 16 ? avRect.height : (avCs ? parseFloat(avCs.height) : 0);
+        metrics = {
+          w: rawW >= 16 ? (Math.round(rawW) + 'px') : (origAv.classList.contains('PostUser-avatar') ? '64px' : ''),
+          h: rawH >= 16 ? (Math.round(rawH) + 'px') : (origAv.classList.contains('PostUser-avatar') ? '64px' : ''),
+          radius: (avCs && avCs.borderRadius && avCs.borderRadius !== '0px') ? avCs.borderRadius : '9999px',
+          posStatic: !avCs || avCs.position === 'static'
+        };
+        if (isStandardThreadAv && rawW >= 16) {
+          cachedThreadAvMetrics = metrics;
+        }
       }
-      var avCs = typeof window.getComputedStyle === 'function' ? window.getComputedStyle(origAv) : null;
-      var avRect = typeof origAv.getBoundingClientRect === 'function' ? origAv.getBoundingClientRect() : null;
+
       var host = document.createElement('span');
       var frameCls = entry.frameStyle && entry.frameStyle !== 'none' ? (' fp-frame-' + entry.frameStyle) : '';
       host.className = (origAv.className ? origAv.className + ' ' : 'Avatar ') + 'fp-post-avatar-host' + frameCls;
-      var rawW = avRect && avRect.width >= 16 ? avRect.width : (avCs ? parseFloat(avCs.width) : 0);
-      var rawH = avRect && avRect.height >= 16 ? avRect.height : (avCs ? parseFloat(avCs.height) : 0);
-      var avW = rawW >= 16 ? (Math.round(rawW) + 'px') : (origAv.classList.contains('PostUser-avatar') ? '64px' : '');
-      var avH = rawH >= 16 ? (Math.round(rawH) + 'px') : (origAv.classList.contains('PostUser-avatar') ? '64px' : '');
-      if (avW && avH) {
-        host.style.width = host.style.minWidth = host.style.maxWidth = avW;
-        host.style.height = host.style.minHeight = host.style.maxHeight = avH;
+      if (metrics.w && metrics.h) {
+        host.style.width = host.style.minWidth = host.style.maxWidth = metrics.w;
+        host.style.height = host.style.minHeight = host.style.maxHeight = metrics.h;
       }
-      host.style.borderRadius = (avCs && avCs.borderRadius && avCs.borderRadius !== '0px') ? avCs.borderRadius : '9999px';
-      if (!avCs || avCs.position === 'static') host.setAttribute('data-fp-pos-rel', '1');
+      host.style.borderRadius = metrics.radius;
+      if (metrics.posStatic) host.setAttribute('data-fp-pos-rel', '1');
 
       var accent = entry.accentColor || '#38bdf8';
       var accentRgb = typeof core.hexToRgbTuple === 'function' ? core.hexToRgbTuple(accent).join(',') : '56,189,248';
@@ -22205,7 +22528,8 @@ ${TRUE_IGNORE_PANEL_CSS}`;
       host.dataset.fpAvFreezeFrame = String(af);
       host.dataset.fpAvCrop = ax + ',' + ay + ',' + az;
       if (entry.avatarUrl) host.dataset.fpAvUrl = entry.avatarUrl;
-      var origBgColor = origAv.style.backgroundColor || (avCs && avCs.backgroundColor && avCs.backgroundColor !== 'rgba(0, 0, 0, 0)' ? avCs.backgroundColor : '');
+      var origBgColor = origAv.style.backgroundColor || (!entry.avatarUrl && !avCs && typeof window.getComputedStyle === 'function' ? window.getComputedStyle(origAv).backgroundColor : (avCs ? avCs.backgroundColor : ''));
+      if (origBgColor === 'rgba(0, 0, 0, 0)') origBgColor = '';
       if (origBgColor && !entry.avatarUrl) {
         host.style.setProperty('--fp-orig-av-bg', origBgColor);
       }
@@ -23010,7 +23334,7 @@ ${TRUE_IGNORE_PANEL_CSS}`;
       listEl.appendChild(buildForumPlusDevBadgeItem(uid));
     }
 
-    function syncDevBadgesInDom(allowNetwork) {
+    function syncDevBadgesInDom(allowNetwork, scopeCardsOnly) {
       if (!isForumPlusActive()) {
         removeDevBadgesInScope(document);
         return;
@@ -23048,23 +23372,43 @@ ${TRUE_IGNORE_PANEL_CSS}`;
         ensureBadgesList(profileWrap, 'UserCard-badges', identityEl, uid);
       });
 
-      document.querySelectorAll('.PostStream .CommentPost').forEach(function (post) {
-        var header = post.querySelector('.Post-header');
-        var unameEl = header ? header.querySelector('.username') : null;
-        var postUserEl = header ? header.querySelector('.PostUser') : null;
-        if (!header || !unameEl || !postUserEl || unameEl.hasAttribute('data-fp-za-orig')) {
-          removeDevBadgesInScope(post);
-          return;
+      var hasDevBadgeInEl = function (el) {
+        return typeof el.getElementsByClassName === 'function'
+          ? el.getElementsByClassName('fp-dev-badge-item').length > 0
+          : Boolean(el.querySelector && el.querySelector('.fp-dev-badge-item'));
+      };
+
+      if (!scopeCardsOnly) {
+        var posts = document.querySelectorAll('.PostStream .CommentPost');
+        for (var pIdx = 0; pIdx < posts.length; pIdx++) {
+          var post = posts[pIdx];
+          var cachedUid = post.dataset ? post.dataset.fpDevUid : '';
+          if (cachedUid && !Object.prototype.hasOwnProperty.call(DEV_BADGE_USER_IDS, cachedUid) && !hasDevBadgeInEl(post)) {
+            continue;
+          }
+          var header = post.querySelector('.Post-header');
+          var unameEl = header ? header.querySelector('.username') : null;
+          var postUserEl = header ? header.querySelector('.PostUser') : null;
+          if (!header || !unameEl || !postUserEl || unameEl.hasAttribute('data-fp-za-orig')) {
+            if (post.dataset) delete post.dataset.fpDevUid;
+            if (hasDevBadgeInEl(post)) removeDevBadgesInScope(post);
+            continue;
+          }
+          var uname = (unameEl.textContent || '').trim();
+          var slug = extractSlugFromAnchorContainer(header) || uname;
+          var uid = resolveVerifiedUserId(uname, slug);
+          if (!uid && allowNetwork !== false) {
+            collectMissing(uname, slug);
+          }
+          if (uid && post.dataset) post.dataset.fpDevUid = uid;
+          if (uid && Object.prototype.hasOwnProperty.call(DEV_BADGE_USER_IDS, uid)) {
+            var nameEl = postUserEl.querySelector('.PostUser-name');
+            ensureBadgesList(postUserEl, 'PostUser-badges', nameEl, uid);
+          } else if (hasDevBadgeInEl(post)) {
+            removeDevBadgesInScope(post);
+          }
         }
-        var uname = (unameEl.textContent || '').trim();
-        var slug = extractSlugFromAnchorContainer(header) || uname;
-        var uid = resolveVerifiedUserId(uname, slug);
-        if (!uid && allowNetwork !== false) {
-          collectMissing(uname, slug);
-        }
-        var nameEl = postUserEl.querySelector('.PostUser-name');
-        ensureBadgesList(postUserEl, 'PostUser-badges', nameEl, uid);
-      });
+      }
 
       if (allowNetwork !== false && (missingNames.length || profileFallbacks.length)) {
         queryBridgeUserIdsBatch(missingNames, profileFallbacks);
@@ -23181,7 +23525,7 @@ ${TRUE_IGNORE_PANEL_CSS}`;
           }
         });
         if (typeof syncDevBadgesHook === 'function') {
-          syncDevBadgesHook(true);
+          syncDevBadgesHook(true, true);
         }
       } finally {
         if (typeof discardObserverRecordsHook === 'function') {
@@ -27443,16 +27787,25 @@ ${TRUE_IGNORE_PANEL_CSS}`;
       'fp-author-badge', 'fp-expand-post-btn', 'fp-expand-quote-btn', 'fp-user-note-badge', 'fp-user-note-btn',
       'fp-post-header-actions', 'fp-post-bookmark-btn', 'fp-post-shot-btn', 'fp-editor-tools',
       'fp-composer-layout-btn', 'fp-composer-side-launch-btn', 'fp-composer-side', 'fp-topic-preview-above',
-      'fp-new-bang', 'fp-inline-new-bang', 'fp-tab-bang',
-      'fp-hero-bar', 'fp-hero-btn', 'fp-hero-chip', 'fp-feed-pinned-btn', 'fp-feed-toolbar-btn',
-      'fp-feed-actions', 'fp-feed-pin-btn', 'fp-hot-flame', 'fp-thread-age', 'fp-personal-pins-bar', 'fp-kw-hit',
-      'fp-profile-edit-btn', 'fp-profile-bg-layer', 'fp-profile-banner', 'fp-profile-avatar-frame',
-      'fp-profile-status-row', 'fp-profile-status-pill', 'fp-profile-links-bar', 'fp-profile-bio-chip', 'fp-profile-bio-warn',
-      'fp-profile-custom-avatar', 'fp-profile-bg-img', 'fp-profile-bg-tint', 'fp-qr-bar',
-      'fp-post-avatar-host', 'fp-post-avatar-img', 'fp-post-avatar-letter', 'fp-post-avatar-frame',
-      'fp-av-clip', 'fp-post-avatar-freeze', 'fp-post-avatar-native-freeze', 'fp-profile-copy-btn',
-      'fp-media-pop-btn', 'fp-media-pop-wrap', 'fp-dev-badge', 'fp-dev-badge-item', 'fp-dev-badges-host'
+      'fp-new-bang', 'fp-inline-new-bang', 'fp-tab-bang', 'fp-hero-bar', 'fp-hero-btn', 'fp-hero-chip',
+      'fp-feed-pinned-btn', 'fp-feed-toolbar-btn', 'fp-feed-actions', 'fp-feed-pin-btn', 'fp-hot-flame',
+      'fp-thread-age', 'fp-personal-pins-bar', 'fp-kw-hit', 'fp-profile-edit-btn', 'fp-profile-bg-layer',
+      'fp-profile-banner', 'fp-profile-avatar-frame', 'fp-profile-status-row', 'fp-profile-status-pill',
+      'fp-profile-links-bar', 'fp-profile-bio-chip', 'fp-profile-bio-warn', 'fp-profile-custom-avatar',
+      'fp-profile-bg-img', 'fp-profile-bg-tint', 'fp-qr-bar', 'fp-post-avatar-host', 'fp-post-avatar-img',
+      'fp-post-avatar-letter', 'fp-post-avatar-frame', 'fp-av-clip', 'fp-post-avatar-freeze',
+      'fp-post-avatar-native-freeze', 'fp-profile-copy-btn', 'fp-media-pop-btn', 'fp-media-pop-wrap',
+      'fp-dev-badge', 'fp-dev-badge-item', 'fp-dev-badges-host', 'fp-author-meta-slot', 'fp-post-expand-slot',
+      'fp-quote-expand-slot', 'fp-dev-tooltip', 'item-exbo-qr', 'item-exbo-qr-reply', 'exbo-qr-toast',
+      'fp-tp-feed-btn', 'fp-za-avatar-wrap', 'fp-za-sig', 'trueIgnore-profile-overlay'
     ];
+    var FP_POST_UI_RECOVER_CLASSES = [
+      'fp-post-header-actions', 'fp-post-shot-btn', 'fp-post-bookmark-btn',
+      'fp-author-meta-slot', 'fp-post-avatar-host', 'fp-dev-badges-host', 'fp-dev-badge-item'
+    ];
+    var FP_STRUCTURAL_SELECTOR = '.PostStream-item, .CommentPost, .Post-body, .Post-header, .Post-actions, .PostUser, .PostStream, .DiscussionHero, .DiscussionHero-title, .DiscussionListItem, .IndexPage, .UserPage, .UserCard, .UserCard--popover, .PostUser-card, .UserBio, .UserCard-profile, .UserCard-controls, .DiscussionComposer, .Composer, .ComposerBody, .ComposerBody-editor, .TextEditor, textarea.TextEditor-editor, textarea.Composer-flexible, .SessionDropdown, details, .Spoiler, footer, .App-footer, .Footer';
+    var FP_PROFILE_SELECTOR = '.UserPage, .UserCard, .UserCard--popover, .PostUser-card, .UserBio, .UserCard-profile, .UserCard-controls';
+
     function isFpExtensionNode(node) {
       if (!node || node.nodeType !== 1) return false;
       if (node.getAttribute && node.getAttribute('data-fpp-plugin-node')) return true;
@@ -27465,18 +27818,33 @@ ${TRUE_IGNORE_PANEL_CSS}`;
       return false;
     }
 
-    // Observe SPA thread changes / loaded posts selectively (ignores unrelated DOM churn)
-    var observer = new MutationObserver(function (mutations) {
-      if (isApplyingPostEnhancements || isRestoringProfileCardStyles) {
-        return;
+    function isRecoverableUiMissingFromHost(hostEl, node) {
+      if (!hostEl || !hostEl.isConnected || !node || node.nodeType !== 1 || !node.classList) return false;
+      for (var c = 0; c < FP_POST_UI_RECOVER_CLASSES.length; c++) {
+        var cls = FP_POST_UI_RECOVER_CLASSES[c];
+        if (node.classList.contains(cls)) {
+          return !hostEl.querySelector('.' + cls);
+        }
       }
+      return false;
+    }
+
+    function processMutationBatch(mutations, skipProfileGuards) {
       var restoredCardSet = new Set();
+      var needsPostSync = false;
+      var needsProfileSync = false;
+      var needsComposerSync = false;
+
       for (var i = 0; i < mutations.length; i++) {
         var mut = mutations[i];
         if (mut.type === 'attributes') {
-          if (!isForumPlusActive()) continue;
           var attrEl = mut.target && mut.target.nodeType === 1 ? mut.target : null;
           if (!attrEl) continue;
+          if (mut.attributeName === 'data-id' || mut.attributeName === 'data-type') {
+            if (attrEl.classList.contains('PostStream-item')) needsPostSync = true;
+            continue;
+          }
+          if (skipProfileGuards || !isForumPlusActive()) continue;
           var isTrackedTarget = attrEl.classList.contains('UserCard') ||
             (attrEl.matches && attrEl.matches('.fp-profile-banner img'));
           if (!isTrackedTarget) continue;
@@ -27488,78 +27856,85 @@ ${TRUE_IGNORE_PANEL_CSS}`;
           }
           continue;
         }
+
+        var mutTarget = mut.target;
+        var mutEl = mutTarget && (mutTarget.nodeType === 1 ? mutTarget : mutTarget.parentElement);
+        var inStream = Boolean(mutEl && mutEl.closest && mutEl.closest('.PostStream'));
+        var inProfileBox = Boolean(mutEl && mutEl.closest && mutEl.closest('.UserBio, .UserCard, .PostUser-card'));
         var added = mut.addedNodes;
         var removed = mut.removedNodes;
-        var hasExternalAdded = false;
+
         for (var j = 0; j < added.length; j++) {
           var node = added[j];
-          if (!node || node.nodeType !== 1) continue;
-          if (isFpExtensionNode(node)) continue;
-          hasExternalAdded = true;
-          if (
-            (node.matches && node.matches('.PostStream-item, .CommentPost, .Post-body, .PostStream, .DiscussionHero, .DiscussionHero-title, .DiscussionListItem, .IndexPage, .UserPage, .UserCard, .UserCard--popover, .PostUser-card, .UserBio, .UserCard-profile, .UserCard-controls, .DiscussionComposer, .Composer, .ComposerBody, .ComposerBody-editor, .TextEditor, textarea.TextEditor-editor, textarea.Composer-flexible, .SessionDropdown, details, .Spoiler, footer, .App-footer, .Footer')) ||
-            (node.querySelector && node.querySelector('.PostStream-item, .CommentPost, .DiscussionHero-title, .DiscussionListItem, .IndexPage, .UserPage, .UserCard, .UserCard--popover, .PostUser-card, .UserBio, .UserCard-profile, .UserCard-controls, .DiscussionComposer, .Composer, .ComposerBody, .ComposerBody-editor, .TextEditor, textarea.TextEditor-editor, textarea.Composer-flexible, .SessionDropdown, details, .Spoiler, footer, .App-footer, .Footer')) ||
-            (node.parentElement && node.parentElement.closest && node.parentElement.closest('.UserBio, .UserCard, .PostUser-card'))
-          ) {
-            if (isForumPlusActive() && typeof syncProfileEnhancementsHook === 'function' && (
-              (node.matches && node.matches('.UserPage, .UserCard, .UserCard--popover, .PostUser-card, .UserBio, .UserCard-profile, .UserCard-controls')) ||
-              (node.querySelector && node.querySelector('.UserPage, .UserCard, .UserBio, .UserCard-profile')) ||
-              (node.parentElement && node.parentElement.closest && node.parentElement.closest('.UserBio, .UserCard, .PostUser-card'))
-            )) {
-              syncProfileEnhancementsHook(false);
+          if (!node || node.nodeType !== 1 || isFpExtensionNode(node)) continue;
+          if (inStream || inProfileBox) {
+            needsPostSync = true;
+            if (inProfileBox) needsProfileSync = true;
+            break;
+          }
+          if (!needsPostSync && (
+            (node.matches && node.matches(FP_STRUCTURAL_SELECTOR)) ||
+            (node.querySelector && node.querySelector(FP_STRUCTURAL_SELECTOR))
+          )) {
+            needsPostSync = true;
+            if ((node.matches && node.matches(FP_PROFILE_SELECTOR)) ||
+                (node.querySelector && node.querySelector('.UserPage, .UserCard, .UserBio, .UserCard-profile'))) {
+              needsProfileSync = true;
             }
-            schedulePostEnhancements(false);
-            return;
           }
         }
-        var hasExternalRemoved = false;
+
         for (var r = 0; r < removed.length; r++) {
           var rNode = removed[r];
           if (!rNode || rNode.nodeType !== 1) continue;
+          if (inStream && isRecoverableUiMissingFromHost(mutEl, rNode)) {
+            needsPostSync = true;
+            continue;
+          }
           if (isFpExtensionNode(rNode)) continue;
-          hasExternalRemoved = true;
-        }
-        var mutTarget = mut.target;
-        var mutEl = mutTarget && (mutTarget.nodeType === 1 ? mutTarget : mutTarget.parentElement);
-        var isCharacterOrExternal = mut.type === 'characterData' || hasExternalAdded || hasExternalRemoved;
-        if (isCharacterOrExternal && mutEl && mutEl.closest && mutEl.closest('.UserBio, .UserCard, .PostUser-card')) {
-          if (isForumPlusActive() && typeof syncProfileEnhancementsHook === 'function') {
-            syncProfileEnhancementsHook(false);
-          }
-          schedulePostEnhancements(false);
-          return;
-        }
-        for (var r2 = 0; r2 < removed.length; r2++) {
-          var rNode2 = removed[r2];
-          if (!rNode2 || rNode2.nodeType !== 1 || isFpExtensionNode(rNode2)) continue;
-          if (rNode2.matches && rNode2.matches('textarea, input, .UserBio, .UserCard') && mutEl && mutEl.closest && mutEl.closest('.UserBio, .UserCard, .UserPage')) {
-            schedulePostEnhancements(false);
-            return;
-          }
-          if (
-            (rNode2.matches && rNode2.matches('.DiscussionComposer, .Composer, .ComposerBody, .fp-composer-host, .IndexPage')) ||
-            (rNode2.querySelector && rNode2.querySelector('.DiscussionComposer, .Composer, .ComposerBody'))
+          if (inProfileBox) {
+            needsProfileSync = true;
+            needsPostSync = true;
+          } else if (
+            (rNode.matches && rNode.matches('.DiscussionComposer, .Composer, .ComposerBody, .fp-composer-host, .IndexPage')) ||
+            (rNode.querySelector && rNode.querySelector('.DiscussionComposer, .Composer, .ComposerBody'))
           ) {
-            if (typeof syncComposerHelpersHook === 'function') {
-              syncComposerHelpersHook();
-            }
-            return;
+            needsComposerSync = true;
           }
         }
       }
+
+      if (needsProfileSync && isForumPlusActive() && typeof syncProfileEnhancementsHook === 'function' && !isRestoringProfileCardStyles) {
+        syncProfileEnhancementsHook(false);
+      }
+      if (needsPostSync) {
+        schedulePostEnhancements(false);
+      } else if (needsComposerSync && typeof syncComposerHelpersHook === 'function') {
+        syncComposerHelpersHook();
+      }
+    }
+
+    var observer = new MutationObserver(function (mutations) {
+      if (isApplyingPostEnhancements || isRestoringProfileCardStyles) {
+        processMutationBatch(mutations, true);
+        return;
+      }
+      processMutationBatch(mutations, false);
     });
     discardObserverRecordsHook = function () {
       if (observer && typeof observer.takeRecords === 'function') {
-        observer.takeRecords();
+        var queued = observer.takeRecords();
+        if (queued && queued.length) {
+          processMutationBatch(queued, true);
+        }
       }
     };
     if (document.body) {
       observer.observe(document.body, {
         childList: true,
         subtree: true,
-        characterData: true,
         attributes: true,
-        attributeFilter: ['style', 'class']
+        attributeFilter: ['style', 'class', 'data-id', 'data-type']
       });
       var popoverHoverTimer = null;
       document.body.addEventListener('mouseover', function (e) {
@@ -27570,6 +27945,28 @@ ${TRUE_IGNORE_PANEL_CSS}`;
           popoverHoverTimer = null;
           syncProfileEnhancementsHook();
         }, 160);
+      }, { passive: true });
+      var scrollSafetyTimer = null;
+      window.addEventListener('scroll', function () {
+        if (scrollSafetyTimer) clearTimeout(scrollSafetyTimer);
+        scrollSafetyTimer = window.setTimeout(function () {
+          scrollSafetyTimer = null;
+          if (!isForumPlusActive()) return;
+          var stream = document.querySelector('.PostStream');
+          if (!stream) return;
+          var layout = typeof core.normalizePanelLayout === 'function' ? core.normalizePanelLayout(settings.ui.panelLayout) : { postButtonsHidden: [] };
+          var hiddenSet = new Set(layout.postButtonsHidden || []);
+          var wantActions = Boolean((settings.ui.postScreenshotEnabled && !hiddenSet.has('postShot')) || (settings.ui.postBookmarksEnabled && !hiddenSet.has('postBookmark')));
+          var comments = stream.querySelectorAll('.PostStream-item .CommentPost');
+          for (var c = 0; c < comments.length; c++) {
+            var postHeader = comments[c].querySelector('.Post-header');
+            var parentItem = comments[c].closest('.PostStream-item');
+            if ((wantActions && postHeader && !postHeader.querySelector('.fp-post-header-actions')) || (parentItem && !parentItem.dataset.fpSig)) {
+              schedulePostEnhancements(false);
+              return;
+            }
+          }
+        }, 220);
       }, { passive: true });
     }
     var rawThreads = (localData && localData[THREADS_DATA_KEY]) || {};

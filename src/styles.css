@@ -497,10 +497,8 @@ html.exbo-qr-themed .DiscussionListItem:focus-within {
   position: relative !important;
   z-index: 60 !important;
 }
-html.exbo-qr-themed .PostStream-item:has(.open, .show, .in, .Dropdown--open, [aria-expanded="true"], [data-state="open"], .ReactionPicker, [class*="ReactionPicker"], [class*="Popover"], [class*="Tooltip"]),
-html.exbo-qr-themed .CommentPost:has(.open, .show, .in, .Dropdown--open, [aria-expanded="true"], [data-state="open"], .ReactionPicker, [class*="ReactionPicker"], [class*="Popover"], [class*="Tooltip"]),
-html.exbo-qr-themed .Post:has(.open, .show, .in, .Dropdown--open, [aria-expanded="true"], [data-state="open"], .ReactionPicker, [class*="ReactionPicker"], [class*="Popover"], [class*="Tooltip"]),
-html.exbo-qr-themed .DiscussionListItem:has(.open, .show, .in, .Dropdown--open, [aria-expanded="true"], [data-state="open"], .ReactionPicker, [class*="ReactionPicker"], [class*="Popover"], [class*="Tooltip"]) {
+html.exbo-qr-themed .PostStream-item:has(.open, .show, .Dropdown--open, [aria-expanded="true"], [data-state="open"], .ReactionPicker),
+html.exbo-qr-themed .DiscussionListItem:has(.open, .show, .Dropdown--open, [aria-expanded="true"], [data-state="open"], .ReactionPicker) {
   position: relative !important;
   z-index: 95 !important;
 }

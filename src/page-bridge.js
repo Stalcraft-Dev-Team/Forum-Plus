@@ -99,7 +99,37 @@
     return null;
   }
 
-  function getPostModel(postId) {
+  function buildPostsFallbackMap() {
+    var map = Object.create(null);
+    var addList = function (list) {
+      if (!Array.isArray(list)) return;
+      for (var i = 0; i < list.length; i++) {
+        var sp = list[i];
+        if (!sp) continue;
+        var sid = typeof sp.id === 'function' ? sp.id() : (sp.data && sp.data.id);
+        if (sid != null) {
+          var key = String(sid);
+          if (!map[key]) map[key] = sp;
+        }
+      }
+    };
+    if (window.app && window.app.store && typeof window.app.store.all === 'function') {
+      addList(window.app.store.all('posts'));
+    }
+    if (window.app && window.app.current) {
+      var stream = typeof window.app.current.get === 'function'
+        ? window.app.current.get('stream')
+        : (window.app.current.data ? window.app.current.data.stream : null);
+      addList(stream && typeof stream.posts === 'function' ? stream.posts() : null);
+      var disc = typeof window.app.current.get === 'function'
+        ? window.app.current.get('discussion')
+        : (window.app.current.data ? window.app.current.data.discussion : null);
+      addList(disc && typeof disc.posts === 'function' ? disc.posts() : null);
+    }
+    return map;
+  }
+
+  function getPostModel(postId, fallbackRef) {
     if (!window.app || !window.app.store) {
       return null;
     }
@@ -113,21 +143,26 @@
     if (!model && window.app.store.data && window.app.store.data.posts) {
       model = window.app.store.data.posts[targetId] || null;
     }
-    if (!model && typeof window.app.store.all === 'function') {
-      model = findInPostsList(window.app.store.all('posts'), targetId);
-    }
-    if (!model && window.app.current) {
-      var stream = typeof window.app.current.get === 'function'
-        ? window.app.current.get('stream')
-        : (window.app.current.data ? window.app.current.data.stream : null);
-      var streamPosts = stream && typeof stream.posts === 'function' ? stream.posts() : null;
-      model = findInPostsList(streamPosts, targetId);
-      if (!model) {
-        var disc = typeof window.app.current.get === 'function'
-          ? window.app.current.get('discussion')
-          : (window.app.current.data ? window.app.current.data.discussion : null);
-        var discPosts = disc && typeof disc.posts === 'function' ? disc.posts() : null;
-        model = findInPostsList(discPosts, targetId);
+    if (!model) {
+      if (fallbackRef) {
+        if (!fallbackRef.map) fallbackRef.map = buildPostsFallbackMap();
+        model = fallbackRef.map[targetId] || null;
+      } else {
+        if (!model && typeof window.app.store.all === 'function') {
+          model = findInPostsList(window.app.store.all('posts'), targetId);
+        }
+        if (!model && window.app.current) {
+          var stream = typeof window.app.current.get === 'function'
+            ? window.app.current.get('stream')
+            : (window.app.current.data ? window.app.current.data.stream : null);
+          model = findInPostsList(stream && typeof stream.posts === 'function' ? stream.posts() : null, targetId);
+          if (!model) {
+            var disc = typeof window.app.current.get === 'function'
+              ? window.app.current.get('discussion')
+              : (window.app.current.data ? window.app.current.data.discussion : null);
+            model = findInPostsList(disc && typeof disc.posts === 'function' ? disc.posts() : null, targetId);
+          }
+        }
       }
     }
     if (!model) {
@@ -228,9 +263,10 @@
       ? String(window.app.session.user.id())
       : null;
 
+    var fallbackRef = { map: null };
     for (var i = 0; i < postIds.length; i++) {
       var id = String(postIds[i]);
-      posts[id] = buildPostContextEntry(getPostModel(id), isAuthenticated, sessionUserId);
+      posts[id] = buildPostContextEntry(getPostModel(id, fallbackRef), isAuthenticated, sessionUserId);
     }
 
     if (appReady && profileRefs.length > 0 && typeof resolveProfilePostModel === 'function') {
