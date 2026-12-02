@@ -426,12 +426,12 @@
 
   var AMBIENT_EFFECTS = [
     { id: 'none', label: 'Выключено' },
-    { id: 'liquid-glass', label: 'Жидкое стекло' },
+    { id: 'liquid-glass', label: 'Жидкое стекло', loadHint: 'Высокая нагрузка на GPU' },
     { id: 'sakura', label: 'Сакура' },
     { id: 'snow', label: 'Снегопад' },
     { id: 'fireflies', label: 'Светлячки' },
     { id: 'aurora', label: 'Северное сияние' },
-    { id: 'rain', label: 'Дождь' },
+    { id: 'rain', label: 'Дождь', loadHint: 'Высокая нагрузка на CPU и GPU' },
     { id: 'sparks', label: 'Тёплые искры' },
     { id: 'stars', label: 'Звёздное небо' },
     { id: 'leaves', label: 'Листопад' },
@@ -456,9 +456,9 @@
       'dimReadThreadsEnabled',
       'compactFeedEnabled',
       'hidePinnedEnabled',
-      'threadSnoozeEnabled',
       'exactPostTimeEnabled',
       'localTimeAndAgeEnabled',
+      'threadSnoozeEnabled',
       'hotThreadIndicatorEnabled',
       'postScreenshotEnabled',
       'composerLayoutFixEnabled',
@@ -558,6 +558,8 @@
     ambientEffect: 'none',
     ambientEffects: [],
     ambientIntensity: 60,
+    rainFps: '60',
+    liquidGlassMode: 'full',
     cloudSyncEnabled: false,
     extensionTheme: 'classic',
     installedCatalogFonts: [],
@@ -594,6 +596,7 @@
     'f-hide-pinned': { tab: 'features', label: 'Скрытие закреплённых тем' },
     'f-exact-time': { tab: 'features', label: 'Точный формат даты и времени постов' },
     'f-local-time-age': { tab: 'features', label: 'Локальный часовой пояс и возраст темы' },
+    'f-personal-pins': { tab: 'features', label: 'Личное закрепление тем вверху ленты' },
     'f-hot-flame': { tab: 'features', label: 'Индикатор «Горячей темы» (огонёк)' },
     'f-activity-stats': { tab: 'stats', label: 'Личная статистика активности' }
   };
@@ -1031,6 +1034,14 @@
     };
   }
 
+  function normalizeRainFps(value) {
+    return value === 'display' ? 'display' : DEFAULT_UI_CONFIG.rainFps;
+  }
+
+  function normalizeLiquidGlassMode(value) {
+    return value === 'light' ? 'light' : DEFAULT_UI_CONFIG.liquidGlassMode;
+  }
+
   function normalizeAmbientEffectsList(rawList, legacySingle) {
     var out = [];
     if (Array.isArray(rawList)) {
@@ -1180,15 +1191,15 @@
       hidePinnedEnabled: typeof input.hidePinnedEnabled === 'boolean'
         ? input.hidePinnedEnabled
         : DEFAULT_UI_CONFIG.hidePinnedEnabled,
-      threadSnoozeEnabled: typeof input.threadSnoozeEnabled === 'boolean'
-        ? input.threadSnoozeEnabled
-        : DEFAULT_UI_CONFIG.threadSnoozeEnabled,
       exactPostTimeEnabled: typeof input.exactPostTimeEnabled === 'boolean'
         ? input.exactPostTimeEnabled
         : DEFAULT_UI_CONFIG.exactPostTimeEnabled,
       localTimeAndAgeEnabled: typeof input.localTimeAndAgeEnabled === 'boolean'
         ? input.localTimeAndAgeEnabled
         : DEFAULT_UI_CONFIG.localTimeAndAgeEnabled,
+      threadSnoozeEnabled: typeof input.threadSnoozeEnabled === 'boolean'
+        ? input.threadSnoozeEnabled
+        : DEFAULT_UI_CONFIG.threadSnoozeEnabled,
       hotThreadIndicatorEnabled: typeof input.hotThreadIndicatorEnabled === 'boolean'
         ? input.hotThreadIndicatorEnabled
         : DEFAULT_UI_CONFIG.hotThreadIndicatorEnabled,
@@ -1213,6 +1224,8 @@
         : DEFAULT_UI_CONFIG.bgAutoPaletteEnabled,
       ambientEffect: normalizedAmbientEffects[0] || 'none',
       ambientEffects: normalizedAmbientEffects,
+      rainFps: normalizeRainFps(input.rainFps),
+      liquidGlassMode: normalizeLiquidGlassMode(input.liquidGlassMode),
       ambientIntensity: clampNumber(
         input.ambientIntensity == null ? DEFAULT_UI_CONFIG.ambientIntensity : input.ambientIntensity,
         20,
@@ -1458,7 +1471,11 @@
         bgImageEnabled: s.ui.bgImageEnabled,
         bgImageUrl: s.ui.bgImageUrl,
         bgImageDim: s.ui.bgImageDim,
-        bgImageBlur: s.ui.bgImageBlur
+        bgImageBlur: s.ui.bgImageBlur,
+        ambientEffects: s.ui.ambientEffects,
+        ambientIntensity: s.ui.ambientIntensity,
+        rainFps: s.ui.rainFps,
+        liquidGlassMode: s.ui.liquidGlassMode
       }
     }, null, 2);
   }
@@ -1517,6 +1534,8 @@
         partial.ambientEffect = effs[0] || 'none';
       }
       if (has('ambientIntensity')) partial.ambientIntensity = clampNumber(rawUi.ambientIntensity, 20, 100, DEFAULT_UI_CONFIG.ambientIntensity);
+      if (has('rainFps')) partial.rainFps = normalizeRainFps(rawUi.rainFps);
+      if (has('liquidGlassMode')) partial.liquidGlassMode = normalizeLiquidGlassMode(rawUi.liquidGlassMode);
       if (Object.keys(partial).length > 0) cleanUiPartial = partial;
     }
 
@@ -1698,7 +1717,9 @@
         s.ui.postLineHeight,
         s.ui.ambientEffect,
         s.ui.ambientIntensity,
-        s.ui.ambientEffects
+        s.ui.ambientEffects,
+        s.ui.rainFps,
+        s.ui.liquidGlassMode
       ]
     };
     return 'FP1:' + utf8ToBase64Url(JSON.stringify(payload));
@@ -1751,6 +1772,8 @@
             postLineHeight: clampNumber(u[5], 120, 200, DEFAULT_UI_CONFIG.postLineHeight),
             ambientEffect: decEffects[0] || 'none',
             ambientEffects: decEffects,
+            ...(u.length > 9 ? { rainFps: normalizeRainFps(u[9]) } : {}),
+            ...(u.length > 10 ? { liquidGlassMode: normalizeLiquidGlassMode(u[10]) } : {}),
             ambientIntensity: clampNumber(u[7] == null ? 60 : u[7], 20, 100, 60)
           }
         : null;
@@ -2740,7 +2763,13 @@
       .replace(/__([^_\n]+)__/g, '<strong>$1</strong>')
       .replace(/(^|[\s(])\*([^*\n]+)\*(?=[\s).,!?:;]|$)/g, '$1<em>$2</em>')
       .replace(/~~([^~\n]+)~~/g, '<del>$1</del>')
-      .replace(/(^|[\s(])(@(?:&quot;[^&\n]+&quot;|"[^"\n]+"|[a-zA-Zа-яА-ЯёЁ0-9_-]{2,32})(?:#p?\d+)?)/g, '$1<span class="fp-prev-mention">$2</span>');
+      .replace(
+        /(<[^>]+>)|((?<=^|[\s(>])(?:@(?:&amp;)?(?:&quot;(?:(?!&quot;)[^\n])+&quot;|"[^"\n]+"|[a-zA-Zа-яА-ЯёЁ0-9_.-]{1,64}#[pgu]?\d+|[a-zA-Zа-яА-ЯёЁ0-9_-]{2,32})(?:#[pgu]?\d+)?|#(?:&amp;)?(?:&quot;(?:(?!&quot;)[^\n])+&quot;|"[^"\n]+"|[a-zA-Zа-яА-ЯёЁ0-9_.-]{1,64})#[pgu]?\d+))/g,
+        function (match, tag, mention) {
+          if (tag) return match;
+          return '<span class="fp-prev-mention">' + mention + '</span>';
+        }
+      );
 
     html = html.replace(/\r\n|\r|\n/g, '<br>');
     html = html
@@ -2784,28 +2813,32 @@
   function applyComposerTypography(rawText) {
     var text = String(rawText || '');
     if (!text) return '';
-    return text
-      .replace(/(^|[\s(\[>])"([^"\n]+)"/g, '$1«$2»')
-      .replace(/(\s)--(\s)/g, '$1—$2')
-      .replace(/\.\.\./g, '…')
-      .replace(/[ \t]+([,.;:!?])/g, '$1');
+    return withProtectedComposerMentions(text, function (safeText) {
+      return safeText
+        .replace(/(^|[\s(\[>])"([^"\n]+)"/g, '$1«$2»')
+        .replace(/(\s)--(\s)/g, '$1—$2')
+        .replace(/\.\.\./g, '…')
+        .replace(/[ \t]+([,.;:!?])/g, '$1');
+    });
   }
 
   function cleanupComposerWhitespace(rawText) {
     var text = String(rawText || '');
     if (!text) return '';
-    return text
-      .split(/\r\n|\r|\n/)
-      .map(function (line) {
-        var trimmedEnd = line.replace(/[ \t]+$/g, '');
-        if (/^\s*\|/.test(trimmedEnd) || /^\s{2,}/.test(trimmedEnd)) {
-          return trimmedEnd;
-        }
-        return trimmedEnd.replace(/([^\s])[ \t]{2,}/g, '$1 ');
-      })
-      .join('\n')
-      .replace(/\n{3,}/g, '\n\n')
-      .trim();
+    return withProtectedComposerMentions(text, function (safeText) {
+      return safeText
+        .split(/\r\n|\r|\n/)
+        .map(function (line) {
+          var trimmedEnd = line.replace(/[ \t]+$/g, '');
+          if (/^\s*\|/.test(trimmedEnd) || /^\s{2,}/.test(trimmedEnd)) {
+            return trimmedEnd;
+          }
+          return trimmedEnd.replace(/([^\s])[ \t]{2,}/g, '$1 ');
+        })
+        .join('\n')
+        .replace(/\n{3,}/g, '\n\n')
+        .trim();
+    });
   }
 
   function cycleComposerTextCase(rawText) {
@@ -2940,16 +2973,14 @@
       '^[ \\t]*[-*+][ \\t]+',
       '^[ \\t]*\\d+[.)][ \\t]+',
       '<https?:\\/\\/[^\\s>]+>',
-      'https?:\\/\\/[^\\s<>\\[\\]]+',
-      '@"[^"\\n]+"(?:#p?\\d+)?',
-      '@[a-zA-Zа-яА-ЯёЁ0-9_.-]{1,40}#p?\\d+',
-      '@[a-zA-Zа-яА-ЯёЁ0-9_-]{2,32}',
+      'https?:\\/\\/[^\\s<>\\[\\]]+'
+    ].concat(getComposerMentionPatterns(), [
       ':[a-zA-Z0-9_+-]{2,32}:',
       '\\\\[\\\\`*_{}\\[\\]()#+\\-.!>|~]',
       '\\*\\*\\*|\\*\\*|__|~~',
       '(?<=^|[\\s(\\[\\"\'«>])[*_](?=\\S)|(?<=\\S)[*_](?=$|[\\s).,!?:;\\]\\"\'»<])',
       '\\|'
-    ].join('|'), 'gmi');
+    ]).join('|'), 'gmi');
 
     var parts = [];
     var plainCharTotal = 0;
@@ -3123,24 +3154,55 @@
     return buildComposerSolidColorBbcode(rawText, colorInput);
   }
 
+  function getComposerMentionPatterns() {
+    return [
+      '@"(?:\\\\.|[^"\\n])+"(?:#[pgu]?\\d+)?',
+      '@&"(?:\\\\.|[^"\\n])+"(?:#[pgu]?\\d+)?',
+      '#&?"(?:\\\\.|[^"\\n])+"#[pgu]?\\d+',
+      '[@#]&?[^\\s@"\'\\[\\]()<>#]{1,64}#[pgu]?\\d+',
+      '@&[a-zA-Zа-яА-ЯёЁ0-9_-]{2,32}',
+      '@[a-zA-Zа-яА-ЯёЁ0-9_-]{2,32}'
+    ];
+  }
+
+  function withProtectedComposerMentions(rawText, transformFn) {
+    var text = String(rawText == null ? '' : rawText);
+    if (!text || typeof transformFn !== 'function') return text;
+    var saved = [];
+    var mentionRx = new RegExp(getComposerMentionPatterns().join('|'), 'g');
+    var stashed = text.replace(mentionRx, function (match) {
+      var idx = saved.length;
+      saved.push(match);
+      return '\uE000FPMNT' + idx + '\uE001';
+    });
+    var result = transformFn(stashed);
+    if (!saved.length || typeof result !== 'string') return result;
+    return result.replace(/\uE000FPMNT(\d+)\uE001/g, function (_m, idxStr) {
+      var idx = Number(idxStr);
+      return idx >= 0 && idx < saved.length ? saved[idx] : _m;
+    });
+  }
+
   function stripComposerFormatting(rawText) {
     var text = String(rawText == null ? '' : rawText);
     if (!text) return '';
-    var prev = '';
-    var cur = text;
-    for (var pass = 0; pass < 4 && cur !== prev; pass++) {
-      prev = cur;
-      cur = cur
-        .replace(/\[color=[^\]]+\]([\s\S]*?)\[\/color\]/gi, '$1')
-        .replace(/\[size=\d{1,2}\]([\s\S]*?)\[\/size\]/gi, '$1')
-        .replace(/\[(b|i|u|s|sup|sub|center)\]([\s\S]*?)\[\/\1\]/gi, '$2');
-    }
-    return cur
-      .replace(/[\^~]\(([^()\n]+)\)/g, '$1')
-      .replace(/\*\*([^*\n]+)\*\*/g, '$1')
-      .replace(/__([^_\n]+)__/g, '$1')
-      .replace(/~~([^~\n]+)~~/g, '$1')
-      .replace(/(^|[\s(])\*([^*\n]+)\*(?=[\s).,!?:;]|$)/g, '$1$2');
+    return withProtectedComposerMentions(text, function (safeText) {
+      var prev = '';
+      var cur = safeText;
+      for (var pass = 0; pass < 4 && cur !== prev; pass++) {
+        prev = cur;
+        cur = cur
+          .replace(/\[color=[^\]]+\]([\s\S]*?)\[\/color\]/gi, '$1')
+          .replace(/\[size=\d{1,2}\]([\s\S]*?)\[\/size\]/gi, '$1')
+          .replace(/\[(b|i|u|s|sup|sub|center)\]([\s\S]*?)\[\/\1\]/gi, '$2');
+      }
+      return cur
+        .replace(/[\^~]\(([^()\n]+)\)/g, '$1')
+        .replace(/\*\*([^*\n]+)\*\*/g, '$1')
+        .replace(/__([^_\n]+)__/g, '$1')
+        .replace(/~~([^~\n]+)~~/g, '$1')
+        .replace(/(^|[\s(])\*([^*\n]+)\*(?=[\s).,!?:;]|$)/g, '$1$2');
+    });
   }
 
   function formatComposerListLines(rawText, mode) {
