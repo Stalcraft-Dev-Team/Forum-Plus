@@ -416,23 +416,6 @@ html.exbo-qr-themed.exbo-qr-has-blur:not(.exbo-qr-sandbox) .Composer {
   -webkit-backdrop-filter: blur(var(--exbo-qr-card-blur, 0px)) !important;
 }
 
-/* Composer controls keep their native horizontal scrolling on narrow screens. */
-.Composer .TextEditor-controls > .TextEditor-toolbar,
-.Composer .TextEditor-toolbar .MarkdownToolbar {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  vertical-align: middle;
-}
-
-.Composer .TextEditor-controls.Composer-footer > .item-fof-upload {
-  margin-inline-end: 4px;
-}
-
-.Composer .TextEditor-controls > .fp-composer-layout-btn + .fp-composer-side-launch-btn {
-  margin-inline-start: 4px;
-}
-
 /* Composer & TextEditor internals (*скрин 1 fix) */
 html.exbo-qr-themed:not(.exbo-qr-sandbox) .Composer.normal,
 html.exbo-qr-themed:not(.exbo-qr-sandbox) .Composer.fullScreen,
@@ -1436,22 +1419,6 @@ html:not(.exbo-qr-sandbox) .Post-header.fp-has-post-actions .fp-post-header-acti
 @keyframes fp-lg-caustic-drift {
   0% { transform: translate3d(-2%, -1%, 0) scale(1); }
   100% { transform: translate3d(2.5%, 2%, 0) scale(1.04); }
-}
-
-
-/* Frost the shared wallpaper and retain live blur on standalone chrome. */
-html.fp-ambient-liquid-glass-light #forumplus-bg-layer .fp-bg-img {
-  filter: blur(max(10px, var(--exbo-qr-bg-blur, 4px)));
-}
-
-html.fp-ambient-liquid-glass.fp-ambient-liquid-glass-light:not(.exbo-qr-sandbox) :is(.DiscussionListItem, .CommentPost, .Post:not(.EventPost), .ReplyPlaceholder, .PostMention, .Post-body blockquote, .fp-tp-feed-btn, .fp-feed-toolbar-btn),
-html.fp-ambient-liquid-glass.fp-ambient-liquid-glass-light.exbo-qr-sandbox .exbo-forum-canvas :is(.DiscussionListItem, .CommentPost, .Post:not(.EventPost), .ReplyPlaceholder, .PostMention, .Post-body blockquote, .fp-tp-feed-btn, .fp-feed-toolbar-btn) {
-  backdrop-filter: none !important;
-  -webkit-backdrop-filter: none !important;
-}
-
-html.fp-ambient-liquid-glass-light #forumplus-liquid-glass .fp-lg-caustic {
-  animation: none;
 }
 
 /* Wet optical surface enhancement when Liquid Glass + Rain are active together */
