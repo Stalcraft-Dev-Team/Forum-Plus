@@ -1295,7 +1295,7 @@
         document.querySelectorAll(".PostStream-item, .PostsUserPage-list > li").forEach((item) => {
           if (!keepEls.has(item)) removeButtonFromPost(item);
         });
-        if (descriptors.length === 0 && profileRefs.length === 0) {
+        if (descriptors.length === 0 && profileRefs.length === 0 && !host.needsInitialFavorites()) {
           syncRetryCount = 0;
           return;
         }
@@ -1308,7 +1308,8 @@
           return;
         }
         appReadyOnce = true;
-        if (Array.isArray(res.reactions) && res.reactions.length > 0) host.onCatalogFromPage(res.reactions);
+        const hasCatalog = Array.isArray(res.reactions) && res.reactions.length > 0;
+        if (hasCatalog) host.onCatalogFromPage(res.reactions);
         applyResolvedProfilePosts(profileRefs, res.resolvedProfilePosts, descriptors);
         const posts = res.posts || {};
         let hasTransientMiss = false;
@@ -1322,7 +1323,7 @@
           }
           renderPostActions(desc, state, getDeps());
         });
-        if (hasTransientMiss) scheduleSyncRetry();
+        if (hasTransientMiss || (!hasCatalog && host.needsInitialFavorites())) scheduleSyncRetry();
         else syncRetryCount = 0;
       } catch {
         scheduleSyncRetry();
@@ -2937,6 +2938,9 @@ ${QUICK_REACTION_POPUP_CSS}
       let reactionStats = {};
       let snowmanMisses = 0;
       let catalogSynced = false;
+      let settingsLoaded = false;
+      let favoritesInitialized = false;
+      let favoritesPending = false;
       let counterWriteQueue = Promise.resolve();
       const bootTimers = /* @__PURE__ */ new Set();
       const disposables = [];
@@ -2989,10 +2993,43 @@ ${QUICK_REACTION_POPUP_CSS}
         reactionMap = next;
       };
       seedCatalogMap(reactions);
+      const withSettingsLock = (write) => navigator.locks?.request
+        ? navigator.locks.request(ctx.storage.prefix + KEY_SETTINGS, write)
+        : write();
+      const initializeFavorites = async (catalog) => {
+        if (!settingsLoaded || favoritesInitialized || favoritesPending || destroyed) return;
+        const candidates = normalizeFavoriteIds(catalog.filter((item) => item?.enabled !== false).map((item) => item?.id));
+        if (!candidates.length) return;
+        favoritesPending = true;
+        try {
+          await withSettingsLock(async () => {
+            const latest = await ctx.storage.get(KEY_SETTINGS);
+            if (destroyed) return;
+            if (latest[KEY_SETTINGS] != null) {
+              favoritesInitialized = true;
+              return;
+            }
+            const favoriteReactionIds = [];
+            while (candidates.length > 0 && favoriteReactionIds.length < 4) {
+              const index = Math.floor(Math.random() * candidates.length);
+              favoriteReactionIds.push(candidates.splice(index, 1)[0]);
+            }
+            const initialSettings = { ...settings, favoriteReactionIds };
+            if (await ctx.storage.set({ [KEY_SETTINGS]: initialSettings })) {
+              favoritesInitialized = true;
+            }
+          });
+        } catch {
+          // A later catalog sync can retry a failed initialization.
+        } finally {
+          favoritesPending = false;
+        }
+      };
       const controller = createQrController({
         getSettings: () => settings,
         getReactionMap: () => reactionMap,
         isDestroyed: () => destroyed,
+        needsInitialFavorites: () => settingsLoaded && !favoritesInitialized,
         onCatalogFromPage: (nextCatalog) => {
           reactions = nextCatalog;
           seedCatalogMap(reactions);
@@ -3000,6 +3037,7 @@ ${QUICK_REACTION_POPUP_CSS}
             catalogSynced = true;
             void ctx.storage.set({ [KEY_CATALOG]: reactions });
           }
+          void initializeFavorites(nextCatalog);
         },
         onCounterIncrement: (reactionId) => enqueueCounterOp(async () => {
           if (destroyed) return;
@@ -3040,8 +3078,13 @@ ${QUICK_REACTION_POPUP_CSS}
       const panelRenderer = createQrPanelRenderer({
         getState: () => ({ settings, reactions, counter, dailyCounter, reactionStats, snowmanMisses }),
         saveSettings: async (partial) => {
-          settings = normalizeSettings({ ...settings, ...partial });
-          await ctx.storage.set({ [KEY_SETTINGS]: settings });
+          await withSettingsLock(async () => {
+            const latest = await ctx.storage.get(KEY_SETTINGS);
+            if (destroyed) return;
+            settings = normalizeSettings({ ...(latest[KEY_SETTINGS] ?? settings), ...partial });
+            if (await ctx.storage.set({ [KEY_SETTINGS]: settings })) favoritesInitialized = true;
+          });
+          if (destroyed) return;
           controller.syncHoverHighlightRootClass();
           if (!settings.enabled) {
             controller.closeFavMenu();
@@ -3094,7 +3137,9 @@ ${QUICK_REACTION_POPUP_CSS}
         const has = (k) => Object.prototype.hasOwnProperty.call(changes, p + k);
         let refresh = false;
         if (has(KEY_SETTINGS)) {
-          settings = normalizeSettings(changes[p + KEY_SETTINGS].newValue);
+          const saved = changes[p + KEY_SETTINGS].newValue;
+          favoritesInitialized = saved != null;
+          settings = normalizeSettings(saved);
           controller.syncHoverHighlightRootClass();
           if (!settings.enabled) {
             controller.closeFavMenu();
@@ -3137,7 +3182,11 @@ ${QUICK_REACTION_POPUP_CSS}
           "exboQrSnowmanMisses"
         ]);
         if (destroyed) return;
-        settings = normalizeSettings(stored[KEY_SETTINGS]);
+        if (!favoritesInitialized) {
+          settings = normalizeSettings(stored[KEY_SETTINGS]);
+          favoritesInitialized = stored[KEY_SETTINGS] != null;
+        }
+        settingsLoaded = true;
         const rawCount = stored[KEY_COUNTER] ?? legacy.exboQrCounter;
         counter = typeof rawCount === "number" && Number.isFinite(rawCount) && rawCount >= 0 ? Math.floor(rawCount) : 0;
         dailyCounter = normalizeDailyCounter(stored[KEY_DAILY] ?? legacy.exboQrDailyCounter);
@@ -3154,7 +3203,7 @@ ${QUICK_REACTION_POPUP_CSS}
           controller.scheduleSync();
           [250, 800, 1800, 3500].forEach((ms) => {
             scheduleBootTimer(() => {
-              if (!destroyed && !controller.isAppReadyOnce() && settings.enabled) controller.scheduleSync();
+              if (!destroyed && settings.enabled && (!controller.isAppReadyOnce() || !favoritesInitialized)) controller.scheduleSync();
             }, ms);
           });
         }
@@ -9573,7 +9622,7 @@ ${TRUE_IGNORE_PANEL_CSS}`;
     for (i = 0; i < dropCount; i++) {
       drops.push(spawnGlassDroplet(w, h, null, false));
     }
-    return { streaks: streaks, drops: drops, splashes: [] };
+    return { streaks: streaks, drops: drops, splashes: [], dropSprites: new Map() };
   }
 
   function drawWaterDroplet(ctx, d, onGlass, intensityAlpha) {
@@ -9620,9 +9669,33 @@ ${TRUE_IGNORE_PANEL_CSS}`;
     ctx.restore();
   }
 
-  function stepAndDrawRainPool(ctx, pool, w, h, intensityAlpha, extra) {
-    var hasGlass = Boolean(extra && extra.hasLiquidGlass);
-    var rects = hasGlass && extra.glassRects ? extra.glassRects : [];
+  function drawCachedWaterDroplet(ctx, d, onGlass, intensityAlpha, sprites) {
+    var radius = Math.round(d.r * 4) / 4;
+    var moving = d.vy > 0.7;
+    var key = radius + ':' + Number(onGlass) + Number(moving);
+    var sprite = sprites.get(key);
+    if (!sprite) {
+      var extent = Math.ceil(radius * 3) + 1;
+      sprite = document.createElement('canvas');
+      sprite.width = sprite.height = extent * 2;
+      var spriteCtx = sprite.getContext('2d');
+      if (!spriteCtx) {
+        drawWaterDroplet(ctx, d, onGlass, intensityAlpha);
+        return;
+      }
+      drawWaterDroplet(spriteCtx, { x: extent, y: extent, r: radius, vy: moving ? 1 : 0 }, onGlass, intensityAlpha);
+      sprites.set(key, sprite);
+    }
+    ctx.drawImage(sprite, d.x - sprite.width / 2, d.y - sprite.height / 2);
+  }
+
+  function stepAndDrawRainPool(ctx, pool, w, h, intensityAlpha, glassRects, frameScale) {
+    var hasGlass = Boolean(glassRects);
+    var rects = glassRects || [];
+    var splashFade = Math.pow(0.88, frameScale);
+    var trailFade = Math.pow(0.978, frameScale);
+    var driftDecay = Math.pow(0.86, frameScale);
+    var slideEndChance = 1 - Math.pow(0.45, frameScale);
     var i;
     var j;
 
@@ -9631,8 +9704,8 @@ ${TRUE_IGNORE_PANEL_CSS}`;
     for (i = 0; i < pool.streaks.length; i++) {
       var st = pool.streaks[i];
       var prevY = st.y;
-      st.x += st.vx;
-      st.y += st.vy;
+      st.x += st.vx * frameScale;
+      st.y += st.vy * frameScale;
 
       if (hasGlass && rects.length && pool.splashes.length < 24 && Math.random() < 0.08) {
         for (j = 0; j < rects.length; j++) {
@@ -9679,8 +9752,8 @@ ${TRUE_IGNORE_PANEL_CSS}`;
     // 2. Micro splashes along top glass card bevels
     for (i = pool.splashes.length - 1; i >= 0; i--) {
       var sp = pool.splashes[i];
-      sp.r += 0.42;
-      sp.alpha *= 0.88;
+      sp.r += 0.42 * frameScale;
+      sp.alpha *= splashFade;
       if (sp.r >= sp.maxR || sp.alpha < 0.03) {
         pool.splashes.splice(i, 1);
         continue;
@@ -9697,15 +9770,15 @@ ${TRUE_IGNORE_PANEL_CSS}`;
       var d = pool.drops[i];
       var glassCard = hasGlass ? findGlassRectAt(rects, d.x, d.y) : null;
       var onGlass = Boolean(glassCard);
-      d.wobble += 0.09;
+      d.wobble += 0.09 * frameScale;
 
       if (d.edgePause > 0) {
-        d.edgePause -= 1;
-        d.x += Math.sin(d.wobble * 1.7) * 0.08;
+        d.edgePause -= frameScale;
+        d.x += Math.sin(d.wobble * 1.7) * 0.08 * frameScale;
       } else if (d.clingTimer > 0) {
-        d.clingTimer -= 1;
-        d.x += Math.sin(d.wobble) * 0.06;
-        if (Math.random() < (onGlass ? 0.025 : 0.015)) {
+        d.clingTimer -= frameScale;
+        d.x += Math.sin(d.wobble) * 0.06 * frameScale;
+        if (Math.random() < 1 - Math.pow(onGlass ? 0.975 : 0.985, frameScale)) {
           d.r = Math.min(4.8, d.r + 0.14);
         }
         if (d.clingTimer <= 0) {
@@ -9713,13 +9786,13 @@ ${TRUE_IGNORE_PANEL_CSS}`;
           d.slideTimer = 28 + Math.random() * 78;
         }
       } else {
-        d.slideTimer -= 1;
+        d.slideTimer -= frameScale;
         var wobbleDrift = Math.sin(d.wobble * 0.85) * 0.24 + (Math.random() - 0.5) * 0.34;
-        d.vx = d.vx * 0.86 + wobbleDrift * 0.24;
+        d.vx = d.vx * driftDecay + wobbleDrift * (0.24 / 0.14) * (1 - driftDecay);
         var prevDropY = d.y;
-        d.x += d.vx;
-        d.y += d.vy * (onGlass ? 1.12 : 1);
-        d.vy = Math.min(3.4, Math.max(0.35, d.vy + (Math.random() - 0.42) * 0.18));
+        d.x += d.vx * frameScale;
+        d.y += d.vy * (onGlass ? 1.12 : 1) * frameScale;
+        d.vy = Math.min(3.4, Math.max(0.35, d.vy + (Math.random() - 0.42) * 0.18 * frameScale));
 
         if (d.trail.length === 0 || Math.hypot(d.x - d.trail[d.trail.length - 1].x, d.y - d.trail[d.trail.length - 1].y) >= 4.2) {
           d.trail.push({
@@ -9741,7 +9814,7 @@ ${TRUE_IGNORE_PANEL_CSS}`;
           d.vy = 0.95 + Math.random() * 1.1;
         }
 
-        if (d.slideTimer <= 0 && Math.random() < 0.55) {
+        if (d.slideTimer <= 0 && Math.random() < slideEndChance) {
           d.clingTimer = 18 + Math.random() * 64;
           d.vy = 0;
         }
@@ -9750,7 +9823,7 @@ ${TRUE_IGNORE_PANEL_CSS}`;
       // Draw & fade beaded wet trail
       for (j = d.trail.length - 1; j >= 0; j--) {
         var tr = d.trail[j];
-        tr.alpha *= 0.978;
+        tr.alpha *= trailFade;
         if (tr.alpha < 0.04) {
           d.trail.splice(j, 1);
           continue;
@@ -9768,7 +9841,7 @@ ${TRUE_IGNORE_PANEL_CSS}`;
         continue;
       }
 
-      drawWaterDroplet(ctx, d, onGlass, intensityAlpha);
+      drawCachedWaterDroplet(ctx, d, onGlass, intensityAlpha, pool.dropSprites);
     }
   }
   function createAmbientEffectPool(mode, w, h, mult, sandbox) {
@@ -9897,12 +9970,8 @@ ${TRUE_IGNORE_PANEL_CSS}`;
     }
     return out;
   }
-  function renderAmbientEffectPool(ctx, mode, pool, w, h, intensityAlpha, extra) {
+  function renderAmbientEffectPool(ctx, mode, pool, w, h, intensityAlpha) {
     if (!pool) return;
-    if (mode === 'rain') {
-      stepAndDrawRainPool(ctx, pool, w, h, intensityAlpha, extra);
-      return;
-    }
 
     var i;
     if (mode === 'stars') {
@@ -10109,44 +10178,74 @@ ${TRUE_IGNORE_PANEL_CSS}`;
     var canvas = ensureAmbientCanvas();
     if (!canvas || !ambientCtx) return;
 
-    var step = function () {
+    var rainInterval = 1000 / 60;
+    var nextRainFrame = 0;
+    var lastRainFrame = null;
+    var lastRainPool = null;
+    var wasRainLimited = false;
+    var rainLayer = null;
+    var rainLayerCtx = null;
+
+    var step = function (now) {
       var activeModes = getActiveAmbientEffectsList();
       var curCanvasModes = activeModes.filter(isCanvasAmbientMode);
-      if (!isForumPlusActive() || curCanvasModes.length === 0 || document.hidden) {
+      if (curCanvasModes.length === 0 || document.hidden) {
         ambientRaf = 0;
         return;
       }
-      if (!canvas || !canvas.isConnected) {
+      if (!canvas.isConnected) {
         canvas = ensureAmbientCanvas();
         if (!canvas || !ambientCtx) {
           ambientRaf = 0;
           return;
         }
       }
+      ambientRaf = window.requestAnimationFrame(step);
       resizeAmbientCanvas();
+
+      var rainPool = ambientPools.rain || null;
+      var rainLimited = Boolean(rainPool && settings.ui.rainFps === '60');
+      if (rainPool !== lastRainPool || rainLimited !== wasRainLimited) {
+        nextRainFrame = 0;
+        if (rainPool !== lastRainPool) lastRainFrame = null;
+        lastRainPool = rainPool;
+        wasRainLimited = rainLimited;
+      }
+      var drawRain = rainPool && (!rainLimited || now + 0.25 >= nextRainFrame);
+      var otherEffects = curCanvasModes.length > 1;
+      if (rainLimited && !otherEffects && !drawRain) return;
+
       var w = canvas.width;
       var h = canvas.height;
-      var intensityAlpha = Math.max(0.2, Math.min(1, (settings.ui.ambientIntensity || 60) / 100));
-      var hasLiquidGlass = activeModes.indexOf('liquid-glass') !== -1;
-      var hasRain = curCanvasModes.indexOf('rain') !== -1;
-      var glassRects = (hasLiquidGlass && hasRain && typeof collectLiquidGlassCardRects === 'function')
-        ? collectLiquidGlassCardRects(canvas, getSandboxCanvasEl())
-        : null;
-
-      ambientCtx.clearRect(0, 0, w, h);
-
-      for (var i = 0; i < curCanvasModes.length; i++) {
-        var mode = curCanvasModes[i];
-        var pool = ambientPools[mode];
-        if (pool && typeof renderAmbientEffectPool === 'function') {
-          renderAmbientEffectPool(ambientCtx, mode, pool, w, h, intensityAlpha, {
-            hasLiquidGlass: hasLiquidGlass,
-            glassRects: glassRects
-          });
+      var intensityAlpha = (settings.ui.ambientIntensity || 60) / 100;
+      var rainCtx = ambientCtx;
+      if (rainLimited && otherEffects) {
+        // Retain the last rain frame while the second canvas effect keeps its own cadence.
+        if (!rainLayer) {
+          rainLayer = document.createElement('canvas');
+          rainLayerCtx = rainLayer.getContext('2d');
         }
+        if (rainLayerCtx) {
+          if (rainLayer.width !== w || rainLayer.height !== h) {
+            rainLayer.width = w;
+            rainLayer.height = h;
+            drawRain = true;
+          }
+          rainCtx = rainLayerCtx;
+        }
+      } else {
+        rainLayer = null;
+        rainLayerCtx = null;
       }
 
-      ambientRaf = window.requestAnimationFrame(step);
+      ambientCtx.clearRect(0, 0, w, h);
+      for (var i = 0; i < curCanvasModes.length; i++) {
+        var mode = curCanvasModes[i];
+        if (mode !== 'rain') {
+          renderAmbientEffectPool(ambientCtx, mode, ambientPools[mode], w, h, intensityAlpha);
+          continue;
+        }
+      }
     };
     ambientRaf = window.requestAnimationFrame(step);
   }
@@ -10163,6 +10262,7 @@ ${TRUE_IGNORE_PANEL_CSS}`;
     var intensityRatio = (ui.ambientIntensity || 60) / 100;
 
     root.classList.toggle('fp-ambient-liquid-glass', isLiquid);
+    root.classList.toggle('fp-ambient-liquid-glass-light', isLiquid && ui.liquidGlassMode === 'light');
     root.classList.toggle('fp-ambient-aurora', isAurora);
     root.classList.toggle('fp-ambient-rain', modes.indexOf('rain') !== -1);
     root.style.setProperty('--fp-lg-opacity', String((0.32 + intensityRatio * 0.62).toFixed(2)));
@@ -10196,6 +10296,19 @@ ${TRUE_IGNORE_PANEL_CSS}`;
         if (ambientCtx) {
           ambientCtx.clearRect(0, 0, ambientCanvas.width, ambientCanvas.height);
         }
+        if (drawRain || !rainLayerCtx) {
+          var frameScale = lastRainFrame === null ? 1 : Math.min((now - lastRainFrame) / rainInterval, 3);
+          lastRainFrame = now;
+          nextRainFrame = nextRainFrame && now - nextRainFrame < rainInterval
+            ? nextRainFrame + rainInterval
+            : now + rainInterval;
+          var glassRects = activeModes.includes('liquid-glass')
+            ? collectLiquidGlassCardRects(canvas, getSandboxCanvasEl())
+            : null;
+          if (rainLayerCtx) rainCtx.clearRect(0, 0, w, h);
+          stepAndDrawRainPool(rainCtx, rainPool, w, h, intensityAlpha, glassRects, frameScale);
+        }
+        if (rainLayerCtx) ambientCtx.drawImage(rainLayer, 0, 0);
       }
     }
   }
@@ -15956,6 +16069,7 @@ ${TRUE_IGNORE_PANEL_CSS}`;
       '/* Ambient effects grid, thread list, notes list, hover preview card & note popover */',
       '#exbo-qr-theme-panel .fp-ambient-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin-bottom:8px;}',
       '#exbo-qr-theme-panel .fp-ambient-grid button{padding:7px 8px;font-size:11.5px;text-align:left;}',
+      '#exbo-qr-theme-panel .fp-ambient-load{display:block;color:var(--fp-ext-muted);font-size:10px;line-height:1.3;margin-top:3px;white-space:normal;}',
       '#exbo-qr-theme-panel .fp-ambient-grid button[aria-pressed="true"]{border-color:var(--fp-ext-accent);background:var(--fp-ext-btn-hover);color:var(--fp-ext-title);box-shadow:inset 0 0 0 1px var(--fp-ext-accent);}',
       '#exbo-qr-theme-panel .fp-thread-list,#exbo-qr-theme-panel .fp-notes-list{display:flex;flex-direction:column;gap:5px;max-height:176px;overflow-y:auto;margin-top:8px;padding-right:2px;}',
       '#exbo-qr-theme-panel .fp-thread-row,#exbo-qr-theme-panel .fp-note-row{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:6px 8px;border-radius:8px;border:1px solid var(--fp-ext-border-soft);background:var(--fp-ext-card-inner);}',
@@ -16346,6 +16460,8 @@ ${TRUE_IGNORE_PANEL_CSS}`;
       '      <div class="qr-section-title"><span>Атмосферные эффекты<span class="fp-new-bang" data-new-badge="f-ambient" title="Новая функция">!</span></span><span data-ambient-count style="font-size:11px;color:var(--fp-ext-accent);">0/2</span></div>',
       '      <div style="font-size:10.5px;color:var(--fp-ext-muted);margin:-4px 0 8px;">Можно включить до 2 эффектов сразу (напр. Жидкое стекло + Дождь)</div>',
       '      <div class="fp-ambient-grid" data-ambient-effects></div>',
+      '      <div class="qr-line"><span>Частота кадров дождя</span><div class="fp-seg" data-ui-seg="rainFps" role="group" aria-label="Частота кадров дождя"><button type="button" data-seg-val="60">60 FPS</button><button type="button" data-seg-val="display">По частоте монитора</button></div></div>',
+      '      <div class="qr-line"><span>Жидкое стекло</span><div class="fp-seg" data-ui-seg="liquidGlassMode" role="group" aria-label="Режим жидкого стекла"><button type="button" data-seg-val="light" title="Общее размытие обоев и статичные блики">Облегчённое</button><button type="button" data-seg-val="full" title="Живое размытие карточек и движущиеся блики">Полное</button></div></div>',
       '      <div class="qr-range-label"><span>Интенсивность эффекта</span><span data-ui-val="ambientIntensity">60%</span></div>',
       '      <input type="range" min="20" max="100" step="5" value="60" data-ui-range="ambientIntensity" aria-label="Интенсивность атмосферного эффекта">',
       '    </div>',
@@ -19409,6 +19525,12 @@ ${TRUE_IGNORE_PANEL_CSS}`;
         var pressed = eff.id === 'none' ? initActiveAmb.length === 0 : initActiveAmb.indexOf(eff.id) !== -1;
         btn.setAttribute('aria-pressed', String(pressed));
         btn.textContent = eff.label;
+        if (eff.loadHint) {
+          var loadHint = document.createElement('span');
+          loadHint.className = 'fp-ambient-load';
+          loadHint.textContent = eff.loadHint;
+          btn.appendChild(loadHint);
+        }
         btn.addEventListener('click', function () {
           var current = typeof core.normalizeAmbientEffectsList === 'function'
             ? core.normalizeAmbientEffectsList(settings.ui.ambientEffects, settings.ui.ambientEffect)
@@ -26703,7 +26825,7 @@ ${TRUE_IGNORE_PANEL_CSS}`;
           syncForumThemeRoot();
           syncUiControls();
           saveStorage();
-          setStatus('Расположение обновлено');
+          setStatus(key === 'rainFps' || key === 'liquidGlassMode' ? 'Настройка эффекта сохранена' : 'Расположение обновлено');
         });
       });
     });
