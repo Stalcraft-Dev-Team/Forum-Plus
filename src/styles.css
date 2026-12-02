@@ -516,6 +516,11 @@ html.exbo-qr-themed:not(.exbo-qr-sandbox) .App-composer,
 html.exbo-qr-themed:not(.exbo-qr-sandbox) .Composer {
   z-index: 1030 !important;
 }
+html.exbo-qr-themed .Composer .Dropdown-menu,
+html.exbo-qr-themed .ComposerBody-mentionsWrapper .Dropdown-menu,
+html.exbo-qr-themed .MentionsDropdown {
+  z-index: 1038 !important;
+}
 html.exbo-qr-themed:not(.exbo-qr-sandbox) .Modal-backdrop,
 html.exbo-qr-themed:not(.exbo-qr-sandbox) .modal-backdrop,
 html.exbo-qr-bg-image:not(.exbo-qr-sandbox) .Modal-backdrop,
@@ -569,7 +574,7 @@ html.exbo-qr-themed:not(.exbo-qr-sandbox) .DiscussionListItem-count {
   color: var(--exbo-qr-theme-muted) !important;
 }
 
-html.exbo-qr-themed:not(.exbo-qr-sandbox) .Post-body a:not(.PostMention):not(.Button),
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .Post-body a:not(.PostMention):not(.UserMention):not(.GroupMention):not(.Button),
 html.exbo-qr-themed:not(.exbo-qr-sandbox) .DiscussionListItem-title:hover {
   color: var(--exbo-qr-theme-accent) !important;
 }
@@ -717,29 +722,13 @@ html.exbo-qr-bg-image.exbo-qr-sandbox .exbo-forum-canvas .DiscussionHero {
   background-color: transparent !important;
 }
 
-/* On desktop this dropdown is the sidebar, not a floating menu. */
-@media (min-width: 768px) {
-  html.exbo-qr-themed:not(.exbo-qr-sandbox) .PostStreamScrubber .Dropdown-menu {
-    background: var(--exbo-qr-theme-bg, var(--body-bg)) !important;
-    box-shadow: none !important;
-  }
-  html.exbo-qr-scrubber-transparent:not(.exbo-qr-sandbox) .PostStreamScrubber .Dropdown-menu,
-  html.exbo-qr-scrubber-transparent:not(.exbo-qr-sandbox) .PostStreamScrubber .Scrubber {
-    background: transparent !important;
-    box-shadow: none !important;
-  }
-}
-
-html:not(.fp-global-disabled) .Header-secondary .Header-controls
-  > :is(.item-Drafts, .item-notifications, .item-session)
-  + :is(.item-Drafts, .item-notifications, .item-session) {
-  margin-inline-start: 3px;
-}
-
-/* Flarum marks the current user's own reaction with .active. */
-html:not(.fp-global-disabled) .Post-actions .Reactions--reactions .Button.Button-emoji-parent:not(.active) {
+/* Keep the discussion scrubber track transparent when enabled. */
+html.exbo-qr-themed.exbo-qr-scrubber-transparent:not(.exbo-qr-sandbox) .PostStreamScrubber,
+html.exbo-qr-themed.exbo-qr-scrubber-transparent:not(.exbo-qr-sandbox) .PostStreamScrubber .Scrubber,
+html.exbo-qr-themed.exbo-qr-scrubber-transparent:not(.exbo-qr-sandbox) .PostStreamScrubber .Scrubber-content,
+html.exbo-qr-themed.exbo-qr-scrubber-transparent:not(.exbo-qr-sandbox) .PostStreamScrubber .Scrubber-content * {
   background: transparent !important;
-  border-color: transparent !important;
+  background-color: transparent !important;
   box-shadow: none !important;
 }
 
@@ -905,19 +894,6 @@ html.fp-new-year-mode.fp-ny-glow:not(.exbo-qr-sandbox) .DiscussionListItem {
   background: var(--exbo-qr-theme-control, rgba(255, 255, 255, 0.08));
   border-color: var(--exbo-qr-theme-border, rgba(255, 255, 255, 0.16));
   color: var(--exbo-qr-theme-accent, #40c6ff);
-}
-
-.fp-user-note-btn.fp-profile-note-btn {
-  inline-size: auto;
-  block-size: auto;
-  min-block-size: 28px;
-  margin-inline-start: 8px;
-  padding: 3px 8px;
-  border-color: var(--exbo-qr-theme-border, var(--border-color, currentColor));
-  color: var(--exbo-qr-theme-text, var(--text-color, currentColor));
-  opacity: 1;
-  font: inherit;
-  font-size: 12px;
 }
 
 /* Thread hero action & stats bar (#17 bookmarks, #23 jump to mine, #33 reading time) */
@@ -1820,8 +1796,7 @@ html.fp-compact-feed.exbo-qr-sandbox [data-sandbox-thread-id] {
 }
 
 /* Hide pinned discussions (#83) */
-.fp-pinned-hidden,
-.fp-thread-snoozed {
+.fp-pinned-hidden {
   display: none !important;
 }
 /* Side Composer Studio & enhanced formatting tools */
@@ -2187,15 +2162,6 @@ html.fp-compact-feed.exbo-qr-sandbox [data-sandbox-thread-id] {
   display: none;
 }
 
-.fp-feed-toolbar,
-.IndexPage-toolbar-view > .fp-feed-toolbar {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 3px;
-  margin-inline-start: 4px;
-  vertical-align: middle;
-}
 .fp-feed-pinned-btn,
 .fp-feed-toolbar-btn {
   display: inline-flex;
@@ -2256,29 +2222,117 @@ time.fp-local-flipped {
   white-space: nowrap;
 }
 
-@media (min-width: 768px) {
-  .IndexPage-nav.sideNav .Dropdown--select > .Dropdown-menu {
-    padding: 6px;
-  }
+/* Personal thread pinning ("Личное закрепление / Мои пины") */
+ul.DiscussionList.fp-has-personal-pins {
+  display: flex !important;
+  flex-direction: column !important;
+}
+.DiscussionListItem.fp-personal-pinned,
+.DiscussionList > li.fp-personal-pinned {
+  order: -1 !important;
+  border-color: rgba(var(--exbo-qr-theme-accent-rgb, 64, 198, 255), 0.56) !important;
+  box-shadow: inset 3px 0 0 var(--exbo-qr-theme-accent, #40c6ff) !important;
+}
+.fp-sandbox-pins-wrap {
+  display: flex !important;
+  flex-wrap: wrap !important;
+}
+[data-sandbox-thread-id].fp-personal-pinned {
+  order: -1 !important;
+  border: 1px solid var(--exbo-qr-theme-accent, #40c6ff) !important;
+}
+.fp-personal-pins-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 10px;
+  padding: 7px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(var(--exbo-qr-theme-accent-rgb, 64, 198, 255), 0.32);
+  background: var(--exbo-qr-theme-surface-rgba, var(--body-bg-shaded, rgba(15, 23, 42, 0.72)));
+  font-size: 12px;
+}
+.fp-personal-pins-label {
+  font-weight: 700;
+  color: var(--exbo-qr-theme-accent, var(--primary-color, #40c6ff));
+  margin-right: 2px;
+}
+.fp-personal-pin-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 260px;
+  padding: 3px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--exbo-qr-theme-border, var(--border-color, rgba(148, 163, 184, 0.28)));
+  background: var(--exbo-qr-theme-control, var(--control-bg, rgba(148, 163, 184, 0.14)));
+  color: var(--exbo-qr-theme-text, var(--text-color, #e2e8f0));
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.fp-personal-pin-chip span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fp-personal-pin-chip:hover {
+  border-color: var(--exbo-qr-theme-accent, var(--primary-color, #40c6ff));
 }
 
-/* Reserve space for Preview below the native discussion controls. */
-.DiscussionListItem-content:has(> .fp-tp-feed-btn) {
+/* Feed item quick actions (Peek & Pin) */
+.DiscussionListItem-content:has(> .fp-feed-actions, > .fp-tp-feed-btn) {
   position: relative;
-  min-block-size: 84px;
 }
-
-html.fp-compact-feed .DiscussionListItem-content:has(> .fp-tp-feed-btn) {
-  min-block-size: 80px;
+.fp-feed-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+  margin-left: 6px;
 }
-
-@media (max-width: 767.98px) {
-  .DiscussionListItem > .DiscussionListItem-content:has(> .fp-tp-feed-btn) {
-    padding-bottom: 41px;
-  }
-  html.fp-compact-feed .DiscussionListItem-content:has(> .fp-tp-feed-btn) {
-    padding-bottom: 37px !important;
-  }
+.DiscussionListItem-content > .fp-feed-actions {
+  position: absolute;
+  right: 14px;
+  bottom: 10px;
+  z-index: 3;
+  margin-left: 0;
+}
+html.fp-compact-feed .DiscussionListItem-content > .fp-feed-actions {
+  bottom: 6px;
+}
+.fp-feed-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border-radius: 8px;
+  border: 1px solid var(--exbo-qr-theme-border, var(--border-color, rgba(148, 163, 184, 0.28)));
+  background: var(--exbo-qr-theme-control, var(--control-bg, rgba(148, 163, 184, 0.14)));
+  color: var(--exbo-qr-theme-muted, var(--muted-color, #94a3b8));
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+  opacity: 0.72;
+  transition: opacity 0.18s ease, border-color 0.18s ease, color 0.18s ease, background-color 0.18s ease, transform 0.18s ease;
+}
+.DiscussionListItem:hover .fp-feed-icon-btn,
+.fp-feed-icon-btn:focus-visible,
+.fp-feed-icon-btn.is-pinned {
+  opacity: 1;
+}
+.fp-feed-icon-btn:hover {
+  border-color: var(--exbo-qr-theme-accent, var(--primary-color, #40c6ff));
+  color: var(--exbo-qr-theme-accent, var(--primary-color, #40c6ff));
+  transform: translateY(-1px);
+}
+.fp-feed-icon-btn.is-pinned {
+  background: rgba(var(--exbo-qr-theme-accent-rgb, 64, 198, 255), 0.2);
+  border-color: var(--exbo-qr-theme-accent, var(--primary-color, #40c6ff));
+  color: var(--exbo-qr-theme-accent, var(--primary-color, #40c6ff));
 }
 
 /* Hot Topic Indicator: strictly a tiny glowing flame icon */

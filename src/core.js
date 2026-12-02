@@ -1,7 +1,7 @@
 (function (global) {
   'use strict';
 
-  var EXTENSION_VERSION = '1.0.0';
+  var EXTENSION_VERSION = '0.0.1';
 
   var DEFAULT_CUSTOM_THEME = {
     bg: '#131722',
@@ -442,7 +442,7 @@
     primaryTabs: ['colors', 'presets', 'look', 'features', 'settings'],
     quickTabs: ['bookmarks', 'history', 'notes', 'stats'],
     fastButtons: ['forumTheme', 'bgToggle', 'hidePinnedEnabled', 'exactPostTimeEnabled', 'highlightKeywordsEnabled', 'extractBg', 'openFeed'],
-    heroButtons: ['bookmark', 'jumpMy', 'opOnly', 'gallery', 'age', 'exactTime'],
+    heroButtons: ['bookmark', 'pin', 'jumpMy', 'opOnly', 'gallery', 'age', 'exactTime'],
     postButtons: ['postShot', 'postBookmark'],
     panelExtraButtons: ['randomTheme'],
     postFeatures: [
@@ -456,9 +456,9 @@
       'dimReadThreadsEnabled',
       'compactFeedEnabled',
       'hidePinnedEnabled',
-      'threadSnoozeEnabled',
       'exactPostTimeEnabled',
       'localTimeAndAgeEnabled',
+      'personalPinsEnabled',
       'hotThreadIndicatorEnabled',
       'postScreenshotEnabled',
       'composerLayoutFixEnabled',
@@ -546,15 +546,15 @@
     highlightKeywordsEnabled: true,
     highlightKeywords: [],
     hidePinnedEnabled: false,
-    threadSnoozeEnabled: true,
     exactPostTimeEnabled: false,
     localTimeAndAgeEnabled: true,
+    personalPinsEnabled: true,
     hotThreadIndicatorEnabled: true,
     bgImageEnabled: false,
     bgImageUrl: '',
     bgImageDim: 55,
     bgImageBlur: 4,
-    bgAutoPaletteEnabled: false,
+    bgAutoPaletteEnabled: true,
     ambientEffect: 'none',
     ambientEffects: [],
     ambientIntensity: 60,
@@ -594,6 +594,7 @@
     'f-hide-pinned': { tab: 'features', label: 'Скрытие закреплённых тем' },
     'f-exact-time': { tab: 'features', label: 'Точный формат даты и времени постов' },
     'f-local-time-age': { tab: 'features', label: 'Локальный часовой пояс и возраст темы' },
+    'f-personal-pins': { tab: 'features', label: 'Личное закрепление тем вверху ленты' },
     'f-hot-flame': { tab: 'features', label: 'Индикатор «Горячей темы» (огонёк)' },
     'f-activity-stats': { tab: 'stats', label: 'Личная статистика активности' }
   };
@@ -1180,15 +1181,15 @@
       hidePinnedEnabled: typeof input.hidePinnedEnabled === 'boolean'
         ? input.hidePinnedEnabled
         : DEFAULT_UI_CONFIG.hidePinnedEnabled,
-      threadSnoozeEnabled: typeof input.threadSnoozeEnabled === 'boolean'
-        ? input.threadSnoozeEnabled
-        : DEFAULT_UI_CONFIG.threadSnoozeEnabled,
       exactPostTimeEnabled: typeof input.exactPostTimeEnabled === 'boolean'
         ? input.exactPostTimeEnabled
         : DEFAULT_UI_CONFIG.exactPostTimeEnabled,
       localTimeAndAgeEnabled: typeof input.localTimeAndAgeEnabled === 'boolean'
         ? input.localTimeAndAgeEnabled
         : DEFAULT_UI_CONFIG.localTimeAndAgeEnabled,
+      personalPinsEnabled: typeof input.personalPinsEnabled === 'boolean'
+        ? input.personalPinsEnabled
+        : DEFAULT_UI_CONFIG.personalPinsEnabled,
       hotThreadIndicatorEnabled: typeof input.hotThreadIndicatorEnabled === 'boolean'
         ? input.hotThreadIndicatorEnabled
         : DEFAULT_UI_CONFIG.hotThreadIndicatorEnabled,
@@ -2740,7 +2741,13 @@
       .replace(/__([^_\n]+)__/g, '<strong>$1</strong>')
       .replace(/(^|[\s(])\*([^*\n]+)\*(?=[\s).,!?:;]|$)/g, '$1<em>$2</em>')
       .replace(/~~([^~\n]+)~~/g, '<del>$1</del>')
-      .replace(/(^|[\s(])(@(?:&quot;[^&\n]+&quot;|"[^"\n]+"|[a-zA-Zа-яА-ЯёЁ0-9_-]{2,32})(?:#p?\d+)?)/g, '$1<span class="fp-prev-mention">$2</span>');
+      .replace(
+        /(<[^>]+>)|((?<=^|[\s(>])(?:@(?:&amp;)?(?:&quot;(?:(?!&quot;)[^\n])+&quot;|"[^"\n]+"|[a-zA-Zа-яА-ЯёЁ0-9_.-]{1,64}#[pgu]?\d+|[a-zA-Zа-яА-ЯёЁ0-9_-]{2,32})(?:#[pgu]?\d+)?|#(?:&amp;)?(?:&quot;(?:(?!&quot;)[^\n])+&quot;|"[^"\n]+"|[a-zA-Zа-яА-ЯёЁ0-9_.-]{1,64})#[pgu]?\d+))/g,
+        function (match, tag, mention) {
+          if (tag) return match;
+          return '<span class="fp-prev-mention">' + mention + '</span>';
+        }
+      );
 
     html = html.replace(/\r\n|\r|\n/g, '<br>');
     html = html
@@ -2784,28 +2791,32 @@
   function applyComposerTypography(rawText) {
     var text = String(rawText || '');
     if (!text) return '';
-    return text
-      .replace(/(^|[\s(\[>])"([^"\n]+)"/g, '$1«$2»')
-      .replace(/(\s)--(\s)/g, '$1—$2')
-      .replace(/\.\.\./g, '…')
-      .replace(/[ \t]+([,.;:!?])/g, '$1');
+    return withProtectedComposerMentions(text, function (safeText) {
+      return safeText
+        .replace(/(^|[\s(\[>])"([^"\n]+)"/g, '$1«$2»')
+        .replace(/(\s)--(\s)/g, '$1—$2')
+        .replace(/\.\.\./g, '…')
+        .replace(/[ \t]+([,.;:!?])/g, '$1');
+    });
   }
 
   function cleanupComposerWhitespace(rawText) {
     var text = String(rawText || '');
     if (!text) return '';
-    return text
-      .split(/\r\n|\r|\n/)
-      .map(function (line) {
-        var trimmedEnd = line.replace(/[ \t]+$/g, '');
-        if (/^\s*\|/.test(trimmedEnd) || /^\s{2,}/.test(trimmedEnd)) {
-          return trimmedEnd;
-        }
-        return trimmedEnd.replace(/([^\s])[ \t]{2,}/g, '$1 ');
-      })
-      .join('\n')
-      .replace(/\n{3,}/g, '\n\n')
-      .trim();
+    return withProtectedComposerMentions(text, function (safeText) {
+      return safeText
+        .split(/\r\n|\r|\n/)
+        .map(function (line) {
+          var trimmedEnd = line.replace(/[ \t]+$/g, '');
+          if (/^\s*\|/.test(trimmedEnd) || /^\s{2,}/.test(trimmedEnd)) {
+            return trimmedEnd;
+          }
+          return trimmedEnd.replace(/([^\s])[ \t]{2,}/g, '$1 ');
+        })
+        .join('\n')
+        .replace(/\n{3,}/g, '\n\n')
+        .trim();
+    });
   }
 
   function cycleComposerTextCase(rawText) {
@@ -2940,16 +2951,14 @@
       '^[ \\t]*[-*+][ \\t]+',
       '^[ \\t]*\\d+[.)][ \\t]+',
       '<https?:\\/\\/[^\\s>]+>',
-      'https?:\\/\\/[^\\s<>\\[\\]]+',
-      '@"[^"\\n]+"(?:#p?\\d+)?',
-      '@[a-zA-Zа-яА-ЯёЁ0-9_.-]{1,40}#p?\\d+',
-      '@[a-zA-Zа-яА-ЯёЁ0-9_-]{2,32}',
+      'https?:\\/\\/[^\\s<>\\[\\]]+'
+    ].concat(getComposerMentionPatterns(), [
       ':[a-zA-Z0-9_+-]{2,32}:',
       '\\\\[\\\\`*_{}\\[\\]()#+\\-.!>|~]',
       '\\*\\*\\*|\\*\\*|__|~~',
       '(?<=^|[\\s(\\[\\"\'«>])[*_](?=\\S)|(?<=\\S)[*_](?=$|[\\s).,!?:;\\]\\"\'»<])',
       '\\|'
-    ].join('|'), 'gmi');
+    ]).join('|'), 'gmi');
 
     var parts = [];
     var plainCharTotal = 0;
@@ -3123,24 +3132,55 @@
     return buildComposerSolidColorBbcode(rawText, colorInput);
   }
 
+  function getComposerMentionPatterns() {
+    return [
+      '@"(?:\\\\.|[^"\\n])+"(?:#[pgu]?\\d+)?',
+      '@&"(?:\\\\.|[^"\\n])+"(?:#[pgu]?\\d+)?',
+      '#&?"(?:\\\\.|[^"\\n])+"#[pgu]?\\d+',
+      '[@#]&?[^\\s@"\'\\[\\]()<>#]{1,64}#[pgu]?\\d+',
+      '@&[a-zA-Zа-яА-ЯёЁ0-9_-]{2,32}',
+      '@[a-zA-Zа-яА-ЯёЁ0-9_-]{2,32}'
+    ];
+  }
+
+  function withProtectedComposerMentions(rawText, transformFn) {
+    var text = String(rawText == null ? '' : rawText);
+    if (!text || typeof transformFn !== 'function') return text;
+    var saved = [];
+    var mentionRx = new RegExp(getComposerMentionPatterns().join('|'), 'g');
+    var stashed = text.replace(mentionRx, function (match) {
+      var idx = saved.length;
+      saved.push(match);
+      return '\uE000FPMNT' + idx + '\uE001';
+    });
+    var result = transformFn(stashed);
+    if (!saved.length || typeof result !== 'string') return result;
+    return result.replace(/\uE000FPMNT(\d+)\uE001/g, function (_m, idxStr) {
+      var idx = Number(idxStr);
+      return idx >= 0 && idx < saved.length ? saved[idx] : _m;
+    });
+  }
+
   function stripComposerFormatting(rawText) {
     var text = String(rawText == null ? '' : rawText);
     if (!text) return '';
-    var prev = '';
-    var cur = text;
-    for (var pass = 0; pass < 4 && cur !== prev; pass++) {
-      prev = cur;
-      cur = cur
-        .replace(/\[color=[^\]]+\]([\s\S]*?)\[\/color\]/gi, '$1')
-        .replace(/\[size=\d{1,2}\]([\s\S]*?)\[\/size\]/gi, '$1')
-        .replace(/\[(b|i|u|s|sup|sub|center)\]([\s\S]*?)\[\/\1\]/gi, '$2');
-    }
-    return cur
-      .replace(/[\^~]\(([^()\n]+)\)/g, '$1')
-      .replace(/\*\*([^*\n]+)\*\*/g, '$1')
-      .replace(/__([^_\n]+)__/g, '$1')
-      .replace(/~~([^~\n]+)~~/g, '$1')
-      .replace(/(^|[\s(])\*([^*\n]+)\*(?=[\s).,!?:;]|$)/g, '$1$2');
+    return withProtectedComposerMentions(text, function (safeText) {
+      var prev = '';
+      var cur = safeText;
+      for (var pass = 0; pass < 4 && cur !== prev; pass++) {
+        prev = cur;
+        cur = cur
+          .replace(/\[color=[^\]]+\]([\s\S]*?)\[\/color\]/gi, '$1')
+          .replace(/\[size=\d{1,2}\]([\s\S]*?)\[\/size\]/gi, '$1')
+          .replace(/\[(b|i|u|s|sup|sub|center)\]([\s\S]*?)\[\/\1\]/gi, '$2');
+      }
+      return cur
+        .replace(/[\^~]\(([^()\n]+)\)/g, '$1')
+        .replace(/\*\*([^*\n]+)\*\*/g, '$1')
+        .replace(/__([^_\n]+)__/g, '$1')
+        .replace(/~~([^~\n]+)~~/g, '$1')
+        .replace(/(^|[\s(])\*([^*\n]+)\*(?=[\s).,!?:;]|$)/g, '$1$2');
+    });
   }
 
   function formatComposerListLines(rawText, mode) {
@@ -3638,6 +3678,7 @@
     var history = Array.isArray(td.history) ? td.history : [];
     var bookmarks = Array.isArray(td.bookmarks) ? td.bookmarks : [];
     var postBookmarks = Array.isArray(td.postBookmarks) ? td.postBookmarks : [];
+    var personalPins = Array.isArray(td.personalPins) ? td.personalPins : [];
     var notesCount = s.ui.userNotes ? Object.keys(s.ui.userNotes).length : 0;
     var totalOpens = Math.max(
       readKeys.length,
@@ -3650,6 +3691,7 @@
       historyCount: history.length,
       postBookmarksCount: postBookmarks.length,
       threadBookmarksCount: bookmarks.length,
+      personalPinsCount: personalPins.length,
       notesCount: notesCount,
       vipCount: s.ui.vipUsers.length,
       stopWordsCount: s.ui.feedStopWords.length,
