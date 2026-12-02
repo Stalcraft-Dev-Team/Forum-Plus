@@ -2776,6 +2776,16 @@ ${S2} .qr-footer__status { font-size: 11px; color: var(--fp-ext-muted, #64748b);
 
   // src/modules/extension/plugins/quick-reaction/postCss.ts
   var QUICK_REACTION_CSS = `
+.Post-actions ul:has(> .item-exbo-qr, > .item-exbo-qr-reply) {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 2px 4px;
+}
+.Post-actions ul:has(> .item-exbo-qr, > .item-exbo-qr-reply) > li {
+  margin-inline: 0;
+}
 .Post-actions .item-exbo-qr,
 .Post-actions .item-exbo-qr-reply {
   display: inline-flex;
@@ -2789,6 +2799,7 @@ ${S2} .qr-footer__status { font-size: 11px; color: var(--fp-ext-muted, #64748b);
 .Post-actions .exbo-qr-fav-toggle,
 .Post-actions .exbo-qr-reply-btn {
   display: inline-flex; align-items: center; gap: 5px;
+  min-block-size: 32px; box-sizing: border-box;
   padding: 4px 8px; border-radius: 6px; font-size: 13px; line-height: 1.2;
   color: var(--muted-color, #94a3b8); background: transparent;
   border: 1px solid transparent; cursor: pointer;
@@ -4206,8 +4217,8 @@ ${QUICK_REACTION_POPUP_CSS}
 .DiscussionListItem-content > .fp-tp-feed-btn {
   position: absolute; right: 14px; bottom: 11px; z-index: 3; margin-left: 0;
 }
-.DiscussionListItem-content:has(> .fp-feed-actions) > .fp-tp-feed-btn { right: 46px; }
 html.fp-compact-feed .DiscussionListItem-content > .fp-tp-feed-btn { bottom: 7px; }
+.DiscussionListItem:has(> .DiscussionListItem-controls.open) .fp-tp-feed-btn { visibility: hidden; }
 .DiscussionListItem:hover .fp-tp-feed-btn,
 .DiscussionListItem:focus-within .fp-tp-feed-btn,
 .exbo-row:hover .fp-tp-feed-btn,
@@ -4487,7 +4498,7 @@ html.exbo-qr-smooth #fp-thread-preview-card {
   // src/modules/extension/plugins/thread-preview/types.ts
   var DEFAULT_PREVIEW_SETTINGS = {
     enabled: true,
-    triggerMode: "hover",
+    triggerMode: "button",
     hoverDelayMs: 280,
     showImages: true,
     showReactions: true
@@ -4497,7 +4508,7 @@ html.exbo-qr-smooth #fp-thread-preview-card {
     const delayNum = Number(s.hoverDelayMs);
     return {
       enabled: s.enabled !== false,
-      triggerMode: s.triggerMode === "button" ? "button" : "hover",
+      triggerMode: s.triggerMode === "button" || s.triggerMode === "hover" ? s.triggerMode : DEFAULT_PREVIEW_SETTINGS.triggerMode,
       hoverDelayMs: Number.isFinite(delayNum) ? Math.max(100, Math.min(800, Math.round(delayNum))) : 280,
       showImages: s.showImages !== false,
       showReactions: s.showReactions !== false
@@ -4642,7 +4653,7 @@ html.exbo-qr-smooth #fp-thread-preview-card {
             openedBy = "button";
             void openPreviewForItem(item);
           });
-          const anchor = contentRow.querySelector(".fp-feed-actions") || contentRow.querySelector(".DiscussionListItem-count");
+          const anchor = contentRow.querySelector(".DiscussionListItem-count");
           if (anchor && anchor.parentElement === contentRow) contentRow.insertBefore(btn, anchor);
           else contentRow.appendChild(btn);
         });
@@ -4682,7 +4693,7 @@ html.exbo-qr-smooth #fp-thread-preview-card {
           return;
         }
         if (settings.triggerMode !== "hover" || cardCtrl.isPinned()) return;
-        if (el.closest?.("button, .fp-feed-pin-btn, .fp-tp-feed-btn")) return;
+        if (el.closest?.("button")) return;
         clearHoverTimer();
         const targetRow = row;
         hoverTimer = window.setTimeout(() => {
@@ -10563,6 +10574,7 @@ ${TRUE_IGNORE_PANEL_CSS}`;
     threadsData = {
       bookmarks: core.normalizeThreadRecords(threadsData.bookmarks, 40),
       postBookmarks: core.normalizePostBookmarks(threadsData.postBookmarks, 100),
+      // Retain legacy pin records in storage and backups after removing the feature.
       personalPins: core.normalizeThreadRecords(threadsData.personalPins, 30),
       history: core.normalizeThreadRecords(threadsData.history, 25),
       readKeys: core.normalizeReadKeys(threadsData.readKeys, 200),
@@ -10791,7 +10803,7 @@ ${TRUE_IGNORE_PANEL_CSS}`;
           return NodeFilter.FILTER_REJECT;
         }
         var parent = node.parentElement;
-        if (!parent || parent.closest('code, pre, script, style, textarea, input, mark.fp-kw-hit, .fp-topic-preview-above, .fp-hot-flame, .fp-feed-actions, .fp-personal-pins-bar')) {
+        if (!parent || parent.closest('code, pre, script, style, textarea, input, mark.fp-kw-hit, .fp-topic-preview-above, .fp-hot-flame')) {
           return NodeFilter.FILTER_REJECT;
         }
         return NodeFilter.FILTER_ACCEPT;
@@ -10871,99 +10883,24 @@ ${TRUE_IGNORE_PANEL_CSS}`;
     }
   }
 
-  function togglePersonalPinRecord(rec) {
-    if (!rec || !rec.key) return;
-    var list = Array.isArray(threadsData.personalPins) ? threadsData.personalPins : [];
-    var exists = list.some(function (p) { return p && p.key === rec.key; });
-    if (exists) {
-      threadsData.personalPins = list.filter(function (p) { return p && p.key !== rec.key; });
-    } else {
-      threadsData.personalPins = [
-        {
-          key: rec.key,
-          title: rec.title || ('Тема #' + rec.key),
-          url: rec.url || ('/d/' + rec.key),
-          tag: rec.tag || '',
-          ts: Date.now()
-        }
-      ].concat(list.filter(function (p) { return p && p.key !== rec.key; }));
-    }
-    if (typeof markFeatureSeenHook === 'function') {
-      markFeatureSeenHook('f-personal-pins');
-    }
-    persistThreadsData();
-    applyDiscussionFeedFilter();
-    syncDiscussionHeroBar();
-  }
-
-  function syncFeedPersonalPinsBar(listEl, visibleKeysSet) {
-    var existingBars = document.querySelectorAll('.fp-personal-pins-bar');
-    if (!isForumPlusActive() || !settings.ui.personalPinsEnabled || !listEl || !listEl.parentElement) {
-      existingBars.forEach(function (b) { b.remove(); });
-      return;
-    }
-    var offPagePins = (threadsData.personalPins || []).filter(function (pin) {
-      return pin && pin.key && (!visibleKeysSet || !visibleKeysSet.has(pin.key));
-    });
-    if (!offPagePins.length) {
-      existingBars.forEach(function (b) { b.remove(); });
-      return;
-    }
-    var bar = listEl.parentElement.querySelector('.fp-personal-pins-bar');
-    if (!bar) {
-      bar = document.createElement('div');
-      bar.className = 'fp-personal-pins-bar';
-      listEl.insertAdjacentElement('beforebegin', bar);
-    }
-    bar.innerHTML = '';
-    var lbl = document.createElement('span');
-    lbl.className = 'fp-personal-pins-label';
-    lbl.textContent = '📌 Мои пины с других страниц:';
-    bar.appendChild(lbl);
-
-    offPagePins.forEach(function (pin) {
-      var chip = document.createElement('button');
-      chip.type = 'button';
-      chip.className = 'fp-personal-pin-chip';
-      chip.title = pin.title;
-      var txt = document.createElement('span');
-      txt.textContent = pin.title;
-      chip.appendChild(txt);
-      chip.addEventListener('click', function () {
-        if (detectSandboxEnv()) {
-          window.dispatchEvent(new CustomEvent('forumplus:open-thread', {
-            detail: { key: pin.key, url: pin.url }
-          }));
-        } else if (pin.url) {
-          window.location.href = pin.url;
-        }
-      });
-      bar.appendChild(chip);
-    });
-  }
-
-  function syncFeedPinnedToolbarButton(pinnedCount) {
-    var existingPinned = document.querySelectorAll('.fp-feed-pinned-btn');
-    var existingCompact = document.querySelectorAll('.fp-feed-toolbar-btn[data-feed-compact-btn]');
-    if (!isForumPlusActive()) {
-      existingPinned.forEach(function (el) { el.remove(); });
-      existingCompact.forEach(function (el) { el.remove(); });
-      return;
-    }
-    if (!pinnedCount) {
-      existingPinned.forEach(function (el) { el.remove(); });
-    }
+  function syncFeedToolbar(pinnedCount) {
+    var toolbar = document.querySelector('.fp-feed-toolbar');
     var host = document.querySelector('.IndexPage-toolbar .IndexPage-toolbar-view') ||
       document.querySelector('.IndexPage-toolbar') ||
       document.querySelector('.fp-sandbox-thread-bar > div:first-child');
-    if (!host) {
-      existingPinned.forEach(function (el) { el.remove(); });
-      existingCompact.forEach(function (el) { el.remove(); });
+    if (!isForumPlusActive() || !host) {
+      toolbar?.remove();
       return;
     }
+    if (!toolbar || toolbar.parentElement !== host) {
+      toolbar?.remove();
+      toolbar = document.createElement(host.matches('ul, ol') ? 'li' : 'span');
+      toolbar.className = 'fp-feed-toolbar';
+      host.appendChild(toolbar);
+    }
 
+    var btn = toolbar.querySelector('.fp-feed-pinned-btn');
     if (pinnedCount > 0) {
-      var btn = host.querySelector('.fp-feed-pinned-btn');
       if (!btn) {
         btn = document.createElement('button');
         btn.type = 'button';
@@ -10986,15 +10923,17 @@ ${TRUE_IGNORE_PANEL_CSS}`;
           }
           safeStorageSet({ [SETTINGS_KEY]: settings }, 'local');
         });
-        host.appendChild(btn);
+        toolbar.prepend(btn);
       }
-      var active = Boolean(isForumPlusActive() && settings.ui.hidePinnedEnabled);
+      var active = Boolean(settings.ui.hidePinnedEnabled);
       btn.classList.toggle('is-active', active);
       btn.setAttribute('aria-pressed', String(active));
       btn.textContent = active ? ('Показать закр. (' + pinnedCount + ')') : ('Скрыть закр. (' + pinnedCount + ')');
+    } else {
+      btn?.remove();
     }
 
-    var compactBtn = host.querySelector('.fp-feed-toolbar-btn[data-feed-compact-btn]');
+    var compactBtn = toolbar.querySelector('[data-feed-compact-btn]');
     if (!compactBtn) {
       compactBtn = document.createElement('button');
       compactBtn.type = 'button';
@@ -11017,7 +10956,7 @@ ${TRUE_IGNORE_PANEL_CSS}`;
         }
         safeStorageSet({ [SETTINGS_KEY]: settings }, 'local');
       });
-      host.appendChild(compactBtn);
+      toolbar.appendChild(compactBtn);
     }
     var compactActive = Boolean(isForumPlusActive() && settings.ui.compactFeedEnabled);
     compactBtn.classList.toggle('is-active', compactActive);
@@ -11030,19 +10969,14 @@ ${TRUE_IGNORE_PANEL_CSS}`;
     (threadsData.history || []).forEach(function (h) {
       if (h && h.key) readSet.add(h.key);
     });
-    var pinSet = new Set((threadsData.personalPins || []).map(function (p) { return p && p.key; }).filter(Boolean));
     var fpActive = isForumPlusActive();
     var dimEnabled = Boolean(fpActive && settings.ui.dimReadThreadsEnabled);
     var hidePinned = Boolean(fpActive && settings.ui.hidePinnedEnabled);
-    var pinsEnabled = Boolean(fpActive && settings.ui.personalPinsEnabled);
     var hotEnabled = Boolean(fpActive && settings.ui.hotThreadIndicatorEnabled);
     var localTzAgeEnabled = Boolean(fpActive && settings.ui.localTimeAndAgeEnabled);
     var curInfo = getCurrentThreadInfo();
     var currentThreadKey = curInfo ? curInfo.key : '';
     var pinnedCount = 0;
-    var visibleKeysSet = new Set();
-    var listEl = document.querySelector('ul.DiscussionList');
-    var listHasPersonalPins = false;
 
     var items = document.querySelectorAll('.DiscussionListItem, .DiscussionList > li');
     if (items.length) {
@@ -11060,7 +10994,6 @@ ${TRUE_IGNORE_PANEL_CSS}`;
       items.forEach(function (item) {
         var meta = getFeedItemMeta(item);
         var key = meta ? meta.key : '';
-        if (key) visibleKeysSet.add(key);
 
         if (!words.length) {
           item.classList.remove('fp-stopword-hidden');
@@ -11091,13 +11024,6 @@ ${TRUE_IGNORE_PANEL_CSS}`;
           }
         }
         item.classList.toggle('fp-thread-read', isRead);
-
-        // Personal Pin state (CSS flex order: -1)
-        var isPersonalPinned = Boolean(pinsEnabled && key && pinSet.has(key));
-        if (isPersonalPinned) {
-          listHasPersonalPins = true;
-        }
-        item.classList.toggle('fp-personal-pinned', isPersonalPinned);
 
         var discCreatedIso = key && (localTzAgeEnabled || hotEnabled) ? getDiscussionCreatedIso(key) : '';
         var infoRow = item.querySelector('.DiscussionListItem-info');
@@ -11173,53 +11099,11 @@ ${TRUE_IGNORE_PANEL_CSS}`;
           existingFlame.remove();
         }
 
-        // Personal Pin button on feed item
-        var contentRow = item.querySelector('.DiscussionListItem-content') || item;
-        var actionsWrap = contentRow.querySelector('.fp-feed-actions');
-        if (pinsEnabled && meta) {
-          if (!actionsWrap) {
-            actionsWrap = document.createElement('span');
-            actionsWrap.className = 'fp-feed-actions';
-            var countBadge = contentRow.querySelector('.DiscussionListItem-count');
-            if (countBadge && countBadge.parentElement === contentRow) {
-              contentRow.insertBefore(actionsWrap, countBadge);
-            } else {
-              contentRow.appendChild(actionsWrap);
-            }
-          }
-
-          var pinBtn = actionsWrap.querySelector('.fp-feed-pin-btn');
-          if (!pinBtn) {
-            pinBtn = document.createElement('button');
-            pinBtn.type = 'button';
-            pinBtn.className = 'fp-feed-icon-btn fp-feed-pin-btn';
-            pinBtn.textContent = '📌';
-            pinBtn.addEventListener('click', function (e) {
-              e.preventDefault();
-              e.stopPropagation();
-              var curMeta = getFeedItemMeta(item) || meta;
-              togglePersonalPinRecord(curMeta);
-            });
-            actionsWrap.appendChild(pinBtn);
-          }
-          pinBtn.classList.toggle('is-pinned', isPersonalPinned);
-          pinBtn.setAttribute('aria-pressed', String(isPersonalPinned));
-          pinBtn.title = isPersonalPinned ? 'Открепить из личного топа' : 'Закрепить тему для себя вверху ленты';
-        } else if (actionsWrap) {
-          actionsWrap.remove();
-        }
       });
-    }
-
-    if (listEl) {
-      listEl.classList.toggle('fp-has-personal-pins', Boolean(pinsEnabled && listHasPersonalPins));
-      syncFeedPersonalPinsBar(listEl, visibleKeysSet);
     }
 
     var sandboxButtons = document.querySelectorAll('[data-sandbox-thread-id]');
     if (sandboxButtons.length) {
-      var sandboxHasPins = false;
-      var sandboxWrap = sandboxButtons[0].parentElement;
       sandboxButtons.forEach(function (btn) {
         var sKey = btn.getAttribute('data-sandbox-thread-id') || '';
         var isSandboxRead = Boolean(dimEnabled && sKey && sKey !== currentThreadKey && readSet.has(sKey));
@@ -11229,18 +11113,10 @@ ${TRUE_IGNORE_PANEL_CSS}`;
           pinnedCount++;
         }
         btn.classList.toggle('fp-pinned-hidden', Boolean(hidePinned && isSandboxPinned));
-        var isSandboxPersonalPin = Boolean(pinsEnabled && sKey && pinSet.has(sKey));
-        if (isSandboxPersonalPin) {
-          sandboxHasPins = true;
-        }
-        btn.classList.toggle('fp-personal-pinned', isSandboxPersonalPin);
       });
-      if (sandboxWrap) {
-        sandboxWrap.classList.toggle('fp-sandbox-pins-wrap', Boolean(pinsEnabled && sandboxHasPins));
-      }
     }
 
-    syncFeedPinnedToolbarButton(fpActive ? pinnedCount : 0);
+    syncFeedToolbar(pinnedCount);
     applyExactTimestamps(document);
   }
 
@@ -11517,7 +11393,7 @@ ${TRUE_IGNORE_PANEL_CSS}`;
     var ui = settings.ui;
     var layoutCfg = typeof core.normalizePanelLayout === 'function'
       ? core.normalizePanelLayout(ui.panelLayout)
-      : { heroButtonsOrder: ['bookmark', 'pin', 'jumpMy', 'opOnly', 'gallery', 'age', 'exactTime'], heroButtonsHidden: [] };
+      : { heroButtonsOrder: ['bookmark', 'jumpMy', 'opOnly', 'gallery', 'age', 'exactTime'], heroButtonsHidden: [] };
     var hiddenHeroSet = new Set(layoutCfg.heroButtonsHidden || []);
 
     var curThreadKey = info ? info.key : '__current__';
@@ -11525,7 +11401,6 @@ ${TRUE_IGNORE_PANEL_CSS}`;
     var opName = ui.opOnlyFilterEnabled ? detectOpUsername(curThreadKey) : '';
     var metrics = collectHeroStreamMetrics(me, opName, Boolean(ui.threadGalleryEnabled && !hiddenHeroSet.has('gallery')));
     var isBookmarked = Boolean(info && (threadsData.bookmarks || []).some(function (b) { return b && b.key === info.key; }));
-    var isPinnedHero = Boolean(info && ui.personalPinsEnabled && (threadsData.personalPins || []).some(function (p) { return p && p.key === info.key; }));
     var isOpFilterActive = Boolean(opOnlyThreadKey && opOnlyThreadKey === curThreadKey && opName);
     var exactActive = Boolean(isForumPlusActive() && ui.exactPostTimeEnabled);
     var tzLabel = typeof core.getLocalTimezoneLabel === 'function' ? core.getLocalTimezoneLabel() : '';
@@ -11546,8 +11421,6 @@ ${TRUE_IGNORE_PANEL_CSS}`;
     var heroSig = [
       curThreadKey,
       isBookmarked ? '1' : '0',
-      isPinnedHero ? '1' : '0',
-      ui.personalPinsEnabled ? '1' : '0',
       ui.jumpToMyPostsEnabled ? ('j' + metrics.myCount + ':' + me) : 'j-',
       ui.opOnlyFilterEnabled ? ('o' + opName + ':' + metrics.opCount + ':' + (isOpFilterActive ? '1' : '0')) : 'o-',
       ui.threadGalleryEnabled ? ('g' + metrics.galCount) : 'g-',
@@ -11617,21 +11490,6 @@ ${TRUE_IGNORE_PANEL_CSS}`;
           syncDiscussionHeroBar(true);
         });
         return bmBtn;
-      },
-      pin: function () {
-        if (!info || !ui.personalPinsEnabled) return null;
-        var pinHeroBtn = document.createElement('button');
-        pinHeroBtn.type = 'button';
-        pinHeroBtn.dataset.heroId = 'pin';
-        pinHeroBtn.className = 'fp-hero-chip fp-hero-btn' + (isPinnedHero ? ' is-active' : '');
-        pinHeroBtn.setAttribute('aria-pressed', String(isPinnedHero));
-        pinHeroBtn.title = isPinnedHero ? 'Открепить тему из личного топа ленты' : 'Закрепить тему для себя вверху ленты';
-        pinHeroBtn.textContent = isPinnedHero ? 'Закреплено 📌' : 'Закрепить 📌';
-        pinHeroBtn.addEventListener('click', function (e) {
-          e.stopPropagation();
-          togglePersonalPinRecord(info);
-        });
-        return pinHeroBtn;
       },
       jumpMy: function () {
         if (!ui.jumpToMyPostsEnabled) return null;
@@ -15698,7 +15556,8 @@ ${TRUE_IGNORE_PANEL_CSS}`;
       '#exbo-qr-theme-panel .qr-theme-tabs button{position:relative;z-index:1;padding:6px 1px;font-size:10.5px;letter-spacing:-0.01em;font-weight:600;border:0;border-radius:var(--fp-ext-btn-radius);background:transparent;color:var(--fp-ext-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:color .28s ease;}',
       '#exbo-qr-theme-panel .qr-theme-tabs button[aria-selected="true"]{color:var(--fp-ext-title);background:transparent;}',
       '#exbo-qr-theme-panel .qr-theme-tabs button:hover:not([aria-selected="true"]){color:var(--fp-ext-title);background:rgba(255,255,255,0.04);}',
-      '#exbo-qr-theme-panel .fp-modules-bar,#exbo-qr-theme-panel .fp-profiles-bar{margin-top:6px;}',
+      '#exbo-qr-theme-panel .fp-modules-bar{margin-bottom:6px;}',
+      '#exbo-qr-theme-panel .fp-profiles-bar{margin-top:6px;}',
       '#exbo-qr-theme-panel .fp-modules-tab,#exbo-qr-theme-panel .fp-profiles-tab{width:100%;padding:6px 10px;}',
       '#exbo-qr-theme-panel .fp-quick-tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin-top:6px;}',
       '#exbo-qr-theme-panel .fp-quick-tab{position:relative;display:inline-flex;align-items:center;justify-content:center;gap:5px;padding:6px 8px;border-radius:var(--fp-ext-btn-radius);background:var(--fp-ext-tab-track);border:1px solid var(--fp-ext-border-soft);color:var(--fp-ext-muted);font-size:11.5px;font-weight:650;transition:background .22s ease,border-color .22s ease,color .22s ease;}',
@@ -15743,7 +15602,9 @@ ${TRUE_IGNORE_PANEL_CSS}`;
       '#exbo-qr-theme-panel .fp-help-btn{width:29px;height:29px;padding:0;display:inline-flex;align-items:center;justify-content:center;border-radius:999px;font-size:13px;font-weight:800;line-height:1;color:var(--fp-ext-title);}',
       '#exbo-qr-theme-panel .fp-help-btn:hover:not(:disabled){color:var(--fp-ext-accent);border-color:var(--fp-ext-accent);background:var(--fp-ext-btn-hover);box-shadow:0 0 12px rgba(129,140,248,0.34),0 0 0 2px rgba(56,189,248,0.16);}',
       '#exbo-qr-theme-panel .fp-close-btn{width:30px;height:30px;padding:0;display:inline-flex;align-items:center;justify-content:center;border-radius:var(--fp-ext-btn-radius);font-size:13px;}',
-      '#exbo-qr-theme-panel .fp-feat-item{display:block;}',
+      '#exbo-qr-theme-panel .fp-feat-item{display:block;margin-bottom:6px;padding:7px 8px;border:1px solid var(--fp-ext-border-soft);border-radius:var(--fp-ext-btn-radius);background:var(--fp-ext-card-inner);}',
+      '#exbo-qr-theme-panel .fp-feat-item > .qr-line{margin:0;}',
+      '#exbo-qr-theme-panel .fp-feat-item > .qr-line + .qr-line{margin-top:7px;}',
 
       '#exbo-qr-theme-panel .qr-section{border:1px solid var(--fp-ext-border-soft);border-radius:var(--fp-ext-card-radius);padding:11px;margin:0 0 10px;background:var(--fp-ext-card);}',
       '#exbo-qr-theme-panel .qr-section-title{display:flex;justify-content:space-between;align-items:center;font-weight:650;font-size:12px;letter-spacing:0.01em;color:var(--fp-ext-title);margin-bottom:9px;}',
@@ -16259,16 +16120,16 @@ ${TRUE_IGNORE_PANEL_CSS}`;
       '</div>',
 
       '<div class="fp-tabs-wrap">',
+      '  <div class="fp-modules-bar" role="tablist" aria-label="Модули и аддоны">',
+      '    <button type="button" role="tab" class="fp-quick-tab fp-modules-tab" data-tab="modules" aria-selected="true"><span>🧩 Модули</span><span class="fp-qtab-count" data-modules-tab-count>1</span></button>',
+      '  </div>',
       '  <div class="qr-theme-tabs" role="tablist">',
       '    <span class="fp-tab-pill" data-tab-pill aria-hidden="true"></span>',
-      '    <button type="button" role="tab" data-tab="colors" aria-selected="true">Цвета<span class="fp-tab-bang" data-tab-bang="colors" hidden>!</span></button>',
+      '    <button type="button" role="tab" data-tab="colors" aria-selected="false">Цвета<span class="fp-tab-bang" data-tab-bang="colors" hidden>!</span></button>',
       '    <button type="button" role="tab" data-tab="presets" aria-selected="false">Темы<span class="fp-tab-bang" data-tab-bang="presets" hidden>!</span></button>',
       '    <button type="button" role="tab" data-tab="look" aria-selected="false">Вид<span class="fp-tab-bang" data-tab-bang="look" hidden>!</span></button>',
       '    <button type="button" role="tab" data-tab="features" aria-selected="false">Функции<span class="fp-tab-bang" data-tab-bang="features" hidden>!</span></button>',
       '    <button type="button" role="tab" data-tab="settings" aria-selected="false">Настройки<span class="fp-tab-bang" data-tab-bang="settings" hidden>!</span></button>',
-      '  </div>',
-      '  <div class="fp-modules-bar" role="tablist" aria-label="Модули и аддоны">',
-      '    <button type="button" role="tab" class="fp-quick-tab fp-modules-tab" data-tab="modules" aria-selected="false"><span>🧩 Модули</span><span class="fp-qtab-count" data-modules-tab-count>1</span></button>',
       '  </div>',
       '  <div class="fp-quick-tabs" role="tablist" aria-label="Быстрые разделы">',
       '    <button type="button" role="tab" class="fp-quick-tab" data-tab="bookmarks" aria-selected="false"><span>★ Закладки</span><span class="fp-qtab-count" data-bookmarks-tab-count>0</span><span class="fp-tab-bang" data-tab-bang="bookmarks" hidden>!</span></button>',
@@ -16291,7 +16152,7 @@ ${TRUE_IGNORE_PANEL_CSS}`;
       '</div>',
 
       '<div class="fp-scroll">',
-      '  <div class="fp-view" data-view="colors">',
+      '  <div class="fp-view" data-view="colors" hidden>',
       '    <div class="qr-section">',
       '      <div class="qr-section-title"><span>Палитра форума</span><span data-theme-badge style="font-size:11px;color:#93c5fd;">Стандарт</span></div>',
       '      <div class="fp-contrast-box" data-contrast-box>',
@@ -16480,9 +16341,6 @@ ${TRUE_IGNORE_PANEL_CSS}`;
       '          <div class="fp-feat-item" data-feature-item="localTimeAndAgeEnabled">',
       '            <div class="qr-line" data-new-target="f-local-time-age"><label for="fp-local-time-age">Локальный пояс и возраст темы<span class="fp-new-bang" data-new-badge="f-local-time-age" title="Новая функция">!</span><span class="fp-subhint">Клик по дате переводит её в ваш часовой пояс, а в ленте виден возраст темы рядом с последним ответом</span></label><input id="fp-local-time-age" class="fp-switch" type="checkbox" data-ui-toggle="localTimeAndAgeEnabled"></div>',
       '          </div>',
-      '          <div class="fp-feat-item" data-feature-item="personalPinsEnabled">',
-      '            <div class="qr-line" data-new-target="f-personal-pins"><label for="fp-personal-pins">Личное закрепление тем (Мои пины)<span class="fp-new-bang" data-new-badge="f-personal-pins" title="Новая функция">!</span><span class="fp-subhint">Кнопка 📌 поднимает нужные темы в самый верх ленты</span></label><input id="fp-personal-pins" class="fp-switch" type="checkbox" data-ui-toggle="personalPinsEnabled"></div>',
-      '          </div>',
       '          <div class="fp-feat-item" data-feature-item="hotThreadIndicatorEnabled">',
       '            <div class="qr-line" data-new-target="f-hot-flame"><label for="fp-hot-flame">Огонёк «Горячей темы»<span class="fp-new-bang" data-new-badge="f-hot-flame" title="Новая функция">!</span><span class="fp-subhint">Маленький значок огня у тем с высокой активностью</span></label><input id="fp-hot-flame" class="fp-switch" type="checkbox" data-ui-toggle="hotThreadIndicatorEnabled"></div>',
       '          </div>',
@@ -16522,7 +16380,7 @@ ${TRUE_IGNORE_PANEL_CSS}`;
       '          <div class="fp-feat-item" data-feature-item="vipUsers">',
       '            <div class="fp-field-col">',
       '              <label for="fp-vip-users">Важные авторы (ники через запятую)</label>',
-      '              <input id="fp-vip-users" type="text" placeholder="Например: arti_mnstr, artimns" data-user-list="vipUsers">',
+      '              <input id="fp-vip-users" type="text" placeholder="Например: arti_mnstr, artimns, NewGrafon" data-user-list="vipUsers">',
       '            </div>',
       '          </div>',
       '          <div class="fp-feat-item" data-feature-item="feedStopWords">',
@@ -16571,7 +16429,7 @@ ${TRUE_IGNORE_PANEL_CSS}`;
       '    </div>',
       '  </div>',
 
-      '  <div class="fp-view" data-view="modules" hidden>',
+      '  <div class="fp-view" data-view="modules">',
       '    <div class="qr-section">',
       '      <div class="qr-section-title"><span>Изолированные модули</span><span data-modules-count style="font-size:11px;color:var(--fp-ext-accent);">0</span></div>',
       '      <p class="fp-mod-lead">Каждый модуль работает в защищённой песочнице со своим хранилищем. Кликните по модулю, чтобы открыть его панель сбоку.</p>',
@@ -16664,7 +16522,7 @@ ${TRUE_IGNORE_PANEL_CSS}`;
       '  <div class="fp-view" data-view="notes" hidden>',
       '    <div class="qr-section" data-new-target="f-user-notes">',
       '      <div class="qr-section-title"><span>Личные заметки об авторах<span class="fp-new-bang" data-new-badge="f-user-notes" title="Новая функция">!</span></span><span data-notes-count style="font-size:11px;color:var(--fp-ext-accent);">0</span></div>',
-      '      <div class="qr-line"><label for="fp-user-notes-on">Показывать заметки в постах<span class="fp-subhint">Кнопка ✎ рядом с ником автора в теме</span></label><input id="fp-user-notes-on" class="fp-switch" type="checkbox" data-ui-toggle="showUserNotes"></div>',
+      '      <div class="qr-line"><label for="fp-user-notes-on">Заметки в постах и профилях<span class="fp-subhint">Кнопка ✎ рядом с ником автора или в шапке профиля</span></label><input id="fp-user-notes-on" class="fp-switch" type="checkbox" data-ui-toggle="showUserNotes"></div>',
       '      <div class="fp-search-row">',
       '        <input type="text" placeholder="Поиск по заметкам (@ник или текст)..." data-notes-search aria-label="Поиск по заметкам">',
       '        <button type="button" data-notes-search-clear title="Очистить поиск">✕</button>',
@@ -17117,8 +16975,8 @@ ${TRUE_IGNORE_PANEL_CSS}`;
     var undoStack = [];
     var saveTimer = null;
     var primaryTabOrder = ['colors', 'presets', 'look', 'features', 'settings'];
-    var tabOrder = ['colors', 'presets', 'look', 'features', 'settings', 'modules', 'profiles', 'bookmarks', 'history', 'notes', 'stats'];
-    var activeTab = 'colors';
+    var tabOrder = ['modules', 'colors', 'presets', 'look', 'features', 'settings', 'profiles', 'bookmarks', 'history', 'notes', 'stats'];
+    var activeTab = 'modules';
 
     var builtins = [
       {
@@ -17298,7 +17156,7 @@ ${TRUE_IGNORE_PANEL_CSS}`;
         }
       }
 
-      tabOrder = visiblePrimary.concat(['modules', 'profiles'], visibleQuick);
+      tabOrder = ['modules'].concat(visiblePrimary, ['profiles'], visibleQuick);
 
       var fastBarEl = panel.querySelector('.fp-fast-bar');
       var hiddenFast = new Set(layout.fastButtonsHidden || []);
@@ -17826,12 +17684,7 @@ ${TRUE_IGNORE_PANEL_CSS}`;
       panel.setAttribute('aria-hidden', 'false');
       launch.setAttribute('aria-expanded', 'true');
       launch.classList.add('is-panel-open');
-      if (typeof syncCountdownTimerState === 'function') {
-        syncCountdownTimerState();
-      }
-      if (typeof scheduleVisibleBadgeAutoSeen === 'function') {
-        scheduleVisibleBadgeAutoSeen();
-      }
+      switchTab('modules');
     }
 
     function closePanel() {
@@ -19485,36 +19338,67 @@ ${TRUE_IGNORE_PANEL_CSS}`;
     var npDeleteBtn = notePopover.querySelector('[data-np-delete]');
     var npCancelBtn = notePopover.querySelector('[data-np-cancel]');
     var npActiveKey = '';
+    var npAnchor = null;
+    var npPositionFrame = 0;
 
     function closeNotePopover() {
+      if (npPositionFrame) window.cancelAnimationFrame(npPositionFrame);
+      npPositionFrame = 0;
+      npAnchor = null;
       notePopover.hidden = true;
+      notePopover.style.visibility = '';
       npActiveKey = '';
     }
 
+    function positionNotePopover() {
+      if (!npAnchor?.isConnected) {
+        closeNotePopover();
+        return;
+      }
+
+      var rect = npAnchor.getBoundingClientRect();
+      var viewportWidth = document.documentElement.clientWidth;
+      var viewportHeight = document.documentElement.clientHeight;
+      var outOfView = rect.bottom <= 0 || rect.top >= viewportHeight ||
+        rect.right <= 0 || rect.left >= viewportWidth || !rect.width || !rect.height;
+      notePopover.style.visibility = outOfView ? 'hidden' : '';
+      if (outOfView) return;
+
+      var margin = 12;
+      var gap = 8;
+      var pop = notePopover.getBoundingClientRect();
+      var left = Math.max(margin, Math.min(viewportWidth - pop.width - margin, rect.left));
+      var below = rect.bottom + gap;
+      var top = below + pop.height <= viewportHeight - margin ? below : rect.top - pop.height - gap;
+      notePopover.style.left = left + 'px';
+      notePopover.style.top = Math.max(margin, top) + 'px';
+    }
+
+    function scheduleNotePopoverPosition() {
+      if (!npAnchor || npPositionFrame) return;
+      npPositionFrame = window.requestAnimationFrame(function () {
+        npPositionFrame = 0;
+        positionNotePopover();
+      });
+    }
+
+    window.addEventListener('scroll', scheduleNotePopoverPosition, { capture: true, passive: true });
+    window.addEventListener('resize', scheduleNotePopoverPosition, { passive: true });
+
     function openNotePopover(rawUsername, anchorEl) {
       var cleanKey = String(rawUsername || '').trim().replace(/^@+/, '').toLowerCase().slice(0, 48);
-      if (!cleanKey) return;
+      if (!cleanKey || !anchorEl?.isConnected) return;
       npActiveKey = cleanKey;
+      npAnchor = anchorEl;
       applyExtensionThemeAttrs();
       var existing = (settings.ui.userNotes && settings.ui.userNotes[cleanKey]) || '';
       if (npTitle) npTitle.textContent = 'Заметка: ' + rawUsername;
       if (npInput) npInput.value = existing;
       if (npDeleteBtn) npDeleteBtn.hidden = !existing;
       notePopover.hidden = false;
-
-      var rect = anchorEl && typeof anchorEl.getBoundingClientRect === 'function'
-        ? anchorEl.getBoundingClientRect()
-        : { left: 20, bottom: 80, top: 40 };
-      var popW = Math.min(300, window.innerWidth - 24);
-      var left = Math.max(12, Math.min(window.innerWidth - popW - 12, rect.left));
-      var top = rect.bottom + 8;
-      if (top + 130 > window.innerHeight) {
-        top = Math.max(12, rect.top - 134);
-      }
-      notePopover.style.left = left + 'px';
-      notePopover.style.top = top + 'px';
+      positionNotePopover();
       if (npInput) {
-        npInput.focus();
+        npInput.focus({ preventScroll: true });
         npInput.select();
       }
     }
@@ -20465,7 +20349,6 @@ ${TRUE_IGNORE_PANEL_CSS}`;
       },
       heroButtons: {
         bookmark: 'В теме: В закладки',
-        pin: 'В теме: Закрепить 📌',
         jumpMy: 'В теме: Мои и ответы',
         opOnly: 'В теме: Только OP',
         gallery: 'В теме: Галерея',
@@ -20498,7 +20381,6 @@ ${TRUE_IGNORE_PANEL_CSS}`;
         hidePinnedEnabled: 'Скрыть закреплённые темы в ленте',
         exactPostTimeEnabled: 'Единый точный формат времени постов',
         localTimeAndAgeEnabled: 'Локальный пояс и возраст темы',
-        personalPinsEnabled: 'Личное закрепление тем (Мои пины)',
         hotThreadIndicatorEnabled: 'Огонёк «Горячей темы»',
         postScreenshotEnabled: 'Скриншот поста карточкой (PNG)',
         composerLayoutFixEnabled: 'Исправление раскладки в редакторе (En⇄Ru)',
@@ -23417,7 +23299,30 @@ ${TRUE_IGNORE_PANEL_CSS}`;
 
     syncDevBadgesHook = syncDevBadgesInDom;
 
+    function syncProfileNoteButton(ctx) {
+      var button = ctx.card.querySelector('.fp-profile-note-btn');
+      if (!ctx.isProfilePage || !settings.ui.showUserNotes) {
+        button?.remove();
+        return;
+      }
+      if (!button) {
+        button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'fp-user-note-btn fp-profile-note-btn';
+        button.textContent = '✎ Заметка';
+        button.title = 'Личная заметка о пользователе';
+        button.addEventListener('click', function (e) {
+          e.stopPropagation();
+          openNotePopover(button.dataset.username, button);
+        });
+        var host = ctx.card.querySelector('.UserCard-identity, .UserCard-profile') || ctx.card;
+        host.appendChild(button);
+      }
+      button.dataset.username = ctx.username;
+    }
+
     function syncSingleProfileCard(ctx, forceReapply) {
+      syncProfileNoteButton(ctx);
       if (!ctx || !ctx.card) return;
       var existingBtns = ctx.card.querySelectorAll('.fp-profile-edit-btn[data-fp-profile-edit-btn]');
       var bioEl = ctx.card.querySelector('.UserBio') || (!ctx.isPopover && ctx.userPage && ctx.userPage.querySelector('.UserBio'));
@@ -23506,7 +23411,7 @@ ${TRUE_IGNORE_PANEL_CSS}`;
         var userPage = document.querySelector('.UserPage');
         var cards = document.querySelectorAll('.UserCard');
         if (!isForumPlusActive()) {
-          document.querySelectorAll('.fp-profile-edit-btn[data-fp-profile-edit-btn]').forEach(function (b) { b.remove(); });
+          document.querySelectorAll('.fp-profile-edit-btn[data-fp-profile-edit-btn], .fp-profile-note-btn').forEach(function (b) { b.remove(); });
           cards.forEach(function (cardEl) { resetProfileCardVisuals(cardEl); });
           document.querySelectorAll('.UserBio').forEach(function (bioNode) { restoreBioTokenChips(bioNode); });
           document.querySelectorAll('.fp-profile-bio-warn').forEach(function (w) { w.remove(); });
@@ -23522,6 +23427,8 @@ ${TRUE_IGNORE_PANEL_CSS}`;
           var ctx = buildProfileCardContext(cardEl, userPage);
           if (ctx) {
             syncSingleProfileCard(ctx, forceReapply);
+          } else {
+            cardEl.querySelector('.fp-profile-note-btn')?.remove();
           }
         });
         if (typeof syncDevBadgesHook === 'function') {
@@ -26632,6 +26539,10 @@ ${TRUE_IGNORE_PANEL_CSS}`;
         if ((key === 'gifAvatarFreezeOnHover' || key === 'threadCustomAvatarsEnabled') && !input.checked && typeof clearHoveredGifAvatarFreezeHook === 'function') {
           clearHoveredGifAvatarFreezeHook();
         }
+        if (key === 'showUserNotes') {
+          if (!input.checked) closeNotePopover();
+          syncProfilePageEnhancements(false);
+        }
         applyPostEnhancements(true);
         saveStorage();
 
@@ -27264,7 +27175,7 @@ ${TRUE_IGNORE_PANEL_CSS}`;
     refreshPresets();
     syncUiControls();
     syncGradientControls();
-    switchTab('colors');
+    switchTab('modules');
 
     // Hover highlight tracking
     document.addEventListener('pointerover', function (e) {
@@ -27788,8 +27699,8 @@ ${TRUE_IGNORE_PANEL_CSS}`;
       'fp-post-header-actions', 'fp-post-bookmark-btn', 'fp-post-shot-btn', 'fp-editor-tools',
       'fp-composer-layout-btn', 'fp-composer-side-launch-btn', 'fp-composer-side', 'fp-topic-preview-above',
       'fp-new-bang', 'fp-inline-new-bang', 'fp-tab-bang', 'fp-hero-bar', 'fp-hero-btn', 'fp-hero-chip',
-      'fp-feed-pinned-btn', 'fp-feed-toolbar-btn', 'fp-feed-actions', 'fp-feed-pin-btn', 'fp-hot-flame',
-      'fp-thread-age', 'fp-personal-pins-bar', 'fp-kw-hit', 'fp-profile-edit-btn', 'fp-profile-bg-layer',
+      'fp-feed-toolbar', 'fp-feed-pinned-btn', 'fp-feed-toolbar-btn', 'fp-hot-flame',
+      'fp-thread-age', 'fp-kw-hit', 'fp-profile-edit-btn', 'fp-profile-bg-layer',
       'fp-profile-banner', 'fp-profile-avatar-frame', 'fp-profile-status-row', 'fp-profile-status-pill',
       'fp-profile-links-bar', 'fp-profile-bio-chip', 'fp-profile-bio-warn', 'fp-profile-custom-avatar',
       'fp-profile-bg-img', 'fp-profile-bg-tint', 'fp-qr-bar', 'fp-post-avatar-host', 'fp-post-avatar-img',
@@ -28030,14 +27941,14 @@ ${TRUE_IGNORE_PANEL_CSS}`;
       showStorageUnavailable();
     }
 
-    // Asynchronous non-blocking sync pull if enabled or fresh profile
+    // A fresh device may restore settings from an opted-in browser profile.
     if (settings.ui.cloudSyncEnabled || !hasLocal) {
       safeStorageGet([SETTINGS_KEY, GRADIENT_KEY, PRESET_KEY], 'sync').then(function (syncData) {
         if (!syncData || !syncData[SETTINGS_KEY]) {
           return;
         }
         var synced = core.normalizeSettings(syncData[SETTINGS_KEY]);
-        if (synced.ui.cloudSyncEnabled || !hasLocal) {
+        if (synced.ui.cloudSyncEnabled || settings.ui.cloudSyncEnabled) {
           // Preserve local data:image background if present on this device
           if (!synced.ui.bgImageUrl && settings.ui.bgImageUrl && settings.ui.bgImageUrl.indexOf('data:') === 0) {
             synced.ui.bgImageUrl = settings.ui.bgImageUrl;
