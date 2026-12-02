@@ -426,12 +426,12 @@
 
   var AMBIENT_EFFECTS = [
     { id: 'none', label: 'Выключено' },
-    { id: 'liquid-glass', label: 'Жидкое стекло' },
+    { id: 'liquid-glass', label: 'Жидкое стекло', loadHint: 'Высокая нагрузка на GPU' },
     { id: 'sakura', label: 'Сакура' },
     { id: 'snow', label: 'Снегопад' },
     { id: 'fireflies', label: 'Светлячки' },
     { id: 'aurora', label: 'Северное сияние' },
-    { id: 'rain', label: 'Дождь' },
+    { id: 'rain', label: 'Дождь', loadHint: 'Высокая нагрузка на CPU и GPU' },
     { id: 'sparks', label: 'Тёплые искры' },
     { id: 'stars', label: 'Звёздное небо' },
     { id: 'leaves', label: 'Листопад' },
@@ -558,6 +558,8 @@
     ambientEffect: 'none',
     ambientEffects: [],
     ambientIntensity: 60,
+    rainFps: '60',
+    liquidGlassMode: 'full',
     cloudSyncEnabled: false,
     extensionTheme: 'classic',
     installedCatalogFonts: [],
@@ -1032,6 +1034,14 @@
     };
   }
 
+  function normalizeRainFps(value) {
+    return value === 'display' ? 'display' : DEFAULT_UI_CONFIG.rainFps;
+  }
+
+  function normalizeLiquidGlassMode(value) {
+    return value === 'light' ? 'light' : DEFAULT_UI_CONFIG.liquidGlassMode;
+  }
+
   function normalizeAmbientEffectsList(rawList, legacySingle) {
     var out = [];
     if (Array.isArray(rawList)) {
@@ -1214,6 +1224,8 @@
         : DEFAULT_UI_CONFIG.bgAutoPaletteEnabled,
       ambientEffect: normalizedAmbientEffects[0] || 'none',
       ambientEffects: normalizedAmbientEffects,
+      rainFps: normalizeRainFps(input.rainFps),
+      liquidGlassMode: normalizeLiquidGlassMode(input.liquidGlassMode),
       ambientIntensity: clampNumber(
         input.ambientIntensity == null ? DEFAULT_UI_CONFIG.ambientIntensity : input.ambientIntensity,
         20,
@@ -1459,7 +1471,11 @@
         bgImageEnabled: s.ui.bgImageEnabled,
         bgImageUrl: s.ui.bgImageUrl,
         bgImageDim: s.ui.bgImageDim,
-        bgImageBlur: s.ui.bgImageBlur
+        bgImageBlur: s.ui.bgImageBlur,
+        ambientEffects: s.ui.ambientEffects,
+        ambientIntensity: s.ui.ambientIntensity,
+        rainFps: s.ui.rainFps,
+        liquidGlassMode: s.ui.liquidGlassMode
       }
     }, null, 2);
   }
@@ -1518,6 +1534,8 @@
         partial.ambientEffect = effs[0] || 'none';
       }
       if (has('ambientIntensity')) partial.ambientIntensity = clampNumber(rawUi.ambientIntensity, 20, 100, DEFAULT_UI_CONFIG.ambientIntensity);
+      if (has('rainFps')) partial.rainFps = normalizeRainFps(rawUi.rainFps);
+      if (has('liquidGlassMode')) partial.liquidGlassMode = normalizeLiquidGlassMode(rawUi.liquidGlassMode);
       if (Object.keys(partial).length > 0) cleanUiPartial = partial;
     }
 
@@ -1699,7 +1717,9 @@
         s.ui.postLineHeight,
         s.ui.ambientEffect,
         s.ui.ambientIntensity,
-        s.ui.ambientEffects
+        s.ui.ambientEffects,
+        s.ui.rainFps,
+        s.ui.liquidGlassMode
       ]
     };
     return 'FP1:' + utf8ToBase64Url(JSON.stringify(payload));
@@ -1752,6 +1772,8 @@
             postLineHeight: clampNumber(u[5], 120, 200, DEFAULT_UI_CONFIG.postLineHeight),
             ambientEffect: decEffects[0] || 'none',
             ambientEffects: decEffects,
+            ...(u.length > 9 ? { rainFps: normalizeRainFps(u[9]) } : {}),
+            ...(u.length > 10 ? { liquidGlassMode: normalizeLiquidGlassMode(u[10]) } : {}),
             ambientIntensity: clampNumber(u[7] == null ? 60 : u[7], 20, 100, 60)
           }
         : null;
