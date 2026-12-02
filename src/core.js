@@ -456,6 +456,7 @@
       'dimReadThreadsEnabled',
       'compactFeedEnabled',
       'hidePinnedEnabled',
+      'threadSnoozeEnabled',
       'exactPostTimeEnabled',
       'localTimeAndAgeEnabled',
       'hotThreadIndicatorEnabled',
@@ -545,6 +546,7 @@
     highlightKeywordsEnabled: true,
     highlightKeywords: [],
     hidePinnedEnabled: false,
+    threadSnoozeEnabled: true,
     exactPostTimeEnabled: false,
     localTimeAndAgeEnabled: true,
     hotThreadIndicatorEnabled: true,
@@ -1178,6 +1180,9 @@
       hidePinnedEnabled: typeof input.hidePinnedEnabled === 'boolean'
         ? input.hidePinnedEnabled
         : DEFAULT_UI_CONFIG.hidePinnedEnabled,
+      threadSnoozeEnabled: typeof input.threadSnoozeEnabled === 'boolean'
+        ? input.threadSnoozeEnabled
+        : DEFAULT_UI_CONFIG.threadSnoozeEnabled,
       exactPostTimeEnabled: typeof input.exactPostTimeEnabled === 'boolean'
         ? input.exactPostTimeEnabled
         : DEFAULT_UI_CONFIG.exactPostTimeEnabled,
