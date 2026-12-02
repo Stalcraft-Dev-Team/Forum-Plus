@@ -1,7 +1,7 @@
 (function (global) {
   'use strict';
 
-  var EXTENSION_VERSION = '0.0.1';
+  var EXTENSION_VERSION = '1.0.0';
 
   var DEFAULT_CUSTOM_THEME = {
     bg: '#131722',
@@ -442,7 +442,7 @@
     primaryTabs: ['colors', 'presets', 'look', 'features', 'settings'],
     quickTabs: ['bookmarks', 'history', 'notes', 'stats'],
     fastButtons: ['forumTheme', 'bgToggle', 'hidePinnedEnabled', 'exactPostTimeEnabled', 'highlightKeywordsEnabled', 'extractBg', 'openFeed'],
-    heroButtons: ['bookmark', 'pin', 'jumpMy', 'opOnly', 'gallery', 'age', 'exactTime'],
+    heroButtons: ['bookmark', 'jumpMy', 'opOnly', 'gallery', 'age', 'exactTime'],
     postButtons: ['postShot', 'postBookmark'],
     panelExtraButtons: ['randomTheme'],
     postFeatures: [
@@ -458,7 +458,7 @@
       'hidePinnedEnabled',
       'exactPostTimeEnabled',
       'localTimeAndAgeEnabled',
-      'personalPinsEnabled',
+      'threadSnoozeEnabled',
       'hotThreadIndicatorEnabled',
       'postScreenshotEnabled',
       'composerLayoutFixEnabled',
@@ -546,15 +546,15 @@
     highlightKeywordsEnabled: true,
     highlightKeywords: [],
     hidePinnedEnabled: false,
+    threadSnoozeEnabled: true,
     exactPostTimeEnabled: false,
     localTimeAndAgeEnabled: true,
-    personalPinsEnabled: true,
     hotThreadIndicatorEnabled: true,
     bgImageEnabled: false,
     bgImageUrl: '',
     bgImageDim: 55,
     bgImageBlur: 4,
-    bgAutoPaletteEnabled: true,
+    bgAutoPaletteEnabled: false,
     ambientEffect: 'none',
     ambientEffects: [],
     ambientIntensity: 60,
@@ -1187,9 +1187,9 @@
       localTimeAndAgeEnabled: typeof input.localTimeAndAgeEnabled === 'boolean'
         ? input.localTimeAndAgeEnabled
         : DEFAULT_UI_CONFIG.localTimeAndAgeEnabled,
-      personalPinsEnabled: typeof input.personalPinsEnabled === 'boolean'
-        ? input.personalPinsEnabled
-        : DEFAULT_UI_CONFIG.personalPinsEnabled,
+      threadSnoozeEnabled: typeof input.threadSnoozeEnabled === 'boolean'
+        ? input.threadSnoozeEnabled
+        : DEFAULT_UI_CONFIG.threadSnoozeEnabled,
       hotThreadIndicatorEnabled: typeof input.hotThreadIndicatorEnabled === 'boolean'
         ? input.hotThreadIndicatorEnabled
         : DEFAULT_UI_CONFIG.hotThreadIndicatorEnabled,
@@ -3678,7 +3678,6 @@
     var history = Array.isArray(td.history) ? td.history : [];
     var bookmarks = Array.isArray(td.bookmarks) ? td.bookmarks : [];
     var postBookmarks = Array.isArray(td.postBookmarks) ? td.postBookmarks : [];
-    var personalPins = Array.isArray(td.personalPins) ? td.personalPins : [];
     var notesCount = s.ui.userNotes ? Object.keys(s.ui.userNotes).length : 0;
     var totalOpens = Math.max(
       readKeys.length,
@@ -3691,7 +3690,6 @@
       historyCount: history.length,
       postBookmarksCount: postBookmarks.length,
       threadBookmarksCount: bookmarks.length,
-      personalPinsCount: personalPins.length,
       notesCount: notesCount,
       vipCount: s.ui.vipUsers.length,
       stopWordsCount: s.ui.feedStopWords.length,
