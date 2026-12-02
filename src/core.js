@@ -1,7 +1,7 @@
 (function (global) {
   'use strict';
 
-  var EXTENSION_VERSION = '0.0.1';
+  var EXTENSION_VERSION = '1.0.0';
 
   var DEFAULT_CUSTOM_THEME = {
     bg: '#131722',
