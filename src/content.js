@@ -377,11 +377,12 @@
 
   // src/modules/extension/plugins/quick-reaction/coreLogic.ts
   var EXTENSION_VERSION = "1.1.0";
-  var DEFAULT_QUICK_REPLY_TEXT = '@"kravv285"#1459207 \u0434\u0440\u043E\u043D\u043E\u0435\u0431';
-  var DEFAULT_FAVORITE_IDS = ["89", "35", "33", "34"];
+  var DEFAULT_QUICK_REPLY_TEXT = "@ZIV при-и-и-и-вет!!!";
+  var DEFAULT_REACTION_ID = "35";
+  var DEFAULT_FAVORITE_IDS = [DEFAULT_REACTION_ID, "89", "33", "34"];
   var DEFAULT_SETTINGS = {
     enabled: true,
-    reactionId: "89",
+    reactionId: DEFAULT_REACTION_ID,
     favoriteReactionIds: DEFAULT_FAVORITE_IDS.slice(),
     activationMode: "both",
     showCounter: true,
@@ -481,7 +482,9 @@
       highlightHoveredPost: typeof input.highlightHoveredPost === "boolean" ? input.highlightHoveredPost : DEFAULT_SETTINGS.highlightHoveredPost,
       hotkey: normalizeHotkeyString(input.hotkey),
       showQuickReplyButton: typeof input.showQuickReplyButton === "boolean" ? input.showQuickReplyButton : DEFAULT_SETTINGS.showQuickReplyButton,
-      quickReplyText: typeof input.quickReplyText === "string" && input.quickReplyText.trim() !== "" ? input.quickReplyText : DEFAULT_SETTINGS.quickReplyText
+      quickReplyText: typeof input.quickReplyText === "string" && input.quickReplyText.trim() !== "" && input.quickReplyText !== '@"kravv285"#1459207 \u0434\u0440\u043E\u043D\u043E\u0435\u0431'
+        ? input.quickReplyText
+        : DEFAULT_QUICK_REPLY_TEXT
     };
   }
   function getLocalDateKey(date) {
@@ -3009,7 +3012,8 @@ ${QUICK_REACTION_POPUP_CSS}
               favoritesInitialized = true;
               return;
             }
-            const favoriteReactionIds = [];
+            const defaultIndex = candidates.indexOf(DEFAULT_REACTION_ID);
+            const favoriteReactionIds = defaultIndex >= 0 ? candidates.splice(defaultIndex, 1) : [];
             while (candidates.length > 0 && favoriteReactionIds.length < 4) {
               const index = Math.floor(Math.random() * candidates.length);
               favoriteReactionIds.push(candidates.splice(index, 1)[0]);
@@ -4831,16 +4835,12 @@ html.exbo-qr-smooth #fp-thread-preview-card {
   var LEGACY_STORAGE_KEYS = [
     "hideDiscussions",
     "hideMessages",
-    "hideNotifications",
-    "ignoredUsers"
+    "hideNotifications"
   ];
   var KEY_SETTINGS3 = "settings";
-  var KEY_IGNORED_USERS = "ignoredUsers";
   var KEY_MANUAL_USERS = "manualIgnoredUsers";
-  var KEY_DEFAULTS_SEEDED = "defaultsSeeded";
-  var KEY_DEFAULTS_CLEARED = "defaultsCleared";
-  var KEY_DEFAULT_ID_MIGRATED = "defaultIdOnlyMigrated";
-  var DEFAULT_IGNORED_USERS = ["id:1676018"];
+  var KEY_FORUM_IGNORE = "forumIgnoreSnapshot";
+  var FORUM_IGNORE_EVENT = "fpp-ti:ignore-changed";
   var TI_CLASSES = {
     HasEvent: "trueIgnore-hasEvent",
     HideElement: "trueIgnore-hideElement",
@@ -4889,7 +4889,7 @@ html.exbo-qr-smooth #fp-thread-preview-card {
     for (const selector of selectors) {
       const found = root.querySelector(selector);
       if (found === null) continue;
-      for (const candidate of [found.textContent, found.getAttribute("title"), found.getAttribute("alt")]) {
+      for (const candidate of [found.hasAttribute("data-fp-za-orig") ? getRawTargetText(found) : found.textContent, getZaAttribute(found, "title"), found.getAttribute("alt")]) {
         const text = (candidate || "").replace(/\s+/g, " ").trim();
         if (text.length > 0) return text;
       }
@@ -4903,7 +4903,7 @@ html.exbo-qr-smooth #fp-thread-preview-card {
     const authorLink = li.querySelector(".DiscussionListItem-author");
     if (authorLink === null) return "";
     for (const attribute of ["aria-label", "data-original-title", "title"]) {
-      const value = (authorLink.getAttribute(attribute) || "").replace(/\s+/g, " ").trim();
+      const value = (getZaAttribute(authorLink, attribute) || "").replace(/\s+/g, " ").trim();
       if (value.length === 0) continue;
       const verb = value.search(/\s+(создал|опубликовал|created|posted)/i);
       return verb > 0 ? value.slice(0, verb) : value;
@@ -5214,7 +5214,7 @@ html.exbo-qr-smooth #fp-thread-preview-card {
       }
       if (ignoredUsers.length > 0 && terminalPost) {
         const terminalPostUsername = byClassFirst2(terminalPost, "username");
-        const name = (terminalPostUsername?.textContent || "").replace(/\s+/g, " ").trim();
+        const name = getRawTargetText(terminalPostUsername).replace(/\s+/g, " ").trim();
         if (matchesNameOrHref(matcher, name, terminalHref || null) && terminalPost.style.display !== "none") {
           terminalPost.style.display = "none";
           terminalPost.classList.add(TI_CLASSES.HideElement);
@@ -5284,41 +5284,6 @@ html.exbo-qr-smooth #fp-thread-preview-card {
     content.style.minHeight = `${maxContentHeightInPx}px`;
     return content.childNodes.length;
   }
-  function scrapeIgnoredUsersFromPage(onCollected, isCancelled, registerObserver) {
-    const findReadyContainer = () => {
-      const content = document.querySelector(".App-content, main, .UserPage, .SettingsPage");
-      if (!content) return null;
-      if (content.querySelector("table tbody tr, .IgnoredUsers-list, .Placeholder, .UserList, .NotificationGrid")) {
-        return content;
-      }
-      return null;
-    };
-    waitForElement(
-      findReadyContainer,
-      (container) => {
-        if (isCancelled()) return;
-        const collect = () => {
-          const nodes = container.querySelectorAll(
-            "table tbody .username, .IgnoredUsers-list .username, .UserList .username, .UserCard-name .username, .IgnoredUsersPage .username, td .username"
-          );
-          const set = /* @__PURE__ */ new Set();
-          nodes.forEach((n) => {
-            if (n.closest(".Header-secondary, .SessionDropdown, .NotificationsDropdown")) return;
-            const name = (n.textContent || "").replace(/\s+/g, " ").trim();
-            if (name) set.add(name);
-          });
-          return Array.from(set);
-        };
-        window.setTimeout(() => {
-          if (!isCancelled()) onCollected(collect());
-        }, 250);
-      },
-      PAGE_ELEMENT_TIMEOUT,
-      isCancelled,
-      registerObserver
-    );
-  }
-
   // src/modules/extension/plugins/true-ignore/ignoreQuotes.ts
   function hideNode(el) {
     el.classList.add(TI_CLASSES.HideNode);
@@ -5335,7 +5300,7 @@ html.exbo-qr-smooth #fp-thread-preview-card {
     }
   }
   function isRefAnchorIgnored(anchor, matcher, domPostAuthors2) {
-    const cleanName = (anchor.textContent || "").replace(/^@+/, "").replace(/\s+(?:писал\(а\)|писал|писала|wrote|said)\s*:?$/i, "").replace(/:$/, "").replace(/\s+/g, " ").trim();
+    const cleanName = getRawTargetText(anchor.querySelector(".username") || anchor).replace(/^@+/, "").replace(/\s+(?:писал\(а\)|писал|писала|wrote|said)\s*:?$/i, "").replace(/:$/, "").replace(/\s+/g, " ").trim();
     const href = anchor.getAttribute("href");
     if (matchesNameOrHref(matcher, cleanName, href)) return true;
     const postId = anchor.getAttribute("data-id") || "";
@@ -5728,15 +5693,6 @@ html.exbo-qr-smooth #fp-thread-preview-card {
 
   // src/modules/extension/plugins/true-ignore/ignoreProfile.ts
   var OVERLAY_CLASS = "trueIgnore-profile-overlay";
-  function normalizeDefaultKey(entry) {
-    const clean = String(entry || "").replace(/\s+/g, " ").trim();
-    const idMatch = /^(?:id\s*:\s*)?(\d+)$/i.exec(clean);
-    if (idMatch?.[1]) return `id:${idMatch[1]}`;
-    const slugMatch = /^\/?u\/([^/?#\s]+)$/i.exec(clean);
-    if (slugMatch?.[1]) return slugMatch[1].toLowerCase();
-    return clean.replace(/^@+/, "").toLowerCase();
-  }
-  var DEFAULT_ENTRY_KEYS = new Set(DEFAULT_IGNORED_USERS.map(normalizeDefaultKey));
   var EYE_OFF_ICON = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
   function getProfileRouteSlug() {
     return extractSlugFromHref(location.pathname);
@@ -5854,8 +5810,6 @@ html.exbo-qr-smooth #fp-thread-preview-card {
     const urlSlug = getProfileRouteSlug();
     const userPage = document.querySelector(".UserPage");
     const matcher = buildIgnoredMatcher(ignoredUsers);
-    const activeDefaults = ignoredUsers.filter((u) => DEFAULT_ENTRY_KEYS.has(normalizeDefaultKey(u)));
-    const defaultMatcher = buildIgnoredMatcher(activeDefaults);
     const ownNickname = GetExtensionUserNickname().toLowerCase();
     document.querySelectorAll(".UserCard--popover").forEach((pop) => {
       if (!blurEnabled && !stripEnabled || ignoredUsers.length === 0) {
@@ -5871,8 +5825,7 @@ html.exbo-qr-smooth #fp-thread-preview-card {
         return;
       }
       const popIgnored = matchesNameOrHref(matcher, popName, popHref);
-      const popIsDefault = activeDefaults.length > 0 && matchesNameOrHref(defaultMatcher, popName, popHref);
-      pop.classList.toggle(TI_CLASSES.BlurredProfileCard, blurEnabled && popIgnored && !popIsDefault);
+      pop.classList.toggle(TI_CLASSES.BlurredProfileCard, blurEnabled && popIgnored);
       pop.classList.toggle(TI_CLASSES.StripProfile, stripEnabled && popIgnored);
       syncProfileExtraSections(pop, stripEnabled && popIgnored);
     });
@@ -6174,16 +6127,6 @@ html.exbo-qr-smooth #fp-thread-preview-card {
       boundNotifCleanup = cleanup;
       registerDomCleanup(cleanup, liContainer);
     };
-    const runIgnoredCollector = (launch) => {
-      scrapeIgnoredUsersFromPage(
-        (users) => {
-          if (destroyed || launch !== generation) return;
-          void deps.onSaveIgnoredUsers(users).then(() => deps.showToast(`True Ignore: \u0441\u043E\u0431\u0440\u0430\u043D\u043E \u0438\u0433\u043D\u043E\u0440\u0438\u0440\u0443\u0435\u043C\u044B\u0445 \u2014 ${users.length}`));
-        },
-        () => destroyed || launch !== generation,
-        registerWaitObserver
-      );
-    };
     const classifyMutations = (mutations) => {
       let profile = false, modal = false, externalFeed = false;
       for (const m of mutations) {
@@ -6206,12 +6149,8 @@ html.exbo-qr-smooth #fp-thread-preview-card {
       lastRoute = route;
       stopSection();
       pruneDetachedCleanups();
-      const launch = generation;
       bindNotifications();
-      if (route === "/ignoredUsers") {
-        runIgnoredCollector(launch);
-        return;
-      }
+      if (route === "/ignoredUsers") return;
       if (route.startsWith("/u/") || document.querySelector(".UserPage, .UserCard--popover")) runProfileBlur();
       if (isDiscussionListRoute(route) && deps.getSettings().hideDiscussions) runDiscussions();
       if ((route.startsWith("/d/") || hasMessageStreamInDom()) && deps.getSettings().hideMessages) {
@@ -6243,12 +6182,6 @@ html.exbo-qr-smooth #fp-thread-preview-card {
           if (feedMissing || scope.externalFeed) runMessages();
         }
       },
-      rescanIgnoredPageNow() {
-        if (getRouteKey() === "/ignoredUsers") {
-          stopSection();
-          runIgnoredCollector(generation);
-        }
-      },
       destroy() {
         destroyed = true;
         stopSection();
@@ -6278,7 +6211,7 @@ html.exbo-qr-smooth #fp-thread-preview-card {
     return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
   }
   function renderTrueIgnorePanel(container, deps) {
-    const { settings, ignoredUsers } = deps.getState();
+    const { settings, forumUsers, manualUsers } = deps.getState();
     let privacyOpen = false;
     container.innerHTML = "";
     const wrap = document.createElement("div");
@@ -6291,20 +6224,21 @@ html.exbo-qr-smooth #fp-thread-preview-card {
       <label class="ti-row"><span>\u0411\u043B\u044E\u0440\u0438\u0442\u044C \u043F\u0440\u043E\u0444\u0438\u043B\u044C \u043F\u043E \u043F\u0440\u044F\u043C\u043E\u0439 \u0441\u0441\u044B\u043B\u043A\u0435</span><input type="checkbox" class="fp-switch" data-ti-toggle="blurIgnoredProfiles"></label>
       <label class="ti-row"><span>\u0423\u0434\u0430\u043B\u044F\u0442\u044C \u0431\u0430\u043D\u043D\u0435\u0440, \u0430\u0432\u0430\u0442\u0430\u0440, \u043E\u043F\u0438\u0441\u0430\u043D\u0438\u0435 \u0438 \u0441\u0447\u0451\u0442\u0447\u0438\u043A\u0438 (0)</span><input type="checkbox" class="fp-switch" data-ti-toggle="stripIgnoredProfiles"></label>
       <div class="ti-ignored-bar">
-        <span>\u0421\u043E\u0431\u0440\u0430\u043D\u043E \u043D\u0438\u043A\u043E\u0432: <strong>${ignoredUsers.length}</strong></span>
+        <span>ЧС форума <strong>${forumUsers.length}</strong> · Вручную <strong>${manualUsers.length}</strong></span>
         <div style="display:flex;gap:6px;">
-          <button type="button" class="ti-mini-btn" data-ti-open-ignored title="\u041E\u0442\u043A\u0440\u044B\u0442\u044C /ignoredUsers">\u0421\u043F\u0438\u0441\u043E\u043A</button>
-          ${ignoredUsers.length > 0 ? '<button type="button" class="ti-mini-btn" data-ti-clear-ignored>\u041E\u0447\u0438\u0441\u0442\u0438\u0442\u044C</button>' : ""}
+          <button type="button" class="ti-mini-btn" data-ti-open-ignored title="Открыть список ЧС форума">Список</button>
+          ${manualUsers.length > 0 ? '<button type="button" class="ti-mini-btn" data-ti-clear-ignored>Очистить ручной список</button>' : ""}
         </div>
       </div>
       <div class="ti-add-row">
         <input type="text" class="ti-add-input" data-ti-add-input placeholder="\u041D\u0438\u043A \u0438\u043B\u0438 id:..." autocomplete="off">
         <button type="button" class="ti-mini-btn" data-ti-add-btn>\u0414\u043E\u0431\u0430\u0432\u0438\u0442\u044C</button>
       </div>
-      ${ignoredUsers.length > 0 ? `<div class="ti-ignored-tags">${ignoredUsers.map(
-      (u) => `<span class="ti-ignored-tag"><span>${escapeHtml(u)}</span><button type="button" class="ti-tag-del" data-ti-remove="${escapeHtml(u)}" title="\u0423\u0434\u0430\u043B\u0438\u0442\u044C">\xD7</button></span>`
-    ).join("")}</div>` : ""}
-      <p class="ti-hint">\u0427\u0442\u043E\u0431\u044B \u0443\u0434\u0430\u043B\u0435\u043D\u0438\u0435 \u0443\u0432\u0435\u0434\u043E\u043C\u043B\u0435\u043D\u0438\u0439 \u0438 \u0431\u043B\u044E\u0440 \u043F\u0440\u043E\u0444\u0438\u043B\u0435\u0439 \u0440\u0430\u0431\u043E\u0442\u0430\u043B\u0438 \u043A\u043E\u0440\u0440\u0435\u043A\u0442\u043D\u043E, \u043E\u0442\u043A\u0440\u043E\u0439\u0442\u0435 \u0441\u043F\u0438\u0441\u043E\u043A \u0438\u0433\u043D\u043E\u0440\u0438\u0440\u0443\u0435\u043C\u044B\u0445 \u043F\u043E\u043B\u044C\u0437\u043E\u0432\u0430\u0442\u0435\u043B\u0435\u0439 \u0432 \u0432\u0430\u0448\u0435\u043C \u043F\u0440\u043E\u0444\u0438\u043B\u0435 \u0438\u043B\u0438 \u0434\u043E\u0431\u0430\u0432\u044C\u0442\u0435 \u043D\u0438\u043A \u0432\u0440\u0443\u0447\u043D\u0443\u044E.</p>
+      <div class="ti-ignored-tags">
+        ${forumUsers.map((user) => '<span class="ti-ignored-tag" title="Из ЧС форума">' + escapeHtml(user.displayName || user.username || "id:" + user.id) + '</span>').join("")}
+        ${manualUsers.map((user) => '<span class="ti-ignored-tag"><span>' + escapeHtml(user) + '</span><button type="button" class="ti-tag-del" data-ti-remove="' + escapeHtml(user) + '" title="Удалить из ручного списка">×</button></span>').join("")}
+      </div>
+      <p class="ti-hint">ЧС форума обновляется автоматически. Чтобы снять игнор на форуме, откройте «Список». Добавленные вручную записи действуют только в расширении.</p>
       <p class="ti-hint">\u0421\u043E\u0431\u0440\u0430\u043D\u043D\u044B\u0439 \u0441\u043F\u0438\u0441\u043E\u043A \u0441\u043A\u0440\u044B\u0432\u0430\u0435\u0442 \u043E\u0442\u0432\u0435\u0442\u044B, \u0443\u043F\u043E\u043C\u0438\u043D\u0430\u043D\u0438\u044F \u0438 \u0446\u0438\u0442\u0430\u0442\u044B \u0438\u0433\u043D\u043E\u0440\u0438\u0440\u0443\u0435\u043C\u044B\u0445 \u043F\u043E\u043B\u044C\u0437\u043E\u0432\u0430\u0442\u0435\u043B\u0435\u0439 \u0432\u043D\u0443\u0442\u0440\u0438 \u0447\u0443\u0436\u0438\u0445 \u0441\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u0439, \u043E\u0442\u0432\u0435\u0442\u044B \u043F\u043E\u0434 \u0434\u0438\u0441\u043A\u0443\u0441\u0441\u0438\u044F\u043C\u0438 \u0438 \u0441\u043E\u0434\u0435\u0440\u0436\u0438\u043C\u043E\u0435 \u043F\u0440\u043E\u0444\u0438\u043B\u044F \u043F\u043E \u043F\u0440\u044F\u043C\u043E\u0439 \u0441\u0441\u044B\u043B\u043A\u0435.</p>
     </section>
 
@@ -6329,7 +6263,7 @@ html.exbo-qr-smooth #fp-thread-preview-card {
         <a class="ti-privacy-link" href="https://github.com/Stalcraft-Dev-Team/EXBO-Forum-True-Ignore" target="_blank" rel="noopener noreferrer">GitHub \u2197</a>
       </div>
       <div class="ti-privacy-box" data-ti-privacy-box hidden>
-        True Ignore (for EXBO Forum) \u043D\u0435 \u0441\u043E\u0431\u0438\u0440\u0430\u0435\u0442, \u043D\u0435 \u043F\u0435\u0440\u0435\u0434\u0430\u0451\u0442 \u0438 \u043D\u0435 \u043F\u0440\u043E\u0434\u0430\u0451\u0442 \u043B\u0438\u0447\u043D\u044B\u0435 \u0434\u0430\u043D\u043D\u044B\u0435. \u041D\u0430\u0441\u0442\u0440\u043E\u0439\u043A\u0438 \u0438 \u0441\u043F\u0438\u0441\u043E\u043A \u0438\u0433\u043D\u043E\u0440\u0438\u0440\u0443\u0435\u043C\u044B\u0445 \u043D\u0438\u043A\u043E\u0432 (\u0441\u043E\u0431\u0440\u0430\u043D\u043D\u044B\u0439 \u0441\u043E \u0441\u0442\u0440\u0430\u043D\u0438\u0446\u044B <code>/ignoredUsers</code>) \u0445\u0440\u0430\u043D\u044F\u0442\u0441\u044F \u0438\u0441\u043A\u043B\u044E\u0447\u0438\u0442\u0435\u043B\u044C\u043D\u043E \u043B\u043E\u043A\u0430\u043B\u044C\u043D\u043E \u0432 \u0432\u0430\u0448\u0435\u043C \u0431\u0440\u0430\u0443\u0437\u0435\u0440\u0435 \u0438 \u0440\u0430\u0431\u043E\u0442\u0430\u044E\u0442 \u0442\u043E\u043B\u044C\u043A\u043E \u043D\u0430 \u0444\u043E\u0440\u0443\u043C\u0435 EXBO.
+        True Ignore (for EXBO Forum) \u043D\u0435 \u0441\u043E\u0431\u0438\u0440\u0430\u0435\u0442, \u043D\u0435 \u043F\u0435\u0440\u0435\u0434\u0430\u0451\u0442 \u0438 \u043D\u0435 \u043F\u0440\u043E\u0434\u0430\u0451\u0442 \u043B\u0438\u0447\u043D\u044B\u0435 \u0434\u0430\u043D\u043D\u044B\u0435. \u041D\u0430\u0441\u0442\u0440\u043E\u0439\u043A\u0438 \u0438 \u0441\u043F\u0438\u0441\u043E\u043A \u0438\u0433\u043D\u043E\u0440\u0438\u0440\u0443\u0435\u043C\u044B\u0445 (из ЧС форума и добавленных вручную) \u0445\u0440\u0430\u043D\u044F\u0442\u0441\u044F \u0438\u0441\u043A\u043B\u044E\u0447\u0438\u0442\u0435\u043B\u044C\u043D\u043E \u043B\u043E\u043A\u0430\u043B\u044C\u043D\u043E \u0432 \u0432\u0430\u0448\u0435\u043C \u0431\u0440\u0430\u0443\u0437\u0435\u0440\u0435 \u0438 \u0440\u0430\u0431\u043E\u0442\u0430\u044E\u0442 \u0442\u043E\u043B\u044C\u043A\u043E \u043D\u0430 \u0444\u043E\u0440\u0443\u043C\u0435 EXBO.
       </div>
     </div>
   `;
@@ -6736,9 +6670,13 @@ ${TRUE_IGNORE_PANEL_CSS}`;
       let destroyed = false;
       let cleaned = false;
       let settings = { ...DEFAULT_SETTINGS2 };
-      let ignoredUsers = [...DEFAULT_IGNORED_USERS];
+      let ignoredUsers = [];
       let manualIgnoredUsers = [];
-      let defaultsCleared = false;
+      let forumUsers = [];
+      let accountId = null;
+      let syncPending = null;
+      let ready = false;
+      let forumSyncReady = false;
       let toastTimer = 0;
       let toastEl = null;
       const disposables = [];
@@ -6787,80 +6725,139 @@ ${TRUE_IGNORE_PANEL_CSS}`;
       const engine = createIgnoreEngine({
         getSettings: () => settings,
         getIgnoredUsers: () => ignoredUsers,
-        onSaveIgnoredUsers: async (users) => {
-          const base = defaultsCleared ? [] : [...DEFAULT_IGNORED_USERS];
-          ignoredUsers = normalizeIgnoredUsers([...base, ...manualIgnoredUsers, ...users]);
-          await ctx.storage.set({ [KEY_IGNORED_USERS]: ignoredUsers });
-          engine.refresh();
-          ctx.refreshPanel();
-        },
         showToast
       });
       disposables.push(() => engine.destroy());
+      const setIgnoredUsers = () => {
+        for (const user of forumUsers) {
+          if (user.displayName || user.username || user.slug) resolvedUsersById.set(user.id, user);
+        }
+        ignoredUsers = normalizeIgnoredUsers([...manualIgnoredUsers, ...forumUsers.map((user) => "id:" + user.id)]);
+        engine.refresh();
+        ctx.refreshPanel();
+      };
+      const normalizeForumUsers = (value) => {
+        const users = new Map();
+        for (const user of Array.isArray(value) ? value : []) {
+          if (typeof user?.id !== "string" || !/^\d+$/.test(user.id)) continue;
+          users.set(user.id, {
+            id: user.id,
+            displayName: String(user.displayName || ""),
+            username: String(user.username || ""),
+            slug: String(user.slug || "")
+          });
+        }
+        return Array.from(users.values()).sort((a, b) => a.id.localeCompare(b.id));
+      };
+      const withForumLock = (write) => navigator.locks?.request
+        ? navigator.locks.request(ctx.storage.prefix + KEY_FORUM_IGNORE, write)
+        : write();
+      const updateForumUsers = (owner, users) => {
+        if (owner !== accountId || destroyed) return;
+        const next = normalizeForumUsers(users);
+        if (JSON.stringify(next) === JSON.stringify(forumUsers)) return;
+        forumUsers = next;
+        setIgnoredUsers();
+      };
+      const saveForumUsers = async (owner, update, snapshotStartedAt = Infinity) => {
+        if (!owner || owner !== accountId || destroyed) return;
+        await withForumLock(async () => {
+          const saved = (await ctx.storage.get(KEY_FORUM_IGNORE))[KEY_FORUM_IGNORE];
+          if (owner !== accountId || destroyed) return;
+          const previous = saved?.accountId === owner ? normalizeForumUsers(saved.users) : forumUsers;
+          if (saved?.accountId === owner && saved.updatedAt > snapshotStartedAt) {
+            updateForumUsers(owner, previous);
+            return;
+          }
+          const next = normalizeForumUsers(update(previous));
+          if (saved?.accountId !== owner || JSON.stringify(previous) !== JSON.stringify(next)) {
+            await ctx.storage.set({ [KEY_FORUM_IGNORE]: { accountId: owner, users: next, updatedAt: Date.now() } });
+          }
+          updateForumUsers(owner, next);
+        });
+      };
+      const syncForumList = (reload = false) => {
+        if (!ready || destroyed) return;
+        if (syncPending) return syncPending;
+        syncPending = (async () => {
+          const startedAt = Date.now();
+          let result = await callBridge("get-ignored-list", { reload }, 5000);
+          if (destroyed) return;
+          if (result?.ok || result?.accountId) {
+            if (accountId !== result.accountId) {
+              accountId = result.accountId;
+              forumUsers = [];
+              setIgnoredUsers();
+            }
+          }
+          if (result?.accountId) {
+            const saved = (await ctx.storage.get(KEY_FORUM_IGNORE))[KEY_FORUM_IGNORE];
+            if (destroyed) return;
+            if (saved?.accountId === result.accountId) {
+              updateForumUsers(result.accountId, saved.users);
+              // A long-lived tab's Flarum model can predate an ignore change in another tab.
+              const ids = (users) => normalizeForumUsers(users).map((user) => user.id).join(",");
+              if (!reload && result.ok && ids(saved.users) !== ids(result.users)) {
+                result = await callBridge("get-ignored-list", { reload: true }, 5000);
+              }
+            }
+          }
+          if (result?.ok && !destroyed) {
+            forumSyncReady = true;
+            await saveForumUsers(result.accountId, () => result.users, startedAt);
+          }
+        })().catch(() => {
+          // A route change or a later startup attempt can retry the forum bridge.
+        }).finally(() => {
+          syncPending = null;
+        });
+        return syncPending;
+      };
+      addListener(document, FORUM_IGNORE_EVENT, (event) => {
+        let change;
+        try {
+          change = JSON.parse(event.detail);
+        } catch {
+          return;
+        }
+        if (typeof change?.ignored !== "boolean" || !/^\d+$/.test(change.user?.id || "")) return;
+        void (async () => {
+          await syncPending;
+          await saveForumUsers(change.accountId, (previous) => {
+            const next = previous.filter((user) => user.id !== change.user.id);
+            if (change.ignored) next.push(change.user);
+            return next;
+          });
+        })().catch(() => {});
+      });
+      const saveManualUsers = async (users) => {
+        manualIgnoredUsers = normalizeIgnoredUsers(users);
+        await ctx.storage.set({ [KEY_MANUAL_USERS]: manualIgnoredUsers });
+        if (!destroyed) setIgnoredUsers();
+      };
+
       ctx.registerStyle(TRUE_IGNORE_CSS);
       ctx.registerPanel({
         title: "\u041C\u043E\u0434\u0443\u043B\u044C \xB7 True Ignore (for EXBO Forum)",
         subtitle: "\u0410\u0432\u0442\u043E\u0440: Nikita Bezrukov \xB7 Stalcraft Lab \xB7 v0.8.3",
         render: (container) => renderTrueIgnorePanel(container, {
-          getState: () => ({ settings, ignoredUsers }),
+          getState: () => ({ settings, forumUsers, manualUsers: manualIgnoredUsers }),
           onSavePartial: async (partial) => {
             settings = normalizeTrueIgnoreSettings({ ...settings, ...partial });
             await ctx.storage.set({ [KEY_SETTINGS3]: settings });
             engine.refresh();
             ctx.refreshPanel();
           },
-          onAddIgnoredUser: async (raw) => {
-            const nextManual = normalizeIgnoredUsers([...manualIgnoredUsers, raw]);
-            const nextIgnored = normalizeIgnoredUsers([...ignoredUsers, raw]);
-            if (nextManual.length === manualIgnoredUsers.length && nextIgnored.length === ignoredUsers.length) return;
-            manualIgnoredUsers = nextManual;
-            ignoredUsers = nextIgnored;
-            await ctx.storage.set({
-              [KEY_MANUAL_USERS]: manualIgnoredUsers,
-              [KEY_IGNORED_USERS]: ignoredUsers
-            });
-            engine.refresh();
-            ctx.refreshPanel();
-          },
-          onRemoveIgnoredUser: async (user) => {
-            const targetKey = user.trim().toLowerCase();
-            const cleanTarget = targetKey.replace(/^id\s*:\s*/, "");
-            const isDefault = DEFAULT_IGNORED_USERS.some((d) => {
-              const dk = d.trim().toLowerCase();
-              return dk === targetKey || dk.replace(/^id\s*:\s*/, "") === cleanTarget;
-            });
-            manualIgnoredUsers = manualIgnoredUsers.filter((u) => u.trim().toLowerCase() !== targetKey);
-            ignoredUsers = ignoredUsers.filter((u) => u.trim().toLowerCase() !== targetKey);
-            if (isDefault) defaultsCleared = true;
-            await ctx.storage.set({
-              [KEY_MANUAL_USERS]: manualIgnoredUsers,
-              [KEY_IGNORED_USERS]: ignoredUsers,
-              ...isDefault ? { [KEY_DEFAULTS_CLEARED]: true } : {}
-            });
-            engine.refresh();
-            ctx.refreshPanel();
-          },
-          onClearIgnoredUsers: async () => {
-            manualIgnoredUsers = [];
-            ignoredUsers = [];
-            defaultsCleared = true;
-            await ctx.storage.set({
-              [KEY_MANUAL_USERS]: [],
-              [KEY_IGNORED_USERS]: [],
-              [KEY_DEFAULTS_CLEARED]: true
-            });
-            engine.refresh();
-            ctx.refreshPanel();
-            showToast("True Ignore: \u0441\u043F\u0438\u0441\u043E\u043A \u0438\u0433\u043D\u043E\u0440\u0438\u0440\u0443\u0435\u043C\u044B\u0445 \u043E\u0447\u0438\u0449\u0435\u043D");
-          },
-          onRescanIgnoredUsers: () => {
-            engine.rescanIgnoredPageNow();
-          }
+          onAddIgnoredUser: (raw) => saveManualUsers([...manualIgnoredUsers, raw]),
+          onRemoveIgnoredUser: (user) => saveManualUsers(manualIgnoredUsers.filter((entry) => norm(entry) !== norm(user))),
+          onClearIgnoredUsers: () => saveManualUsers([]),
+          onRescanIgnoredUsers: () => syncForumList(true)
         })
       });
       const onRouteChange = () => {
         if (destroyed) return;
         engine.tick();
+        if (!forumSyncReady || (!accountId && isUserAuthenticated())) void syncForumList();
       };
       addListener(document, "fpp-qr:route-change", onRouteChange);
       addListener(window, "popstate", onRouteChange);
@@ -6880,58 +6877,23 @@ ${TRUE_IGNORE_PANEL_CSS}`;
           manualIgnoredUsers = normalizeIgnoredUsers(changes[p + KEY_MANUAL_USERS].newValue);
           changed = true;
         }
-        if (Object.prototype.hasOwnProperty.call(changes, p + KEY_IGNORED_USERS)) {
-          ignoredUsers = normalizeIgnoredUsers(changes[p + KEY_IGNORED_USERS].newValue);
-          changed = true;
-        }
-        if (changed) {
-          engine.refresh();
-          ctx.refreshPanel();
-        }
+        const snapshot = changes[p + KEY_FORUM_IGNORE]?.newValue;
+        if (snapshot && snapshot.accountId === accountId) updateForumUsers(accountId, snapshot.users);
+        if (changed) setIgnoredUsers();
       }));
       void (async () => {
-        const stored = await ctx.storage.get([
-          KEY_SETTINGS3,
-          KEY_IGNORED_USERS,
-          KEY_MANUAL_USERS,
-          KEY_DEFAULTS_SEEDED,
-          KEY_DEFAULTS_CLEARED,
-          KEY_DEFAULT_ID_MIGRATED
-        ]);
-        const legacy = await ctx.storage.readLegacy([...LEGACY_STORAGE_KEYS]);
+        const stored = await ctx.storage.get([KEY_SETTINGS3, KEY_MANUAL_USERS]);
+        const legacy = stored[KEY_SETTINGS3] ? {} : await ctx.storage.readLegacy(LEGACY_STORAGE_KEYS);
         if (destroyed) return;
-        const mergedSettings = stored[KEY_SETTINGS3] ?? {
-          hideDiscussions: legacy.hideDiscussions,
-          hideMessages: legacy.hideMessages,
-          hideNotifications: legacy.hideNotifications
-        };
-        settings = normalizeTrueIgnoreSettings(mergedSettings);
-        defaultsCleared = Boolean(stored[KEY_DEFAULTS_CLEARED]);
+        settings = normalizeTrueIgnoreSettings(stored[KEY_SETTINGS3] ?? legacy);
         manualIgnoredUsers = normalizeIgnoredUsers(stored[KEY_MANUAL_USERS]);
-        let baseIgnored = normalizeIgnoredUsers(stored[KEY_IGNORED_USERS] ?? legacy.ignoredUsers);
-        const writes = {};
-        if (!stored[KEY_DEFAULT_ID_MIGRATED]) {
-          const manualSet = new Set(manualIgnoredUsers.map((u) => u.trim().toLowerCase()));
-          const legacyDefaultNicks = /* @__PURE__ */ new Set(["\u043D\u043E\u043A\u0441", "nocheateeeeer"]);
-          baseIgnored = baseIgnored.filter((u) => {
-            const k = u.trim().toLowerCase();
-            return !legacyDefaultNicks.has(k) || manualSet.has(k);
-          });
-          writes[KEY_DEFAULT_ID_MIGRATED] = true;
-          writes[KEY_IGNORED_USERS] = baseIgnored;
-        }
-        if (!stored[KEY_DEFAULTS_SEEDED] && !defaultsCleared) {
-          ignoredUsers = normalizeIgnoredUsers([...DEFAULT_IGNORED_USERS, ...manualIgnoredUsers, ...baseIgnored]);
-          writes[KEY_IGNORED_USERS] = ignoredUsers;
-          writes[KEY_DEFAULTS_SEEDED] = true;
-        } else {
-          ignoredUsers = normalizeIgnoredUsers([...manualIgnoredUsers, ...baseIgnored]);
-        }
-        if (Object.keys(writes).length > 0) {
-          await ctx.storage.set(writes);
-        }
-        engine.refresh();
-        ctx.refreshPanel();
+        ready = true;
+        setIgnoredUsers();
+        void syncForumList();
+        const retry = window.setTimeout(() => {
+          if (!forumSyncReady && !destroyed) void syncForumList();
+        }, 5600);
+        disposables.push(() => window.clearTimeout(retry));
       })();
     },
     destroy() {
@@ -6951,6 +6913,7 @@ ${TRUE_IGNORE_PANEL_CSS}`;
     includeSkins: true
   };
   var KEY_ZA_SETTINGS = "settings";
+  var KEY_ZA_THREAD_SEEDS = "threadSeeds";
   var KEY_ZA_CATALOG_CACHE = "catalog_cache_v1";
   function normalizeZaSettings(raw) {
     const src = raw && typeof raw === "object" ? raw : {};
@@ -7113,53 +7076,58 @@ ${TRUE_IGNORE_PANEL_CSS}`;
   // src/modules/extension/plugins/zone-anonymizer/domRenderer.ts
   var ATTR_NODE = "data-fpp-plugin-node";
   var NODE_TAG = "zone-anonymizer";
+  var maskedZaText = new WeakMap();
+  var maskedZaAttributes = new WeakMap();
+
   function getLeafTextTarget(el) {
-    for (let i = 0; i < el.childNodes.length; i++) {
-      const n = el.childNodes[i];
-      if (n.nodeType === Node.TEXT_NODE && (n.nodeValue || "").trim().length > 0) {
-        return n;
-      }
-    }
-    return null;
-  }
-  function restoreTextEl(el) {
-    const orig = el.getAttribute("data-fp-za-orig");
-    if (orig === null) return;
-    const textNode = getLeafTextTarget(el);
-    if (textNode) {
-      textNode.nodeValue = orig;
-    } else {
-      el.textContent = orig;
-    }
-    el.removeAttribute("data-fp-za-orig");
-    el.removeAttribute("data-fp-za-nonce");
+    return Array.from(el?.childNodes || []).find((node) => node.nodeType === Node.TEXT_NODE && node.nodeValue.trim());
   }
   function getRawTargetText(el) {
-    const origAttr = el.getAttribute("data-fp-za-orig");
-    if (origAttr !== null) return origAttr;
-    const textNode = getLeafTextTarget(el);
-    return textNode ? textNode.nodeValue || "" : el.textContent || "";
+    const node = getLeafTextTarget(el);
+    const saved = maskedZaText.get(node);
+    if (saved && node.nodeValue === saved.rendered) return saved.original;
+    return node?.nodeValue ?? el?.textContent ?? "";
   }
-  function applyTextEl(el, persona, sessionNonce) {
-    let orig = el.getAttribute("data-fp-za-orig");
-    const textNode = getLeafTextTarget(el);
-    const current = textNode ? textNode.nodeValue || "" : el.textContent || "";
-    if (orig === null) {
-      orig = current;
-      el.setAttribute("data-fp-za-orig", orig);
+  function restoreTextEl(el) {
+    const node = getLeafTextTarget(el);
+    const saved = maskedZaText.get(node);
+    if (saved) {
+      if (node.nodeValue === saved.rendered) node.nodeValue = saved.original;
+      maskedZaText.delete(node);
     }
-    const desired = persona.fakeName;
-    const prevNonce = el.getAttribute("data-fp-za-nonce");
-    if (prevNonce === String(sessionNonce) && current.trim() === desired) return;
-    const leadingWs = (orig.match(/^\s*/) || [""])[0];
-    const trailingWs = (orig.match(/\s*$/) || [""])[0];
-    const nextValue = leadingWs + desired + trailingWs;
-    if (textNode) {
-      textNode.nodeValue = nextValue;
-    } else {
-      el.textContent = nextValue;
+    el.removeAttribute("data-fp-za-orig");
+  }
+  function applyTextEl(el, original, rendered) {
+    const node = getLeafTextTarget(el);
+    if (!node || original === rendered) return;
+    if (node.nodeValue !== rendered) {
+      maskedZaText.set(node, { original, rendered });
+      node.nodeValue = rendered;
     }
-    el.setAttribute("data-fp-za-nonce", String(sessionNonce));
+    if (el.getAttribute("data-fp-za-orig") !== original) el.setAttribute("data-fp-za-orig", original);
+  }
+  function getZaAttribute(el, name) {
+    const value = el.getAttribute(name);
+    const saved = maskedZaAttributes.get(el)?.get(name);
+    return saved && value === saved.rendered ? saved.original : value;
+  }
+  function maskZaAttribute(el, name, original, rendered) {
+    if (original === rendered || el.getAttribute(name) === rendered) return;
+    let attributes = maskedZaAttributes.get(el);
+    if (!attributes) {
+      attributes = new Map();
+      maskedZaAttributes.set(el, attributes);
+      el.setAttribute("data-fp-za-attributes", "");
+    }
+    attributes.set(name, { original, rendered });
+    el.setAttribute(name, rendered);
+  }
+  function restoreZaAttributes(el) {
+    for (const [name, saved] of maskedZaAttributes.get(el) || []) {
+      if (el.getAttribute(name) === saved.rendered) el.setAttribute(name, saved.original);
+    }
+    maskedZaAttributes.delete(el);
+    el.removeAttribute("data-fp-za-attributes");
   }
   function restoreAvatarWrap(postUserScope) {
     postUserScope.classList.remove("fp-za-has-avatar");
@@ -7167,7 +7135,7 @@ ${TRUE_IGNORE_PANEL_CSS}`;
     postUserScope.querySelectorAll(".fp-za-avatar-wrap").forEach((w) => w.remove());
   }
   function findOriginalAvatarNode(postUserScope) {
-    const candidates = postUserScope.querySelectorAll(".PostUser-avatar, .Avatar, .exbo-avatar");
+    const candidates = postUserScope.querySelectorAll(".PostUser-avatar, .Avatar, .exbo-avatar, .fp-tp-avatar");
     for (let i = 0; i < candidates.length; i++) {
       const el = candidates[i];
       if (el.classList.contains("fp-za-avatar-wrap") || el.classList.contains("fp-post-avatar-host") || el.classList.contains("fp-post-avatar-img") || el.classList.contains("fp-post-avatar-native-freeze")) {
@@ -7177,8 +7145,8 @@ ${TRUE_IGNORE_PANEL_CSS}`;
     }
     return null;
   }
-  function applyAvatarWrap(postUserScope, origAv, persona, sessionNonce) {
-    const sig = sessionNonce + ":" + persona.origKey;
+  function applyAvatarWrap(postUserScope, origAv, persona) {
+    const sig = persona.origKey;
     const existing = postUserScope.querySelector(".fp-za-avatar-wrap");
     if (existing && postUserScope.getAttribute("data-fp-za-av-nonce") === sig) {
       if (!postUserScope.classList.contains("fp-za-has-avatar")) {
@@ -7186,12 +7154,12 @@ ${TRUE_IGNORE_PANEL_CSS}`;
       }
       return;
     }
-    if (existing) existing.remove();
-    const visibleRef = postUserScope.querySelector(".fp-post-avatar-host") || origAv;
+    const visibleRef = existing || postUserScope.querySelector(".fp-post-avatar-host") || origAv;
     const rect = visibleRef.getBoundingClientRect();
     const cs = window.getComputedStyle(visibleRef);
     const wPx = rect.width >= 16 ? Math.round(rect.width) : parseFloat(cs.width) || 64;
     const hPx = rect.height >= 16 ? Math.round(rect.height) : parseFloat(cs.height) || 64;
+    existing?.remove();
     postUserScope.classList.add("fp-za-has-avatar");
     postUserScope.setAttribute("data-fp-za-av-nonce", sig);
     const baseCls = (origAv.className || "Avatar PostUser-avatar").replace(/\bfp-[^\s]+/g, "").trim();
@@ -7599,19 +7567,17 @@ ${TRUE_IGNORE_PANEL_CSS}`;
   function pick(arr) {
     return arr[Math.floor(Math.random() * arr.length)];
   }
-  function generateUniqueCallsign(usedNames) {
-    for (let i = 0; i < 80; i++) {
-      const first = pick(FIRST_NAMES);
-      const second = Math.random() < 0.18 ? pick(PLACE_TAGS) : pick(EPITHETS);
-      const candidate = first + second;
-      if (!usedNames.has(candidate)) {
-        usedNames.add(candidate);
-        return candidate;
-      }
+  function hashZoneIdentity(value) {
+    let hash = 2166136261;
+    for (let i = 0; i < value.length; i++) {
+      hash = Math.imul(hash ^ value.charCodeAt(i), 16777619);
     }
-    const fallback = pick(FIRST_NAMES) + pick(EPITHETS) + String(Math.floor(10 + Math.random() * 899));
-    usedNames.add(fallback);
-    return fallback;
+    return hash >>> 0;
+  }
+  function getStableCallsign(key) {
+    const first = FIRST_NAMES[hashZoneIdentity("name/" + key) % FIRST_NAMES.length];
+    const endings = hashZoneIdentity("place/" + key) % 100 < 18 ? PLACE_TAGS : EPITHETS;
+    return first + endings[hashZoneIdentity("ending/" + key) % endings.length];
   }
 
   // src/modules/extension/plugins/zone-anonymizer/gearQuotes.ts
@@ -7879,7 +7845,7 @@ ${TRUE_IGNORE_PANEL_CSS}`;
         return `<rect x="13" y="18" width="38" height="28" fill="none" stroke="${accent}" stroke-width="3.1"/><line x1="32" y1="18" x2="32" y2="46" stroke="${accent}" stroke-width="3.1"/><polyline points="14.5,45.5 32,19 49.5,45.5" fill="none" stroke="${accent}" stroke-width="3.1" stroke-linejoin="miter"/>`;
     }
   }
-  function buildFactionAvatarDataUrl(faction, _variant) {
+  function buildFactionAvatarDataUrl(faction) {
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs><radialGradient id="g" cx="50%" cy="42%" r="65%"><stop offset="0%" stop-color="${faction.bgTop}"/><stop offset="100%" stop-color="${faction.bgBottom}"/></radialGradient></defs><circle cx="32" cy="32" r="32" fill="url(#g)"/><circle cx="32" cy="32" r="30.5" fill="none" stroke="${faction.accent}" stroke-opacity="0.28" stroke-width="1.5"/>` + getFactionEmblemSvg(faction.id, faction.accent) + `</svg>`;
     return "data:image/svg+xml;utf8," + encodeURIComponent(svg);
   }
@@ -7895,167 +7861,213 @@ ${TRUE_IGNORE_PANEL_CSS}`;
   }
   function createZoneAnonymizerEngine(initialSettings) {
     let settings = { ...initialSettings };
+    let ready = false;
     let destroyed = false;
-    let sessionNonce = 1;
-    let activeThreadKey = extractThreadIdentity();
-    let wasInThread = Boolean(activeThreadKey);
-    const personaMap = /* @__PURE__ */ new Map();
-    const usedNames = /* @__PURE__ */ new Set();
-    const avatarCache = /* @__PURE__ */ new Map();
+    let seeds = {};
+    let gearRevision = 0;
+    let activeScope = null;
     let rafId = 0;
-    function resetPersonas() {
-      personaMap.clear();
-      usedNames.clear();
-      sessionNonce += 1;
-    }
-    function getOrCreatePersona(origName) {
-      const cleanOrig = origName.replace(/\s+/g, " ").trim();
-      const key = cleanOrig.toLowerCase();
-      const existing = personaMap.get(key);
-      if (existing) return existing;
-      const fakeName = generateUniqueCallsign(usedNames);
-      const faction = ZONE_FACTIONS[Math.floor(Math.random() * ZONE_FACTIONS.length)];
-      const variant = Math.floor(Math.random() * 12);
-      const avKey = faction.id + ":" + variant;
-      let avatarDataUrl = avatarCache.get(avKey);
-      if (!avatarDataUrl) {
-        avatarDataUrl = buildFactionAvatarDataUrl(faction, variant);
-        avatarCache.set(avKey, avatarDataUrl);
+    const personas = new Map();
+    const avatarCache = new Map();
+    const postSelector = ".PostStream .CommentPost, .exbo-thread-posts .exbo-post";
+    const feedSelector = ".DiscussionListItem, .DiscussionList-discussions > li";
+    const userSelector = ".PostUser-name .username, .exbo-post-author";
+    const mentionsSelector = [
+      ".PostStream :is(.UserMention, .PostMention, .Post-mentionedBy-summary a, .PostPreview .username)",
+      ".exbo-thread-posts :is(.UserMention, .PostMention)",
+      ".MentionedByModal-list .PostPreview .username",
+      ".DiscussionListItem :is(.UserMention, .PostMention)"
+    ].join(", ");
+    const authorLabelAttrs = ["data-original-title", "title", "aria-label"];
+
+    function getPersona(name, threadKey) {
+      const identity = norm(name);
+      if (!identity) return null;
+      const seed = seeds[threadKey] || 0;
+      const key = seed + "/" + identity;
+      let persona = personas.get(key);
+      if (!persona) {
+        const faction = ZONE_FACTIONS[hashZoneIdentity("faction/" + key) % ZONE_FACTIONS.length];
+        if (!avatarCache.has(faction.id)) avatarCache.set(faction.id, buildFactionAvatarDataUrl(faction));
+        persona = {
+          origKey: key,
+          fakeName: getStableCallsign(key),
+          faction,
+          avatarDataUrl: avatarCache.get(faction.id)
+        };
+        personas.set(key, persona);
       }
-      const catalog = getActiveCatalog();
-      const { gear, quote } = pickRandomGearAndQuote(catalog, settings.includeSkins);
-      const persona = {
-        origName: cleanOrig,
-        origKey: key,
-        fakeName,
-        faction,
-        avatarDataUrl,
-        gear,
-        quote
-      };
-      personaMap.set(key, persona);
       return persona;
     }
     function restoreAllDom() {
       document.querySelectorAll("[data-fp-za-orig]").forEach(restoreTextEl);
+      document.querySelectorAll("[data-fp-za-attributes]").forEach(restoreZaAttributes);
       document.querySelectorAll(".fp-za-has-avatar").forEach(restoreAvatarWrap);
-      document.querySelectorAll(".fp-za-avatar-wrap").forEach((el) => el.remove());
       document.querySelectorAll(".fp-za-sig").forEach((el) => el.remove());
-      document.querySelectorAll("[data-fp-za-author], [data-fp-za-done]").forEach((el) => {
-        el.removeAttribute("data-fp-za-author");
-        el.removeAttribute("data-fp-za-done");
-      });
+    }
+    function replaceName(el, original, persona, rendered = persona.fakeName) {
+      if (!settings.replaceNames) {
+        restoreTextEl(el);
+        return;
+      }
+      const [, leading, trailing] = /^(\s*)[\s\S]*?(\s*)$/.exec(original);
+      applyTextEl(el, original, leading + rendered + trailing);
+    }
+    function replaceAvatar(scope, persona) {
+      if (!scope) return;
+      if (!settings.replaceAvatars) {
+        if (scope.classList.contains("fp-za-has-avatar")) restoreAvatarWrap(scope);
+        return;
+      }
+      const original = findOriginalAvatarNode(scope);
+      if (original) applyAvatarWrap(scope, original, persona);
+    }
+    function feedThreadKey(item) {
+      const href = item?.querySelector('a.DiscussionListItem-main[href*="/d/"], a.fp-tp-title[href*="/d/"]')?.getAttribute("href") || "";
+      const id = /\/d\/(\d+)/.exec(href)?.[1] || item?.getAttribute("data-id");
+      return /^\d+$/.test(id || "") ? "d:" + id : "";
+    }
+    function resetGear() {
+      for (const persona of personas.values()) delete persona.gear;
+      gearRevision++;
     }
     function applyNow() {
-      if (destroyed) return;
+      if (destroyed || !ready || !settings.enabled) return;
       const currentThread = extractThreadIdentity();
-      if (!currentThread) {
-        if (wasInThread) {
-          wasInThread = false;
-          activeThreadKey = "";
-          resetPersonas();
-          restoreAllDom();
-        }
-        return;
+      const scope = currentThread || location.pathname;
+      if (scope !== activeScope) {
+        personas.clear();
+        activeScope = scope;
       }
-      if (!wasInThread || currentThread !== activeThreadKey) {
-        wasInThread = true;
-        activeThreadKey = currentThread;
-        resetPersonas();
-      }
-      if (!settings.enabled) {
-        restoreAllDom();
-        return;
-      }
-      const zaSig = [sessionNonce, settings.replaceNames ? 1 : 0, settings.replaceAvatars ? 1 : 0, settings.showGearSignature ? 1 : 0].join(":");
-      const posts = document.querySelectorAll(".PostStream .CommentPost, .exbo-thread-posts .exbo-post");
-      posts.forEach((post) => {
-        if (post.getAttribute("data-fp-za-done") === zaSig) return;
-        const userEl = post.querySelector(".PostUser-name .username, .exbo-post-author");
-        if (!userEl) return;
-        const origName = (userEl.getAttribute("data-fp-za-orig") || post.getAttribute("data-fp-za-author") || userEl.textContent || "").replace(/\s+/g, " ").trim();
-        if (!origName) return;
-        post.setAttribute("data-fp-za-author", origName);
-        const persona = getOrCreatePersona(origName);
-        if (settings.replaceNames) {
-          applyTextEl(userEl, persona, sessionNonce);
-        } else {
-          restoreTextEl(userEl);
-        }
-        const postUserScope = post.querySelector(".PostUser, .exbo-post-head");
-        if (postUserScope) {
-          if (settings.replaceAvatars) {
-            const origAv = findOriginalAvatarNode(postUserScope);
-            if (origAv) {
-              applyAvatarWrap(postUserScope, origAv, persona, sessionNonce);
-            }
-          } else {
-            restoreAvatarWrap(postUserScope);
-          }
-        }
+      const aliases = new Map();
+      const postAuthors = new Map();
+      const rememberAlias = (name, link) => {
+        const slug = extractSlugFromHref(link?.getAttribute("href"));
+        if (slug && name) aliases.set(norm(slug), name);
+      };
+
+      document.querySelectorAll(postSelector).forEach((post) => {
+        const user = post.querySelector(userSelector);
+        const original = getRawTargetText(user);
+        const name = original.trim();
+        if (!user || !name) return;
+        const id = post.closest(".PostStream-item")?.getAttribute("data-id");
+        if (id) postAuthors.set(id, name);
+        rememberAlias(name, user.closest('a[href*="/u/"]'));
+        const persona = getPersona(name, currentThread);
+        replaceName(user, original, persona);
+        replaceAvatar(post.querySelector(".PostUser, .exbo-post-head"), persona);
         const postBody = post.querySelector(".Post-body, .exbo-post-body");
-        const existingSig = post.querySelector(".fp-za-sig");
-        if (settings.showGearSignature && postBody && postBody.parentElement) {
-          const sigKey = sessionNonce + ":" + persona.origKey + ":" + persona.gear.id;
-          if (!existingSig || existingSig.getAttribute("data-fp-za-sig-key") !== sigKey) {
-            if (existingSig) existingSig.remove();
-            postBody.insertAdjacentElement("afterend", buildSignatureEl(persona, sigKey));
-          }
-        } else if (existingSig) {
-          existingSig.remove();
-        }
-        post.setAttribute("data-fp-za-done", zaSig);
-      });
-      const mentions = document.querySelectorAll(
-        ".PostStream .PostMention, .PostStream .Post-mentionedBy-summary a"
-      );
-      mentions.forEach((mEl) => {
-        if (!settings.replaceNames) {
-          restoreTextEl(mEl);
+        const oldSignature = post.querySelector(".fp-za-sig");
+        if (!settings.showGearSignature || !postBody) {
+          oldSignature?.remove();
           return;
         }
-        if (mEl.getAttribute("data-fp-za-nonce") === String(sessionNonce)) return;
-        const cleanName = getRawTargetText(mEl).replace(/^@/, "").replace(/\s+/g, " ").trim();
-        if (!cleanName) return;
-        const persona = getOrCreatePersona(cleanName);
-        applyTextEl(mEl, persona, sessionNonce);
+        if (!persona.gear) Object.assign(persona, pickRandomGearAndQuote(getActiveCatalog(), settings.includeSkins));
+        const sig = gearRevision + "/" + persona.origKey + "/" + persona.gear.id;
+        if (oldSignature?.getAttribute("data-fp-za-sig-key") === sig) return;
+        oldSignature?.remove();
+        postBody.insertAdjacentElement("afterend", buildSignatureEl(persona, sig));
       });
+
+      document.querySelectorAll(".DiscussionListItem-author").forEach((author) => {
+        const label = GetDiscussionAuthor(author.parentElement);
+        const name = label || extractSlugFromHref(author.getAttribute("href"));
+        if (!name) return;
+        rememberAlias(name, author);
+        const persona = getPersona(name, feedThreadKey(author.closest(feedSelector)));
+        replaceAvatar(author, persona);
+        if (!settings.replaceNames) {
+          restoreZaAttributes(author);
+          return;
+        }
+        for (const attribute of authorLabelAttrs) {
+          const value = getZaAttribute(author, attribute);
+          if (value && value.includes(name)) maskZaAttribute(author, attribute, value, value.replace(name, persona.fakeName));
+        }
+      });
+      document.querySelectorAll(".DiscussionListItem .item-terminalPost .username, .DiscussionList-discussions .item-terminalPost .username").forEach((user) => {
+        const original = getRawTargetText(user);
+        const name = original.trim();
+        if (!name) return;
+        rememberAlias(name, user.closest('a[href*="/u/"]'));
+        replaceName(user, original, getPersona(name, feedThreadKey(user.closest(feedSelector))));
+      });
+
+      document.querySelectorAll(mentionsSelector).forEach((mention) => {
+        const label = mention.querySelector(".username") || mention;
+        const original = getRawTargetText(label);
+        const parts = /^(@?)(.+?)(\s+(?:писал(?:\(а\)|а)?|wrote|said)\s*:?)?$/i.exec(original.trim());
+        if (!parts) return;
+        const [, prefix, nickname, attribution = ""] = parts;
+        const fromPost = mention.classList.contains("PostMention") ? postAuthors.get(mention.getAttribute("data-id")) : "";
+        const name = fromPost || aliases.get(norm(nickname)) || nickname;
+        const threadKey = currentThread || feedThreadKey(mention.closest(feedSelector));
+        const persona = getPersona(name, threadKey);
+        if (persona) replaceName(label, original, persona, prefix + persona.fakeName + attribution);
+      });
+
+      const preview = document.querySelector("#fp-thread-preview-card");
+      const previewMeta = preview?.querySelector(".fp-tp-meta");
+      const previewAuthor = previewMeta?.querySelector("span:last-child");
+      const previewText = getRawTargetText(previewAuthor);
+      const previewMatch = /^@(.+?)(\s+·.*)?$/.exec(previewText);
+      if (previewMatch) {
+        const [, nickname, suffix = ""] = previewMatch;
+        const persona = getPersona(aliases.get(norm(nickname)) || nickname, feedThreadKey(preview));
+        replaceName(previewAuthor, previewText, persona, "@" + persona.fakeName + suffix);
+        replaceAvatar(previewMeta, persona);
+      }
     }
     function scheduleApply() {
-      if (destroyed || rafId) return;
+      if (destroyed || !ready || !settings.enabled || rafId) return;
       rafId = window.requestAnimationFrame(() => {
         rafId = 0;
         applyNow();
       });
     }
+    const characterObserver = new MutationObserver((mutations) => {
+      if (mutations.some(({ target }) => {
+        const parent = target.parentElement;
+        return parent?.closest(".PostStream, .DiscussionList-discussions, .exbo-thread-posts, .MentionedByModal-list")
+          && maskedZaText.get(target)?.rendered !== target.nodeValue;
+      })) scheduleApply();
+    });
+    function updateSettings(next) {
+      const previous = settings;
+      settings = { ...next };
+      if (previous.includeSkins !== settings.includeSkins) resetGear();
+      characterObserver.disconnect();
+      if (!settings.enabled) {
+        restoreAllDom();
+      } else {
+        characterObserver.observe(document.body, { characterData: true, subtree: true });
+        scheduleApply();
+      }
+    }
     return {
-      tick() {
+      tick: scheduleApply,
+      resetGear() {
+        resetGear();
         scheduleApply();
       },
-      reroll() {
-        resetPersonas();
-        applyNow();
+      setSeeds(next) {
+        seeds = next && typeof next === "object" ? next : {};
+        personas.clear();
+        ready = true;
+        updateSettings(settings);
       },
-      updateSettings(next) {
-        const prevSkins = settings.includeSkins;
-        settings = { ...next };
-        if (prevSkins !== settings.includeSkins) {
-          resetPersonas();
-        }
-        applyNow();
-      },
+      updateSettings,
       destroy() {
         destroyed = true;
-        if (rafId) {
-          window.cancelAnimationFrame(rafId);
-          rafId = 0;
-        }
+        if (rafId) window.cancelAnimationFrame(rafId);
+        characterObserver.disconnect();
         restoreAllDom();
-        personaMap.clear();
-        usedNames.clear();
+        personas.clear();
+        avatarCache.clear();
       },
       getAssignedCount() {
-        return personaMap.size;
+        return personas.size;
       }
     };
   }
@@ -8082,7 +8094,7 @@ ${TRUE_IGNORE_PANEL_CSS}`;
     const card1 = document.createElement("div");
     card1.className = "fp-za-panel-card";
     card1.append(
-      makeToggleRow("\u0412\u043A\u043B\u044E\u0447\u0438\u0442\u044C \u0432 \u0442\u0435\u043C\u0430\u0445", settings.enabled, (v) => void deps.onSavePartial({ enabled: v })),
+      makeToggleRow("Включить в ленте и темах", settings.enabled, (v) => void deps.onSavePartial({ enabled: v })),
       makeToggleRow(
         "\u0421\u043B\u0443\u0447\u0430\u0439\u043D\u044B\u0435 \u0441\u0442\u0430\u043B\u043A\u0435\u0440\u0441\u043A\u0438\u0435 \u043D\u0438\u043A\u0438",
         settings.replaceNames,
@@ -8110,7 +8122,7 @@ ${TRUE_IGNORE_PANEL_CSS}`;
     rerollBtn.type = "button";
     rerollBtn.className = "fp-za-panel-btn";
     rerollBtn.textContent = "\u{1F3B2} \u041F\u0435\u0440\u0435\u0433\u0435\u043D\u0435\u0440\u0438\u0440\u043E\u0432\u0430\u0442\u044C \u0442\u0435\u043A\u0443\u0449\u0443\u044E \u0442\u0435\u043C\u0443";
-    rerollBtn.addEventListener("click", () => deps.onRerollThread());
+    rerollBtn.addEventListener("click", () => void deps.onRerollThread());
     const refreshBtn = document.createElement("button");
     refreshBtn.type = "button";
     refreshBtn.className = "fp-za-panel-btn is-secondary";
@@ -8127,6 +8139,8 @@ ${TRUE_IGNORE_PANEL_CSS}`;
 
   // src/modules/extension/plugins/zone-anonymizer/styles.ts
   var ZONE_ANONYMIZER_CSS = `
+.DiscussionListItem-author.fp-za-has-avatar .Avatar:not(.fp-za-avatar-wrap),
+.fp-tp-meta.fp-za-has-avatar .fp-tp-avatar:not(.fp-za-avatar-wrap),
 .PostUser.fp-za-has-avatar .Avatar:not(.fp-za-avatar-wrap),
 .PostUser.fp-za-has-avatar .PostUser-avatar:not(.fp-za-avatar-wrap),
 .PostUser.fp-za-has-avatar .fp-post-avatar-host,
@@ -8305,7 +8319,7 @@ ${TRUE_IGNORE_PANEL_CSS}`;
     id: "zone-anonymizer",
     name: "\u0421\u0442\u0430\u043B\u043A\u0435\u0440\u0441\u043A\u0430\u044F \u0430\u043D\u043E\u043D\u0438\u043C\u0438\u0437\u0430\u0446\u0438\u044F",
     author: "Med0nt \xB7 Forum+",
-    description: "\u041F\u0440\u0438 \u043A\u0430\u0436\u0434\u043E\u043C \u043E\u0442\u043A\u0440\u044B\u0442\u0438\u0438 \u0442\u0435\u043C\u044B \u0432\u044B\u0434\u0430\u0451\u0442 \u0430\u0432\u0442\u043E\u0440\u0430\u043C \u0441\u043B\u0443\u0447\u0430\u0439\u043D\u044B\u0435 \u043F\u043E\u0437\u044B\u0432\u043D\u044B\u0435, \u0444\u0440\u0430\u043A\u0446\u0438\u043E\u043D\u043D\u044B\u0435 \u0430\u0432\u0430\u0442\u0430\u0440\u043A\u0438 \u0438 \u043F\u043E\u0434\u043F\u0438\u0441\u0438 \u0441 \u043C\u0430\u0441\u0442\u0435\u0440\u0441\u043A\u0438\u043C/\u043B\u0435\u0433\u0435\u043D\u0434\u0430\u0440\u043D\u044B\u043C \u0441\u043D\u0430\u0440\u044F\u0436\u0435\u043D\u0438\u0435\u043C.\n\u041F\u043E\u0437\u044B\u0432\u043D\u044B\u0435: 120 \u0438\u043C\u0451\u043D/\u043A\u043B\u0438\u0447\u0435\u043A \u0438 220+ \u0441\u0442\u0430\u043B\u043A\u0435\u0440\u0441\u043A\u0438\u0445 \u044D\u043F\u0438\u0442\u0435\u0442\u043E\u0432 \u0438 \u043B\u043E\u043A\u0430\u0446\u0438\u043E\u043D\u043D\u044B\u0445 \u043F\u0440\u0438\u0441\u0442\u0430\u0432\u043E\u043A (\u0431\u043E\u043B\u0435\u0435 26 000 \u0443\u043D\u0438\u043A\u0430\u043B\u044C\u043D\u044B\u0445 \u043A\u043E\u043C\u0431\u0438\u043D\u0430\u0446\u0438\u0439).\n\u041F\u043E\u0434\u043F\u0438\u0441\u0438 \u043A \u0441\u043D\u0430\u0440\u044F\u0436\u0435\u043D\u0438\u044E: \u043F\u043E 8\u201315 \u0442\u0435\u043C\u0430\u0442\u0438\u0447\u0435\u0441\u043A\u0438\u0445 \u0448\u0443\u0442\u043E\u043A \u043D\u0430 \u043A\u0430\u0436\u0434\u0443\u044E \u043F\u043E\u0434\u043A\u0430\u0442\u0435\u0433\u043E\u0440\u0438\u044E \u0431\u0440\u043E\u043D\u0438, \u043E\u0440\u0443\u0436\u0438\u044F \u0438 \u043E\u0431\u043B\u0438\u043A\u043E\u0432, \u043F\u043B\u044E\u0441 \u0441\u043F\u0435\u0446\u0438\u0430\u043B\u044C\u043D\u044B\u0435 \u0444\u0440\u0430\u0437\u044B \u043F\u043E\u0434 \u0438\u0437\u0432\u0435\u0441\u0442\u043D\u044B\u0435 \u043F\u0440\u0435\u0434\u043C\u0435\u0442\u044B (\u0410\u043B\u044C\u0431\u0430\u0442\u0440\u043E\u0441, ZIVCAS, \u0426\u0435\u043D\u0442\u0443\u0440\u0438\u043E\u043D, \u0413\u0430\u0443\u0441\u0441, \u0412\u044B\u0445\u043B\u043E\u043F, \u041F\u0435\u0447\u0435\u043D\u0435\u0433, \u0410-545 \u0438 \u0434\u0440.).",
+    description: "Заменяет имена и аватары авторов в ленте и темах форума. Один и тот же позывной сохраняется после перезагрузки. Под сообщениями можно показывать случайное снаряжение и подписи.",
     version: "1.0.0",
     status: "active",
     enabledByDefault: false,
@@ -8355,10 +8369,28 @@ ${TRUE_IGNORE_PANEL_CSS}`;
             await ctx.storage.set({ [KEY_ZA_SETTINGS]: settings });
             ctx.refreshPanel();
           },
-          onRerollThread: () => {
-            engine.reroll();
-            ctx.refreshPanel();
-            ctx.notify("\u041F\u043E\u0437\u044B\u0432\u043D\u044B\u0435 \u0438 \u0441\u043D\u0430\u0440\u044F\u0436\u0435\u043D\u0438\u0435 \u0432 \u0442\u0435\u043C\u0435 \u043F\u0435\u0440\u0435\u0433\u0435\u043D\u0435\u0440\u0438\u0440\u043E\u0432\u0430\u043D\u044B");
+          onRerollThread: async () => {
+            const thread = extractThreadIdentity();
+            if (!thread) {
+              ctx.notify("Откройте тему, чтобы обновить позывные в ней.");
+              return;
+            }
+            const save = async () => {
+              const stored = await ctx.storage.get(KEY_ZA_THREAD_SEEDS);
+              if (destroyed) return;
+              const seed = crypto.getRandomValues(new Uint32Array(1))[0] || 1;
+              const seeds = { ...stored[KEY_ZA_THREAD_SEEDS], [thread]: seed };
+              if (!await ctx.storage.set({ [KEY_ZA_THREAD_SEEDS]: seeds })) return;
+              if (destroyed) return;
+              engine.setSeeds(seeds);
+              ctx.refreshPanel();
+              ctx.notify("Позывные и снаряжение в теме обновлены.");
+            };
+            if (navigator.locks?.request) {
+              await navigator.locks.request(ctx.storage.prefix + KEY_ZA_THREAD_SEEDS, save);
+            } else {
+              await save();
+            }
           },
           onRefreshCatalog: async () => {
             if (refreshing || destroyed) return;
@@ -8367,7 +8399,7 @@ ${TRUE_IGNORE_PANEL_CSS}`;
             try {
               const res = await loadGearCatalog(ctx.storage, true);
               if (!destroyed) {
-                engine.reroll();
+                engine.resetGear();
                 ctx.notify("\u0417\u0430\u0433\u0440\u0443\u0436\u0435\u043D\u043E \u043F\u0440\u0435\u0434\u043C\u0435\u0442\u043E\u0432 (\u041C\u0430\u0441\u0442\u0435\u0440/\u041B\u0435\u0433\u0435\u043D\u0434\u0430): " + res.items.length);
               }
             } finally {
@@ -8387,6 +8419,8 @@ ${TRUE_IGNORE_PANEL_CSS}`;
         addChromeStorageChangeListener((changes, area) => {
           if (destroyed || area !== "local") return;
           const fullKey = ctx.storage.prefix + KEY_ZA_SETTINGS;
+          const seedChange = changes[ctx.storage.prefix + KEY_ZA_THREAD_SEEDS];
+          if (seedChange) engine.setSeeds(seedChange.newValue);
           if (Object.prototype.hasOwnProperty.call(changes, fullKey)) {
             settings = normalizeZaSettings(changes[fullKey].newValue);
             engine.updateSettings(settings);
@@ -8395,17 +8429,17 @@ ${TRUE_IGNORE_PANEL_CSS}`;
         })
       );
       void (async () => {
-        const stored = await ctx.storage.get([KEY_ZA_SETTINGS]);
+        const stored = await ctx.storage.get([KEY_ZA_SETTINGS, KEY_ZA_THREAD_SEEDS]);
         if (destroyed) return;
         if (stored[KEY_ZA_SETTINGS]) {
           settings = normalizeZaSettings(stored[KEY_ZA_SETTINGS]);
           engine.updateSettings(settings);
         }
-        engine.tick();
+        engine.setSeeds(stored[KEY_ZA_THREAD_SEEDS]);
         ctx.refreshPanel();
         await loadGearCatalog(ctx.storage, false);
         if (!destroyed) {
-          engine.tick();
+          engine.resetGear();
           ctx.refreshPanel();
         }
       })();
@@ -10997,6 +11031,21 @@ ${TRUE_IGNORE_PANEL_CSS}`;
     }
   }
 
+  function readFeedReplyCount(counter, discussion) {
+    if (counter) {
+      // Flarum renders the same counter again in a separate screen-reader label.
+      var visible = counter.querySelector('[aria-hidden="true"]');
+      var label = counter.querySelector('.visually-hidden, .sr-only');
+      var text = (visible || counter).textContent.trim();
+      var integer = /^\d+(?:[\s.,]\d{3})*$/;
+      if (integer.test(text)) return Number(text.replace(/\D/g, ''));
+      var exactCount = (label?.textContent || '').match(/\d+(?:[\s.,]\d{3})*/);
+      if (exactCount) return Number(exactCount[0].replace(/\D/g, ''));
+    }
+    var replies = Number(discussion?.replyCount?.());
+    return Number.isFinite(replies) && replies >= 0 ? replies : 0;
+  }
+
   function syncFeedToolbar(pinnedCount) {
     var toolbar = document.querySelector('.fp-feed-toolbar');
     var host = document.querySelector('.IndexPage-toolbar-view') ||
@@ -11272,11 +11321,8 @@ ${TRUE_IGNORE_PANEL_CSS}`;
         var titleLinkEl = item.querySelector('.DiscussionListItem-title');
         var existingFlame = item.querySelector('.fp-hot-flame');
         if (hotEnabled && titleLinkEl && typeof core.evaluateHotDiscussion === 'function') {
-          var countEl = item.querySelector('.DiscussionListItem-count');
-          var parsedCount = countEl ? parseInt(String(countEl.textContent || '').replace(/[^\d]/g, ''), 10) : 0;
           var storeDisc = readDiscussionModelFromStore(key);
-          var storeCount = storeDisc && typeof storeDisc.commentCount === 'function' ? Number(storeDisc.commentCount()) : 0;
-          var replyCount = Math.max(Number.isFinite(parsedCount) ? parsedCount : 0, Number.isFinite(storeCount) ? storeCount : 0);
+          var replyCount = readFeedReplyCount(item.querySelector('.DiscussionListItem-count'), storeDisc);
           var timeEl = item.querySelector('time');
           var lastPostedIso = (timeEl && timeEl.getAttribute('datetime')) ||
             (storeDisc && typeof storeDisc.lastPostedAt === 'function' ? storeDisc.lastPostedAt() : '');

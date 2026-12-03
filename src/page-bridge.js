@@ -812,7 +812,7 @@
     var postId = payload && payload.postId != null ? String(payload.postId) : '';
     var text = payload && typeof payload.text === 'string' && payload.text.trim() !== ''
       ? payload.text
-      : '@"kravv285"#1459207 дроноеб';
+      : '@ZIV при-и-и-и-вет!!!';
 
     if (!window.app || !window.app.session || !window.app.session.user) {
       return Promise.resolve({
@@ -933,6 +933,79 @@
     };
   }
 
+  var nativeIgnorePrototypes = new WeakSet();
+  var ignoredListChangedEvent = 'fpp-ti:ignore-changed';
+
+  function observeNativeIgnoreSaves(user) {
+    var prototype = Object.getPrototypeOf(user);
+    if (!prototype || typeof prototype.save !== 'function' || nativeIgnorePrototypes.has(prototype)) return;
+
+    var save = prototype.save;
+    prototype.save = function (attributes) {
+      var ignored = attributes?.ignored;
+      var owner = typeof ignored === 'boolean' ? window.app?.session?.user : null;
+      var result = save.apply(this, arguments);
+      if (owner && result && typeof result.then === 'function') {
+        var changedUser = this;
+        result.then(function () {
+          var accountId = owner?.id?.();
+          var meta = extractBridgeUserMeta(changedUser);
+          if (!accountId || !meta || window.app?.session?.user !== owner) return;
+          document.dispatchEvent(new CustomEvent(ignoredListChangedEvent, {
+            detail: JSON.stringify({ accountId: String(accountId), user: meta, ignored: ignored })
+          }));
+        }).catch(function () {});
+      }
+      return result;
+    };
+    nativeIgnorePrototypes.add(prototype);
+  }
+
+  function readNativeIgnoredUsers(user, store) {
+    var related = user.ignoredUsers?.();
+    var relationship = user.data?.relationships?.ignoredUsers?.data;
+    if (!Array.isArray(relationship) && !(Array.isArray(related) && related.length)) return null;
+
+    var users = new Map();
+    if (Array.isArray(related)) {
+      for (var entry of related) {
+        var meta = extractBridgeUserMeta(entry);
+        if (meta) users.set(meta.id, meta);
+      }
+    }
+    if (!Array.isArray(relationship)) return Array.from(users.values());
+
+    return relationship.filter(function (ref) {
+      return /^\d+$/.test(String(ref?.id || ''));
+    }).map(function (ref) {
+      var id = String(ref.id);
+      return users.get(id) || extractBridgeUserMeta(store.getById?.('users', id)) || { id: id };
+    });
+  }
+
+  async function handleGetIgnoredList(payload) {
+    var app = window.app;
+    if (!app?.store || !app.session) return { ok: false };
+    var user = app.session.user;
+    if (!user) return { ok: true, accountId: null, users: [] };
+    var accountId = String(user.id());
+    observeNativeIgnoreSaves(user);
+
+    var users = readNativeIgnoredUsers(user, app.store);
+    if ((payload?.reload || users === null) && typeof app.store.find === 'function') {
+      try {
+        var loaded = await app.store.find('users', accountId, { include: 'ignoredUsers' });
+        if (app.session.user !== user) return { ok: false };
+        var loadedUser = loaded || user;
+        users = readNativeIgnoredUsers(loadedUser, app.store);
+        if (users === null && Array.isArray(loadedUser.ignoredUsers?.())) users = [];
+      } catch (_err) {
+        return { ok: false, accountId: accountId };
+      }
+    }
+    return { ok: users !== null, accountId: accountId, users: users };
+  }
+
   function handleGetIgnoredMeta(payload) {
     var store = window.app && window.app.store;
     if (!store) return Promise.resolve({ ok: true, usersById: {}, discussionAuthors: {}, postAuthors: {} });
@@ -1022,7 +1095,8 @@
       catch (err) { sendResponse(msg.requestId, { ok: false, users: {}, error: formatFlarumError(err) }); }
       return;
     }
-    var asyncAction = msg.action === 'get-ignored-meta' ? handleGetIgnoredMeta
+    var asyncAction = msg.action === 'get-ignored-list' ? handleGetIgnoredList
+      : msg.action === 'get-ignored-meta' ? handleGetIgnoredMeta
       : msg.action === 'react' ? handleReact
       : msg.action === 'quick-reply' ? handleQuickReply
       : null;
