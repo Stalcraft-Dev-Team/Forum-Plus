@@ -614,7 +614,7 @@ html.exbo-qr-themed:not(.exbo-qr-sandbox) .DiscussionListItem-title:hover {
 }
 
 html.exbo-qr-themed:not(.exbo-qr-sandbox) .PostMention,
-html.exbo-qr-themed:not(.exbo-qr-sandbox) .Button:not(.Button--primary):not(.Button--link):not(.Button--danger),
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .Button:not(.Button--primary):not(.Button--link):not(.Button--danger):not(:where(.Post-likedBy .Button--text)),
 html.exbo-qr-themed:not(.exbo-qr-sandbox) .FormControl {
   background-color: var(--exbo-qr-theme-control) !important;
   color: var(--exbo-qr-theme-text) !important;
