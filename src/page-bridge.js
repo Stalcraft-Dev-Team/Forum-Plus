@@ -46,6 +46,32 @@
     }
   }
 
+  var decoratedReactionNotificationTypes = new WeakSet();
+
+  function handleGetNotificationReactions() {
+    var prototype = window.app?.notificationComponents?.postReacted?.prototype;
+    if (prototype && typeof prototype.view === 'function' && !decoratedReactionNotificationTypes.has(prototype)) {
+      var view = prototype.view;
+      prototype.view = function () {
+        var vnode = view.apply(this, arguments);
+        try {
+          var content = this.attrs.notification.content();
+          var reaction = typeof content === 'string' ? JSON.parse(content) : content;
+          if (vnode?.attrs && typeof reaction?.identifier === 'string' && reaction.identifier.trim()) {
+            var key = String(reaction.type || 'emoji').trim() + ':' + reaction.identifier.trim();
+            vnode.attrs['data-fp-notification-reaction'] = key;
+          }
+        } catch (_err) {
+          // Leave older or malformed notifications as rendered by the forum.
+        }
+        return vnode;
+      };
+      decoratedReactionNotificationTypes.add(prototype);
+      if (document.querySelector('.Notification--postReacted')) window.m?.redraw?.();
+    }
+    return { ok: true, ready: Boolean(prototype && decoratedReactionNotificationTypes.has(prototype)), reactions: serializeReactions() };
+  }
+
   function extractReactionId(raw) {
     if (raw == null || raw === false || raw === '') {
       return null;
@@ -1087,6 +1113,11 @@
 
     if (msg.action === 'get-context') {
       try { sendResponse(msg.requestId, handleGetContext(msg.payload)); }
+      catch (err) { sendResponse(msg.requestId, { ok: false, error: formatFlarumError(err) }); }
+      return;
+    }
+    if (msg.action === 'get-notification-reactions') {
+      try { sendResponse(msg.requestId, handleGetNotificationReactions()); }
       catch (err) { sendResponse(msg.requestId, { ok: false, error: formatFlarumError(err) }); }
       return;
     }

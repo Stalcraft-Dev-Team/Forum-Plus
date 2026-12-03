@@ -4847,6 +4847,7 @@ html.exbo-qr-smooth #fp-thread-preview-card {
     HideNode: "trueIgnore-hideNode",
     TrimmedReplies: "trueIgnore-trimmedReplies",
     HiddenUser: "trueIgnore-hiddenUser",
+    HiddenNotification: "trueIgnore-hiddenNotification",
     BlurredProfile: "trueIgnore-blurredProfile",
     BlurredProfileCard: "trueIgnore-blurredProfileCard",
     StripProfile: "trueIgnore-stripProfile"
@@ -4855,6 +4856,7 @@ html.exbo-qr-smooth #fp-thread-preview-card {
     hideDiscussions: true,
     hideMessages: true,
     hideNotifications: true,
+    ignoredReactionNotifications: [],
     blurIgnoredProfiles: true,
     stripIgnoredProfiles: true
   };
@@ -4865,9 +4867,17 @@ html.exbo-qr-smooth #fp-thread-preview-card {
       hideDiscussions: boolOr("hideDiscussions", DEFAULT_SETTINGS2.hideDiscussions),
       hideMessages: boolOr("hideMessages", DEFAULT_SETTINGS2.hideMessages),
       hideNotifications: boolOr("hideNotifications", DEFAULT_SETTINGS2.hideNotifications),
+      ignoredReactionNotifications: normalizeIgnoredReactionKeys(src.ignoredReactionNotifications),
       blurIgnoredProfiles: boolOr("blurIgnoredProfiles", DEFAULT_SETTINGS2.blurIgnoredProfiles),
       stripIgnoredProfiles: boolOr("stripIgnoredProfiles", DEFAULT_SETTINGS2.stripIgnoredProfiles)
     };
+  }
+  function normalizeIgnoredReactionKeys(raw) {
+    if (!Array.isArray(raw)) return [];
+    return Array.from(new Set(raw.filter((value) => typeof value === "string" && /^[^:\s]+:.{1,160}$/.test(value))));
+  }
+  function getNotificationReactionKey(reaction) {
+    return String(reaction.type || "emoji").trim() + ":" + String(reaction.identifier || "").trim();
   }
   function normalizeIgnoredUsers(raw) {
     if (!Array.isArray(raw)) return [];
@@ -5232,57 +5242,37 @@ html.exbo-qr-smooth #fp-thread-preview-card {
     }
     return { feed: currentFeed, discussionIds };
   }
-  function clearNotificationDropdown(content, ignoredUsers) {
+  function filterNotificationList(content, ignoredUsers, ignoredReactionKeys) {
     const matcher = buildIgnoredMatcher(ignoredUsers);
-    const groups = typeof content.getElementsByClassName === "function" ? content.getElementsByClassName("NotificationGroup") : content.querySelectorAll(".NotificationGroup");
-    for (let i = 0; i < groups.length; i += 1) {
-      const group = groups[i];
+    const reactions = new Set(ignoredReactionKeys);
+    for (const group of content.querySelectorAll(".NotificationGroup")) {
       const badges = group.querySelector(".NotificationGroup-badges");
-      const badgesLIs = badges?.querySelectorAll("li");
-      let deleteConfirmed = false;
-      if (badgesLIs) {
-        let isPrivate = false;
-        let userIgnored = false;
-        badgesLIs.forEach((badgesLI) => {
-          if (badgesLI.classList.contains("item-user-discussion-ignored")) userIgnored = true;
-          if (badgesLI.classList.contains("item-private")) isPrivate = true;
-        });
-        if (isPrivate && userIgnored) {
-          deleteConfirmed = true;
-          console.log(
-            `[True Ignore] \u0421\u043A\u0440\u044B\u0442\u043E \u0443\u0432\u0435\u0434\u043E\u043C\u043B\u0435\u043D\u0438\u0435 \u043E \u043F\u0435\u0440\u0435\u043F\u0438\u0441\u043A\u0435: ${FirstText(group, [".username"]) || "(\u043D\u0438\u043A \u043D\u0435 \u043E\u043F\u0440\u0435\u0434\u0435\u043B\u0451\u043D)"}`
-          );
-          group.classList.add(TI_CLASSES.HideElement);
-          group.style.display = "none";
-        }
-      }
-      if (deleteConfirmed) continue;
-      const users = group.querySelector(".NotificationGroup-content");
-      const LIs = users?.getElementsByTagName("li");
-      if (users && LIs) {
-        let hiddenCount = 0;
-        for (let j = 0; j < LIs.length; j += 1) {
-          const li = LIs[j];
-          const username = (li.querySelector(".username")?.textContent || "").replace(/\s+/g, " ").trim();
-          const notifHref = li.querySelector('a[href*="/u/"]')?.getAttribute("href") || null;
-          if (matchesNameOrHref(matcher, username, notifHref)) {
-            hiddenCount += 1;
-            if (!li.classList.contains(TI_CLASSES.HideElement)) {
-              li.classList.add(TI_CLASSES.HideElement);
-              li.style.display = "none";
-              console.log(`[True Ignore] \u0421\u043A\u0440\u044B\u0442\u043E \u0443\u0432\u0435\u0434\u043E\u043C\u043B\u0435\u043D\u0438\u0435 \u043E\u0442 "${username || notifHref}"`);
-            }
+      const mutedPrivateGroup = ignoredUsers.length > 0
+        && badges?.querySelector(".item-private")
+        && badges.querySelector(".item-user-discussion-ignored");
+      const rows = group.querySelectorAll(".NotificationGroup-content > li");
+      let hiddenRows = 0;
+      for (const row of rows) {
+        const reaction = row.querySelector(".Notification--postReacted[data-fp-notification-reaction]");
+        const reactionKey = reaction?.getAttribute("data-fp-notification-reaction");
+        const username = FirstText(row, [".username"]);
+        const href = row.querySelector('a[href*="/u/"]')?.getAttribute("href");
+        const hiddenByReaction = reactions.has(reactionKey);
+        const hidden = hiddenByReaction || matchesNameOrHref(matcher, username, href);
+        if (hidden) {
+          hiddenRows++;
+          if (!row.classList.contains(TI_CLASSES.HiddenNotification) && !mutedPrivateGroup) {
+            const reason = hiddenByReaction ? "реакция " + reactionKey : "от " + (username || href);
+            console.log("[True Ignore] Скрыто уведомление · " + reason);
           }
         }
-        if (LIs.length > 0 && LIs.length === hiddenCount) {
-          group.classList.add(TI_CLASSES.HideElement);
-          group.style.display = "none";
-        }
+        row.classList.toggle(TI_CLASSES.HiddenNotification, hidden);
       }
+      if (mutedPrivateGroup && !group.classList.contains(TI_CLASSES.HiddenNotification)) {
+        console.log("[True Ignore] Скрыто уведомление о переписке · " + FirstText(group, [".username"]));
+      }
+      group.classList.toggle(TI_CLASSES.HiddenNotification, Boolean(mutedPrivateGroup) || (rows.length > 0 && hiddenRows === rows.length));
     }
-    const maxContentHeightInPx = document.documentElement.clientHeight * 0.7;
-    content.style.minHeight = `${maxContentHeightInPx}px`;
-    return content.childNodes.length;
   }
   // src/modules/extension/plugins/true-ignore/ignoreQuotes.ts
   function hideNode(el) {
@@ -5906,12 +5896,8 @@ html.exbo-qr-smooth #fp-thread-preview-card {
     let observedFeed;
     let modalObserver;
     let observedModalManager;
-    let notifObserver;
-    let observedNotifContent;
-    let notifDropdownObserver;
-    let notifOpenTimer = 0;
-    let boundNotifEl;
-    let boundNotifCleanup;
+    let notificationObserver;
+    let observedNotificationLists = [];
     const pendingWaitCleanups = /* @__PURE__ */ new Set();
     const domCleanups = [];
     const pruneDetachedCleanups = () => {
@@ -5939,14 +5925,42 @@ html.exbo-qr-smooth #fp-thread-preview-card {
       pendingWaitCleanups.add(fn);
       return fn;
     };
-    const clearNotifWatchers = () => {
-      window.clearTimeout(notifOpenTimer);
-      notifOpenTimer = 0;
-      notifDropdownObserver?.disconnect();
-      notifDropdownObserver = void 0;
-      notifObserver?.disconnect();
-      notifObserver = void 0;
-      observedNotifContent = void 0;
+    const clearNotificationFilters = () => {
+      notificationObserver?.disconnect();
+      notificationObserver = undefined;
+      observedNotificationLists = [];
+      document.querySelectorAll("." + TI_CLASSES.HiddenNotification).forEach((el) => {
+        el.classList.remove(TI_CLASSES.HiddenNotification);
+      });
+    };
+    const syncNotificationLists = (force = false) => {
+      if (destroyed) return;
+      const settings = deps.getSettings();
+      const users = settings.hideNotifications ? deps.getIgnoredUsers() : [];
+      const reactions = settings.ignoredReactionNotifications;
+      if ((!users.length && !reactions.length) || !isUserAuthenticated()) {
+        if (notificationObserver) clearNotificationFilters();
+        return;
+      }
+      const lists = Array.from(document.querySelectorAll(".NotificationList-content"));
+      const sameLists = lists.length === observedNotificationLists.length
+        && lists.every((list, index) => list === observedNotificationLists[index]);
+      if (sameLists && !force) return;
+
+      if (!sameLists) {
+        notificationObserver?.disconnect();
+        observedNotificationLists = lists;
+        notificationObserver = lists.length > 0 ? new MutationObserver(() => syncNotificationLists(true)) : undefined;
+        for (const list of lists) {
+          notificationObserver.observe(list, {
+            childList: true,
+            subtree: true,
+            attributes: true,
+            attributeFilter: ["data-fp-notification-reaction"]
+          });
+        }
+      }
+      for (const list of lists) filterNotificationList(list, users, reactions);
     };
     const resetFeedObserver = () => {
       feedObserver?.disconnect();
@@ -5986,7 +6000,6 @@ html.exbo-qr-smooth #fp-thread-preview-card {
       modalObserver?.disconnect();
       modalObserver = void 0;
       observedModalManager = void 0;
-      clearNotifWatchers();
       pendingWaitCleanups.forEach((fn) => fn());
       pendingWaitCleanups.clear();
     };
@@ -6063,70 +6076,6 @@ html.exbo-qr-smooth #fp-thread-preview-card {
       }
       clean();
     };
-    const bindNotifications = () => {
-      if (destroyed || !deps.getSettings().hideNotifications || deps.getIgnoredUsers().length === 0 || !isUserAuthenticated()) return;
-      const liContainer = document.querySelector(".item-notifications");
-      if (!liContainer || !liContainer.isConnected || boundNotifEl === liContainer) return;
-      boundNotifCleanup?.();
-      boundNotifEl = liContainer;
-      liContainer.classList.add(TI_CLASSES.HasEvent);
-      const onClick = () => {
-        if (destroyed || !deps.getSettings().hideNotifications) return;
-        window.clearTimeout(notifOpenTimer);
-        notifOpenTimer = window.setTimeout(() => {
-          notifOpenTimer = 0;
-          if (destroyed || !deps.getSettings().hideNotifications || !liContainer.isConnected) return;
-          const dropdown = liContainer.querySelector(".NotificationsDropdown");
-          if (!dropdown || !dropdown.classList.contains("open")) {
-            clearNotifWatchers();
-            return;
-          }
-          const syncContent = () => {
-            if (destroyed || !dropdown.isConnected || !dropdown.classList.contains("open")) return;
-            const content = dropdown.querySelector(".NotificationList-content");
-            if (!content || !content.isConnected) return;
-            notifDropdownObserver?.disconnect();
-            notifDropdownObserver = void 0;
-            let count = -1;
-            let isCleaning = false;
-            const runClean = () => {
-              if (destroyed || !content.isConnected || content.childNodes.length === count || isCleaning) return;
-              isCleaning = true;
-              try {
-                count = clearNotificationDropdown(content, deps.getIgnoredUsers());
-              } finally {
-                isCleaning = false;
-              }
-            };
-            runClean();
-            if (observedNotifContent !== content) {
-              notifObserver?.disconnect();
-              observedNotifContent = content;
-              notifObserver = new MutationObserver(() => runClean());
-              notifObserver.observe(content, { childList: true, subtree: false });
-            }
-          };
-          syncContent();
-          if (!dropdown.querySelector(".NotificationList-content")) {
-            notifDropdownObserver?.disconnect();
-            notifDropdownObserver = new MutationObserver(() => syncContent());
-            notifDropdownObserver.observe(dropdown, { childList: true, subtree: true, attributes: true, attributeFilter: ["class"] });
-          }
-        }, 0);
-      };
-      liContainer.addEventListener("click", onClick);
-      const cleanup = () => {
-        clearNotifWatchers();
-        liContainer.removeEventListener("click", onClick);
-        liContainer.classList.remove(TI_CLASSES.HasEvent);
-        if (boundNotifEl === liContainer) {
-          boundNotifEl = void 0;
-          boundNotifCleanup = void 0;
-        }
-      };
-      boundNotifCleanup = cleanup;
-      registerDomCleanup(cleanup, liContainer);
-    };
     const classifyMutations = (mutations) => {
       let profile = false, modal = false, externalFeed = false;
       for (const m of mutations) {
@@ -6149,7 +6098,7 @@ html.exbo-qr-smooth #fp-thread-preview-card {
       lastRoute = route;
       stopSection();
       pruneDetachedCleanups();
-      bindNotifications();
+      syncNotificationLists(force);
       if (route === "/ignoredUsers") return;
       if (route.startsWith("/u/") || document.querySelector(".UserPage, .UserCard--popover")) runProfileBlur();
       if (isDiscussionListRoute(route) && deps.getSettings().hideDiscussions) runDiscussions();
@@ -6172,7 +6121,7 @@ html.exbo-qr-smooth #fp-thread-preview-card {
           applyForRoute(false);
           return;
         }
-        if (!boundNotifEl || !boundNotifEl.isConnected) bindNotifications();
+        syncNotificationLists();
         const scope = mutations ? classifyMutations(mutations) : { profile: true, modal: true, externalFeed: true };
         const feedMissing = !observedFeed || !observedFeed.isConnected;
         if (scope.profile && (route.startsWith("/u/") || getProfileRouteSlug() || document.querySelector(".UserPage, .UserCard--popover"))) runProfileBlur();
@@ -6185,9 +6134,7 @@ html.exbo-qr-smooth #fp-thread-preview-card {
       destroy() {
         destroyed = true;
         stopSection();
-        boundNotifCleanup?.();
-        boundNotifCleanup = void 0;
-        boundNotifEl = void 0;
+        clearNotificationFilters();
         while (domCleanups.length > 0) {
           try {
             domCleanups.pop()?.fn();
@@ -6210,8 +6157,69 @@ html.exbo-qr-smooth #fp-thread-preview-card {
   function escapeHtml(s) {
     return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
   }
+  function renderReactionNotificationFilter(reactions, ignoredKeys, onChange) {
+    const card = document.createElement("section");
+    card.className = "ti-card";
+    const title = document.createElement("strong");
+    title.textContent = "ЧС реакций в уведомлениях";
+    const hint = document.createElement("p");
+    hint.className = "ti-hint";
+    hint.textContent = "Скрывает уведомления о выбранных реакциях на ваши сообщения.";
+    const controls = document.createElement("div");
+    controls.className = "ti-add-row";
+    const choice = document.createElement("select");
+    choice.className = "ti-add-input ti-reaction-select";
+    choice.setAttribute("aria-label", "Реакция для скрытия");
+    const prompt = new Option("Выбрать реакцию", "");
+    prompt.disabled = true;
+    choice.append(prompt);
+    const add = document.createElement("button");
+    add.type = "button";
+    add.className = "ti-mini-btn";
+    add.textContent = "Скрыть";
+    add.disabled = true;
+
+    const labels = new Map();
+    for (const reaction of reactions) {
+      const key = getNotificationReactionKey(reaction);
+      if (labels.has(key)) continue;
+      const icon = reaction.uc || "";
+      const label = reaction.display || reaction.identifier;
+      const text = icon && icon !== label ? icon + " · " + label : label;
+      labels.set(key, text);
+      if (!ignoredKeys.includes(key)) choice.append(new Option(text, key));
+    }
+    choice.value = "";
+    choice.disabled = choice.options.length === 1;
+    choice.addEventListener("change", () => { add.disabled = !choice.value; });
+    add.addEventListener("click", () => {
+      if (choice.value) void onChange(choice.value, true);
+    });
+    controls.append(choice, add);
+    card.append(title, hint, controls);
+
+    if (ignoredKeys.length) {
+      const tags = document.createElement("div");
+      tags.className = "ti-ignored-tags";
+      for (const key of ignoredKeys) {
+        const text = labels.get(key) || key.slice(key.indexOf(":") + 1);
+        const tag = document.createElement("span");
+        tag.className = "ti-ignored-tag";
+        const remove = document.createElement("button");
+        remove.type = "button";
+        remove.className = "ti-tag-del";
+        remove.textContent = "×";
+        remove.setAttribute("aria-label", "Вернуть уведомления о реакции " + text);
+        remove.addEventListener("click", () => void onChange(key, false));
+        tag.append(text, remove);
+        tags.append(tag);
+      }
+      card.append(tags);
+    }
+    return card;
+  }
   function renderTrueIgnorePanel(container, deps) {
-    const { settings, forumUsers, manualUsers } = deps.getState();
+    const { settings, forumUsers, manualUsers, reactions } = deps.getState();
     let privacyOpen = false;
     container.innerHTML = "";
     const wrap = document.createElement("div");
@@ -6305,6 +6313,8 @@ html.exbo-qr-smooth #fp-thread-preview-card {
     wrap.querySelector("[data-ti-clear-ignored]")?.addEventListener("click", () => {
       void deps.onClearIgnoredUsers();
     });
+    const reactionSection = renderReactionNotificationFilter(reactions, settings.ignoredReactionNotifications, deps.onReactionFilterChange);
+    wrap.firstElementChild.after(reactionSection);
     const privBtn = wrap.querySelector("[data-ti-privacy-btn]");
     const privBox = wrap.querySelector("[data-ti-privacy-box]");
     privBtn?.addEventListener("click", () => {
@@ -6404,6 +6414,10 @@ html.exbo-qr-smooth #fp-thread-preview-card {
   font-size: 11.5px;
   outline: none;
 }
+.ti-reaction-select option {
+  background: var(--fp-ext-bg, #161d2a);
+  color: var(--fp-ext-text, #f2f2f2);
+}
 .ti-add-input:focus {
   border-color: #3dabe1;
 }
@@ -6483,7 +6497,8 @@ html.exbo-qr-smooth #fp-thread-preview-card {
   // src/modules/extension/plugins/true-ignore/styles.ts
   var TRUE_IGNORE_BASE_CSS = `
 /* True Ignore (for EXBO Forum) \u2014 isolated plugin styles */
-.trueIgnore-hideNode {
+.trueIgnore-hideNode,
+.trueIgnore-hiddenNotification {
   display: none !important;
 }
 .trueIgnore-trimmedReplies {
@@ -6677,6 +6692,9 @@ ${TRUE_IGNORE_PANEL_CSS}`;
       let syncPending = null;
       let ready = false;
       let forumSyncReady = false;
+      let reactions = DEFAULT_REACTIONS;
+      let reactionBridgeReady = false;
+      let reactionBridgePending = false;
       let toastTimer = 0;
       let toastEl = null;
       const disposables = [];
@@ -6836,18 +6854,54 @@ ${TRUE_IGNORE_PANEL_CSS}`;
         if (!destroyed) setIgnoredUsers();
       };
 
+      const syncReactionCatalog = async () => {
+        if (destroyed || reactionBridgeReady || reactionBridgePending) return;
+        reactionBridgePending = true;
+        try {
+          const result = await callBridge("get-notification-reactions", {}, 3000);
+          if (destroyed || !result?.ok) return;
+          if (Array.isArray(result.reactions) && result.reactions.length > 0) {
+            reactions = mergeCatalogEntries(result.reactions);
+            ctx.refreshPanel();
+          }
+          reactionBridgeReady = Boolean(result.ready);
+        } catch {
+          // The forum can still be booting when the content script starts.
+        } finally {
+          reactionBridgePending = false;
+        }
+      };
+      const saveSettingsChange = async (update) => {
+        const save = async () => {
+          const stored = await ctx.storage.get(KEY_SETTINGS3);
+          if (destroyed) return;
+          const previous = stored[KEY_SETTINGS3] ? normalizeTrueIgnoreSettings(stored[KEY_SETTINGS3]) : settings;
+          const next = normalizeTrueIgnoreSettings(update(previous));
+          if (!await ctx.storage.set({ [KEY_SETTINGS3]: next }) || destroyed) return;
+          settings = next;
+          engine.refresh();
+          ctx.refreshPanel();
+        };
+        if (navigator.locks?.request) {
+          await navigator.locks.request(ctx.storage.prefix + KEY_SETTINGS3, save);
+        } else {
+          await save();
+        }
+      };
+
       ctx.registerStyle(TRUE_IGNORE_CSS);
       ctx.registerPanel({
         title: "\u041C\u043E\u0434\u0443\u043B\u044C \xB7 True Ignore (for EXBO Forum)",
         subtitle: "\u0410\u0432\u0442\u043E\u0440: Nikita Bezrukov \xB7 Stalcraft Lab \xB7 v0.8.3",
         render: (container) => renderTrueIgnorePanel(container, {
-          getState: () => ({ settings, forumUsers, manualUsers: manualIgnoredUsers }),
-          onSavePartial: async (partial) => {
-            settings = normalizeTrueIgnoreSettings({ ...settings, ...partial });
-            await ctx.storage.set({ [KEY_SETTINGS3]: settings });
-            engine.refresh();
-            ctx.refreshPanel();
-          },
+          getState: () => ({ settings, forumUsers, manualUsers: manualIgnoredUsers, reactions }),
+          onSavePartial: (partial) => saveSettingsChange((previous) => ({ ...previous, ...partial })),
+          onReactionFilterChange: (key, ignored) => saveSettingsChange((previous) => ({
+            ...previous,
+            ignoredReactionNotifications: ignored
+              ? [...previous.ignoredReactionNotifications, key]
+              : previous.ignoredReactionNotifications.filter((item) => item !== key)
+          })),
           onAddIgnoredUser: (raw) => saveManualUsers([...manualIgnoredUsers, raw]),
           onRemoveIgnoredUser: (user) => saveManualUsers(manualIgnoredUsers.filter((entry) => norm(entry) !== norm(user))),
           onClearIgnoredUsers: () => saveManualUsers([]),
@@ -6858,6 +6912,7 @@ ${TRUE_IGNORE_PANEL_CSS}`;
         if (destroyed) return;
         engine.tick();
         if (!forumSyncReady || (!accountId && isUserAuthenticated())) void syncForumList();
+        void syncReactionCatalog();
       };
       addListener(document, "fpp-qr:route-change", onRouteChange);
       addListener(window, "popstate", onRouteChange);
@@ -6890,8 +6945,10 @@ ${TRUE_IGNORE_PANEL_CSS}`;
         ready = true;
         setIgnoredUsers();
         void syncForumList();
+        void syncReactionCatalog();
         const retry = window.setTimeout(() => {
           if (!forumSyncReady && !destroyed) void syncForumList();
+          void syncReactionCatalog();
         }, 5600);
         disposables.push(() => window.clearTimeout(retry));
       })();
