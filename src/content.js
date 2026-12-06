@@ -12682,6 +12682,29 @@ ${TRUE_IGNORE_PANEL_CSS}`;
     });
   }
 
+  // Access to images on other sites is optional. After a click-triggered action fails to load
+  // an image without it, ask the background to show the permission page (once, not per image).
+  // Resolves to true when the page was shown.
+  function requestExternalImageAccess(url, reason) {
+    return new Promise(function (resolve) {
+      try {
+        if (typeof chrome === 'undefined' || !chrome.runtime || typeof chrome.runtime.sendMessage !== 'function') {
+          resolve(false);
+          return;
+        }
+        chrome.runtime.sendMessage({ type: 'FP_REQUEST_HOST_ACCESS', url: url, reason: reason || '' }, function (resp) {
+          if (chrome.runtime.lastError || !resp || !resp.ok) {
+            resolve(false);
+            return;
+          }
+          resolve(Boolean(resp.opened));
+        });
+      } catch (_err) {
+        resolve(false);
+      }
+    });
+  }
+
   function extractUrlHostLabel(url) {
     try {
       return new URL(url, window.location.href).host || 'внешний ресурс';
@@ -12749,6 +12772,7 @@ ${TRUE_IGNORE_PANEL_CSS}`;
       if (res && res.img) return res;
       return loadImageElementFromUrl(clean, true).then(function (corsImg) {
         if (corsImg) return { img: corsImg, failedCors: false, host: hostLabel };
+        requestExternalImageAccess(clean, 'png');
         return { img: null, failedCors: true, host: hostLabel };
       });
     });
@@ -18640,6 +18664,7 @@ ${TRUE_IGNORE_PANEL_CSS}`;
           if (seq !== paletteExtractSeq) return;
           if (res && res.pixels && applyDerivedPalettePixels(res.pixels, seq)) return;
           if (isManual) {
+            requestExternalImageAccess(clean, 'palette');
             setStatus(
               res && res.corsError
                 ? 'Внешняя картинка не позволяет считать цвета (CORS) — загрузите файл или настройте вручную'
@@ -21270,8 +21295,14 @@ ${TRUE_IGNORE_PANEL_CSS}`;
                 a2.remove();
                 done('✓ Сохранено');
               } else {
-                window.open(cur.src, '_blank', 'noopener');
-                done('Открыто ↗');
+                requestExternalImageAccess(cur.src, 'save').then(function (asked) {
+                  if (asked) {
+                    done('Нужен доступ');
+                    return;
+                  }
+                  window.open(cur.src, '_blank', 'noopener');
+                  done('Открыто ↗');
+                });
               }
             });
           } else {

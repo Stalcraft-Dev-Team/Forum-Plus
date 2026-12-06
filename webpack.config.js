@@ -10,6 +10,8 @@ const assets = {
     'src/pages/help.html': 'help.html',
     'src/pages/help.js': 'help.js',
     'src/pages/whats-new.html': 'whats-new.html',
+    'src/pages/permissions.html': 'permissions.html',
+    'src/pages/permissions.js': 'permissions.js',
     'src/core.js': 'src/core.js',
     'src/content.js': 'src/content.js',
     'src/page-bridge.js': 'src/page-bridge.js',

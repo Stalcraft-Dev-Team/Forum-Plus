@@ -64,7 +64,7 @@ Build: Node.js 22+, then `npm ci && npm run buildFirefox`. The package is writte
 
 src/content.js is an esbuild bundle of the TypeScript sources attached as the source code archive (module paths are kept as comments inside the bundle). background.js, core.js and page-bridge.js are hand-written and not transpiled.
 
-Broad host permissions: users set background images, banners and GIF avatars from arbitrary image URLs. The extension fetches these images to build a colour palette, render a PNG snapshot of a post and show animated avatars. It also reads short profile codes from dpaste.org, bpa.st and paste.rs.
+Required host permissions are limited to the forum (forum.exbo.net), its image CDN (forum-cdn.exbo.net) and the short profile code services (dpaste.org, bpa.st, paste.rs). https://*/* and http://*/* are optional_host_permissions: they are never requested at install. Users set background images, banners and GIF avatars from arbitrary image URLs; when a user clicks "pick colours from background", "download" in the image viewer or makes a PNG snapshot of a post and the image cannot be loaded without access, the extension opens permissions.html, which explains why and calls permissions.request() on the user's click. The access is used only to fetch images by URL.
 
 Data transmission: only when the user presses "Copy" in the profile editor and the code exceeds 65 characters, the profile design code (image links, colours, status text, buttons) is uploaded to dpaste.org (fallback bpa.st). This is declared in data_collection_permissions. No analytics, no own server.
 
