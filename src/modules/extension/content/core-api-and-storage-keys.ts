@@ -1,0 +1,13 @@
+// @ts-nocheck
+// Ссылка на `EXBO_QR_CORE` и ключи `chrome.storage` (`SETTINGS_KEY`, `PRESET_KEY`, `GRADIENT_KEY`, …).
+// Часть общей области видимости content-скрипта: имена из других файлов видны без import, порядок файлов задаёт bundles.json.
+
+var core = window.EXBO_QR_CORE;
+var SETTINGS_KEY = 'exboQrSettings';
+var PRESET_KEY = 'forumPlusThemePresets';
+var GRADIENT_KEY = 'forumPlusThemeGradient';
+var ONBOARDING_KEY = 'forumPlusOnboardingPending';
+var THREADS_DATA_KEY = 'forumPlusThreadsData';
+var SEEN_BADGES_KEY = 'forumPlusSeenBadges';
+var GLOBAL_ENABLED_KEY = 'fpp_global_enabled';
+var USER_PROFILE_CACHE_KEY = 'forumPlusUserProfileCache';

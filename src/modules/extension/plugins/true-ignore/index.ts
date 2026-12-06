@@ -114,7 +114,7 @@ export const trueIgnorePlugin: ForumPlusPlugin = {
       return Array.from(users.values()).sort((a, b) => a.id.localeCompare(b.id));
     };
     const withForumLock = <T>(write: () => Promise<T>): Promise<T> =>
-      navigator.locks?.request ? navigator.locks.request(ctx.storage.prefix + KEY_FORUM_IGNORE, write) : write();
+      navigator.locks?.request ? (navigator.locks.request(ctx.storage.prefix + KEY_FORUM_IGNORE, write) as unknown as Promise<T>) : write();
     const updateForumUsers = (owner: string | null, users: unknown) => {
       if (!owner || owner !== accountId || destroyed) return;
       const next = normalizeForumUsers(users);

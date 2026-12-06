@@ -1,0 +1,247 @@
+html.exbo-qr-themed.exbo-qr-sandbox .exbo-forum-canvas .CommentPost.Post,
+html.exbo-qr-themed.exbo-qr-sandbox .exbo-forum-canvas .DiscussionListItem,
+html.exbo-qr-themed.exbo-qr-sandbox .exbo-forum-canvas .ReplyPlaceholder {
+  background-color: var(--exbo-qr-theme-surface-rgba, var(--exbo-qr-theme-surface)) !important;
+  border-radius: var(--exbo-qr-card-radius, 12px);
+  border-color: var(--exbo-qr-theme-border) !important;
+}
+html.exbo-qr-themed.exbo-qr-sandbox .exbo-forum-canvas .Composer {
+  background-color: var(--exbo-qr-theme-surface-rgba, var(--exbo-qr-theme-surface)) !important;
+  color: var(--exbo-qr-theme-text) !important;
+  border-color: var(--exbo-qr-theme-border) !important;
+}
+html.exbo-qr-themed.exbo-qr-sandbox .exbo-forum-canvas .Composer input,
+html.exbo-qr-themed.exbo-qr-sandbox .exbo-forum-canvas .Composer textarea,
+html.exbo-qr-themed.exbo-qr-sandbox .exbo-forum-canvas .TextEditor-editor {
+  background-color: var(--exbo-qr-theme-bg) !important;
+  color: var(--exbo-qr-theme-text) !important;
+  border-color: var(--exbo-qr-theme-border) !important;
+}
+html.exbo-qr-themed.exbo-qr-sandbox .exbo-forum-canvas .Composer input::placeholder,
+html.exbo-qr-themed.exbo-qr-sandbox .exbo-forum-canvas .Composer textarea::placeholder {
+  color: var(--exbo-qr-theme-muted) !important;
+  opacity: 1 !important;
+}
+html.exbo-qr-themed.exbo-qr-sandbox .exbo-forum-canvas .Dropdown-menu {
+  background-color: var(--exbo-qr-theme-surface-rgba, var(--exbo-qr-theme-surface)) !important;
+  border-color: var(--exbo-qr-theme-border) !important;
+  color: var(--exbo-qr-theme-text) !important;
+  border-radius: var(--exbo-qr-card-radius, 12px) !important;
+}
+html.exbo-qr-themed.exbo-qr-has-blur.exbo-qr-sandbox .exbo-forum-canvas .CommentPost.Post,
+html.exbo-qr-themed.exbo-qr-has-blur.exbo-qr-sandbox .exbo-forum-canvas .DiscussionListItem,
+html.exbo-qr-themed.exbo-qr-has-blur.exbo-qr-sandbox .exbo-forum-canvas .Dropdown-menu {
+  backdrop-filter: blur(var(--exbo-qr-card-blur, 0px));
+  -webkit-backdrop-filter: blur(var(--exbo-qr-card-blur, 0px));
+}
+
+html.exbo-qr-themed.exbo-qr-compact-header.exbo-qr-sandbox .exbo-forum-canvas .App-header {
+  background-color: rgba(var(--exbo-qr-theme-header-rgb, 23, 29, 42), 0.78) !important;
+  backdrop-filter: blur(18px) saturate(160%);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+}
+
+/* Forum theme overrides: Real Flarum (forum.exbo.net) */
+html.exbo-qr-themed:not(.exbo-qr-sandbox) {
+  --body-bg: var(--exbo-qr-theme-bg) !important;
+  --body-bg-shaded: var(--exbo-qr-theme-shaded) !important;
+  --text-color: var(--exbo-qr-theme-text) !important;
+  --heading-color: var(--exbo-qr-theme-heading) !important;
+  --muted-color: var(--exbo-qr-theme-muted) !important;
+  --control-bg: var(--exbo-qr-theme-control) !important;
+  --control-color: var(--exbo-qr-theme-text) !important;
+  --link-color: var(--exbo-qr-theme-accent) !important;
+  --primary-color: var(--exbo-qr-theme-accent) !important;
+  --secondary-color: var(--exbo-qr-theme-muted) !important;
+  --border-color: var(--exbo-qr-theme-border) !important;
+  --hero-bg: var(--exbo-qr-theme-shaded) !important;
+  --hero-color: var(--exbo-qr-theme-heading) !important;
+  --header-bg: var(--exbo-qr-theme-header) !important;
+  --header-color: var(--exbo-qr-theme-heading) !important;
+  --button-bg: var(--exbo-qr-theme-control) !important;
+  --button-color: var(--exbo-qr-theme-text) !important;
+  --button-primary-bg: var(--exbo-qr-theme-accent) !important;
+  --button-primary-color: var(--exbo-qr-theme-on-accent) !important;
+  --code-bg: var(--exbo-qr-theme-shaded) !important;
+  --input-bg: var(--exbo-qr-theme-bg) !important;
+  --input-color: var(--exbo-qr-theme-text) !important;
+}
+
+html.exbo-qr-themed:not(.exbo-qr-sandbox):not(.exbo-qr-bg-image),
+html.exbo-qr-themed:not(.exbo-qr-sandbox):not(.exbo-qr-bg-image) body,
+html.exbo-qr-themed:not(.exbo-qr-sandbox):not(.exbo-qr-bg-image) #app,
+html.exbo-qr-themed:not(.exbo-qr-sandbox):not(.exbo-qr-bg-image) .App,
+html.exbo-qr-themed:not(.exbo-qr-sandbox):not(.exbo-qr-bg-image) .App-content,
+html.exbo-qr-themed:not(.exbo-qr-sandbox):not(.exbo-qr-bg-image) .IndexPage,
+html.exbo-qr-themed:not(.exbo-qr-sandbox):not(.exbo-qr-bg-image) .DiscussionPage,
+html.exbo-qr-themed:not(.exbo-qr-sandbox):not(.exbo-qr-bg-image) .TagsPage,
+html.exbo-qr-themed:not(.exbo-qr-sandbox):not(.exbo-qr-bg-image) .UserPage,
+html.exbo-qr-themed:not(.exbo-qr-sandbox):not(.exbo-qr-bg-image) .App-footer,
+html.exbo-qr-themed:not(.exbo-qr-sandbox):not(.exbo-qr-bg-image) .Footer,
+html.exbo-qr-themed:not(.exbo-qr-sandbox):not(.exbo-qr-bg-image) footer {
+  background-color: var(--exbo-qr-theme-bg) !important;
+  color: var(--exbo-qr-theme-text) !important;
+}
+
+html.exbo-qr-themed:not(.exbo-qr-sandbox),
+html.exbo-qr-themed:not(.exbo-qr-sandbox) body {
+  min-height: 100%;
+  color: var(--exbo-qr-theme-text) !important;
+}
+
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .App {
+  min-height: 100vh;
+}
+
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .App-footer,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .Footer,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) footer,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .DiscussionList-loadMore,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .PostStream-lastPost,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .PostLoading,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .Pagination {
+  color: var(--exbo-qr-theme-muted) !important;
+  border-color: var(--exbo-qr-theme-border) !important;
+}
+
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .App-drawer,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .App-navigation {
+  background-color: var(--exbo-qr-theme-header) !important;
+  color: var(--exbo-qr-theme-text) !important;
+  border-color: var(--exbo-qr-theme-border) !important;
+}
+
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .App-header {
+  background-color: var(--exbo-qr-theme-header) !important;
+  color: var(--exbo-qr-theme-heading) !important;
+  border-bottom-color: var(--exbo-qr-theme-border) !important;
+}
+
+html.exbo-qr-themed.exbo-qr-compact-header:not(.exbo-qr-sandbox) .App-header {
+  background-color: rgba(var(--exbo-qr-theme-header-rgb, 23, 29, 42), 0.78) !important;
+  backdrop-filter: blur(18px) saturate(160%) !important;
+  -webkit-backdrop-filter: blur(18px) saturate(160%) !important;
+}
+
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .DiscussionHero,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .TagHero,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .Hero,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .UserCard {
+  background-color: var(--exbo-qr-theme-shaded) !important;
+  color: var(--exbo-qr-theme-heading) !important;
+  border-color: var(--exbo-qr-theme-border) !important;
+}
+
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .CommentPost,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .Post,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .ReplyPlaceholder,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .DiscussionListItem,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .Dropdown-menu,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .Modal-content,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .Composer,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .Composer-content {
+  background-color: var(--exbo-qr-theme-surface-rgba, var(--exbo-qr-theme-surface)) !important;
+  border-radius: var(--exbo-qr-card-radius, 12px) !important;
+  color: var(--exbo-qr-theme-text) !important;
+  border-color: var(--exbo-qr-theme-border) !important;
+}
+
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .ReplyPlaceholder,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .ReplyPlaceholder .Post-body {
+  color: var(--exbo-qr-theme-muted) !important;
+}
+
+html.exbo-qr-themed.exbo-qr-has-blur:not(.exbo-qr-sandbox) .CommentPost,
+html.exbo-qr-themed.exbo-qr-has-blur:not(.exbo-qr-sandbox) .Post,
+html.exbo-qr-themed.exbo-qr-has-blur:not(.exbo-qr-sandbox) .DiscussionListItem,
+html.exbo-qr-themed.exbo-qr-has-blur:not(.exbo-qr-sandbox) .Dropdown-menu,
+html.exbo-qr-themed.exbo-qr-has-blur:not(.exbo-qr-sandbox) .Modal-content,
+html.exbo-qr-themed.exbo-qr-has-blur:not(.exbo-qr-sandbox) .Composer {
+  backdrop-filter: blur(var(--exbo-qr-card-blur, 0px)) !important;
+  -webkit-backdrop-filter: blur(var(--exbo-qr-card-blur, 0px)) !important;
+}
+
+/* Composer controls keep their native horizontal scrolling on narrow screens. */
+.Composer .TextEditor-controls > .TextEditor-toolbar,
+.Composer .TextEditor-toolbar .MarkdownToolbar {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  vertical-align: middle;
+}
+
+.Composer .TextEditor-controls.Composer-footer > .item-fof-upload {
+  margin-inline-end: 4px;
+}
+
+.Composer .TextEditor-controls > .fp-composer-layout-btn + .fp-composer-side-launch-btn {
+  margin-inline-start: 4px;
+}
+
+/* Composer & TextEditor internals (*скрин 1 fix) */
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .Composer.normal,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .Composer.fullScreen,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .Composer.minimized {
+  background-color: var(--exbo-qr-theme-surface) !important;
+  color: var(--exbo-qr-theme-text) !important;
+  border-color: var(--exbo-qr-theme-border) !important;
+  box-shadow: 0 -10px 36px rgba(0, 0, 0, 0.38) !important;
+}
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .Composer-handle {
+  background-color: var(--exbo-qr-theme-border) !important;
+}
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .ComposerBody,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .ComposerBody-header,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .ComposerBody-editor,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .ComposerBody-mentionsWrapper,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .ComposerBody-emojiWrapper,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .ComposerBody-loading,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .TextEditor {
+  background-color: transparent !important;
+  color: var(--exbo-qr-theme-text) !important;
+  border-color: var(--exbo-qr-theme-border) !important;
+}
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .ComposerBody-header h3,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .ComposerBody-header .Dropdown-toggle {
+  color: var(--exbo-qr-theme-heading) !important;
+}
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .ComposerBody-header input,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .ComposerBody-header .FormControl,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .Composer textarea,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .TextEditor-editor,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) textarea.Composer-flexible {
+  background-color: var(--exbo-qr-theme-bg) !important;
+  color: var(--exbo-qr-theme-text) !important;
+  border-color: var(--exbo-qr-theme-border) !important;
+  caret-color: var(--exbo-qr-theme-accent) !important;
+}
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .Composer input::placeholder,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .Composer textarea::placeholder,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .FormControl::placeholder {
+  color: var(--exbo-qr-theme-muted) !important;
+  opacity: 1 !important;
+}
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .TextEditor-controls,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .TextEditor-toolbar,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .MarkdownToolbar,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .Composer-footer {
+  background-color: var(--exbo-qr-theme-shaded) !important;
+  color: var(--exbo-qr-theme-text) !important;
+  border-color: var(--exbo-qr-theme-border) !important;
+}
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .TextEditor-toolbar .Button,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .TextEditor-controls .Button:not(.Button--primary),
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .Button--emoji {
+  background-color: var(--exbo-qr-theme-control) !important;
+  color: var(--exbo-qr-theme-text) !important;
+  border-color: var(--exbo-qr-theme-border) !important;
+}
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .Modal-header,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .Modal-body,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .Modal-footer,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .TagSelectionModal-list,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .RecipientsInput {
+  background-color: var(--exbo-qr-theme-surface) !important;
+  color: var(--exbo-qr-theme-text) !important;
+  border-color: var(--exbo-qr-theme-border) !important;
+}

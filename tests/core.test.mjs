@@ -1661,14 +1661,14 @@ test('thread custom avatar cache enforces 15-min TTL, visited skip, pruning, and
   assert.equal(core.extractFlarumUserBioRecord({ data: { type: 'users', attributes: { username: 'U', bio: null } } }).hasBioField, false);
 });
 
-test('41d/41e thread custom avatars sit at mountThemeEditor top level and replace post avatars in DOM', async () => {
+test('thread custom avatars sit at mountThemeEditor top level and replace post avatars in DOM', async () => {
   const contentSource = bundleSource('src/content.js');
-  const pos41d = contentSource.indexOf('syncProfileCacheStatsHook = syncProfileCacheStats;');
+  const posAvatarCacheInit = contentSource.indexOf('syncProfileCacheStatsHook = syncProfileCacheStats;');
   const posPreviewFn = contentSource.indexOf('function renderProfilePreviewAndCode()');
-  assert.ok(pos41d > 0 && posPreviewFn > 0 && pos41d < posPreviewFn, '41d-content.js must execute before renderProfilePreviewAndCode, not inside it');
+  assert.ok(posAvatarCacheInit > 0 && posPreviewFn > 0 && posAvatarCacheInit < posPreviewFn, 'user-profile-cache-and-post-avatars.ts must execute before renderProfilePreviewAndCode, not inside it');
 
-  const mod41d = fs.readFileSync(path.resolve(__dirname, '../src/modules/extension/content/41d-content.js'), 'utf8');
-  const mod41e = fs.readFileSync(path.resolve(__dirname, '../src/modules/extension/content/41e-content.js'), 'utf8');
+  const modAvatarCache = fs.readFileSync(path.resolve(__dirname, '../src/modules/extension/content/theme-panel/user-profile-cache-and-post-avatars.ts'), 'utf8');
+  const modAvatarQueue = fs.readFileSync(path.resolve(__dirname, '../src/modules/extension/content/theme-panel/avatar-fetch-queue.ts'), 'utf8');
 
   const makeEl = (tag) => {
     const classes = new Set();
@@ -1833,7 +1833,7 @@ test('41d/41e thread custom avatars sit at mountThemeEditor top level and replac
   };
   ctx.window.window = ctx.window;
 
-  vm.runInNewContext(mod41d + '\n' + mod41e, ctx);
+  vm.runInNewContext(modAvatarCache + '\n' + modAvatarQueue, ctx);
   assert.equal(typeof ctx.recordUserProfileCacheHook, 'function');
   assert.equal(typeof ctx.syncThreadAvatarsHook, 'function');
 

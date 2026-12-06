@@ -1,0 +1,201 @@
+// @ts-nocheck
+// Перенос строк и отрисовка цветного, жирного и курсивного текста на canvas (`drawCanvasRichLines`).
+// Часть общей области видимости content-скрипта: имена из других файлов видны без import, порядок файлов задаёт bundles.json.
+
+function buildCanvasFontSpec(baseFont, bold, italic) {
+  var raw = String(baseFont || '400 16px -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, sans-serif');
+  var m = raw.match(/^(?:italic\s+|normal\s+)?(\d+|normal|bold)\s+(.+)$/i);
+  if (!m) return raw;
+  var weight = bold ? '700' : m[1];
+  return (italic ? 'italic ' : '') + weight + ' ' + m[2];
+}
+
+function measureCanvasRichPieces(ctx, pieces, baseFont) {
+  var total = 0;
+  for (var i = 0; i < pieces.length; i++) {
+    ctx.font = buildCanvasFontSpec(baseFont, pieces[i].bold, pieces[i].italic);
+    total += ctx.measureText(pieces[i].text).width;
+  }
+  return total;
+}
+
+function wrapCanvasRichLines(ctx, runsOrText, baseFont, maxWidth, maxLines) {
+  var runs = Array.isArray(runsOrText) && runsOrText.length
+    ? runsOrText
+    : [{ text: String(runsOrText || '(сообщение без текста)'), color: '', bold: false, italic: false }];
+
+  var paragraphs = [[]];
+  for (var ri = 0; ri < runs.length; ri++) {
+    var seg = runs[ri];
+    if (!seg || !seg.text) continue;
+    var parts = String(seg.text).split('\n');
+    for (var pi = 0; pi < parts.length; pi++) {
+      if (pi > 0) paragraphs.push([]);
+      if (parts[pi]) {
+        paragraphs[paragraphs.length - 1].push({
+          text: parts[pi],
+          color: seg.color || '',
+          bold: Boolean(seg.bold),
+          italic: Boolean(seg.italic)
+        });
+      }
+    }
+  }
+
+  var lines = [];
+  var truncated = false;
+  var pushWordPiece = function (line, piece) {
+    var prev = line.length ? line[line.length - 1] : null;
+    if (prev && prev.color === piece.color && prev.bold === piece.bold && prev.italic === piece.italic) {
+      prev.text += piece.text;
+    } else {
+      line.push({ text: piece.text, color: piece.color, bold: piece.bold, italic: piece.italic });
+    }
+  };
+
+  for (var p = 0; p < paragraphs.length; p++) {
+    var paraRuns = paragraphs[p];
+    var hasNonWs = paraRuns.some(function (x) { return /\S/.test(x.text); });
+    if (!hasNonWs) {
+      if (lines.length && lines[lines.length - 1].length > 0) {
+        lines.push([]);
+        if (lines.length >= maxLines) {
+          truncated = p < paragraphs.length - 1;
+          break;
+        }
+      }
+      continue;
+    }
+
+    var tokens = [];
+    var curWord = [];
+    var flushWord = function () {
+      if (curWord.length) {
+        tokens.push({ kind: 'word', pieces: curWord });
+        curWord = [];
+      }
+    };
+    for (var k = 0; k < paraRuns.length; k++) {
+      var r = paraRuns[k];
+      var subParts = r.text.split(/(\s+)/);
+      for (var sp = 0; sp < subParts.length; sp++) {
+        var sub = subParts[sp];
+        if (!sub) continue;
+        if (/^\s+$/.test(sub)) {
+          flushWord();
+          if (tokens.length && tokens[tokens.length - 1].kind !== 'space') {
+            tokens.push({ kind: 'space', piece: { text: ' ', color: r.color, bold: r.bold, italic: r.italic } });
+          }
+        } else {
+          curWord.push({ text: sub, color: r.color, bold: r.bold, italic: r.italic });
+        }
+      }
+    }
+    flushWord();
+    if (tokens.length && tokens[tokens.length - 1].kind === 'space') tokens.pop();
+
+    var curLine = [];
+    var curLineW = 0;
+    for (var ti = 0; ti < tokens.length; ti++) {
+      var tok = tokens[ti];
+      if (tok.kind === 'space') continue;
+      var hasSpace = curLine.length > 0 && ti > 0 && tokens[ti - 1].kind === 'space';
+      var spPiece = hasSpace ? tokens[ti - 1].piece : null;
+      var spW = spPiece ? measureCanvasRichPieces(ctx, [spPiece], baseFont) : 0;
+      var wWidth = measureCanvasRichPieces(ctx, tok.pieces, baseFont);
+
+      if (curLine.length > 0 && curLineW + spW + wWidth > maxWidth) {
+        lines.push(curLine);
+        curLine = [];
+        curLineW = 0;
+        if (lines.length >= maxLines) {
+          truncated = true;
+          break;
+        }
+        hasSpace = false;
+        spW = 0;
+      }
+
+      if (wWidth <= maxWidth) {
+        if (hasSpace && spPiece) {
+          pushWordPiece(curLine, spPiece);
+          curLineW += spW;
+        }
+        for (var wi = 0; wi < tok.pieces.length; wi++) {
+          pushWordPiece(curLine, tok.pieces[wi]);
+        }
+        curLineW += wWidth;
+      } else {
+        for (var pi2 = 0; pi2 < tok.pieces.length && !truncated; pi2++) {
+          var pc = tok.pieces[pi2];
+          var chars = Array.from(pc.text);
+          for (var ci = 0; ci < chars.length; ci++) {
+            var chPiece = { text: chars[ci], color: pc.color, bold: pc.bold, italic: pc.italic };
+            var chW = measureCanvasRichPieces(ctx, [chPiece], baseFont);
+            if (curLine.length > 0 && curLineW + chW > maxWidth) {
+              lines.push(curLine);
+              curLine = [];
+              curLineW = 0;
+              if (lines.length >= maxLines) {
+                truncated = true;
+                break;
+              }
+            }
+            pushWordPiece(curLine, chPiece);
+            curLineW += chW;
+          }
+        }
+      }
+      if (truncated) break;
+    }
+    if (truncated) break;
+    if (curLine.length) {
+      lines.push(curLine);
+      if (lines.length >= maxLines) {
+        truncated = p < paragraphs.length - 1;
+        break;
+      }
+    }
+  }
+
+  if (lines.length > maxLines) {
+    lines = lines.slice(0, maxLines);
+    truncated = true;
+  }
+  if (truncated && lines.length) {
+    var lastLine = lines[lines.length - 1];
+    var lastColor = lastLine.length ? lastLine[lastLine.length - 1].color : '';
+    while (lastLine.length && measureCanvasRichPieces(ctx, lastLine, baseFont) + 14 > maxWidth) {
+      var tailSeg = lastLine[lastLine.length - 1];
+      if (tailSeg.text.length > 1) {
+        tailSeg.text = tailSeg.text.slice(0, -1);
+      } else {
+        lastLine.pop();
+      }
+    }
+    pushWordPiece(lastLine, { text: '…', color: lastColor, bold: false, italic: false });
+  }
+  return lines.length ? lines : [[{ text: '(сообщение без текста)', color: '', bold: false, italic: false }]];
+}
+
+function drawCanvasRichLines(ctx, richLines, x, yStart, baselineOffset, lineH, blankH, baseFont, defaultHex) {
+  var y = yStart;
+  for (var i = 0; i < richLines.length; i++) {
+    var line = richLines[i];
+    if (!line || !line.length) {
+      y += blankH;
+      continue;
+    }
+    var dx = x;
+    for (var j = 0; j < line.length; j++) {
+      var seg = line[j];
+      if (!seg || !seg.text) continue;
+      ctx.font = buildCanvasFontSpec(baseFont, seg.bold, seg.italic);
+      ctx.fillStyle = seg.color || defaultHex;
+      ctx.fillText(seg.text, dx, y + baselineOffset);
+      dx += ctx.measureText(seg.text).width;
+    }
+    y += lineH;
+  }
+  return y;
+}

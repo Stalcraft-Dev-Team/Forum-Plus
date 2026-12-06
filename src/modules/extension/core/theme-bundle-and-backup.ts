@@ -1,0 +1,179 @@
+// @ts-nocheck
+// Экспорт и импорт тем, полный бэкап настроек (`exportThemeBundle`, `exportFullBackup`).
+// Часть общей области видимости core-скрипта: имена из других файлов видны без import, порядок файлов задаёт bundles.json.
+
+function exportThemeBundle(settingsObj, gradientObj) {
+  var s = normalizeSettings(settingsObj);
+  var g = normalizeGradient(gradientObj);
+  return JSON.stringify({
+    format: 'forum-plus-theme',
+    version: 1,
+    forumTheme: s.forumTheme === 'default' ? 'custom' : s.forumTheme,
+    customTheme: s.customTheme,
+    gradient: g,
+    ui: {
+      smoothAnimations: s.ui.smoothAnimations,
+      cardRadius: s.ui.cardRadius,
+      cardOpacity: s.ui.cardOpacity,
+      cardBlur: s.ui.cardBlur,
+      postFontSize: s.ui.postFontSize,
+      postFontFamily: s.ui.postFontFamily,
+      postLineHeight: s.ui.postLineHeight,
+      compactHeader: s.ui.compactHeader,
+      hoverHighlight: s.ui.hoverHighlight,
+      bgImageEnabled: s.ui.bgImageEnabled,
+      bgImageUrl: s.ui.bgImageUrl,
+      bgImageDim: s.ui.bgImageDim,
+      bgImageBlur: s.ui.bgImageBlur,
+      ambientEffects: s.ui.ambientEffects,
+      ambientIntensity: s.ui.ambientIntensity,
+      rainFps: s.ui.rainFps,
+      liquidGlassMode: s.ui.liquidGlassMode
+    }
+  }, null, 2);
+}
+
+function parseImportedThemeBundle(rawText) {
+  if (typeof rawText !== 'string' || !rawText.trim()) {
+    return { ok: false, error: 'Вставьте JSON темы.' };
+  }
+  var parsed;
+  try {
+    parsed = JSON.parse(rawText);
+  } catch (_err) {
+    return { ok: false, error: 'Некорректный формат JSON.' };
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return { ok: false, error: 'JSON должен содержать объект темы.' };
+  }
+
+  var themeSource = parsed.customTheme && typeof parsed.customTheme === 'object'
+    ? parsed.customTheme
+    : parsed.theme && typeof parsed.theme === 'object'
+    ? parsed.theme
+    : parsed;
+
+  var hasAnyColor = ['bg', 'surface', 'text', 'accent', 'header', 'control', 'border', 'muted'].some(function (k) {
+    return typeof themeSource[k] === 'string' && /^#?[0-9a-f]{3,6}$/i.test(themeSource[k].trim());
+  });
+
+  if (!hasAnyColor) {
+    return { ok: false, error: 'В JSON не найдены цвета темы.' };
+  }
+
+  var cleanTheme = normalizeCustomTheme(themeSource);
+  var cleanGradient = normalizeGradient(parsed.gradient);
+  var cleanUiPartial = null;
+  if (parsed.ui && typeof parsed.ui === 'object' && !Array.isArray(parsed.ui)) {
+    var rawUi = parsed.ui;
+    var has = function (k) { return Object.prototype.hasOwnProperty.call(rawUi, k); };
+    var partial = {};
+    if (has('smoothAnimations') && typeof rawUi.smoothAnimations === 'boolean') partial.smoothAnimations = rawUi.smoothAnimations;
+    if (has('cardRadius')) partial.cardRadius = clampNumber(rawUi.cardRadius, 0, 24, DEFAULT_UI_CONFIG.cardRadius);
+    if (has('cardOpacity')) partial.cardOpacity = clampNumber(rawUi.cardOpacity, 20, 100, DEFAULT_UI_CONFIG.cardOpacity);
+    if (has('cardBlur')) partial.cardBlur = clampNumber(rawUi.cardBlur, 0, 24, DEFAULT_UI_CONFIG.cardBlur);
+    if (has('postFontSize')) partial.postFontSize = clampNumber(rawUi.postFontSize, 12, 18, DEFAULT_UI_CONFIG.postFontSize);
+    if (has('postFontFamily') && VALID_FONT_FAMILIES.has(rawUi.postFontFamily)) partial.postFontFamily = rawUi.postFontFamily;
+    if (has('postLineHeight')) partial.postLineHeight = clampNumber(rawUi.postLineHeight, 120, 200, DEFAULT_UI_CONFIG.postLineHeight);
+    if (has('compactHeader') && typeof rawUi.compactHeader === 'boolean') partial.compactHeader = rawUi.compactHeader;
+    if (has('hoverHighlight') && typeof rawUi.hoverHighlight === 'boolean') partial.hoverHighlight = rawUi.hoverHighlight;
+    if (has('bgImageEnabled') && typeof rawUi.bgImageEnabled === 'boolean') partial.bgImageEnabled = rawUi.bgImageEnabled;
+    if (has('bgImageUrl')) partial.bgImageUrl = normalizeBackgroundUrl(rawUi.bgImageUrl);
+    if (has('bgImageDim')) partial.bgImageDim = clampNumber(rawUi.bgImageDim, 0, 92, DEFAULT_UI_CONFIG.bgImageDim);
+    if (has('bgImageBlur')) partial.bgImageBlur = clampNumber(rawUi.bgImageBlur, 0, 24, DEFAULT_UI_CONFIG.bgImageBlur);
+    if (has('ambientEffects') || has('ambientEffect')) {
+      var effs = normalizeAmbientEffectsList(rawUi.ambientEffects, rawUi.ambientEffect);
+      partial.ambientEffects = effs;
+      partial.ambientEffect = effs[0] || 'none';
+    }
+    if (has('ambientIntensity')) partial.ambientIntensity = clampNumber(rawUi.ambientIntensity, 20, 100, DEFAULT_UI_CONFIG.ambientIntensity);
+    if (has('rainFps')) partial.rainFps = normalizeRainFps(rawUi.rainFps);
+    if (has('liquidGlassMode')) partial.liquidGlassMode = normalizeLiquidGlassMode(rawUi.liquidGlassMode);
+    if (Object.keys(partial).length > 0) cleanUiPartial = partial;
+  }
+
+  return {
+    ok: true,
+    bundle: {
+      customTheme: cleanTheme,
+      gradient: cleanGradient,
+      ui: cleanUiPartial
+    }
+  };
+}
+
+function normalizePresetsArray(rawPresets) {
+  if (!Array.isArray(rawPresets)) {
+    return [];
+  }
+  var out = [];
+  for (var i = 0; i < rawPresets.length && out.length < 5; i++) {
+    var item = rawPresets[i];
+    if (!item || typeof item !== 'object') continue;
+    out.push({
+      name: typeof item.name === 'string' && item.name.trim()
+        ? item.name.trim().slice(0, 32)
+        : ('Шаблон ' + (out.length + 1)),
+      theme: normalizeCustomTheme(item.theme),
+      gradient: normalizeGradient(item.gradient),
+      ui: item.ui && typeof item.ui === 'object'
+        ? {
+            cardRadius: clampNumber(item.ui.cardRadius, 0, 24, DEFAULT_UI_CONFIG.cardRadius),
+            cardOpacity: clampNumber(item.ui.cardOpacity, 20, 100, DEFAULT_UI_CONFIG.cardOpacity),
+            cardBlur: clampNumber(item.ui.cardBlur, 0, 24, DEFAULT_UI_CONFIG.cardBlur),
+            compactHeader: Boolean(item.ui.compactHeader)
+          }
+        : undefined
+    });
+  }
+  return out;
+}
+
+function exportFullBackup(settingsObj, gradientObj, presetsArr) {
+  return JSON.stringify({
+    format: 'forum-plus-backup',
+    version: 2,
+    exportedAt: new Date().toISOString(),
+    settings: normalizeSettings(settingsObj),
+    gradient: normalizeGradient(gradientObj),
+    presets: normalizePresetsArray(presetsArr)
+  }, null, 2);
+}
+
+function parseFullBackup(rawText) {
+  if (typeof rawText !== 'string' || !rawText.trim()) {
+    return { ok: false, error: 'Файл резервной копии пуст.' };
+  }
+  var parsed;
+  try {
+    parsed = JSON.parse(rawText);
+  } catch (_err) {
+    return { ok: false, error: 'Некорректный JSON в файле резервной копии.' };
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return { ok: false, error: 'Неверная структура резервной копии.' };
+  }
+  if (!parsed.settings && !parsed.customTheme) {
+    return { ok: false, error: 'В файле не найдены настройки Forum+.' };
+  }
+
+  var cleanSettings = parsed.settings
+    ? normalizeSettings(parsed.settings)
+    : normalizeSettings({
+        forumTheme: parsed.forumTheme || 'custom',
+        customTheme: parsed.customTheme,
+        ui: parsed.ui
+      });
+
+  var cleanGradient = normalizeGradient(parsed.gradient);
+  var cleanPresets = normalizePresetsArray(parsed.presets);
+
+  return {
+    ok: true,
+    backup: {
+      settings: cleanSettings,
+      gradient: cleanGradient,
+      presets: cleanPresets
+    }
+  };
+}

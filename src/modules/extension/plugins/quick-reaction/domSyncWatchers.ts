@@ -124,7 +124,8 @@ export function attachQrScrollSafetyNet(
 }
 
 export function withQrSettingsLock<T>(storage: PluginStorageApi, key: string, write: () => Promise<T>): Promise<T> {
-  return navigator.locks?.request ? navigator.locks.request(storage.prefix + key, write) : write();
+  // The lib types report Promise<Promise<T>>; at runtime request() resolves with the callback's result.
+  return navigator.locks?.request ? (navigator.locks.request(storage.prefix + key, write) as unknown as Promise<T>) : write();
 }
 
 export async function initializeRandomQrFavorites(

@@ -176,7 +176,7 @@ export const quickReactionPlugin: ForumPlusPlugin = {
         await withQrSettingsLock(ctx.storage, KEY_SETTINGS, async () => {
           const latest = await ctx.storage.get(KEY_SETTINGS);
           if (destroyed) return;
-          settings = normalizeSettings({ ...(latest[KEY_SETTINGS] ?? settings), ...partial });
+          settings = normalizeSettings({ ...((latest[KEY_SETTINGS] as typeof settings | undefined) ?? settings), ...partial });
           if (await ctx.storage.set({ [KEY_SETTINGS]: settings })) favoritesInitialized = true;
         });
         if (destroyed) return;

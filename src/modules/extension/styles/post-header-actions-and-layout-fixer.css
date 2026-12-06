@@ -1,0 +1,114 @@
+/* Individual post header action buttons: PNG Screenshot (#12) & Bookmark */
+html:not(.exbo-qr-sandbox) .Post-header.fp-has-post-actions {
+  position: relative;
+  padding-right: 92px;
+}
+.fp-post-header-actions {
+  position: relative;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+html:not(.exbo-qr-sandbox) .Post-header.fp-has-post-actions .fp-post-header-actions {
+  position: absolute;
+  top: 0;
+  right: 0;
+}
+.fp-post-bookmark-btn,
+.fp-post-shot-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 8px;
+  border: 1px solid var(--exbo-qr-theme-border, rgba(148, 163, 184, 0.26));
+  background: var(--exbo-qr-theme-control, rgba(148, 163, 184, 0.1));
+  color: var(--exbo-qr-theme-muted, #94a3b8);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  flex-shrink: 0;
+  opacity: 0.65;
+  transition: opacity 0.18s ease, border-color 0.18s ease, background-color 0.18s ease, color 0.18s ease, transform 0.18s ease;
+}
+.CommentPost:hover .fp-post-bookmark-btn,
+.CommentPost:hover .fp-post-shot-btn,
+.fp-post-bookmark-btn:focus-visible,
+.fp-post-shot-btn:focus-visible,
+.fp-post-bookmark-btn.is-bookmarked,
+.fp-post-shot-btn.is-copied {
+  opacity: 1;
+}
+.fp-post-bookmark-btn:hover,
+.fp-post-shot-btn:hover {
+  border-color: var(--exbo-qr-theme-accent, #40c6ff);
+  color: var(--exbo-qr-theme-accent, #40c6ff);
+  transform: translateY(-1px);
+}
+.fp-post-bookmark-btn.is-bookmarked,
+.fp-post-shot-btn.is-copied {
+  background: rgba(var(--exbo-qr-theme-accent-rgb, 64, 198, 255), 0.18);
+  border-color: var(--exbo-qr-theme-accent, #40c6ff);
+  color: var(--exbo-qr-theme-accent, #40c6ff);
+}
+.fp-post-shot-btn.is-copied {
+  border-color: #34d399;
+  color: #34d399;
+  background: rgba(16, 185, 129, 0.16);
+}
+
+/* Composer keyboard layout fixer (#19) */
+.fp-editor-tools {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-top: 6px;
+}
+.fp-composer-layout-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  border-radius: 7px;
+  border: 1px solid var(--exbo-qr-theme-border, rgba(148, 163, 184, 0.28));
+  background: var(--exbo-qr-theme-control, rgba(148, 163, 184, 0.14));
+  color: var(--exbo-qr-theme-text, var(--text-color, #e2e8f0));
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.25;
+  cursor: pointer;
+  transition: border-color 0.18s ease, color 0.18s ease, background-color 0.18s ease;
+}
+.fp-composer-layout-btn:hover {
+  border-color: var(--exbo-qr-theme-accent, #40c6ff);
+  color: var(--exbo-qr-theme-accent, #40c6ff);
+}
+.fp-composer-layout-btn.is-done {
+  border-color: #34d399;
+  color: #34d399;
+  background: rgba(16, 185, 129, 0.14);
+}
+.fp-inline-new-bang {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  border-radius: 999px;
+  background: #f59e0b;
+  color: #090d16;
+  font-size: 9.5px;
+  font-weight: 900;
+  line-height: 1;
+  box-shadow: 0 0 8px rgba(245, 158, 11, 0.55);
+  flex-shrink: 0;
+}
+.fp-inline-new-bang[hidden] {
+  display: none !important;
+}
