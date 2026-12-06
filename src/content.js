@@ -17285,7 +17285,7 @@ ${TRUE_IGNORE_PANEL_CSS}`;
       '            <button type="button" class="fp-pe-btn" data-pe-copy="code">Копировать</button>',
       '          </div>',
       '        </div>',
-      '        <div class="fp-pe-hint">Скопируйте ссылку или код и вставьте в «Описание профиля» на форуме — Forum+ автоматически применит ваш дизайн для всех пользователей расширения.</div>',
+      '        <div class="fp-pe-hint">Скопируйте ссылку или код и вставьте в «Описание профиля» на форуме — Forum+ автоматически применит ваш дизайн для всех пользователей расширения. Если код длиннее 65 символов, при нажатии «Копировать» он публикуется на dpaste.org (запасной вариант — bpa.st) и заменяется коротким. Опубликованный код может прочитать любой, у кого есть ссылка.</div>',
       '        <div class="fp-pe-status" data-pe-status></div>',
       '      </div>',
       '    </div>',
@@ -22164,42 +22164,24 @@ ${TRUE_IGNORE_PANEL_CSS}`;
         );
         return;
       }
+      // The short code is published to dpaste.org only when the user presses «Копировать»,
+      // never while the draft is being edited.
       var outLinkEl = profileEditorModal.querySelector('[data-pe-out-link]');
       var outCodeEl = profileEditorModal.querySelector('[data-pe-out-code]');
       var lenBadge = profileEditorModal.querySelector('[data-pe-len]');
       if (outLinkEl) {
         outLinkEl.value = '';
-        outLinkEl.placeholder = 'Сжатие ссылки до ≤ ' + maxBio + ' симв...';
+        outLinkEl.placeholder = 'Нажмите «Копировать», чтобы получить короткую ссылку';
       }
       if (outCodeEl) {
         outCodeEl.value = '';
-        outCodeEl.placeholder = 'Сжатие кода до ≤ ' + maxBio + ' симв...';
+        outCodeEl.placeholder = 'Нажмите «Копировать», чтобы получить короткий код';
       }
       if (lenBadge) {
-        lenBadge.textContent = 'Сжатие…';
+        lenBadge.textContent = 'Длиннее ' + maxBio + ' симв.';
         lenBadge.classList.remove('is-warn');
-        lenBadge.title = 'Автоматическое сжатие до ≤ ' + maxBio + ' символов';
+        lenBadge.title = 'При нажатии «Копировать» код сократится через dpaste.org до ≤ ' + maxBio + ' символов';
       }
-      shortPublishTimer = window.setTimeout(function () {
-        shortPublishTimer = null;
-        requestShortProfilePublish(rawCode).then(function (res) {
-          if (latestWantedFpp1 !== rawCode) return;
-          if (res && res.ok && res.token) {
-            applyPublishedFieldsToEditor(
-              core.buildShortProfileCode(res.token),
-              core.buildShortProfileLink(res.token, origin),
-              maxBio
-            );
-            setProfileEditorStatus('', false);
-          } else {
-            if (lenBadge) {
-              lenBadge.textContent = 'Сервер занят, подождите 2 сек и нажмите «Копировать»';
-              lenBadge.classList.add('is-warn');
-            }
-            setProfileEditorStatus((res && res.error) || 'Не удалось сжать код онлайн.', true);
-          }
-        });
-      }, 2000);
     }
 
     function handleBioRemoteExtraction(ctx, bioEl, extracted, forceReapply) {

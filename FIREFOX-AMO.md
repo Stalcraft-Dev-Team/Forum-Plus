@@ -66,7 +66,7 @@ src/content.js is an esbuild bundle of the TypeScript sources attached as the so
 
 Broad host permissions: users set background images, banners and GIF avatars from arbitrary image URLs. The extension fetches these images to build a colour palette, render a PNG snapshot of a post and show animated avatars. It also reads short profile codes from dpaste.org, bpa.st and paste.rs.
 
-Data transmission: when the user creates a short profile code, the profile design code (image links, colours, status text, buttons) is uploaded to dpaste.org (fallback bpa.st). This is declared in data_collection_permissions. No analytics, no own server.
+Data transmission: only when the user presses "Copy" in the profile editor and the code exceeds 65 characters, the profile design code (image links, colours, status text, buttons) is uploaded to dpaste.org (fallback bpa.st). This is declared in data_collection_permissions. No analytics, no own server.
 
 To test, open https://forum.exbo.net/ and click the F+ button in the lower right corner. Themes, the panel and topic previews work without an account; True Ignore and reactions need a logged-in forum account.
 ```
