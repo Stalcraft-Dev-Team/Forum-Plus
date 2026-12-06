@@ -5836,7 +5836,6 @@ html.exbo-qr-smooth #fp-thread-preview-card {
       ownNickname && (domName && domName.toLowerCase() === ownNickname || cardAttr && cardAttr.toLowerCase() === ownNickname || urlSlug && urlSlug.toLowerCase() === ownNickname)
     );
     const isIgnored = !isOwn && ignoredUsers.length > 0 && (matchesNameOrHref(matcher, domName, domHref) || matchesNameOrHref(matcher, cardAttr, null) || matchesNameOrHref(matcher, urlSlug, location.pathname) || /^\d+$/.test(urlSlug) && matcher.ids.has(urlSlug) || Boolean(userPage.querySelector(".UserCard .item-user-discussion-ignored")));
-    const isDefaultIgnored = isIgnored && activeDefaults.length > 0 && (matchesNameOrHref(defaultMatcher, domName, domHref) || matchesNameOrHref(defaultMatcher, cardAttr, null) || matchesNameOrHref(defaultMatcher, urlSlug, location.pathname) || /^\d+$/.test(urlSlug) && defaultMatcher.ids.has(urlSlug));
     const shouldStrip = isIgnored && stripEnabled;
     userPage.classList.toggle(TI_CLASSES.StripProfile, shouldStrip);
     if (card) card.classList.toggle(TI_CLASSES.StripProfile, shouldStrip);
@@ -5845,7 +5844,7 @@ html.exbo-qr-smooth #fp-thread-preview-card {
     const isRevealed = Boolean(targetKey && userPage.dataset.trueIgnoreRevealed === targetKey);
     const isSandbox = Boolean(userPage.closest(".exbo-forum-canvas"));
     const overlayHost = isSandbox && card ? card : userPage;
-    if (!isIgnored || !blurEnabled || isRevealed || isDefaultIgnored) {
+    if (!isIgnored || !blurEnabled || isRevealed) {
       userPage.classList.remove(TI_CLASSES.BlurredProfile);
       if (card) card.classList.remove(TI_CLASSES.BlurredProfileCard);
       removeOverlayFrom(userPage);
@@ -11089,18 +11088,21 @@ ${TRUE_IGNORE_PANEL_CSS}`;
   }
 
   function readFeedReplyCount(counter, discussion) {
+    // The store holds the real reply count. The visible counter is not a substitute:
+    // for unread discussions Flarum shows the unread count there instead.
+    var replies = Number(discussion?.replyCount?.());
+    if (Number.isFinite(replies) && replies >= 0) return replies;
     if (counter) {
-      // Flarum renders the same counter again in a separate screen-reader label.
-      var visible = counter.querySelector('[aria-hidden="true"]');
+      // Without a store model, the screen-reader label carries the reply count for
+      // read and unread discussions alike; the visible number is only a fallback.
       var label = counter.querySelector('.visually-hidden, .sr-only');
-      var text = (visible || counter).textContent.trim();
-      var integer = /^\d+(?:[\s.,]\d{3})*$/;
-      if (integer.test(text)) return Number(text.replace(/\D/g, ''));
       var exactCount = (label?.textContent || '').match(/\d+(?:[\s.,]\d{3})*/);
       if (exactCount) return Number(exactCount[0].replace(/\D/g, ''));
+      var visible = counter.querySelector('[aria-hidden="true"]');
+      var text = (visible || counter).textContent.trim();
+      if (/^\d+(?:[\s.,]\d{3})*$/.test(text)) return Number(text.replace(/\D/g, ''));
     }
-    var replies = Number(discussion?.replyCount?.());
-    return Number.isFinite(replies) && replies >= 0 ? replies : 0;
+    return 0;
   }
 
   function syncFeedToolbar(pinnedCount) {
