@@ -18,10 +18,10 @@ Forum+ работает на форуме EXBO (forum.exbo.net). У расшир
 
 ## Что уходит на сторонние сайты
 
-- **dpaste.org, запасной вариант bpa.st.** Если код оформления профиля длиннее 65 символов и вы нажимаете «Копировать» в редакторе профиля, код загружается туда и заменяется коротким. Пока вы редактируете черновик, ничего не отправляется. В нём ссылки на баннер и аватар, цвета, статус и кнопки, которые вы задали. Запись публичная: прочитать её может любой, у кого есть код. dpaste.org хранит её год, bpa.st — месяц.
+- **dpaste.org, запасной вариант bpa.st.** Если код оформления профиля длиннее 65 символов и вы нажимаете «Копировать» в редакторе профиля, код загружается туда и заменяется коротким. Пока вы редактируете черновик, ничего не отправляется. В коде ссылки на баннер и аватар, цвета, статус и кнопки, которые вы задали. Запись публичная: прочитать её может любой, у кого есть код. dpaste.org хранит её год, bpa.st — месяц.
 - **dpaste.org, bpa.st, paste.rs.** Когда вы смотрите профиль с коротким кодом Forum+, расширение скачивает этот код.
 - **Сайты с изображениями.** Картинки по ссылкам загружаются с сайтов, где они лежат: ваш фон, баннеры и аватары из профилей других пользователей Forum+, картинки для PNG-снимка поста. Эти сайты видят ваш IP-адрес, как при обычном открытии картинки. Доступ к картинкам с любых сайтов не выдаётся при установке: Forum+ попросит его отдельным окном, только если картинка для вашего действия не загрузилась без него.
-- **Google Fonts.** Расширение обращается к нему, только если вы выбрали шрифт из каталога.
+- **Google Fonts.** Расширение обращается к нему, когда вы открываете каталог шрифтов или пользуетесь установленным из него шрифтом. Встроенные шрифты и шрифты системы к Google не обращаются.
 - **raw.githubusercontent.com.** Модуль анонимизации загружает оттуда публичную базу предметов STALCRAFT. Ваши данные туда не передаются.
 - **YouTube (youtube-nocookie.com).** Подключается, когда вы открываете видео во встроенном просмотрщике.
 
@@ -58,7 +58,7 @@ None of this leaves the device. If you turn on settings sync, your browser carri
 - **dpaste.org (fallback bpa.st).** When your profile design code is longer than 65 characters and you press "Copy" in the profile editor, the code is uploaded there and replaced with a short one. Nothing is sent while you edit. The code contains image links, colours, status and buttons. The entry is public. dpaste.org keeps it for 365 days, bpa.st for one month.
 - **dpaste.org, bpa.st, paste.rs.** Short codes are read from these sites when you view a profile that uses one.
 - **Image hosts.** Images you or other Forum+ users link to are loaded from the sites that host them. Access to images on any site is not granted at install: Forum+ asks for it in a separate window only when an image needed for your action could not be loaded without it.
-- **Google Fonts.** Contacted only when you pick a catalog font.
+- **Google Fonts.** Contacted when you open the font catalog or use a font installed from it. Built-in and system fonts do not contact Google.
 - **raw.githubusercontent.com.** The public STALCRAFT item database is loaded from there.
 - **YouTube (youtube-nocookie.com).** Contacted when you open a video in the viewer.
 

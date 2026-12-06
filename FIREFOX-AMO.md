@@ -87,5 +87,5 @@ git archive --format=zip -o forum-plus-v1.0.0-source.zip HEAD
 ## Перед отправкой
 
 - [ ] Пункты из раздела «Перед отправкой на проверку» в `CHROMEWEBSTORE.md`, они общие.
-- [ ] Прогнать `npx web-ext lint -s build-firefox`. Последняя проверка дала 0 ошибок и 27 предупреждений `UNSAFE_VAR_ASSIGNMENT` (присвоение `innerHTML`). Предупреждения не блокируют, но ревьюер может попросить объяснения.
+- [x] `npx web-ext lint -s build-firefox` прогнан 2026-12-06 на свежей сборке: 0 ошибок и 27 предупреждений `UNSAFE_VAR_ASSIGNMENT` (присвоение `innerHTML`). Предупреждения не блокируют, но ревьюер может попросить объяснения.
 - [ ] Проверить сборку в Firefox 140+ через `about:debugging`.
