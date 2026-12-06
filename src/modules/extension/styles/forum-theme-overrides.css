@@ -245,3 +245,88 @@ html.exbo-qr-themed:not(.exbo-qr-sandbox) .RecipientsInput {
   color: var(--exbo-qr-theme-text) !important;
   border-color: var(--exbo-qr-theme-border) !important;
 }
+
+/* Окно эмодзи (веб-компонент em-emoji-picker с shadow DOM): цвета берутся из публичных переменных emoji-mart (--rgb-*, --color-*). */
+html.exbo-qr-themed:not(.exbo-qr-sandbox) em-emoji-picker {
+  --rgb-background: var(--exbo-qr-theme-surface-rgb);
+  --rgb-input: var(--exbo-qr-theme-control-rgb);
+  --rgb-color: var(--exbo-qr-theme-text-rgb);
+  --rgb-accent: var(--exbo-qr-theme-accent-rgb);
+  --color-border: rgba(var(--exbo-qr-theme-border-rgb), 0.7);
+  --color-border-over: rgba(var(--exbo-qr-theme-border-rgb), 0.95);
+  --flamoji-category-header-color: var(--exbo-qr-theme-muted);
+  --border-radius: var(--exbo-qr-card-radius, 14px);
+  border: 1px solid var(--exbo-qr-theme-border);
+  border-radius: var(--exbo-qr-card-radius, 14px);
+  color-scheme: dark;
+}
+html.exbo-qr-themed.exbo-qr-theme-light:not(.exbo-qr-sandbox) em-emoji-picker {
+  color-scheme: light;
+}
+
+/* Окна «Мои загрузки» (FoF Upload) и выбора GIF: плитки, подписи, кнопки и поля берут цвета темы. */
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .fof-file-manager-modal .Modal-header,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .therealsujitk-gifs-modal .Modal-header {
+  color: var(--exbo-qr-theme-heading) !important;
+}
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .fof-file-manager-modal .UploadedFile {
+  background-color: var(--exbo-qr-theme-shaded) !important;
+  border: 1px solid var(--exbo-qr-theme-border) !important;
+  color: var(--exbo-qr-theme-text) !important;
+  border-radius: var(--exbo-qr-card-radius, 12px) !important;
+  overflow: hidden;
+}
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .fof-file-manager-modal .UploadedFile .fof-file-name {
+  background-color: rgba(var(--exbo-qr-theme-surface-rgb), 0.88) !important;
+  color: var(--exbo-qr-theme-text) !important;
+}
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .fof-file-manager-modal .UploadedFile .fof-file-actions .Button {
+  background-color: rgba(var(--exbo-qr-theme-control-rgb), 0.9) !important;
+  color: var(--exbo-qr-theme-text) !important;
+  border-color: var(--exbo-qr-theme-border) !important;
+}
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .fof-file-manager-modal .fof-drag-and-drop {
+  background-color: rgba(var(--exbo-qr-theme-surface-rgb), 0.92) !important;
+  color: var(--exbo-qr-theme-text) !important;
+}
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .fof-file-manager-modal .fof-drag-and-drop i,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .fof-file-manager-modal .fof-drag-and-drop-release {
+  color: var(--exbo-qr-theme-text) !important;
+}
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .fof-file-manager-modal .fof-modal-buttons .Button:not(.Button--primary),
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .therealsujitk-gifs-modal .Modal-body .Button:not(.Button--primary) {
+  background-color: var(--exbo-qr-theme-control) !important;
+  color: var(--exbo-qr-theme-text) !important;
+  border-color: var(--exbo-qr-theme-border) !important;
+}
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .fof-file-manager-modal .Button--primary,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .therealsujitk-gifs-modal .Button--primary {
+  background-color: var(--exbo-qr-theme-accent) !important;
+  color: var(--exbo-qr-theme-on-accent) !important;
+}
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .therealsujitk-gifs-modal .FormControl,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .fof-file-manager-modal .FormControl {
+  background-color: var(--exbo-qr-theme-bg) !important;
+  color: var(--exbo-qr-theme-text) !important;
+  border-color: var(--exbo-qr-theme-border) !important;
+}
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .Modal-close .Button {
+  color: var(--exbo-qr-theme-muted) !important;
+}
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .Modal-close .Button:hover {
+  color: var(--exbo-qr-theme-accent) !important;
+}
+
+/* Закреплённый список тем сбоку: небольшие равные отступы между карточками и от краёв. */
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .DiscussionPage-list .DiscussionList-discussions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px;
+}
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .DiscussionPage-list .DiscussionList-discussions > li {
+  margin: 0;
+}
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .DiscussionPage-list .DiscussionList-loadMore {
+  padding: 0 8px 8px;
+}

@@ -76,11 +76,16 @@ html.exbo-qr-bg-image:not(.exbo-qr-sandbox) .ReactionsModal {
 }
 html.exbo-qr-themed:not(.exbo-qr-sandbox) .Modal-dialog,
 html.exbo-qr-themed:not(.exbo-qr-sandbox) .Modal-content,
-html.exbo-qr-themed:not(.exbo-qr-sandbox) .Modal-close,
 html.exbo-qr-bg-image:not(.exbo-qr-sandbox) .Modal-dialog,
-html.exbo-qr-bg-image:not(.exbo-qr-sandbox) .Modal-content,
-html.exbo-qr-bg-image:not(.exbo-qr-sandbox) .Modal-close {
+html.exbo-qr-bg-image:not(.exbo-qr-sandbox) .Modal-content {
   position: relative !important;
+  z-index: 1056 !important;
+  pointer-events: auto !important;
+}
+/* Крестик закрытия остаётся в углу окна: position: relative выбросил бы его в поток (окно выбора GIF). */
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .Modal-close,
+html.exbo-qr-bg-image:not(.exbo-qr-sandbox) .Modal-close {
+  position: absolute !important;
   z-index: 1056 !important;
   pointer-events: auto !important;
 }

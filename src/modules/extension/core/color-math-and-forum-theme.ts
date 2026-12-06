@@ -147,6 +147,9 @@ function resolveForumTheme(settingsObj) {
   var accentRgb = hexToRgbTuple(accent).join(', ');
   var surfaceRgb = hexToRgbTuple(surface).join(', ');
   var headerRgb = hexToRgbTuple(headerBg).join(', ');
+  var textRgb = hexToRgbTuple(text).join(', ');
+  var controlRgb = hexToRgbTuple(controlBg).join(', ');
+  var borderRgb = hexToRgbTuple(border).join(', ');
   var cardAlpha = Number((s.ui.cardOpacity / 100).toFixed(2));
 
   return {
@@ -160,8 +163,11 @@ function resolveForumTheme(settingsObj) {
     headerBg: headerBg,
     headerRgb: headerRgb,
     controlBg: controlBg,
+    controlRgb: controlRgb,
     border: border,
+    borderRgb: borderRgb,
     text: text,
+    textRgb: textRgb,
     heading: isLight ? mixHexColors(text, '#000000', 0.25) : mixHexColors(text, '#ffffff', 0.4),
     muted: muted,
     accent: accent,

@@ -93,6 +93,18 @@ html.fp-compact-feed .DiscussionListItem-content:has(> .fp-tp-feed-btn) {
   }
 }
 
+/* Закреплённый боковой список узкий: «Превью» получает собственную нижнюю полосу и не налезает на строку с автором и возрастом темы. */
+.DiscussionPage-list .DiscussionListItem-content:has(> .fp-tp-feed-btn),
+html.fp-compact-feed .DiscussionPage-list .DiscussionListItem-content:has(> .fp-tp-feed-btn) {
+  min-block-size: 0;
+  padding-bottom: 38px !important;
+}
+.DiscussionPage-list .DiscussionListItem-content > .fp-tp-feed-btn,
+html.fp-compact-feed .DiscussionPage-list .DiscussionListItem-content > .fp-tp-feed-btn {
+  bottom: 8px;
+  right: 12px;
+}
+
 /* Hot Topic Indicator: strictly a tiny glowing flame icon */
 .fp-hot-flame {
   display: inline-flex;
