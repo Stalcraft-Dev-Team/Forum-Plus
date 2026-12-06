@@ -1,0 +1,172 @@
+import type { PluginStorageApi } from './types';
+
+declare const chrome: {
+  runtime?: { id?: string };
+  storage?: {
+    local?: {
+      get: (keys: string | string[]) => Promise<Record<string, unknown>>;
+      set: (items: Record<string, unknown>) => Promise<void>;
+      remove?: (keys: string | string[]) => Promise<void>;
+    };
+    onChanged?: {
+      addListener: (fn: (changes: Record<string, { oldValue?: unknown; newValue?: unknown }>, areaName: string) => void) => void;
+      removeListener: (fn: (changes: Record<string, { oldValue?: unknown; newValue?: unknown }>, areaName: string) => void) => void;
+    };
+  };
+} | undefined;
+
+export const ENABLED_MODULES_KEY = 'fpp_enabled_modules';
+
+const CORE_PROTECTED_KEYS = new Set([
+  'exboQrSettings',
+  'forumPlusThemePresets',
+  'forumPlusThemeGradient',
+  'forumPlusOnboardingPending',
+  'forumPlusThreadsData',
+  'forumPlusSeenBadges',
+  'fpp_global_enabled',
+  ENABLED_MODULES_KEY,
+]);
+
+let hadChromeRuntimeId = false;
+let contextInvalidatedNotified = false;
+let contextInvalidatedNotifier: ((msg: string) => void) | null = null;
+
+export function setContextInvalidatedNotifier(fn: (msg: string) => void): void {
+  contextInvalidatedNotifier = fn;
+}
+
+function notifyContextInvalidated(): void {
+  if (contextInvalidatedNotified) return;
+  contextInvalidatedNotified = true;
+  contextInvalidatedNotifier?.('Расширение было перезапущено. Обновите страницу форума.');
+}
+
+function getChromeLocal(): NonNullable<NonNullable<typeof chrome>['storage']>['local'] | null {
+  try {
+    if (typeof chrome === 'undefined') return null;
+    if (chrome?.runtime?.id) {
+      hadChromeRuntimeId = true;
+      return chrome.storage?.local || null;
+    }
+    if (hadChromeRuntimeId || chrome?.storage?.local) {
+      notifyContextInvalidated();
+    }
+  } catch {
+    notifyContextInvalidated();
+  }
+  return null;
+}
+
+export async function rawLocalGet(keys: string[]): Promise<Record<string, unknown>> {
+  const local = getChromeLocal();
+  if (!local) return {};
+  try {
+    if (!chrome?.runtime?.id) {
+      notifyContextInvalidated();
+      return {};
+    }
+    const res = await local.get(keys);
+    return res && typeof res === 'object' ? res : {};
+  } catch (err) {
+    if (!chrome?.runtime?.id || /context invalidated/i.test(String((err as Error)?.message || err || ''))) {
+      notifyContextInvalidated();
+    }
+    return {};
+  }
+}
+
+export async function rawLocalSet(items: Record<string, unknown>): Promise<boolean> {
+  const local = getChromeLocal();
+  if (!local) return false;
+  try {
+    if (!chrome?.runtime?.id) {
+      notifyContextInvalidated();
+      return false;
+    }
+    await local.set(items);
+    return true;
+  } catch (err) {
+    if (!chrome?.runtime?.id || /context invalidated/i.test(String((err as Error)?.message || err || ''))) {
+      notifyContextInvalidated();
+    }
+    return false;
+  }
+}
+
+export function addChromeStorageChangeListener(
+  listener: (changes: Record<string, { oldValue?: unknown; newValue?: unknown }>, areaName: string) => void
+): () => void {
+  try {
+    const onChanged = typeof chrome !== 'undefined' ? chrome?.storage?.onChanged : undefined;
+    if (!onChanged || typeof onChanged.addListener !== 'function') return () => {};
+    onChanged.addListener(listener);
+    return () => {
+      try { onChanged.removeListener(listener); } catch { /* context invalidated */ }
+    };
+  } catch {
+    return () => {};
+  }
+}
+
+export function createPluginStorage(pluginId: string): PluginStorageApi {
+  const prefix = 'fpp_mod_' + pluginId.replace(/[^a-zA-Z0-9_-]/g, '_') + '_';
+  return {
+    prefix,
+    async get(keys) {
+      const list = (Array.isArray(keys) ? keys : [keys]).filter((k) => typeof k === 'string' && k.length > 0);
+      const raw = await rawLocalGet(list.map((k) => prefix + k));
+      const out: Record<string, unknown> = {};
+      for (const k of list) {
+        if (Object.prototype.hasOwnProperty.call(raw, prefix + k)) {
+          out[k] = raw[prefix + k];
+        }
+      }
+      return out;
+    },
+    async set(items) {
+      if (!items || typeof items !== 'object') return false;
+      const payload: Record<string, unknown> = {};
+      for (const [k, v] of Object.entries(items)) {
+        const fullKey = prefix + k;
+        if (!CORE_PROTECTED_KEYS.has(fullKey)) payload[fullKey] = v;
+      }
+      return Object.keys(payload).length > 0 ? rawLocalSet(payload) : true;
+    },
+    async remove(keys) {
+      const list = (Array.isArray(keys) ? keys : [keys]).filter((k) => typeof k === 'string' && k.length > 0);
+      const local = getChromeLocal();
+      if (!local || !list.length) return false;
+      try {
+        if (typeof local.remove === 'function') {
+          await local.remove(list.map((k) => prefix + k));
+          return true;
+        }
+        const cleared: Record<string, unknown> = {};
+        for (const k of list) cleared[prefix + k] = null;
+        await local.set(cleared);
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    async readLegacy(keys) {
+      const safeKeys = (Array.isArray(keys) ? keys : [keys]).filter(
+        (k) => typeof k === 'string' && k.length > 0 && !CORE_PROTECTED_KEYS.has(k)
+      );
+      if (!safeKeys.length) return {};
+      const out = await rawLocalGet(safeKeys);
+      for (const k of safeKeys) {
+        if (out[k] === undefined) {
+          try {
+            const lsVal = window.localStorage.getItem(k);
+            if (lsVal !== null) out[k] = JSON.parse(lsVal);
+          } catch {
+            // ignore malformed localStorage
+          }
+        }
+      }
+      return out;
+    },
+  };
+}

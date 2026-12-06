@@ -1,0 +1,236 @@
+
+#forumplus-liquid-glass {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+  display: none;
+}
+#forumplus-liquid-glass.is-active {
+  display: block;
+}
+#forumplus-liquid-glass.is-sandbox-ambient {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-radius: inherit;
+}
+#forumplus-liquid-glass .fp-lg-caustic {
+  position: absolute;
+  inset: 0;
+  opacity: calc(var(--fp-lg-opacity, 0.56) * 0.36);
+  background:
+    radial-gradient(ellipse 65% 24% at 22% 18%, rgba(255, 255, 255, 0.16), transparent 70%),
+    radial-gradient(ellipse 55% 22% at 78% 72%, rgba(255, 255, 255, 0.11), transparent 72%);
+}
+
+/* Transparent page/app wrappers when Liquid Glass or Aurora is enabled */
+html.fp-ambient-liquid-glass:not(.exbo-qr-sandbox):not(.exbo-qr-bg-image):not(.exbo-qr-gradient-enabled) {
+  background-color: var(--exbo-qr-theme-bg, #0d111a) !important;
+}
+html.fp-ambient-liquid-glass:not(.exbo-qr-sandbox) body,
+html.fp-ambient-aurora:not(.exbo-qr-sandbox) body {
+  position: relative;
+  z-index: 1;
+  background: transparent !important;
+  background-color: transparent !important;
+}
+html.fp-ambient-liquid-glass:not(.exbo-qr-sandbox) #app,
+html.fp-ambient-liquid-glass:not(.exbo-qr-sandbox) .App,
+html.fp-ambient-liquid-glass:not(.exbo-qr-sandbox) .App-content,
+html.fp-ambient-liquid-glass:not(.exbo-qr-sandbox) .IndexPage,
+html.fp-ambient-liquid-glass:not(.exbo-qr-sandbox) .DiscussionPage,
+html.fp-ambient-liquid-glass:not(.exbo-qr-sandbox) .TagsPage,
+html.fp-ambient-liquid-glass:not(.exbo-qr-sandbox) .UserPage,
+html.fp-ambient-liquid-glass:not(.exbo-qr-sandbox) .App-footer,
+html.fp-ambient-liquid-glass:not(.exbo-qr-sandbox) .Footer,
+html.fp-ambient-liquid-glass:not(.exbo-qr-sandbox) footer,
+html.fp-ambient-aurora:not(.exbo-qr-sandbox) #app,
+html.fp-ambient-aurora:not(.exbo-qr-sandbox) .App,
+html.fp-ambient-aurora:not(.exbo-qr-sandbox) .App-content,
+html.fp-ambient-aurora:not(.exbo-qr-sandbox) .IndexPage,
+html.fp-ambient-aurora:not(.exbo-qr-sandbox) .DiscussionPage,
+html.fp-ambient-aurora:not(.exbo-qr-sandbox) .TagsPage,
+html.fp-ambient-aurora:not(.exbo-qr-sandbox) .UserPage,
+html.fp-ambient-aurora:not(.exbo-qr-sandbox) .App-footer,
+html.fp-ambient-aurora:not(.exbo-qr-sandbox) .Footer,
+html.fp-ambient-aurora:not(.exbo-qr-sandbox) footer {
+  background: transparent !important;
+  background-color: transparent !important;
+  background-image: none !important;
+}
+
+html.fp-ambient-liquid-glass.exbo-qr-sandbox .exbo-forum-canvas,
+html.fp-ambient-aurora.exbo-qr-sandbox .exbo-forum-canvas {
+  position: relative !important;
+}
+html.fp-ambient-liquid-glass.exbo-qr-sandbox .exbo-forum-canvas > *:not(#forumplus-bg-layer):not(#forumplus-liquid-glass):not(#forumplus-aurora):not(#forumplus-ambient-canvas):not(#forumplus-ny-snow),
+html.fp-ambient-aurora.exbo-qr-sandbox .exbo-forum-canvas > *:not(#forumplus-bg-layer):not(#forumplus-liquid-glass):not(#forumplus-aurora):not(#forumplus-ambient-canvas):not(#forumplus-ny-snow) {
+  position: relative;
+  z-index: 1;
+}
+html.fp-ambient-liquid-glass.exbo-qr-sandbox .exbo-forum-canvas .App-content,
+html.fp-ambient-liquid-glass.exbo-qr-sandbox .exbo-forum-canvas .IndexPage-toolbar,
+html.fp-ambient-liquid-glass.exbo-qr-sandbox .exbo-forum-canvas .DiscussionHero,
+html.fp-ambient-aurora.exbo-qr-sandbox .exbo-forum-canvas .App-content,
+html.fp-ambient-aurora.exbo-qr-sandbox .exbo-forum-canvas .DiscussionHero {
+  background: transparent !important;
+  background-color: transparent !important;
+}
+
+/* True optical Liquid Glass cards, chrome, chips, and dropdowns */
+html.fp-ambient-liquid-glass.exbo-qr-sandbox .exbo-forum-canvas .CommentPost.Post,
+html.fp-ambient-liquid-glass.exbo-qr-sandbox .exbo-forum-canvas .DiscussionListItem,
+html.fp-ambient-liquid-glass.exbo-qr-sandbox .exbo-forum-canvas .ReplyPlaceholder,
+html.fp-ambient-liquid-glass.exbo-qr-sandbox .exbo-forum-canvas .Dropdown-menu,
+html.fp-ambient-liquid-glass.exbo-qr-sandbox .exbo-forum-canvas .Composer,
+html.fp-ambient-liquid-glass:not(.exbo-qr-sandbox) .CommentPost,
+html.fp-ambient-liquid-glass:not(.exbo-qr-sandbox) .Post:not(.EventPost),
+html.fp-ambient-liquid-glass:not(.exbo-qr-sandbox) .DiscussionListItem,
+html.fp-ambient-liquid-glass:not(.exbo-qr-sandbox) .ReplyPlaceholder,
+html.fp-ambient-liquid-glass:not(.exbo-qr-sandbox) .Dropdown-menu,
+html.fp-ambient-liquid-glass:not(.exbo-qr-sandbox) .Modal-content,
+html.fp-ambient-liquid-glass:not(.exbo-qr-sandbox) .Composer {
+  background-color: rgba(var(--exbo-qr-theme-surface-rgb, 24, 32, 48), 0.22) !important;
+  background-image: linear-gradient(
+    138deg,
+    rgba(255, 255, 255, 0.24) 0%,
+    rgba(255, 255, 255, 0.05) 34%,
+    rgba(255, 255, 255, 0.015) 68%,
+    rgba(255, 255, 255, 0.14) 100%
+  ) !important;
+  border: 1px solid rgba(255, 255, 255, 0.32) !important;
+  border-radius: var(--exbo-qr-card-radius, 14px) !important;
+  backdrop-filter: blur(18px) saturate(215%) contrast(1.06) brightness(1.08) !important;
+  -webkit-backdrop-filter: blur(18px) saturate(215%) contrast(1.06) brightness(1.08) !important;
+  box-shadow:
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.56),
+    inset 1.5px 0 0 rgba(255, 255, 255, 0.26),
+    inset -1px -1px 0 rgba(255, 255, 255, 0.12),
+    inset 0 0 24px rgba(255, 255, 255, 0.05),
+    0 14px 36px rgba(0, 0, 0, 0.26) !important;
+}
+
+html.fp-ambient-liquid-glass.exbo-qr-sandbox .exbo-forum-canvas .App-header,
+html.fp-ambient-liquid-glass.exbo-qr-sandbox .exbo-forum-canvas .DiscussionHero,
+html.fp-ambient-liquid-glass:not(.exbo-qr-sandbox) .App-header,
+html.fp-ambient-liquid-glass:not(.exbo-qr-sandbox) .DiscussionHero,
+html.fp-ambient-liquid-glass:not(.exbo-qr-sandbox) .TagHero,
+html.fp-ambient-liquid-glass:not(.exbo-qr-sandbox) .Hero,
+html.fp-ambient-liquid-glass:not(.exbo-qr-sandbox) .UserCard {
+  background-color: rgba(var(--exbo-qr-theme-header-rgb, 20, 26, 40), 0.26) !important;
+  background-image: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.18) 0%,
+    rgba(255, 255, 255, 0.03) 65%,
+    rgba(255, 255, 255, 0.08) 100%
+  ) !important;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.26) !important;
+  backdrop-filter: blur(20px) saturate(210%) brightness(1.06) !important;
+  -webkit-backdrop-filter: blur(20px) saturate(210%) brightness(1.06) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.36),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.18),
+    0 10px 28px rgba(0, 0, 0, 0.2) !important;
+}
+
+html.fp-ambient-liquid-glass .fp-feed-toolbar-btn,
+html.fp-ambient-liquid-glass .PostMention,
+html.fp-ambient-liquid-glass .Post-body blockquote {
+  background-color: rgba(255, 255, 255, 0.09) !important;
+  background-image: linear-gradient(135deg, rgba(255, 255, 255, 0.18), rgba(255, 255, 255, 0.03)) !important;
+  border-color: rgba(255, 255, 255, 0.28) !important;
+  backdrop-filter: blur(12px) saturate(185%) !important;
+  -webkit-backdrop-filter: blur(12px) saturate(185%) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.34), 0 4px 12px rgba(0, 0, 0, 0.14) !important;
+}
+
+/* Light theme / Light sandbox Liquid Glass override */
+html.fp-ambient-liquid-glass.exbo-qr-theme-light:not(.exbo-qr-sandbox) .CommentPost,
+html.fp-ambient-liquid-glass.exbo-qr-theme-light:not(.exbo-qr-sandbox) .Post:not(.EventPost),
+html.fp-ambient-liquid-glass.exbo-qr-theme-light:not(.exbo-qr-sandbox) .DiscussionListItem,
+html.fp-ambient-liquid-glass.exbo-qr-theme-light:not(.exbo-qr-sandbox) .ReplyPlaceholder,
+html.fp-ambient-liquid-glass.exbo-qr-theme-light:not(.exbo-qr-sandbox) .Dropdown-menu,
+html.fp-ambient-liquid-glass.exbo-qr-theme-light:not(.exbo-qr-sandbox) .Modal-content,
+html.fp-ambient-liquid-glass.exbo-qr-theme-light:not(.exbo-qr-sandbox) .Composer,
+html.fp-ambient-liquid-glass.exbo-qr-theme-light.exbo-qr-sandbox .exbo-forum-canvas .CommentPost.Post,
+html.fp-ambient-liquid-glass.exbo-qr-theme-light.exbo-qr-sandbox .exbo-forum-canvas .DiscussionListItem,
+html.fp-ambient-liquid-glass.exbo-qr-theme-light.exbo-qr-sandbox .exbo-forum-canvas .ReplyPlaceholder,
+html.fp-ambient-liquid-glass.exbo-qr-theme-light.exbo-qr-sandbox .exbo-forum-canvas .Dropdown-menu,
+html.fp-ambient-liquid-glass.exbo-qr-theme-light.exbo-qr-sandbox .exbo-forum-canvas .Composer,
+html.fp-ambient-liquid-glass.exbo-qr-sandbox:not(.exbo-qr-themed) .exbo-forum-canvas:not(.exbo-forum-dark) .CommentPost.Post,
+html.fp-ambient-liquid-glass.exbo-qr-sandbox:not(.exbo-qr-themed) .exbo-forum-canvas:not(.exbo-forum-dark) .DiscussionListItem,
+html.fp-ambient-liquid-glass.exbo-qr-sandbox:not(.exbo-qr-themed) .exbo-forum-canvas:not(.exbo-forum-dark) .ReplyPlaceholder {
+  background-color: rgba(255, 255, 255, 0.34) !important;
+  background-image: linear-gradient(
+    138deg,
+    rgba(255, 255, 255, 0.72) 0%,
+    rgba(255, 255, 255, 0.2) 42%,
+    rgba(255, 255, 255, 0.08) 70%,
+    rgba(255, 255, 255, 0.48) 100%
+  ) !important;
+  border-color: rgba(255, 255, 255, 0.86) !important;
+  backdrop-filter: blur(18px) saturate(210%) brightness(1.04) !important;
+  -webkit-backdrop-filter: blur(18px) saturate(210%) brightness(1.04) !important;
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, 0.96),
+    inset 1.5px 0 0 rgba(255, 255, 255, 0.75),
+    inset 0 -1px 0 rgba(148, 163, 184, 0.25),
+    0 12px 32px rgba(15, 23, 42, 0.14) !important;
+}
+html.fp-ambient-liquid-glass.exbo-qr-theme-light:not(.exbo-qr-sandbox) .App-header,
+html.fp-ambient-liquid-glass.exbo-qr-theme-light:not(.exbo-qr-sandbox) .DiscussionHero,
+html.fp-ambient-liquid-glass.exbo-qr-theme-light.exbo-qr-sandbox .exbo-forum-canvas .App-header,
+html.fp-ambient-liquid-glass.exbo-qr-theme-light.exbo-qr-sandbox .exbo-forum-canvas .DiscussionHero,
+html.fp-ambient-liquid-glass.exbo-qr-sandbox:not(.exbo-qr-themed) .exbo-forum-canvas:not(.exbo-forum-dark) .App-header,
+html.fp-ambient-liquid-glass.exbo-qr-sandbox:not(.exbo-qr-themed) .exbo-forum-canvas:not(.exbo-forum-dark) .DiscussionHero {
+  background-color: rgba(255, 255, 255, 0.4) !important;
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.78), rgba(255, 255, 255, 0.24)) !important;
+  border-color: rgba(255, 255, 255, 0.88) !important;
+}
+
+#forumplus-aurora {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+  display: none;
+}
+#forumplus-aurora.is-active {
+  display: block;
+}
+#forumplus-aurora.is-sandbox-ambient {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-radius: inherit;
+}
+#forumplus-aurora .fp-aurora-band {
+  position: absolute;
+  left: -14%;
+  right: -14%;
+  top: -18%;
+  height: 58%;
+  border-radius: 50%;
+  filter: blur(54px);
+  opacity: var(--fp-aurora-opacity, 0.34);
+  will-change: transform;
+  animation: fp-aurora-wave 18s ease-in-out infinite alternate;
+}
+#forumplus-aurora .fp-aurora-band--1 {
+  background: linear-gradient(105deg, rgba(16, 185, 129, 0.65), rgba(56, 189, 248, 0.55), rgba(139, 92, 246, 0.52));
+}
+#forumplus-aurora .fp-aurora-band--2 {
+  top: 4%;
+  height: 46%;
+  background: linear-gradient(125deg, rgba(34, 211, 238, 0.5), rgba(168, 85, 247, 0.45), rgba(52, 211, 153, 0.45));
+  animation-duration: 24s;
+  animation-delay: -7s;
+}
+@keyframes fp-aurora-wave {
+  0% { transform: translate3d(-4%, -2%, 0) skewX(-6deg) scaleY(1); }
+  50% { transform: translate3d(5%, 3%, 0) skewX(5deg) scaleY(1.12); }
+  100% { transform: translate3d(-2%, 1%, 0) skewX(-3deg) scaleY(0.96); }
+}

@@ -1,0 +1,151 @@
+/* Avatar Crop Clipping, GIF Freeze Overlay, Copyable Profile Buttons & Editor Crop/Frame Picker */
+.fp-av-clip {
+  position: relative;
+  z-index: 1;
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+.fp-av-clip > img,
+.fp-av-clip > .fp-prev-avatar,
+.fp-av-clip > .fp-post-avatar-img,
+.fp-av-clip > .fp-profile-custom-avatar {
+  width: 100% !important;
+  height: 100% !important;
+  border-radius: 0 !important;
+  object-fit: cover !important;
+  object-position: var(--fp-prof-av-x, 50%) var(--fp-prof-av-y, 50%) !important;
+  transform: scale(var(--fp-prof-av-zoom, 1.1));
+  transform-origin: var(--fp-prof-av-x, 50%) var(--fp-prof-av-y, 50%);
+  display: block;
+}
+.fp-prev-avatar-wrap > .fp-av-clip {
+  width: var(--fp-prev-avatar-size, 96px);
+  height: var(--fp-prev-avatar-size, 96px);
+  border-radius: 50%;
+}
+.fp-post-avatar-host.fp-frame-glow .fp-av-clip {
+  box-shadow: 0 0 0 2.5px var(--fp-prof-accent, #38bdf8), 0 0 14px rgba(var(--fp-prof-accent-rgb, 56, 189, 248), 0.65);
+}
+.fp-post-avatar-host.fp-frame-dashed .fp-av-clip {
+  outline: 2px dashed var(--fp-prof-accent, #38bdf8);
+  outline-offset: 2px;
+}
+.fp-post-avatar-freeze {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  z-index: 2;
+  pointer-events: none;
+  display: block;
+}
+.fp-post-avatar-native-freeze {
+  position: absolute;
+  z-index: 3;
+  border-radius: 9999px;
+  pointer-events: none;
+  display: block;
+}
+.fp-profile-copy-btn {
+  cursor: pointer;
+  font-family: inherit;
+}
+.fp-profile-copy-btn.is-copied {
+  border-color: #34d399 !important;
+  color: #34d399 !important;
+  background: rgba(16, 185, 129, 0.2) !important;
+}
+
+#forumplus-profile-editor-modal .fp-pe-av-crop-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 9px 10px;
+  border-radius: var(--fp-ext-btn-radius, 10px);
+  border: 1px solid var(--fp-ext-border-soft);
+  background: var(--fp-ext-card-inner);
+}
+#forumplus-profile-editor-modal .fp-pe-av-crop-wrap[hidden] {
+  display: none;
+}
+#forumplus-profile-editor-modal .fp-pe-av-crop-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+#forumplus-profile-editor-modal .fp-pe-av-crop-side {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+#forumplus-profile-editor-modal .fp-pe-av-crop-box {
+  position: relative;
+  width: 80px;
+  height: 80px;
+  border-radius: 50%;
+  overflow: hidden;
+  border: 2px solid rgba(var(--fp-prof-accent-rgb, 56, 189, 248), 0.72);
+  background: rgba(15, 23, 42, 0.75);
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+}
+#forumplus-profile-editor-modal .fp-pe-av-crop-box.is-dragging {
+  cursor: grabbing;
+  border-color: var(--fp-ext-accent, #38bdf8);
+}
+#forumplus-profile-editor-modal .fp-pe-av-crop-box img,
+#forumplus-profile-editor-modal .fp-pe-av-crop-box canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: none;
+}
+#forumplus-profile-editor-modal .fp-pe-av-crop-box img {
+  object-fit: cover;
+  object-position: var(--fp-prof-av-x, 50%) var(--fp-prof-av-y, 50%);
+  transform: scale(var(--fp-prof-av-zoom, 1.1));
+  transform-origin: var(--fp-prof-av-x, 50%) var(--fp-prof-av-y, 50%);
+}
+#forumplus-profile-editor-modal .fp-pe-av-sliders {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+#forumplus-profile-editor-modal .fp-pe-frame-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding-top: 7px;
+  border-top: 1px solid var(--fp-ext-border-soft);
+}
+#forumplus-profile-editor-modal .fp-pe-frame-badge {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--fp-ext-accent, #38bdf8);
+  font-variant-numeric: tabular-nums;
+}
+#forumplus-profile-editor-modal .fp-pe-frame-ctrl {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+#forumplus-profile-editor-modal .fp-pe-frame-ctrl input[type="range"] {
+  flex: 1 1 0%;
+  min-width: 0;
+  accent-color: var(--fp-ext-accent, #38bdf8);
+  cursor: pointer;
+}
+#forumplus-profile-editor-modal .fp-pe-frame-ctrl input[type="range"]:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}

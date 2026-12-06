@@ -1,0 +1,254 @@
+/* Hover post highlight (real forum + local sandbox, O(1) class selectors) */
+html.exbo-qr-hover-enabled .PostStream-item[data-type="comment"]:hover > .CommentPost,
+.PostStream-item.exbo-qr-hovered-post > .CommentPost {
+  border-radius: var(--exbo-qr-card-radius, 12px) !important;
+  box-shadow:
+    inset 0 0 0 1.5px rgba(var(--exbo-qr-theme-accent-rgb, 64, 198, 255), 0.72),
+    inset 0 0 0 9999px rgba(var(--exbo-qr-theme-accent-rgb, 64, 198, 255), 0.055) !important;
+}
+
+/* Lightweight fluid transitions when enabled (avoids expensive layout/backdrop transitions) */
+html.exbo-qr-smooth .CommentPost,
+html.exbo-qr-smooth .App-header,
+html.exbo-qr-smooth .Button {
+  transition:
+    background-color 0.24s cubic-bezier(0.16, 1, 0.3, 1),
+    color 0.2s cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* Global off-switch failsafe */
+html.fp-global-disabled #forumplus-bg-layer,
+html.fp-global-disabled #forumplus-ny-snow,
+html.fp-global-disabled #forumplus-ny-garland,
+html.fp-global-disabled #forumplus-ambient-canvas,
+html.fp-global-disabled #forumplus-liquid-glass,
+html.fp-global-disabled #forumplus-aurora {
+  display: none !important;
+}
+
+/* Custom typography, feed width, and card radius overrides */
+html:not(.fp-global-disabled) .Post-body {
+  font-size: var(--exbo-qr-post-font-size, 15px) !important;
+  line-height: var(--exbo-qr-post-line-height, 1.5) !important;
+}
+html:not(.fp-global-disabled) .Post-body p,
+html:not(.fp-global-disabled) .Post-body li,
+html:not(.fp-global-disabled) .Post-body blockquote {
+  font-size: inherit !important;
+  line-height: inherit !important;
+}
+
+html.exbo-qr-custom-font:not(.exbo-qr-sandbox) body,
+html.exbo-qr-custom-font:not(.exbo-qr-sandbox) .App,
+html.exbo-qr-custom-font:not(.exbo-qr-sandbox) .App-content,
+html.exbo-qr-custom-font:not(.exbo-qr-sandbox) .Post-body,
+html.exbo-qr-custom-font:not(.exbo-qr-sandbox) .Post-body *:not(code):not(pre):not(kbd):not(samp):not(.fa):not(.fas):not(.far):not(.fab):not(.icon):not([class*="fa-"]),
+html.exbo-qr-custom-font:not(.exbo-qr-sandbox) .DiscussionHero-title,
+html.exbo-qr-custom-font:not(.exbo-qr-sandbox) .DiscussionListItem-title,
+html.exbo-qr-custom-font:not(.exbo-qr-sandbox) .Post-header .username,
+html.exbo-qr-custom-font:not(.exbo-qr-sandbox) .Button:not(.Button--icon),
+html.exbo-qr-custom-font:not(.exbo-qr-sandbox) .Dropdown-menu,
+html.exbo-qr-custom-font:not(.exbo-qr-sandbox) .FormControl,
+html.exbo-qr-custom-font:not(.exbo-qr-sandbox) .ComposerBody-editor {
+  font-family: var(--exbo-qr-post-font-family) !important;
+}
+
+html.exbo-qr-custom-font.exbo-qr-sandbox .exbo-forum-canvas,
+html.exbo-qr-custom-font.exbo-qr-sandbox .exbo-forum-canvas .Post-body,
+html.exbo-qr-custom-font.exbo-qr-sandbox .exbo-forum-canvas .Post-body *:not(code):not(pre):not(kbd):not(samp):not(svg):not(svg *),
+html.exbo-qr-custom-font.exbo-qr-sandbox .exbo-forum-canvas .DiscussionHero-title,
+html.exbo-qr-custom-font.exbo-qr-sandbox .exbo-forum-canvas .DiscussionListItem-title,
+html.exbo-qr-custom-font.exbo-qr-sandbox .exbo-forum-canvas .Post-header .username,
+html.exbo-qr-custom-font.exbo-qr-sandbox .exbo-forum-canvas .Dropdown-menu,
+html.exbo-qr-custom-font.exbo-qr-sandbox .exbo-forum-canvas .FormControl,
+html.exbo-qr-custom-font.exbo-qr-sandbox .exbo-forum-canvas .TextEditor-editor {
+  font-family: var(--exbo-qr-post-font-family) !important;
+}
+
+html.exbo-qr-sandbox .exbo-forum-canvas .CommentPost.Post {
+  border-radius: var(--exbo-qr-card-radius, 12px);
+}
+
+html.exbo-qr-custom-feed-width.exbo-qr-sandbox .exbo-forum-canvas .PostStream {
+  max-width: var(--exbo-qr-feed-max-width, 960px);
+  margin-left: auto;
+  margin-right: auto;
+}
+
+html.exbo-qr-custom-feed-width:not(.exbo-qr-sandbox) .DiscussionPage-discussion > .container,
+html.exbo-qr-custom-feed-width:not(.exbo-qr-sandbox) .PostStream {
+  max-width: var(--exbo-qr-feed-max-width, 960px) !important;
+  margin-left: auto !important;
+  margin-right: auto !important;
+}
+
+/* Custom background image layer */
+#forumplus-bg-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+  display: none;
+}
+#forumplus-bg-layer.is-active {
+  display: block;
+}
+#forumplus-bg-layer.is-sandbox-bg {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-radius: inherit;
+}
+#forumplus-bg-layer .fp-bg-img {
+  position: absolute;
+  inset: -28px;
+  width: calc(100% + 56px);
+  height: calc(100% + 56px);
+  max-width: none;
+  object-fit: cover;
+  object-position: center;
+  filter: blur(var(--exbo-qr-bg-blur, 4px));
+  transform: scale(1.03);
+  pointer-events: none;
+}
+#forumplus-bg-layer .fp-bg-dim {
+  position: absolute;
+  inset: 0;
+  background: rgba(10, 12, 20, var(--exbo-qr-bg-dim, 0.55));
+}
+
+/* Long posts collapse */
+.Post-body.fp-post-collapsed {
+  max-height: var(--fp-long-post-max, 340px);
+  overflow: hidden;
+  position: relative;
+}
+.Post-body.fp-post-collapsed::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 58px;
+  pointer-events: none;
+  background: linear-gradient(to bottom, transparent, var(--exbo-qr-theme-surface, #1b2232));
+}
+.fp-expand-post-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 8px 0 4px 48px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--exbo-qr-theme-border, rgba(255, 255, 255, 0.16));
+  background: var(--exbo-qr-theme-control, rgba(255, 255, 255, 0.08));
+  color: var(--exbo-qr-theme-accent, #40c6ff);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: transform 0.22s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.2s ease;
+}
+.fp-expand-post-btn:hover {
+  border-color: var(--exbo-qr-theme-accent, #40c6ff);
+  transform: translateY(-1px);
+}
+@media (max-width: 640px) {
+  .fp-expand-post-btn {
+    margin-left: 0;
+  }
+}
+
+/* Overquote collapse (#3) */
+.Post-body blockquote.fp-quote-collapsed {
+  max-height: 92px !important;
+  overflow: hidden !important;
+  position: relative !important;
+}
+.Post-body blockquote.fp-quote-collapsed::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 36px;
+  pointer-events: none;
+  background: linear-gradient(to bottom, transparent, var(--exbo-qr-theme-shaded, var(--exbo-qr-theme-surface, #1b2232)));
+}
+.fp-expand-quote-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin: 4px 0 8px;
+  padding: 3px 10px;
+  border-radius: 7px;
+  border: 1px solid var(--exbo-qr-theme-border, rgba(148, 163, 184, 0.28));
+  background: var(--exbo-qr-theme-control, rgba(148, 163, 184, 0.14));
+  color: var(--exbo-qr-theme-accent, #40c6ff);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.18s ease, background-color 0.18s ease;
+}
+.fp-expand-quote-btn:hover {
+  border-color: var(--exbo-qr-theme-accent, #40c6ff);
+  background: rgba(var(--exbo-qr-theme-accent-rgb, 64, 198, 255), 0.14);
+}
+
+/* Author OP / VIP / Mute badges and highlights */
+.fp-author-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  margin-left: 6px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  vertical-align: middle;
+  line-height: 1.5;
+}
+.fp-author-badge--op {
+  background: rgba(var(--exbo-qr-theme-accent-rgb, 64, 198, 255), 0.18);
+  color: var(--exbo-qr-theme-accent, #40c6ff);
+  border: 1px solid rgba(var(--exbo-qr-theme-accent-rgb, 64, 198, 255), 0.45);
+}
+.fp-author-badge--vip {
+  background: rgba(251, 191, 36, 0.16);
+  color: #fbbf24;
+  border: 1px solid rgba(251, 191, 36, 0.48);
+}
+
+.PostStream-item.fp-is-op > .CommentPost {
+  box-shadow: inset 3px 0 0 var(--exbo-qr-theme-accent, #40c6ff);
+}
+.PostStream-item.fp-is-vip > .CommentPost {
+  border-color: rgba(251, 191, 36, 0.52) !important;
+  box-shadow: inset 3px 0 0 #fbbf24;
+}
+
+/* Forum theme overrides: Sandbox (.exbo-forum-canvas) */
+html.exbo-qr-themed.exbo-qr-sandbox .exbo-forum-canvas {
+  --body-bg: var(--exbo-qr-theme-bg);
+  --body-bg-shaded: var(--exbo-qr-theme-shaded);
+  --text-color: var(--exbo-qr-theme-text);
+  --heading-color: var(--exbo-qr-theme-heading);
+  --muted-color: var(--exbo-qr-theme-muted);
+  --control-bg: var(--exbo-qr-theme-control);
+  --control-color: var(--exbo-qr-theme-text);
+  --link-color: var(--exbo-qr-theme-accent);
+  --primary-color: var(--exbo-qr-theme-accent);
+  --secondary-color: var(--exbo-qr-theme-muted);
+  --border-color: var(--exbo-qr-theme-border);
+  --hero-bg: var(--exbo-qr-theme-shaded);
+  --hero-color: var(--exbo-qr-theme-heading);
+  --header-bg: var(--exbo-qr-theme-header);
+  --header-color: var(--exbo-qr-theme-heading);
+  --on-primary-color: var(--exbo-qr-theme-on-accent);
+}
+
+html.exbo-qr-themed.exbo-qr-gradient-enabled.exbo-qr-sandbox:not(.exbo-qr-bg-image) .exbo-forum-canvas,
+html.exbo-qr-themed.exbo-qr-gradient-enabled.exbo-qr-sandbox:not(.exbo-qr-bg-image) .exbo-forum-canvas .App-content {
+  background: var(--exbo-qr-theme-gradient) !important;
+}

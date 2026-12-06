@@ -1,0 +1,3 @@
+# Extension sources: keep LF so the bundles build byte-for-byte the same on every OS.
+src/modules/** text eol=lf
+tests/** text eol=lf

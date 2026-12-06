@@ -1,0 +1,285 @@
+import type { ReactionCatalogItem } from './catalog';
+import {
+  DEFAULT_QUICK_REPLY_TEXT,
+  EXTENSION_VERSION,
+  formatHotkeyFromEvent,
+  type DailyCounter,
+  type QrSettings,
+} from './coreLogic';
+import { ICON48_DATA_URL, createReactionGridCard, createTopReactionsCard, getQrIconUrl } from './panelGrid';
+import {
+  buildCounterCard,
+  buildHotkeyCard,
+  buildModeCard,
+  buildQuickReplyCard,
+  buildToggleCard,
+} from './panelSections';
+import { renderChancesSubView, renderWhatsNewSubView } from './panelSubViews';
+
+export interface QrPanelState {
+  settings: QrSettings;
+  reactions: ReactionCatalogItem[];
+  counter: number;
+  dailyCounter: DailyCounter;
+  reactionStats: Record<string, number>;
+  snowmanMisses: number;
+}
+
+export interface QrPanelCallbacks {
+  getState: () => QrPanelState;
+  saveSettings: (partial: Partial<QrSettings>) => Promise<void>;
+  resetCounters: () => Promise<void>;
+  markWhatsNewSeen: () => void;
+}
+
+type SubView = 'main' | 'chances' | 'whats-new';
+
+export function createQrPanelRenderer(callbacks: QrPanelCallbacks): {
+  render: (container: HTMLElement) => void;
+  cleanup: () => void;
+} {
+  let activeSubView: SubView = 'main';
+  let searchQuery = '';
+  let confirmingReset = false;
+  let confirmResetTimer = 0;
+  let recordingHotkey = false;
+  let statusMessage = 'Настройки сохраняются автоматически';
+  let cleanupChances: (() => void) | null = null;
+  let hotkeyListenerBound = false;
+  let didInitialScroll = false;
+
+  const stopChancesAnim = () => {
+    if (cleanupChances) {
+      cleanupChances();
+      cleanupChances = null;
+    }
+  };
+
+  const onDocumentKeyDown = (event: KeyboardEvent) => {
+    if (event.code === 'Escape' && activeSubView !== 'main') {
+      event.preventDefault();
+      event.stopPropagation();
+      activeSubView = 'main';
+      const sideBody = document.querySelector<HTMLElement>('#forumplus-plugin-side-panel [data-plug-panel-body]');
+      if (sideBody) render(sideBody);
+      return;
+    }
+    if (!recordingHotkey) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.code === 'Escape') {
+      recordingHotkey = false;
+      const sideBody = document.querySelector<HTMLElement>('#forumplus-plugin-side-panel [data-plug-panel-body]');
+      if (sideBody) render(sideBody);
+      return;
+    }
+    const formatted = formatHotkeyFromEvent(event);
+    if (!formatted) return;
+    recordingHotkey = false;
+    statusMessage = 'Сохранено';
+    void callbacks.saveSettings({ hotkey: formatted });
+  };
+
+  const ensureHotkeyListener = () => {
+    if (hotkeyListenerBound) return;
+    hotkeyListenerBound = true;
+    document.addEventListener('keydown', onDocumentKeyDown, true);
+  };
+
+  function cleanup(): void {
+    stopChancesAnim();
+    recordingHotkey = false;
+    confirmingReset = false;
+    didInitialScroll = false;
+    clearTimeout(confirmResetTimer);
+    if (hotkeyListenerBound) {
+      document.removeEventListener('keydown', onDocumentKeyDown, true);
+      hotkeyListenerBound = false;
+    }
+  }
+
+  function render(container: HTMLElement): void {
+    stopChancesAnim();
+    const { settings, reactions, counter, dailyCounter, reactionStats, snowmanMisses } = callbacks.getState();
+
+    const prevScroll = container.scrollTop;
+    const prevSearchFocused =
+      document.activeElement && (document.activeElement as HTMLElement).id === 'qrPanelSearch';
+    const prevSelectionStart = prevSearchFocused
+      ? (document.activeElement as HTMLInputElement).selectionStart
+      : null;
+
+    container.innerHTML = '';
+    ensureHotkeyListener();
+
+    if (activeSubView === 'chances') {
+      cleanupChances = renderChancesSubView(container, snowmanMisses, () => {
+        activeSubView = 'main';
+        render(container);
+      });
+      return;
+    }
+    if (activeSubView === 'whats-new') {
+      callbacks.markWhatsNewSeen();
+      renderWhatsNewSubView(container, counter, () => {
+        activeSubView = 'main';
+        render(container);
+      });
+      return;
+    }
+
+    const main = document.createElement('main');
+    main.className = 'qr-popup';
+
+    const header = document.createElement('header');
+    header.className = 'qr-header';
+    const brand = document.createElement('div');
+    brand.className = 'qr-header__brand';
+    const logo = document.createElement('img');
+    logo.className = 'qr-header__logo';
+    logo.src = getQrIconUrl('icons/icon48.png');
+    logo.onerror = () => {
+      if (logo.src !== ICON48_DATA_URL) logo.src = ICON48_DATA_URL;
+    };
+    logo.alt = 'E';
+    logo.width = 26;
+    logo.height = 26;
+    const titleWrap = document.createElement('div');
+    titleWrap.innerHTML =
+      '<h1 class="qr-header__title">EXBO Quick Reaction</h1><p class="qr-header__sub">Только для forum.exbo.net</p>';
+    brand.append(logo, titleWrap);
+
+    const actions = document.createElement('div');
+    actions.className = 'qr-header__actions';
+    const wnBtn = document.createElement('button');
+    wnBtn.type = 'button';
+    wnBtn.className = 'qr-version-pill';
+    wnBtn.title = 'Что нового в обновлении';
+    wnBtn.textContent = 'v' + EXTENSION_VERSION;
+    wnBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      activeSubView = 'whats-new';
+      render(container);
+    });
+
+    const on = settings.enabled !== false;
+    const powerBtn = document.createElement('button');
+    powerBtn.type = 'button';
+    powerBtn.className = 'qr-power-btn ' + (on ? 'is-on' : 'is-off');
+    powerBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    powerBtn.textContent = on ? 'Вкл' : 'Выкл';
+    powerBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      statusMessage = 'Сохранено';
+      void callbacks.saveSettings({ enabled: !settings.enabled });
+    });
+
+    actions.append(wnBtn, powerBtn);
+    header.append(brand, actions);
+    main.appendChild(header);
+
+    if (!on) {
+      const notice = document.createElement('div');
+      notice.className = 'qr-disabled-banner';
+      notice.textContent = 'Расширение отключено. Кнопки, двойной клик и хоткей на форуме приостановлены.';
+      main.appendChild(notice);
+    }
+
+    const save = (partial: Partial<QrSettings>, msg = 'Сохранено') => {
+      statusMessage = msg;
+      void callbacks.saveSettings(partial);
+    };
+
+    if (settings.showCounter) {
+      const selectedReaction = reactions.find((r) => String(r.id) === String(settings.reactionId)) || reactions[0];
+      main.appendChild(buildCounterCard({
+        counter,
+        dailyCounter,
+        selectedReaction,
+        confirmingReset,
+        onResetClick: () => {
+          if (!confirmingReset) {
+            confirmingReset = true;
+            clearTimeout(confirmResetTimer);
+            confirmResetTimer = window.setTimeout(() => { confirmingReset = false; render(container); }, 3000);
+            render(container);
+            return;
+          }
+          confirmingReset = false;
+          clearTimeout(confirmResetTimer);
+          statusMessage = 'Счётчики и топ реакций сброшены';
+          void callbacks.resetCounters();
+        },
+      }));
+    }
+
+    main.appendChild(createTopReactionsCard(settings, reactions, reactionStats, (id) => save({ reactionId: id })));
+    main.appendChild(buildModeCard(settings.activationMode, (mode) => save({ activationMode: mode })));
+
+    const chancesCard = document.createElement('section');
+    chancesCard.className = 'qr-card';
+    const showChancesBtn = document.createElement('button');
+    showChancesBtn.type = 'button';
+    showChancesBtn.className = 'qr-btn-secondary qr-btn-full';
+    showChancesBtn.textContent = 'Показать шансы';
+    showChancesBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      activeSubView = 'chances';
+      render(container);
+    });
+    chancesCard.appendChild(showChancesBtn);
+    main.appendChild(chancesCard);
+
+    main.appendChild(buildHotkeyCard({
+      hotkey: settings.hotkey,
+      recordingHotkey,
+      onToggleRecord: () => { recordingHotkey = !recordingHotkey; render(container); },
+      onClear: () => { recordingHotkey = false; save({ hotkey: '' }); },
+    }));
+
+    main.appendChild(buildQuickReplyCard({
+      settings,
+      onToggle: (v) => save({ showQuickReplyButton: v }),
+      onTextInput: (txt) => save({ quickReplyText: txt }),
+      onResetText: () => save({ quickReplyText: DEFAULT_QUICK_REPLY_TEXT }, 'Возвращён исходный текст ответа'),
+    }));
+
+    main.appendChild(buildToggleCard('Показывать счётчик реакций', settings.showCounter, (v) => save({ showCounter: v })));
+    main.appendChild(buildToggleCard('Подсвечивать сообщение под курсором', settings.highlightHoveredPost !== false, (v) => save({ highlightHoveredPost: v })));
+
+    const { card: gridCard, searchInput, gridEl } = createReactionGridCard({
+      settings,
+      reactions,
+      searchQuery,
+      onSearchChange: (q) => { searchQuery = q; },
+      onSelectReaction: (idStr) => save({ reactionId: idStr }),
+      onToggleFavorite: (idStr) => {
+        const list = (settings.favoriteReactionIds || []).slice();
+        const idx = list.indexOf(idStr);
+        if (idx !== -1) list.splice(idx, 1);
+        else list.push(idStr);
+        save({ favoriteReactionIds: list });
+      },
+    });
+    main.appendChild(gridCard);
+
+    const footer = document.createElement('footer');
+    footer.className = 'qr-footer';
+    footer.innerHTML = `<span class="qr-footer__status" aria-live="polite">${statusMessage}</span>`;
+    main.appendChild(footer);
+
+    container.appendChild(main);
+    container.scrollTop = prevScroll;
+
+    if (!didInitialScroll) {
+      didInitialScroll = true;
+      gridEl.querySelector('.qr-reaction-item.is-selected')?.scrollIntoView?.({ block: 'nearest' });
+    }
+    if (prevSearchFocused) {
+      searchInput.focus();
+      if (prevSelectionStart != null) searchInput.setSelectionRange(prevSelectionStart, prevSelectionStart);
+    }
+  }
+
+  return { render, cleanup };
+}

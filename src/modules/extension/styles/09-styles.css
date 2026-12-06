@@ -1,0 +1,216 @@
+html.exbo-qr-enabled.fp-media-lightbox-on .CommentPost .Post-body img:not(.emoji):not(.twemoji):not(.Avatar):not(.Reaction-image),
+html.exbo-qr-enabled.fp-media-lightbox-on .fp-composer-preview img,
+html.exbo-qr-enabled.fp-media-lightbox-on .fp-gal-stage-view img {
+  cursor: zoom-in;
+}
+
+.fp-media-pop-wrap {
+  position: relative;
+}
+
+.fp-media-pop-btn {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 6;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  background: rgba(8, 10, 18, 0.78);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  color: #f8fafc;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+  opacity: 0.78;
+  transition: opacity 0.16s ease, transform 0.16s ease, border-color 0.16s ease, background-color 0.16s ease;
+}
+
+.fp-media-pop-wrap:hover .fp-media-pop-btn,
+.fp-media-pop-btn:hover,
+.fp-media-pop-btn:focus-visible {
+  opacity: 1;
+  border-color: var(--exbo-qr-theme-accent, #38bdf8);
+  background: rgba(12, 16, 28, 0.94);
+  transform: scale(1.06);
+}
+
+/* Fullscreen Messenger-Grade Media Lightbox */
+#forumplus-media-lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483020;
+  display: flex;
+  flex-direction: column;
+  background: rgba(4, 6, 12, 0.93);
+  backdrop-filter: blur(18px) saturate(140%);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  color: #f8fafc;
+  font: 13px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", "Inter", system-ui, sans-serif;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+  animation: fp-tab-in 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+#forumplus-media-lightbox[hidden] {
+  display: none !important;
+}
+
+#forumplus-media-lightbox * {
+  box-sizing: border-box;
+}
+
+.fp-mlb-top {
+  position: relative;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 18px;
+  background: linear-gradient(180deg, rgba(4, 6, 12, 0.88) 0%, rgba(4, 6, 12, 0.35) 75%, transparent 100%);
+  pointer-events: none;
+}
+
+.fp-mlb-top > * {
+  pointer-events: auto;
+}
+
+.fp-mlb-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+  font-size: 13px;
+  color: #cbd5e1;
+  font-variant-numeric: tabular-nums;
+}
+
+.fp-mlb-author {
+  font-weight: 700;
+  color: #ffffff;
+}
+
+.fp-mlb-sep {
+  opacity: 0.45;
+}
+
+.fp-mlb-dim {
+  color: #94a3b8;
+  font-size: 12px;
+}
+
+.fp-mlb-actions {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+}
+
+.fp-mlb-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 34px;
+  padding: 0 12px;
+  border-radius: 9px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(18, 22, 34, 0.78);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  color: #f8fafc;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: none !important;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.12s ease;
+}
+
+.fp-mlb-btn:hover:not(:disabled) {
+  background: rgba(34, 42, 62, 0.92);
+  border-color: var(--fp-ext-accent, #38bdf8);
+  color: #ffffff;
+}
+
+.fp-mlb-btn:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+.fp-mlb-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.fp-mlb-btn.is-close {
+  width: 34px;
+  padding: 0;
+  font-size: 15px;
+}
+
+.fp-mlb-stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  cursor: default;
+}
+
+.fp-mlb-stage.is-zoomed img.fp-mlb-media {
+  cursor: zoom-out;
+}
+
+.fp-mlb-stage.is-dragging,
+.fp-mlb-stage.is-dragging img.fp-mlb-media {
+  cursor: grabbing;
+}
+
+.fp-mlb-canvas {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transform-origin: center center;
+  will-change: transform;
+}
+
+.fp-mlb-canvas.is-animating {
+  transition: transform 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.fp-mlb-media {
+  display: block;
+  border-radius: 6px;
+  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.74), 0 0 0 1px rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.02);
+  pointer-events: auto;
+  -webkit-user-drag: none;
+}
+
+img.fp-mlb-media {
+  cursor: zoom-in;
+}
+
+.fp-mlb-embed {
+  width: min(86vw, 1080px);
+  aspect-ratio: 16 / 9;
+  max-height: 76vh;
+  border: 0;
+  border-radius: 10px;
+  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.78);
+  background: #000000;
+}

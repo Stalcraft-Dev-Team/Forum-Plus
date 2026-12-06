@@ -1,0 +1,1854 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import vm from 'node:vm';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+// The bundles are built from src/modules/extension/core/ (see scripts/bundles.cjs).
+const { buildBundles } = createRequire(import.meta.url)('../scripts/bundles.cjs');
+const builtBundles = buildBundles(path.resolve(__dirname, '..'));
+const bundleSource = (out) => builtBundles.find((b) => b.out === out).contents;
+const coreSource = bundleSource('src/core.js');
+const sandbox = { globalThis: {}, module: { exports: {} }, URL };
+sandbox.globalThis = sandbox;
+vm.runInNewContext(coreSource, sandbox);
+const core = sandbox.EXBO_QR_CORE;
+
+test('normalizeSettings applies 8-color defaults and clamps extended UI config cleanly', () => {
+  const def = structuredClone(core.normalizeSettings(null));
+  assert.equal(def.enabled, true);
+  assert.equal(def.forumTheme, 'default');
+  assert.equal(def.highlightHoveredPost, true);
+  assert.deepEqual(def.customTheme, structuredClone(core.DEFAULT_CUSTOM_THEME));
+  assert.deepEqual(def.ui, structuredClone(core.DEFAULT_UI_CONFIG));
+
+  const clamped = structuredClone(core.normalizeSettings({
+    enabled: false,
+    forumTheme: 'invalid-theme',
+    highlightHoveredPost: false,
+    customTheme: {
+      bg: '#ABC',
+      surface: 'not-a-hex',
+      text: '#112233',
+      accent: '#fff',
+      header: '#0a0b0c',
+      control: '#123',
+      border: 'bad',
+      muted: '#99aabb'
+    },
+    ui: {
+      smoothAnimations: false,
+      cardRadius: 99,
+      cardOpacity: 10,
+      cardBlur: -5,
+      postFontSize: 28,
+      postFontFamily: 'jetbrains',
+      postLineHeight: 250,
+      feedWidthEnabled: true,
+      feedMaxWidth: 2000,
+      compactHeader: true,
+      panelSide: 'left',
+      panelWidth: 800,
+      launcherVisible: false,
+      launcherPosition: 'top-right',
+      collapseLongPosts: true,
+      longPostMaxHeight: 999,
+      autoOpenSpoilers: true,
+      threadCustomAvatarsEnabled: false,
+      highlightOp: false,
+      vipUsers: [' @artimns ', 'ARTIMNS', 'arti_mnstr'],
+      showUserNotes: false,
+      userNotes: { ' @arti_mnstr ': '  Проверенный автор  ' },
+      feedStopWordsEnabled: false,
+      feedStopWords: 'спойлер, продам, СПОЙЛЕР',
+      jumpToMyPostsEnabled: false,
+      safeLinksEnabled: false,
+      threadHistoryEnabled: false,
+      composerPreviewEnabled: false,
+      postBookmarksEnabled: false,
+      opOnlyFilterEnabled: false,
+      dimReadThreadsEnabled: false,
+      threadGalleryEnabled: false,
+      mediaLightboxEnabled: false,
+      inlineBadgesEnabled: false,
+      compactFeedEnabled: true,
+      highlightKeywordsEnabled: false,
+      highlightKeywords: ['Патч', 'баг', ' патч ', '[c++]'],
+      hidePinnedEnabled: true,
+      exactPostTimeEnabled: true,
+      localTimeAndAgeEnabled: false,
+      threadSnoozeEnabled: false,
+      hotThreadIndicatorEnabled: false,
+      composerLayoutFixEnabled: false,
+      postScreenshotEnabled: false,
+      bgImageEnabled: true,
+      bgImageUrl: 'javascript:alert(1)',
+      bgImageDim: 120,
+      bgImageBlur: -3,
+      bgAutoPaletteEnabled: false,
+      ambientEffect: 'rain',
+      ambientIntensity: 150,
+      rainFps: 'display',
+      liquidGlassMode: 'light',
+      cloudSyncEnabled: true,
+      extensionTheme: 'newyear',
+      installedCatalogFonts: ['gf-rubik', 'gf-rubik', 'unknown-font', 'gf-fira-code'],
+      newYearMode: true,
+      newYearSnow: false,
+      newYearGarland: false,
+      newYearGlow: false,
+      newYearAutoStopJan11: false
+    }
+  }));
+
+  assert.equal(clamped.enabled, false);
+  assert.equal(clamped.forumTheme, 'default');
+  assert.equal(clamped.highlightHoveredPost, false);
+  assert.deepEqual(clamped.customTheme, {
+    bg: '#aabbcc',
+    surface: core.DEFAULT_CUSTOM_THEME.surface,
+    text: '#112233',
+    accent: '#ffffff',
+    header: '#0a0b0c',
+    control: '#112233',
+    border: core.DEFAULT_CUSTOM_THEME.border,
+    muted: '#99aabb'
+  });
+  assert.deepEqual(clamped.ui, {
+    smoothAnimations: false,
+    cardRadius: 24,
+    cardOpacity: 20,
+    cardBlur: 0,
+    postFontSize: 18,
+    postFontFamily: 'jetbrains',
+    postLineHeight: 200,
+    feedWidthEnabled: true,
+    feedMaxWidth: 1400,
+    compactHeader: true,
+    hoverHighlight: false,
+    scrubberTransparent: true,
+    panelSide: 'left',
+    panelWidth: 440,
+    launcherVisible: false,
+    launcherPosition: 'top-right',
+    collapseLongPosts: true,
+    longPostMaxHeight: 700,
+    collapseOverquotesEnabled: true,
+    autoOpenSpoilers: true,
+    threadCustomAvatarsEnabled: false,
+    gifAvatarFreezeOnHover: false,
+    highlightOp: false,
+    vipUsers: ['artimns', 'arti_mnstr'],
+    showUserNotes: false,
+    userNotes: { arti_mnstr: 'Проверенный автор' },
+    feedStopWordsEnabled: false,
+    feedStopWords: ['спойлер', 'продам'],
+    jumpToMyPostsEnabled: false,
+    safeLinksEnabled: false,
+    threadHistoryEnabled: false,
+    composerPreviewEnabled: false,
+    composerLayoutFixEnabled: false,
+    postBookmarksEnabled: false,
+    postScreenshotEnabled: false,
+    opOnlyFilterEnabled: false,
+    dimReadThreadsEnabled: false,
+    threadGalleryEnabled: false,
+    mediaLightboxEnabled: false,
+    inlineBadgesEnabled: false,
+    compactFeedEnabled: true,
+    highlightKeywordsEnabled: false,
+    highlightKeywords: ['Патч', 'баг', '[c++]'],
+    hidePinnedEnabled: true,
+    exactPostTimeEnabled: true,
+    localTimeAndAgeEnabled: false,
+    threadSnoozeEnabled: false,
+    hotThreadIndicatorEnabled: false,
+    bgImageEnabled: true,
+    bgImageUrl: '',
+    bgImageDim: 92,
+    bgImageBlur: 0,
+    bgAutoPaletteEnabled: false,
+    ambientEffect: 'rain',
+    ambientEffects: ['rain'],
+    ambientIntensity: 100,
+    rainFps: 'display',
+    liquidGlassMode: 'light',
+    cloudSyncEnabled: true,
+    extensionTheme: 'newyear',
+    installedCatalogFonts: ['gf-rubik', 'gf-fira-code'],
+    newYearMode: true,
+    newYearSnow: false,
+    newYearGarland: false,
+    newYearGlow: false,
+    newYearAutoStopJan11: false,
+    panelLayout: structuredClone(core.normalizePanelLayout(null))
+  });
+});
+
+test('color helpers convert HSL/HEX, check WCAG contrast, and resolve translucent surface RGBA', () => {
+  const hsl = core.hexToHsl('#34d399');
+  assert.ok(hsl.h >= 150 && hsl.h <= 165);
+  assert.equal(core.hslToHex(0, 100, 50), '#ff0000');
+  assert.equal(core.mixHexColors('#000000', '#ffffff', 0.5), '#808080');
+
+  assert.equal(core.getContrastRatio('#ffffff', '#000000'), 21);
+  const goodSummary = core.getThemeContrastSummary({ text: '#f8fafc', surface: '#0f172a', bg: '#090d16', muted: '#94a3b8' });
+  assert.equal(goodSummary.level, 'AAA');
+  const poorSummary = core.getThemeContrastSummary({ text: '#222222', surface: '#252525', bg: '#202020', muted: '#333333' });
+  assert.equal(poorSummary.level, 'LOW');
+
+  assert.equal(core.resolveForumTheme(core.normalizeSettings(null)), null);
+
+  const customDark = core.resolveForumTheme({
+    forumTheme: 'custom',
+    customTheme: {
+      bg: '#0b1110',
+      surface: '#131d1b',
+      text: '#e5f2ee',
+      accent: '#34d399',
+      header: '#090e0d',
+      control: '#1b2b27',
+      border: '#253934',
+      muted: '#8ea8a1'
+    },
+    ui: { cardOpacity: 80 }
+  });
+  assert.ok(customDark);
+  assert.equal(customDark.isLight, false);
+  assert.equal(customDark.accent, '#34d399');
+  assert.equal(customDark.surfaceRgb, '19, 29, 27');
+  assert.equal(customDark.surfaceRgba, 'rgba(19, 29, 27, 0.8)');
+});
+
+test('normalizeBackgroundUrl, normalizeGradient, and getFontFamilyStack sanitize safely', () => {
+  assert.equal(core.normalizeBackgroundUrl('https://example.com/bg.jpg'), 'https://example.com/bg.jpg');
+  const tinyPng = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+  assert.equal(core.normalizeBackgroundUrl(tinyPng), tinyPng);
+  assert.equal(core.normalizeBackgroundUrl('data:image/svg+xml;base64,PHN2Zz48L3N2Zz4='), '');
+  assert.equal(core.normalizeBackgroundUrl('data:text/html;base64,PHNjcmlwdD4='), '');
+  assert.equal(core.normalizeBackgroundUrl('javascript:alert(1)'), '');
+  assert.equal(core.normalizeBackgroundUrl('not a url'), '');
+  assert.ok(core.getFontFamilyStack('jetbrains').includes('JetBrains Mono'));
+  assert.ok(core.getFontFamilyStack('times').includes('Times New Roman'));
+  assert.ok(core.getFontFamilyStack('comic').includes('Comic Sans MS'));
+  assert.ok(core.getFontFamilyStack('impact').includes('Impact'));
+  assert.ok(core.getFontFamilyStack('unknown').includes('sans-serif'));
+  assert.equal(Array.isArray(core.FONT_OPTIONS), true);
+  assert.equal(core.FONT_OPTIONS.length, Object.keys(core.FONT_FAMILY_STACKS).length);
+  for (const opt of core.FONT_OPTIONS) {
+    assert.ok(Object.prototype.hasOwnProperty.call(core.FONT_FAMILY_STACKS, opt.id));
+    assert.ok(typeof opt.label === 'string' && opt.label.length > 0);
+  }
+
+  const g = structuredClone(core.normalizeGradient({
+    enabled: true,
+    color: '#F0A',
+    angle: 480,
+    intensity: -20
+  }));
+  assert.deepEqual(g, {
+    enabled: true,
+    color: '#ff00aa',
+    angle: 360,
+    intensity: 0
+  });
+});
+
+test('exportThemeBundle, parseImportedThemeBundle, and full backup export/import validate cleanly', () => {
+  const settings = core.normalizeSettings({
+    forumTheme: 'custom',
+    customTheme: { bg: '#111827', surface: '#1f2937', accent: '#38bdf8' },
+    ui: {
+      cardRadius: 16,
+      cardOpacity: 85,
+      smoothAnimations: true,
+      postFontFamily: 'inter',
+      vipUsers: ['artimns'],
+      bgImageUrl: 'https://example.com/zone.jpg',
+      bgImageEnabled: true
+    }
+  });
+  const gradient = core.normalizeGradient({ enabled: true, color: '#312e81', angle: 135, intensity: 70 });
+  const json = core.exportThemeBundle(settings, gradient);
+
+  const imported = core.parseImportedThemeBundle(json);
+  assert.equal(imported.ok, true);
+  assert.equal(imported.bundle.customTheme.bg, '#111827');
+  assert.equal(imported.bundle.ui.cardRadius, 16);
+  assert.equal(imported.bundle.ui.postFontFamily, 'inter');
+
+  const backupJson = core.exportFullBackup(settings, gradient, [
+    { name: 'Мой пресет', theme: settings.customTheme, gradient }
+  ]);
+  const restored = core.parseFullBackup(backupJson);
+  assert.equal(restored.ok, true);
+  assert.deepEqual(structuredClone(restored.backup.settings.ui.vipUsers), ['artimns']);
+  assert.equal(restored.backup.settings.ui.bgImageUrl, 'https://example.com/zone.jpg');
+  assert.equal(restored.backup.presets.length, 1);
+  assert.equal(restored.backup.presets[0].name, 'Мой пресет');
+
+  assert.equal(core.parseFullBackup('').ok, false);
+  assert.equal(core.parseFullBackup('{bad').ok, false);
+  assert.equal(core.parseFullBackup('{"foo": 1}').ok, false);
+
+  const plumThemeJson = JSON.stringify({
+    format: 'forum-plus-theme',
+    version: 1,
+    forumTheme: 'custom',
+    customTheme: {
+      bg: '#21121d',
+      surface: '#2b1727',
+      header: '#351d30',
+      control: '#22111e',
+      text: '#c2c2c2',
+      muted: '#806f6f',
+      border: '#76416c',
+      accent: '#af74a0'
+    },
+    gradient: { enabled: false, color: '#a64fc7', angle: 90, intensity: 100 }
+  });
+  const parsedPlum = core.parseImportedThemeBundle(plumThemeJson);
+  assert.equal(parsedPlum.ok, true);
+  assert.equal(parsedPlum.bundle.customTheme.bg, '#21121d');
+  assert.equal(parsedPlum.bundle.customTheme.accent, '#af74a0');
+});
+
+test('extension themes, lazy free font catalog, and New Year Jan 11 countdown behave cleanly', () => {
+  assert.ok(Array.isArray(core.EXTENSION_THEMES));
+  assert.equal(core.EXTENSION_THEMES.length, 9);
+  for (const id of ['classic', 'midnight', 'graphite', 'light', 'newyear', 'sakura', 'zone', 'sunset', 'cyberpunk']) {
+    assert.ok(core.EXTENSION_THEMES.some((t) => t.id === id));
+  }
+  assert.ok(Array.isArray(core.AMBIENT_EFFECTS));
+  assert.equal(core.AMBIENT_EFFECTS.length, 11);
+  for (const eff of ['none', 'liquid-glass', 'sakura', 'snow', 'fireflies', 'aurora', 'rain', 'sparks', 'stars', 'leaves', 'bubbles']) {
+    assert.ok(core.AMBIENT_EFFECTS.some((e) => e.id === eff));
+  }
+  assert.ok(Array.isArray(core.FREE_FONT_CATALOG));
+  assert.ok(core.FREE_FONT_CATALOG.length >= 30);
+
+  const ids = new Set(core.FREE_FONT_CATALOG.map((f) => f.id));
+  assert.equal(ids.size, core.FREE_FONT_CATALOG.length);
+  for (const font of core.FREE_FONT_CATALOG) {
+    assert.ok(core.getCatalogFontUrl(font.id).startsWith('https://fonts.googleapis.com/css2?family='));
+    assert.ok(core.getFontFamilyStack(font.id).includes(font.name));
+  }
+
+  const rubikUrl = core.getCatalogFontUrl('gf-rubik');
+  assert.ok(rubikUrl.startsWith('https://fonts.googleapis.com/css2?family=Rubik'));
+  assert.equal(core.getCatalogFontUrl('non-existent'), '');
+  assert.ok(core.getFontFamilyStack('gf-rubik').includes('Rubik'));
+  assert.ok(core.getFontFamilyStack('gf-exo-2').includes('Exo 2'));
+  assert.ok(core.getFontFamilyStack('gf-jetbrains-mono').includes('JetBrains Mono'));
+  assert.ok(core.getFontFamilyStack('gf-russo-one').includes('Russo One'));
+  assert.ok(core.getFontFamilyStack('gf-marck-script').includes('Marck Script'));
+
+  const holidayCd = core.getNewYearCountdown(new Date(2026, 10, 28, 12, 0, 0));
+  assert.equal(holidayCd.isHolidaySeason, true);
+  assert.equal(holidayCd.targetYear, 2027);
+  assert.ok(holidayCd.days >= 43 && holidayCd.remainingMs > 0);
+
+  const jan5Cd = core.getNewYearCountdown(new Date(2027, 0, 5, 0, 0, 0));
+  assert.equal(jan5Cd.isHolidaySeason, true);
+  assert.equal(jan5Cd.targetYear, 2027);
+  assert.equal(jan5Cd.days, 6);
+
+  const jan11After = core.getNewYearCountdown(new Date(2027, 0, 11, 12, 0, 0));
+  assert.equal(jan11After.isHolidaySeason, false);
+  assert.equal(jan11After.targetYear, 2028);
+});
+
+test('share codes (FP1:...), user notes, thread records, link inspection, and reading stats work cleanly', () => {
+  const s = core.normalizeSettings({
+    forumTheme: 'custom',
+    customTheme: { bg: '#111827', surface: '#1e293b', text: '#f1f5f9', accent: '#38bdf8' },
+    ui: { cardRadius: 14, ambientEffect: 'liquid-glass', ambientIntensity: 75, postFontFamily: 'gf-rubik' }
+  });
+  const g = core.normalizeGradient({ enabled: true, color: '#312e81', angle: 120, intensity: 65 });
+  const code = core.encodeShareCode(s, g);
+  assert.ok(code.startsWith('FP1:'));
+
+  const decoded = core.decodeShareCode(code);
+  assert.equal(decoded.ok, true);
+  assert.equal(decoded.bundle.customTheme.bg, '#111827');
+  assert.equal(decoded.bundle.customTheme.accent, '#38bdf8');
+  assert.equal(decoded.bundle.gradient.enabled, true);
+  assert.equal(decoded.bundle.gradient.angle, 120);
+  assert.equal(decoded.bundle.ui.ambientEffect, 'liquid-glass');
+  assert.equal(decoded.bundle.ui.ambientIntensity, 75);
+  assert.equal(core.decodeShareCode('bad!code').ok, false);
+
+  const sakuraShare = core.encodeShareCode(
+    core.normalizeSettings({ forumTheme: 'custom', ui: { ambientEffect: 'sakura', ambientIntensity: 85 } }),
+    g
+  );
+  const decodedSakura = core.decodeShareCode(sakuraShare);
+  assert.equal(decodedSakura.ok, true);
+  assert.equal(decodedSakura.bundle.ui.ambientEffect, 'sakura');
+  assert.deepEqual(structuredClone(decodedSakura.bundle.ui.ambientEffects), ['sakura']);
+  assert.equal(decodedSakura.bundle.ui.ambientIntensity, 85);
+
+  const dualNorm = structuredClone(core.normalizeAmbientEffectsList(['liquid-glass', 'rain', 'snow', 'liquid-glass']));
+  assert.deepEqual(dualNorm, ['liquid-glass', 'rain']);
+  const dualShare = core.encodeShareCode(
+    core.normalizeSettings({ forumTheme: 'custom', ui: { ambientEffects: ['liquid-glass', 'rain'], ambientIntensity: 90 } }),
+    g
+  );
+  const decodedDual = core.decodeShareCode(dualShare);
+  assert.equal(decodedDual.ok, true);
+  assert.equal(decodedDual.bundle.ui.ambientEffect, 'liquid-glass');
+  assert.deepEqual(structuredClone(decodedDual.bundle.ui.ambientEffects), ['liquid-glass', 'rain']);
+  assert.equal(decodedDual.bundle.ui.ambientIntensity, 90);
+
+  const notes = structuredClone(core.normalizeUserNotesMap({
+    '@artimns': 'Дружелюбный автор',
+    'ARTI_MNSTR': '  Помогает   с багами  ',
+    empty: '   '
+  }));
+  assert.deepEqual(notes, {
+    artimns: 'Дружелюбный автор',
+    arti_mnstr: 'Помогает с багами'
+  });
+
+  const threads = structuredClone(core.normalizeThreadRecords([
+    { key: '198440', title: 'Тест тема', url: '/d/198440-test', tag: 'Общее', ts: 1000 },
+    { key: '198440', title: 'Дубль', url: '/d/198440-test' },
+    { key: 'bad', title: 'XSS', url: 'javascript:alert(1)' }
+  ], 25));
+  assert.equal(threads.length, 1);
+  assert.equal(threads[0].title, 'Тест тема');
+
+  const safeCheck = core.inspectExternalLink('https://forum.exbo.net/news', 'Новость дня', 'forum.exbo.net');
+  assert.equal(safeCheck.isExternal, false);
+  assert.equal(safeCheck.isMismatch, false);
+
+  const phishCheck = core.inspectExternalLink('https://evil-site.example/login', 'https://exbo.net/auth', 'forum.exbo.net');
+  assert.equal(phishCheck.isExternal, true);
+  assert.equal(phishCheck.isMismatch, true);
+  assert.equal(phishCheck.host, 'evil-site.example');
+  assert.equal(phishCheck.claimedHost, 'exbo.net');
+
+  const stats = core.estimateReadingStats('один '.repeat(360), 2);
+  assert.equal(stats.words, 360);
+  assert.equal(stats.mediaCount, 2);
+  assert.equal(stats.minutes, 2);
+});
+
+test('post permalinks, bookmark feed, seen badges, search filters, and composer preview (#49, #55) work safely', () => {
+  const firstPostLink = core.buildPostPermalink('/d/198484-gotovimsya-k-morozam/12', 1, 'https://forum.exbo.net');
+  assert.equal(firstPostLink.threadKey, '198484');
+  assert.equal(firstPostLink.path, '/d/198484-gotovimsya-k-morozam/1');
+  assert.equal(firstPostLink.originalUrl, 'https://forum.exbo.net/d/198484-gotovimsya-k-morozam/1');
+
+  const sixtyFifthLink = core.buildPostPermalink('https://forum.exbo.net/d/198484-gotovimsya-k-morozam/65?sort=top', 65, 'https://forum.exbo.net');
+  assert.equal(sixtyFifthLink.path, '/d/198484-gotovimsya-k-morozam/65');
+  assert.equal(sixtyFifthLink.originalUrl, 'https://forum.exbo.net/d/198484-gotovimsya-k-morozam/65');
+
+  const postBookmarks = structuredClone(core.normalizePostBookmarks([
+    {
+      key: '198484:65',
+      postId: 'p65',
+      postNumber: 65,
+      threadKey: '198484',
+      threadTitle: 'Готовимся к морозам',
+      author: 'arti_mnstr',
+      createdAt: '2 ч. назад',
+      excerpt: 'Совет по сборке на мороз',
+      path: '/d/198484-gotovimsya-k-morozam/65',
+      originalUrl: 'https://forum.exbo.net/d/198484-gotovimsya-k-morozam/65',
+      ts: 5000
+    },
+    {
+      key: '198484:65',
+      postNumber: 65,
+      threadKey: '198484',
+      path: '/d/198484-gotovimsya-k-morozam/65'
+    },
+    {
+      key: 'bad',
+      postNumber: 1,
+      path: 'javascript:alert(1)'
+    }
+  ], 10));
+  assert.equal(postBookmarks.length, 1);
+  assert.equal(postBookmarks[0].author, 'arti_mnstr');
+  assert.equal(postBookmarks[0].postNumber, 65);
+  assert.equal(postBookmarks[0].originalUrl, 'https://forum.exbo.net/d/198484-gotovimsya-k-morozam/65');
+
+  const seenBadges = structuredClone(core.normalizeSeenFeatures(['f-composer-preview', 'f-composer-preview', '', 'f-post-bookmarks']));
+  assert.deepEqual(seenBadges, ['f-composer-preview', 'f-post-bookmarks']);
+  assert.ok(core.NEW_FEATURE_BADGES && core.NEW_FEATURE_BADGES['f-composer-preview']);
+  assert.ok(core.NEW_FEATURE_BADGES['f-post-bookmarks']);
+
+  const filteredPosts = core.filterBookmarkFeed(postBookmarks, '#65');
+  assert.equal(filteredPosts.length, 1);
+  assert.equal(core.filterBookmarkFeed(postBookmarks, 'несуществующее').length, 0);
+
+  const filteredNotes = structuredClone(core.filterUserNotes({ arti_mnstr: 'Гайды', artimns: 'Тесты' }, 'гайд'));
+  assert.deepEqual(filteredNotes, [['arti_mnstr', 'Гайды']]);
+
+  const compStats = core.countComposerStats('Привет, @artimns!\n[b]Важно[/b]');
+  assert.equal(compStats.lines, 2);
+  assert.equal(compStats.words, 3);
+  assert.ok(compStats.chars > compStats.charsNoSpaces);
+
+  const rendered = core.renderComposerMarkupPreview('[b]Жирный[/b] **MD** @arti_mnstr <script>alert(1)</script> [url=javascript:alert(2)]bad[/url] [url=https://forum.exbo.net]ok[/url]');
+  assert.ok(rendered.includes('<strong>Жирный</strong>'));
+  assert.ok(rendered.includes('<strong>MD</strong>'));
+  assert.ok(rendered.includes('fp-prev-mention'));
+  assert.ok(!rendered.includes('<script>'));
+  assert.ok(rendered.includes('&lt;script&gt;alert(1)&lt;/script&gt;'));
+  assert.ok(!rendered.includes('href="javascript:'));
+  assert.ok(rendered.includes('href="https://forum.exbo.net"'));
+
+  assert.ok(core.NEW_FEATURE_BADGES['f-op-only']);
+  assert.ok(core.NEW_FEATURE_BADGES['f-dim-read']);
+  assert.equal(core.NEW_FEATURE_BADGES['f-reading-time'], undefined);
+
+  const bbListRendered = core.renderComposerMarkupPreview('[quote="Пользователь"]Цитата[/quote]\n[color=#ff4444]Красный[/color]\n[list]\n[*] Пункт 1\n[*] Пункт 2\n[/list]');
+  assert.ok(bbListRendered.includes('<div class="fp-prev-quote-author">Пользователь</div>'));
+  assert.ok(bbListRendered.includes('<ul class="fp-prev-list">'));
+  assert.ok(bbListRendered.includes('<li>Пункт 1</li>'));
+  assert.ok(bbListRendered.includes('style="color:#ff4444"'));
+
+  const tableAndMdQuote = core.renderComposerMarkupPreview(
+    '> Первая строка\n> Вторая строка\n\n| Колонка 1 | Колонка 2 |\n| --- | --- |\n| Данные A | Данные B |'
+  );
+  assert.ok(tableAndMdQuote.includes('<blockquote class="fp-prev-quote">Первая строка<br>Вторая строка</blockquote>'));
+  assert.ok(tableAndMdQuote.includes('<table class="fp-prev-table">'));
+  assert.ok(tableAndMdQuote.includes('<th>Колонка 1</th>'));
+  assert.ok(tableAndMdQuote.includes('<td>Данные A</td>'));
+
+  assert.equal(core.normalizeUiConfig({}).collapseOverquotesEnabled, true);
+  assert.equal(core.normalizeUiConfig({ collapseOverquotesEnabled: false }).collapseOverquotesEnabled, false);
+  assert.ok(core.NEW_FEATURE_BADGES['f-collapse-overquotes']);
+  assert.ok(core.PANEL_LAYOUT_IDS.postFeatures.includes('collapseOverquotesEnabled'));
+
+  const richRendered = core.renderComposerMarkupPreview('[center][size=20][u]Важно[/u][/size][/center]\nH[sub]2[/sub]O x[sup]2[/sup]\n---\n- [ ] Задача');
+  assert.ok(richRendered.includes('<div class="fp-prev-center"><span style="font-size:20px"><u>Важно</u></span></div>'));
+  assert.ok(richRendered.includes('H<sub>2</sub>O x<sup>2</sup>'));
+  assert.ok(richRendered.includes('<hr class="fp-prev-hr">'));
+  assert.ok(richRendered.includes('<div class="fp-prev-task"><span class="fp-prev-task-box">☐</span> Задача</div>'));
+
+  assert.equal(core.applyComposerTypography('Тест "привет" -- ок... Да !'), 'Тест «привет» — ок… Да!');
+  assert.equal(core.cleanupComposerWhitespace('Привет   мир  \n\n\n\nПока'), 'Привет мир\n\nПока');
+  assert.equal(core.cycleComposerTextCase('привет мир'), 'ПРИВЕТ МИР');
+  assert.equal(core.cycleComposerTextCase('ПРИВЕТ МИР'), 'Привет Мир');
+  assert.equal(core.cycleComposerTextCase('Привет Мир'), 'привет мир');
+  const gradBb = core.buildComposerGradientBbcode('ABC', '#000000', '#ffffff');
+  assert.ok(gradBb.includes('[color=#000000]A[/color]'));
+  assert.ok(gradBb.includes('[color=#808080]B[/color]'));
+  assert.ok(gradBb.includes('[color=#ffffff]C[/color]'));
+
+  const autoGrad = core.applyAutoGradientToComposerText(
+    'Привет @artimns [color=#112233]готово[/color] https://exbo.net `code` мир',
+    '#000000',
+    '#ffffff'
+  );
+  assert.ok(autoGrad.includes('[color=#000000]П[/color]'));
+  assert.ok(autoGrad.includes('@artimns'));
+  assert.ok(autoGrad.includes('[color=#112233]готово[/color]'));
+  assert.ok(autoGrad.includes('https://exbo.net'));
+  assert.ok(autoGrad.includes('`code`'));
+  assert.ok(autoGrad.includes('[color=#ffffff]р[/color]'));
+  const longAutoGrad = core.applyAutoGradientToComposerText('А'.repeat(120), '#38bdf8', '#f472b6');
+  assert.ok(longAutoGrad.includes('[color=#38bdf8]') && longAutoGrad.includes('[color=#f472b6]'));
+
+  const uplTag = '[upl-image-preview uuid=7709c096-8eab-45c1-9f1c-0f815a190a8 url=https://forum-cdn.exbo.net/2026-11-29/1795960469-149651-image.png alt={TEXT?}]';
+  const autoGradWithUpl = core.applyAutoGradientToComposerText(`Привет ${uplTag} пока`, '#000000', '#ffffff');
+  assert.ok(autoGradWithUpl.includes(uplTag));
+  assert.ok(!autoGradWithUpl.includes('[upl-image-preview [/color]'));
+  assert.ok(autoGradWithUpl.includes('[color=#000000]П[/color]') && autoGradWithUpl.includes('[color=#ffffff]а[/color]'));
+
+  const manualGradWithUpl = core.buildComposerGradientBbcode(`АБ ${uplTag} ВГ![фото](https://cdn.exbo.net/p.png)`, '#000000', '#ffffff');
+  assert.ok(manualGradWithUpl.includes(uplTag));
+  assert.ok(manualGradWithUpl.includes('![фото](https://cdn.exbo.net/p.png)'));
+  assert.equal(core.applyAutoGradientToComposerText(uplTag, '#000000', '#ffffff'), uplTag);
+  assert.equal(core.buildComposerGradientBbcode(uplTag, '#000000', '#ffffff'), uplTag);
+
+  const previewWithUpl = core.renderComposerMarkupPreview(uplTag);
+  assert.ok(previewWithUpl.includes('<img class="fp-prev-img" src="https://forum-cdn.exbo.net/2026-11-29/1795960469-149651-image.png"'));
+
+  assert.equal(core.extractThreadKeyFromPath('/d/198484-gotovimsya-k-morozam/65'), '198484');
+  assert.equal(core.extractThreadKeyFromPath('https://forum.exbo.net/d/198440-patchnote?page=2'), '198440');
+  assert.equal(core.extractThreadKeyFromPath('/tags'), '');
+  assert.deepEqual(
+    structuredClone(core.normalizeReadKeys(['198484', '198484', '', '198440'], 10)),
+    ['198484', '198440']
+  );
+
+  assert.equal(core.NEW_FEATURE_BADGES['f-bookmarks-feed'].tab, 'bookmarks');
+  assert.equal(core.NEW_FEATURE_BADGES['f-search-saved'].tab, 'bookmarks');
+  assert.ok(core.NEW_FEATURE_BADGES['f-thread-gallery']);
+  assert.equal(core.NEW_FEATURE_BADGES['f-thread-gallery'].tab, 'features');
+  assert.ok(core.NEW_FEATURE_BADGES['f-compact-feed']);
+  assert.equal(core.NEW_FEATURE_BADGES['f-compact-feed'].tab, 'features');
+
+  assert.equal(core.sanitizeGalleryImageUrl('https://cdn.exbo.net/a.png'), 'https://cdn.exbo.net/a.png');
+  assert.equal(
+    core.sanitizeGalleryImageUrl('data:image/svg+xml;charset=utf-8,%3Csvg%3E%3C/svg%3E'),
+    'data:image/svg+xml;charset=utf-8,%3Csvg%3E%3C/svg%3E'
+  );
+  assert.equal(core.sanitizeGalleryImageUrl('javascript:alert(1)'), '');
+  assert.equal(core.sanitizeGalleryImageUrl('data:text/html;base64,PHNjcmlwdD4='), '');
+
+  assert.equal(core.isLikelyEmojiOrIconImage('https://forum.exbo.net/assets/twemoji/1f525.svg', ''), true);
+  assert.equal(core.isLikelyEmojiOrIconImage('https://cdn.exbo.net/icon.png', 'emoji Avatar'), true);
+  assert.equal(core.isLikelyEmojiOrIconImage('https://cdn.exbo.net/shot.png', 'FoFUpload--Upl-Image-Preview'), false);
+});
+
+test('deriveThemePaletteFromPixels detects monochrome vs chromatic images cleanly (#bg palette fix)', () => {
+  const pxCount = 120;
+  const monoBuf = new Uint8ClampedArray(pxCount * 4);
+  for (let i = 0; i < pxCount; i++) {
+    const base = 28 + (i % 7) * 18;
+    const o = i * 4;
+    // Slight JPEG chroma compression noise (+1 R, -1 B) that previously fooled grayscale detection
+    monoBuf[o] = Math.min(255, base + (i % 2));
+    monoBuf[o + 1] = base;
+    monoBuf[o + 2] = Math.max(0, base - (i % 2));
+    monoBuf[o + 3] = 255;
+  }
+  const monoRes = structuredClone(core.deriveThemePaletteFromPixels(monoBuf));
+  assert.ok(monoRes);
+  assert.equal(monoRes.isMonochrome, true);
+  assert.equal(monoRes.isLightPhoto, false);
+  assert.equal(monoRes.gradient.enabled, false);
+  const bgHsl = core.hexToHsl(monoRes.theme.bg);
+  assert.ok(bgHsl.s <= 10);
+  const accHsl = core.hexToHsl(monoRes.theme.accent);
+  assert.ok(accHsl.h >= 195 && accHsl.h <= 230);
+
+  const lightMonoBuf = new Uint8ClampedArray(40 * 4);
+  for (let i = 0; i < 40; i++) {
+    const o = i * 4;
+    lightMonoBuf[o] = 232;
+    lightMonoBuf[o + 1] = 232;
+    lightMonoBuf[o + 2] = 232;
+    lightMonoBuf[o + 3] = 255;
+  }
+  const lightMonoRes = structuredClone(core.deriveThemePaletteFromPixels(lightMonoBuf));
+  assert.equal(lightMonoRes.isMonochrome, true);
+  assert.equal(lightMonoRes.isLightPhoto, true);
+  assert.equal(lightMonoRes.theme.surface, '#ffffff');
+
+  // Blue sky/water dominant background + vivid orange accent cluster
+  const chromaBuf = new Uint8ClampedArray(100 * 4);
+  for (let i = 0; i < 100; i++) {
+    const o = i * 4;
+    if (i < 82) {
+      chromaBuf[o] = 26;
+      chromaBuf[o + 1] = 74;
+      chromaBuf[o + 2] = 152;
+    } else {
+      chromaBuf[o] = 238;
+      chromaBuf[o + 1] = 124;
+      chromaBuf[o + 2] = 32;
+    }
+    chromaBuf[o + 3] = 255;
+  }
+  const chromaRes = structuredClone(core.deriveThemePaletteFromPixels(chromaBuf));
+  assert.equal(chromaRes.isMonochrome, false);
+  assert.equal(chromaRes.gradient.enabled, true);
+  const domBgHsl = core.hexToHsl(chromaRes.theme.bg);
+  assert.ok(domBgHsl.h >= 200 && domBgHsl.h <= 235);
+
+  // Bright photo with active 60% dark scrim stays a dark readable theme rather than blinding #ffffff
+  const dimmedLightRes = structuredClone(
+    core.deriveThemePaletteFromPixels(lightMonoBuf, { bgDimPct: 60, bgEnabled: true })
+  );
+  assert.equal(dimmedLightRes.isLightPhoto, false);
+  assert.ok(core.getContrastRatio(dimmedLightRes.theme.text, dimmedLightRes.theme.surface) >= 7);
+
+  // Dark image with small neon green patch should not turn whole theme neon green, and should keep WCAG contrast
+  const smallNeonBuf = new Uint8ClampedArray(100 * 4);
+  for (let i = 0; i < 100; i++) {
+    const o = i * 4;
+    if (i < 92) {
+      smallNeonBuf[o] = 24;
+      smallNeonBuf[o + 1] = 28;
+      smallNeonBuf[o + 2] = 36;
+    } else {
+      smallNeonBuf[o] = 20;
+      smallNeonBuf[o + 1] = 255;
+      smallNeonBuf[o + 2] = 60;
+    }
+    smallNeonBuf[o + 3] = 255;
+  }
+  const smallNeonRes = structuredClone(core.deriveThemePaletteFromPixels(smallNeonBuf, { bgDimPct: 50, bgEnabled: true }));
+  assert.ok(core.hexToHsl(smallNeonRes.theme.bg).s <= 20);
+  assert.ok(core.getContrastRatio(smallNeonRes.theme.text, smallNeonRes.theme.surface) >= 7);
+  assert.ok(core.getContrastRatio(smallNeonRes.theme.accent, smallNeonRes.theme.surface) >= 4);
+});
+
+test('keyword highlight regex, exact datetime formatter, activity stats (#81, #83, #86, #94) and badges work', () => {
+  const rx = core.buildKeywordHighlightRegex(['a', 'патч', '[c++]', 'ПАТЧ']);
+  assert.ok(rx && typeof rx.test === 'function');
+  assert.deepEqual(Array.from('Вышел Патч для [C++] версии'.match(rx) || []), ['Патч', '[C++]']);
+  assert.equal(core.buildKeywordHighlightRegex(['x']), null);
+
+  const localSample = new Date(2026, 10, 28, 9, 5, 0);
+  assert.equal(core.formatExactDateTime(localSample), '28.11.2026 09:05');
+  assert.equal(core.formatExactDateTime('not-a-date'), '');
+  assert.equal(core.formatExactDateTime(''), '');
+
+  const settings = core.normalizeSettings({
+    ui: {
+      userNotes: { arti_mnstr: 'Админ', artimns: 'Тест' },
+      vipUsers: ['arti_mnstr'],
+      highlightKeywords: ['патч', 'баланс'],
+      feedStopWords: ['оффтоп'],
+      installedCatalogFonts: ['gf-rubik']
+    }
+  });
+  const summary = structuredClone(core.computeActivitySummary(
+    settings,
+    {
+      readKeys: ['198440', '198484'],
+      history: [{ key: '198440', title: 'T', url: '/d/198440' }],
+      bookmarks: [{ key: '198484', title: 'B', url: '/d/198484' }],
+      postBookmarks: [
+        { key: '198484:1', postNumber: 1, threadKey: '198484', path: '/d/198484/1' },
+        { key: '198484:2', postNumber: 2, threadKey: '198484', path: '/d/198484/2' }
+      ],
+      stats: { totalOpens: 12 }
+    },
+    [{ name: 'P1' }]
+  ));
+  assert.equal(summary.totalOpens, 12);
+  assert.equal(summary.uniqueRead, 2);
+  assert.equal(summary.historyCount, 1);
+  assert.equal(summary.threadBookmarksCount, 1);
+  assert.equal(summary.postBookmarksCount, 2);
+  assert.equal(summary.notesCount, 2);
+  assert.equal(summary.vipCount, 1);
+  assert.equal(summary.keywordsCount, 2);
+  assert.equal(summary.stopWordsCount, 1);
+  assert.equal(summary.catalogFontsCount, 1);
+  assert.equal(summary.presetsCount, 1);
+
+  assert.equal(core.NEW_FEATURE_BADGES['f-user-notes'].tab, 'notes');
+  assert.equal(core.NEW_FEATURE_BADGES['f-highlight-keywords'].tab, 'features');
+  assert.equal(core.NEW_FEATURE_BADGES['f-hide-pinned'].tab, 'features');
+  assert.equal(core.NEW_FEATURE_BADGES['f-exact-time'].tab, 'features');
+  assert.equal(core.NEW_FEATURE_BADGES['f-activity-stats'].tab, 'stats');
+});
+
+test('hot thread evaluation, local TZ/age, and keyboard layout fixer (#12, #19) work', () => {
+  const nowMs = Date.UTC(2026, 10, 28, 12, 0, 0);
+  const recentIso = new Date(nowMs - 20 * 60000).toISOString();
+  const staleIso = new Date(nowMs - 48 * 3600000).toISOString();
+
+  const createdTodayIso = new Date(nowMs - 6 * 3600000).toISOString();
+  const createdOldIso = new Date(nowMs - 10 * 86400000).toISOString();
+
+  assert.equal(core.evaluateHotDiscussion({ replyCount: 52, lastPostedIso: recentIso, nowMs }).isHot, true);
+  assert.equal(core.evaluateHotDiscussion({ replyCount: 52, lastPostedIso: staleIso, nowMs }).isHot, false);
+  assert.equal(core.evaluateHotDiscussion({ replyCount: 16, createdIso: createdTodayIso, lastPostedIso: recentIso, nowMs }).isHot, true);
+  assert.equal(core.evaluateHotDiscussion({ replyCount: 30, recentReplies24h: 15, lastPostedIso: recentIso, nowMs }).isHot, true);
+  assert.equal(core.evaluateHotDiscussion({ replyCount: 28, createdIso: createdOldIso, lastPostedIso: recentIso, nowMs }).isHot, false);
+  assert.equal(core.evaluateHotDiscussion({ replyCount: 28, lastPostedIso: recentIso, nowMs }).isHot, false);
+  assert.equal(core.evaluateHotDiscussion({ replyCount: 14, createdIso: createdTodayIso, lastPostedIso: recentIso, nowMs }).isHot, false);
+  assert.equal(core.evaluateHotDiscussion({ replyCount: 4, hasHotBadge: true, nowMs }).isHot, true);
+
+  const tzLabel = core.getLocalTimezoneLabel(new Date(2026, 10, 28, 12, 0, 0));
+  assert.ok(/^UTC[+-]\d+(?::\d{2})?$/.test(tzLabel));
+  const exactWithTz = core.formatExactDateTime(new Date(2026, 10, 28, 9, 5, 0), { includeTz: true });
+  assert.equal(exactWithTz, '28.11.2026 09:05 (' + tzLabel + ')');
+
+  const ageMin = structuredClone(core.formatThreadAge(new Date(nowMs - 25 * 60000).toISOString(), nowMs));
+  assert.equal(ageMin.label, '25 мин');
+  const ageHours = structuredClone(core.formatThreadAge(new Date(nowMs - 5 * 3600000).toISOString(), nowMs));
+  assert.equal(ageHours.label, '5 ч');
+  const ageDays = structuredClone(core.formatThreadAge(new Date(nowMs - 14 * 86400000).toISOString(), nowMs));
+  assert.equal(ageDays.label, '14 дн.');
+  const ageMonths = structuredClone(core.formatThreadAge(new Date(nowMs - 95 * 86400000).toISOString(), nowMs));
+  assert.equal(ageMonths.label, '3 мес.');
+  assert.equal(core.formatThreadAge('invalid-date', nowMs), null);
+
+  assert.equal(core.convertKeyboardLayout('ghbdtn'), 'привет');
+  assert.equal(core.convertKeyboardLayout('Ghbdtn? Vbh!'), 'Привет, Мир!');
+  assert.equal(core.convertKeyboardLayout('Ghbdtn/ Vbh!'), 'Привет. Мир!');
+  assert.equal(core.convertKeyboardLayout('[kt,'), 'хлеб');
+  assert.equal(core.convertKeyboardLayout('руддщ'), 'hello');
+  assert.equal(core.convertKeyboardLayout('@user ghbdtn'), '@гыук привет');
+  assert.equal(core.convertKeyboardLayout(''), '');
+
+  assert.ok(core.NEW_FEATURE_BADGES['f-local-time-age']);
+  assert.ok(core.NEW_FEATURE_BADGES['f-personal-pins']);
+  assert.equal(core.NEW_FEATURE_BADGES['f-staff-filter'], undefined);
+  assert.ok(core.NEW_FEATURE_BADGES['f-hot-flame']);
+  assert.equal(core.NEW_FEATURE_BADGES['f-feed-peek'], undefined);
+  assert.ok(core.NEW_FEATURE_BADGES['f-post-screenshot']);
+  assert.ok(core.NEW_FEATURE_BADGES['f-composer-layout']);
+});
+
+test('normalizePanelLayout reorders, appends new IDs, strips unknowns, keeps >=1 tab, and survives backup', () => {
+  const layout = structuredClone(core.normalizePanelLayout({
+    primaryTabsOrder: ['features', 'colors', 'unknown-tab', 'features'],
+    primaryTabsHidden: ['colors', 'presets', 'look', 'features', 'settings'],
+    quickTabsHidden: ['bookmarks', 'history', 'notes', 'stats'],
+    fastButtonsOrder: ['openFeed', 'forumTheme'],
+    fastButtonsHidden: ['extractBg', 'bogus'],
+    heroButtonsOrder: ['exactTime', 'bookmark'],
+    postButtonsOrder: ['postBookmark'],
+    postButtonsHidden: ['postShot'],
+    panelExtraHidden: ['randomTheme'],
+    postFeaturesOrder: ['safeLinksEnabled', 'collapseLongPosts'],
+    authorFeaturesHidden: ['openNotesBtn'],
+    featureSectionsOrder: ['syncSection', 'postsSection']
+  }));
+
+  assert.deepEqual(layout.primaryTabsOrder, ['features', 'colors', 'presets', 'look', 'settings']);
+  assert.equal(layout.primaryTabsOrder.length, core.PANEL_LAYOUT_IDS.primaryTabs.length);
+  assert.equal(core.PANEL_LAYOUT_IDS.primaryTabs.includes('modules'), false);
+  assert.deepEqual(layout.fastButtonsOrder.slice(0, 2), ['openFeed', 'forumTheme']);
+  assert.equal(layout.fastButtonsOrder.length, core.PANEL_LAYOUT_IDS.fastButtons.length);
+  assert.deepEqual(layout.fastButtonsHidden, ['extractBg']);
+  assert.deepEqual(layout.heroButtonsOrder.slice(0, 2), ['exactTime', 'bookmark']);
+  assert.deepEqual(layout.postButtonsOrder, ['postBookmark', 'postShot']);
+  assert.deepEqual(layout.postButtonsHidden, ['postShot']);
+  assert.deepEqual(layout.panelExtraHidden, ['randomTheme']);
+  assert.deepEqual(layout.postFeaturesOrder.slice(0, 2), ['safeLinksEnabled', 'collapseLongPosts']);
+  assert.equal(layout.postFeaturesOrder.length, core.PANEL_LAYOUT_IDS.postFeatures.length);
+  assert.deepEqual(layout.authorFeaturesHidden, ['openNotesBtn']);
+  assert.deepEqual(layout.featureSectionsOrder, ['syncSection', 'postsSection', 'authorsSection', 'panelSection']);
+
+  // At least 1 tab across primary + quick must remain visible
+  const visibleCount =
+    (core.PANEL_LAYOUT_IDS.primaryTabs.length - layout.primaryTabsHidden.length) +
+    (core.PANEL_LAYOUT_IDS.quickTabs.length - layout.quickTabsHidden.length);
+  assert.ok(visibleCount >= 1);
+
+  const sWithLayout = core.normalizeSettings({
+    ui: {
+      panelLayout: {
+        primaryTabsOrder: ['settings', 'colors'],
+        postButtonsHidden: ['postBookmark'],
+        postFeaturesHidden: ['safeLinksEnabled']
+      }
+    }
+  });
+  const backupJson = core.exportFullBackup(sWithLayout, core.normalizeGradient(null), []);
+  const restored = core.parseFullBackup(backupJson);
+  assert.equal(restored.ok, true);
+  assert.deepEqual(structuredClone(restored.backup.settings.ui.panelLayout.primaryTabsOrder.slice(0, 2)), ['settings', 'colors']);
+  assert.deepEqual(structuredClone(restored.backup.settings.ui.panelLayout.postButtonsHidden), ['postBookmark']);
+  assert.deepEqual(structuredClone(restored.backup.settings.ui.panelLayout.postFeaturesHidden), ['safeLinksEnabled']);
+});
+
+test('sanitizeProfileUrl & normalizeProfileCustomization enforce https/http URLs and safe defaults', () => {
+  assert.equal(core.sanitizeProfileUrl('javascript:alert(1)'), '');
+  assert.equal(core.sanitizeProfileUrl('data:text/html,<script>alert(1)</script>'), '');
+  assert.equal(core.sanitizeProfileUrl('  https://example.com/banner.png  '), 'https://example.com/banner.png');
+
+  const norm = core.normalizeProfileCustomization({
+    bannerUrl: 'https://cdn.example.com/cover.gif',
+    avatarUrl: 'javascript:evil()',
+    frameUrl: 'https://cdn.example.com/frame.png',
+    bgUrl: 'https://cdn.example.com/bg.jpg',
+    accentColor: '#abc',
+    surfaceColor: 'bad-hex',
+    cardOpacity: 12,
+    cardBlur: 99,
+    radius: 2,
+    frameStyle: 'glow',
+    status: '  Искатель   артефактов  ',
+    links: [
+      { label: 'Discord', url: 'https://discord.gg/exbo' },
+      { label: 'Bad', url: 'javascript:alert(1)' },
+      { label: '', url: 'https://youtube.com/@exbo' },
+      { label: 'Dup', url: 'https://discord.gg/exbo' },
+      { label: 'Three', url: 'https://t.me/exbo' },
+      { label: 'Four', url: 'https://twitch.tv/exbo' },
+      { label: 'FiveOverflow', url: 'https://example.org/overflow' }
+    ]
+  });
+
+  assert.equal(norm.bannerUrl, 'https://cdn.example.com/cover.gif');
+  assert.equal(norm.avatarUrl, '');
+  assert.equal(norm.frameUrl, 'https://cdn.example.com/frame.png');
+  assert.equal(norm.bgUrl, 'https://cdn.example.com/bg.jpg');
+  assert.equal(norm.accentColor, '#aabbcc');
+  assert.equal(norm.surfaceColor, core.DEFAULT_PROFILE_THEME.surfaceColor);
+  assert.equal(norm.cardOpacity, 35);
+  assert.equal(norm.cardBlur, 24);
+  assert.equal(norm.radius, 4);
+  assert.equal(norm.frameStyle, 'glow');
+  assert.equal(norm.status, 'Искатель артефактов');
+  assert.equal(norm.links.length, 4);
+  assert.equal(norm.links[1].label, 'youtube.com');
+});
+
+test('encodeProfileCode, buildProfileShareLink, decodeProfileCode, and extractProfileCodeFromBio round-trip Cyrillic and links', () => {
+  const input = {
+    bannerUrl: 'https://cdn.example.com/b.png',
+    bannerPosX: 35,
+    bannerPosY: 12,
+    avatarUrl: 'https://cdn.example.com/a.png',
+    frameUrl: 'https://cdn.example.com/f.png',
+    bgUrl: 'https://cdn.example.com/bg.webp',
+    accentColor: '#fb7185',
+    surfaceColor: '#1f1224',
+    textColor: '#fdf2f8',
+    cardOpacity: 82,
+    cardBlur: 12,
+    radius: 20,
+    frameStyle: 'gradient',
+    status: 'Ночной рейд · Зона',
+    links: [
+      { label: 'Телеграм', url: 'https://t.me/exbo' },
+      { label: 'Стим', url: 'https://steamcommunity.com/id/test' }
+    ]
+  };
+
+  const code = core.encodeProfileCode(input);
+  assert.ok(code.startsWith('FPP1:'));
+  const link = core.buildProfileShareLink(input, 'https://forum.exbo.net');
+  assert.ok(link.startsWith('https://forum.exbo.net/?fpp='));
+
+  const decodedCode = core.decodeProfileCode(code);
+  assert.equal(decodedCode.ok, true);
+  assert.deepEqual(structuredClone(decodedCode.profile), structuredClone(core.normalizeProfileCustomization(input)));
+
+  const decodedLink = core.decodeProfileCode(link);
+  assert.equal(decodedLink.ok, true);
+  assert.equal(decodedLink.profile.status, 'Ночной рейд · Зона');
+  assert.equal(decodedLink.profile.links.length, 2);
+
+  // Extract from plain bio text with code
+  const fromText = core.extractProfileCodeFromBio(`Привет! Моя карточка: ${code} — заходите!`, []);
+  assert.equal(fromText.found, true);
+  assert.equal(fromText.profile.accentColor, '#fb7185');
+
+  // Extract from auto-linked <a> href inside .UserBio
+  const fromHref = core.extractProfileCodeFromBio('Мой профиль: [Forum+](...)', [link]);
+  assert.equal(fromHref.found, true);
+  assert.equal(fromHref.source, 'href');
+  assert.equal(fromHref.profile.bannerUrl, 'https://cdn.example.com/b.png');
+
+  // Invalid inputs fail safely
+  assert.equal(core.decodeProfileCode('not-a-valid-code').ok, false);
+  assert.equal(core.extractProfileCodeFromBio('Обычное описание без кода', ['https://forum.exbo.net/']).found, false);
+
+  // Built-in presets compress into short codes well under bio limits
+  const cyberPresetCode = core.encodeProfileCode(core.PROFILE_PRESETS.cyber);
+  assert.ok(cyberPresetCode.length < 40, `Expected compact preset code, got length ${cyberPresetCode.length}`);
+  const decodedCyber = core.decodeProfileCode(cyberPresetCode);
+  assert.equal(decodedCyber.ok, true);
+  assert.equal(decodedCyber.profile.bannerUrl, core.PROFILE_PRESETS.cyber.bannerUrl);
+
+  // Truncated/broken FPP1 token reports brokenToken for user feedback
+  const broken = core.extractProfileCodeFromBio('FPP1:eyJ2IjoxLCJiIjoiaHR0cHM6Ly9pbWFnZXMudW5zcGxhc2guY29tL3Bob3Rv', []);
+  assert.equal(broken.found, false);
+  assert.ok(broken.brokenToken && broken.brokenToken.startsWith('FPP1:'));
+
+  // FPP2 short-code tokens stay <= 65 chars (including full share links) and trigger remote resolution
+  assert.equal(core.MAX_PROFILE_BIO_CHARS, 65);
+  assert.equal(core.parseShortProfileToken('FPP2:d:xW9aB'), 'd:xW9aB');
+  assert.equal(core.parseShortProfileToken('https://forum.exbo.net/?fpp=FPP2:b:ARXUG'), 'b:ARXUG');
+  const shortCode = core.buildShortProfileCode('d:xW9aB');
+  const shortLink = core.buildShortProfileLink('d:xW9aB', 'https://forum.exbo.net');
+  assert.equal(shortCode, 'FPP2:d:xW9aB');
+  assert.equal(shortLink, 'https://forum.exbo.net/?fpp=FPP2:d:xW9aB');
+  assert.ok(shortCode.length <= 65 && shortLink.length <= 65);
+
+  const remoteFromText = core.extractProfileCodeFromBio(`Оформление: ${shortCode}`, []);
+  assert.equal(remoteFromText.found, false);
+  assert.equal(remoteFromText.needsRemote, true);
+  assert.equal(remoteFromText.remoteToken, 'd:xW9aB');
+
+  const remoteFromHref = core.extractProfileCodeFromBio('Профиль', [shortLink]);
+  assert.equal(remoteFromHref.found, false);
+  assert.equal(remoteFromHref.needsRemote, true);
+  assert.equal(remoteFromHref.source, 'href');
+  assert.equal(remoteFromHref.remoteToken, 'd:xW9aB');
+});
+
+test('version is 1.0.0 and composer gradient supports RGB, >2 stops, Flarum #p mentions, quotes, spoilers, and Markdown', () => {
+  assert.equal(core.EXTENSION_VERSION, '1.0.0');
+
+  // RGB & HEX parsing + multi-stop (>2 colors) normalization and interpolation
+  assert.equal(core.parseColorInputToHex('rgb(255, 0, 128)', ''), '#ff0080');
+  assert.equal(core.parseColorInputToHex('10, 20, 30', ''), '#0a141e');
+  assert.equal(core.parseColorInputToHex('rgba(255, 255, 255, 0.5)', ''), '#ffffff');
+  assert.equal(core.parseColorInputToHex('rgb(300, 0, 0)', 'fallback'), 'fallback');
+
+  const multiStops = Array.from(core.normalizeComposerGradientStops(['rgb(255, 0, 0)', '#00ff00', '0, 0, 255']));
+  assert.deepEqual(multiStops, ['#ff0000', '#00ff00', '#0000ff']);
+
+  const triGrad = core.buildComposerGradientBbcode('ABC', multiStops);
+  assert.ok(triGrad.includes('[color=#ff0000]A[/color]'));
+  assert.ok(triGrad.includes('[color=#00ff00]B[/color]'));
+  assert.ok(triGrad.includes('[color=#0000ff]C[/color]'));
+
+  const fourGrad = core.applyAutoGradientToComposerText('ABCD', ['rgb(255, 0, 0)', '#ffff00', '#00ff00', 'rgb(0, 0, 255)']);
+  assert.ok(fourGrad.includes('[color=#ff0000]A[/color]'));
+  assert.ok(fourGrad.includes('[color=#ffff00]B[/color]'));
+  assert.ok(fourGrad.includes('[color=#00ff00]C[/color]'));
+  assert.ok(fourGrad.includes('[color=#0000ff]D[/color]'));
+
+  // Flarum post reply mention @"..."#p12345 stays untouched (digits and #p never colored)
+  const replyTxt = '@"tплюсТет"#p4789394 Привет!';
+  const replyGrad = core.applyAutoGradientToComposerText(replyTxt, ['#000000', '#ffffff']);
+  assert.ok(replyGrad.startsWith('@"tплюсТет"#p4789394 '), `Expected untouched reply mention, got: ${replyGrad}`);
+  assert.ok(!replyGrad.includes('#p[/color]') && !replyGrad.includes('4789394[/color]'));
+  assert.ok(replyGrad.includes('[color=#000000]П[/color]') && replyGrad.includes('[color=#ffffff]![/color]'));
+
+  // Quotes (> ... and [quote]...[/quote]) stay completely uncolored, while text outside quotes gets colored
+  const quoteTxt = '> @"Twilyphilia"#p4789392 обще выглядит прикольно\n[quote="Author"]Чужая цитата тоже не красится[/quote]\nА вот мой текст';
+  const quoteGrad = core.buildComposerGradientBbcode(quoteTxt, ['#000000', '#ffffff']);
+  assert.ok(quoteGrad.includes('> @"Twilyphilia"#p4789392 обще выглядит прикольно\n'));
+  assert.ok(quoteGrad.includes('[quote="Author"]Чужая цитата тоже не красится[/quote]\n'));
+  assert.ok(!quoteGrad.includes('[color=#000000]о[/color]'));
+  assert.ok(quoteGrad.includes('[color=#000000]') && quoteGrad.includes('[color=#ffffff]'));
+
+  // 17 words should use adaptive larger chunks so output stays compact (well under 650 chars, not 1700)
+  const seventeenWords = 'Семнадцать простых русских слов для проверки компактности градиентного текста на форуме без раздувания длины всего сообщения сейчас';
+  const compactGrad = core.applyAutoGradientToComposerText(seventeenWords, ['#38bdf8', '#f472b6']);
+  const colorTagCount = (compactGrad.match(/\[color=/g) || []).length;
+  assert.ok(colorTagCount <= 14, `Expected <= 14 [color=] tags, got ${colorTagCount}`);
+  assert.ok(compactGrad.length < 650, `Expected compact BBCode under 650 chars, got ${compactGrad.length}`);
+
+  // Flarum spoiler >!текст!< preserves >! and !< while coloring inner text
+  const spoilerGrad = core.buildComposerGradientBbcode('>!текст!<', ['#000000', '#ffffff']);
+  assert.ok(spoilerGrad.startsWith('>![color=#000000]т[/color]'), `Expected untouched >! spoiler open, got: ${spoilerGrad}`);
+  assert.ok(spoilerGrad.endsWith('[color=#ffffff]т[/color]!<'), `Expected untouched !< spoiler close, got: ${spoilerGrad}`);
+
+  // Other Markdown structures stay intact (headings, bold, italic, strikethrough, lists, tables)
+  const mdSample = '# Заголовок **жирный** *курсив* ~~зачерк~~\n- [ ] пункт\n| A | B |\n| --- | --- |';
+  const mdGrad = core.applyAutoGradientToComposerText(mdSample, ['#112233', '#445566']);
+  assert.ok(mdGrad.startsWith('# [color='));
+  assert.ok(mdGrad.includes('**[color=') && mdGrad.includes('[/color]**'));
+  assert.ok(mdGrad.includes('*[color=') && mdGrad.includes('[/color]*'));
+  assert.ok(mdGrad.includes('~~[color=') && mdGrad.includes('[/color]~~'));
+  assert.ok(mdGrad.includes('\n- [ ] [color='));
+  assert.ok(mdGrad.includes('\n| --- | --- |'));
+
+  // Preview renders >!spoiler!< as <details class="fp-prev-spoiler">, not blockquote
+  const spoilerPrev = core.renderComposerMarkupPreview('>!секрет!<');
+  assert.ok(spoilerPrev.includes('fp-prev-spoiler'));
+  assert.ok(!spoilerPrev.includes('fp-prev-quote'));
+});
+
+test('media URL inspection and cursor-anchored zoom/pan math work cleanly', () => {
+  assert.equal(core.isDirectImageUrl('https://forum-cdn.exbo.net/2026/shot.webp?v=2'), true);
+  assert.equal(core.isDirectImageUrl('data:image/png;base64,iVBORw0KGgo='), true);
+  assert.equal(core.isDirectImageUrl('https://forum.exbo.net/d/198440-topic'), false);
+
+  assert.equal(core.isDirectVideoUrl('https://cdn.exbo.net/clip.mp4?t=10'), true);
+  assert.equal(core.isDirectVideoUrl('https://cdn.exbo.net/clip.webm'), true);
+  assert.equal(core.isDirectVideoUrl('https://cdn.exbo.net/shot.png'), false);
+
+  assert.equal(core.extractYouTubeEmbedId('https://www.youtube.com/watch?v=dQw4w9WgXcQ'), 'dQw4w9WgXcQ');
+  assert.equal(core.extractYouTubeEmbedId('https://youtu.be/dQw4w9WgXcQ?t=42'), 'dQw4w9WgXcQ');
+  assert.equal(core.extractYouTubeEmbedId('https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ'), 'dQw4w9WgXcQ');
+  assert.equal(core.extractYouTubeEmbedId('https://example.com/video'), '');
+
+  assert.equal(core.inspectMediaUrlKind('https://cdn.exbo.net/demo.mp4'), 'video');
+  assert.equal(core.inspectMediaUrlKind('https://youtu.be/dQw4w9WgXcQ'), 'youtube');
+  assert.equal(core.inspectMediaUrlKind('https://cdn.exbo.net/pic.jpg'), 'image');
+  assert.equal(core.inspectMediaUrlKind('https://forum.exbo.net/'), '');
+
+  assert.equal(core.normalizeUiConfig({}).mediaLightboxEnabled, true);
+  assert.equal(core.normalizeUiConfig({ mediaLightboxEnabled: false }).mediaLightboxEnabled, false);
+  assert.ok(core.NEW_FEATURE_BADGES['f-media-lightbox']);
+  assert.ok(core.PANEL_LAYOUT_IDS.postFeatures.includes('mediaLightboxEnabled'));
+
+  // Fit metrics compute exact base dimensions, native 1:1 scale, and unrestricted zoom headroom
+  const metrics4k = core.computeMediaFitMetrics(3840, 2160, 1280, 720);
+  assert.ok(metrics4k.baseWidth <= 1216 && metrics4k.baseHeight <= 560);
+  assert.ok(metrics4k.nativeScale > 3);
+  assert.ok(metrics4k.maxScale >= 12);
+
+  const metricsFallback = core.computeMediaFitMetrics(0, 0, 1280, 720);
+  assert.equal(metricsFallback.baseWidth, 760);
+  assert.equal(metricsFallback.baseHeight, 480);
+
+  // Cursor-anchored zoom keeps the world coordinate under (focalX, focalY) invariant
+  const state0 = { scale: 1, tx: 0, ty: 0 };
+  const centerX = 640;
+  const centerY = 360;
+  const focalX = 820;
+  const focalY = 240;
+  const zoomed = core.computeZoomAtFocalPoint(state0, 3.5, focalX, focalY, centerX, centerY, 0.25, 16);
+  assert.equal(zoomed.scale, 3.5);
+  const worldBeforeX = ((focalX - centerX) - state0.tx) / state0.scale;
+  const worldBeforeY = ((focalY - centerY) - state0.ty) / state0.scale;
+  const worldAfterX = ((focalX - centerX) - zoomed.tx) / zoomed.scale;
+  const worldAfterY = ((focalY - centerY) - zoomed.ty) / zoomed.scale;
+  assert.ok(Math.abs(worldBeforeX - worldAfterX) < 1e-6);
+  assert.ok(Math.abs(worldBeforeY - worldAfterY) < 1e-6);
+
+  // Double-click zooms in when near 1x, and resets cleanly back to fit (1x) when zoomed
+  const dblIn = core.computeDoubleClickMediaZoom(state0, focalX, focalY, centerX, centerY, metrics4k);
+  assert.ok(dblIn.scale >= 2.5);
+  const dblOut = core.computeDoubleClickMediaZoom(dblIn, focalX, focalY, centerX, centerY, metrics4k);
+  assert.equal(dblOut.scale, 1);
+  assert.equal(dblOut.tx, 0);
+  assert.equal(dblOut.ty, 0);
+});
+
+test('QR sandboxBridge ignores ISOLATED-world DOM #app element and page-bridge handles react cleanly', async () => {
+  const { transformSync } = await import('esbuild');
+  const sbTs = fs.readFileSync(
+    path.resolve(__dirname, '../src/modules/extension/plugins/quick-reaction/sandboxBridge.ts'),
+    'utf8'
+  );
+  const sbJs = transformSync(sbTs, { loader: 'ts', format: 'cjs', target: 'es2020' }).code;
+
+  function makeEventBus() {
+    const listeners = new Map();
+    return {
+      addEventListener(type, fn) {
+        if (!listeners.has(type)) listeners.set(type, []);
+        listeners.get(type).push(fn);
+      },
+      dispatchEvent(ev) {
+        const list = listeners.get(ev.type) || [];
+        for (const fn of list) fn(ev);
+      },
+      listenerCount(type) {
+        return (listeners.get(type) || []).length;
+      },
+      querySelector() {
+        return null;
+      },
+    };
+  }
+
+  class FakeCustomEvent {
+    constructor(type, init) {
+      this.type = type;
+      this.detail = init?.detail;
+    }
+  }
+
+  // Case 1: Chrome MV3 ISOLATED world on forum.exbo.net where <div id="app"> shadows window.app
+  const isolatedDoc = makeEventBus();
+  const isolatedExports = {};
+  const isolatedCtx = {
+    exports: isolatedExports,
+    module: { exports: isolatedExports },
+    window: null,
+    document: isolatedDoc,
+    CustomEvent: FakeCustomEvent,
+    setTimeout,
+    clearTimeout,
+  };
+  isolatedCtx.window = {
+    app: { nodeType: 1, tagName: 'DIV', id: 'app' },
+    chrome: { runtime: { id: 'real-chrome-extension-id-123456' } },
+    setTimeout,
+    clearTimeout,
+  };
+  vm.runInNewContext(sbJs, isolatedCtx);
+  isolatedCtx.module.exports.ensureInPageBridgeIfAppPresent();
+  assert.equal(isolatedDoc.listenerCount('fpp-qr:request'), 0);
+
+  // Also ensure even without chrome.runtime.id, a DOM Element window.app never installs bridge
+  isolatedCtx.window.chrome = undefined;
+  isolatedCtx.module.exports.ensureInPageBridgeIfAppPresent();
+  assert.equal(isolatedDoc.listenerCount('fpp-qr:request'), 0);
+
+  // Case 1b: React sandbox (chrome.runtime.id === 'forum-plus-theme-sandbox' + real Flarum mock) DOES install
+  isolatedCtx.window.chrome = { runtime: { id: 'forum-plus-theme-sandbox' } };
+  isolatedCtx.window.app = {
+    forum: { reactions: () => [{ id: () => '89', identifier: () => 'snowman', type: () => 'emoji', enabled: () => true }] },
+    session: { user: { id: () => '90412' } },
+    store: { getById: () => null },
+  };
+  isolatedCtx.module.exports.ensureInPageBridgeIfAppPresent();
+  assert.equal(isolatedDoc.listenerCount('fpp-qr:request'), 1);
+
+  // Case 2: Page-bridge MAIN world handles get-context (including false userReaction) and react
+  const pageBridgeSource = bundleSource('src/page-bridge.js');
+  const mainDoc = makeEventBus();
+  let currentReaction = false;
+  const postModel = {
+    id: () => '4789394',
+    contentType: () => 'comment',
+    canReact: () => true,
+    canReply: () => true,
+    userReaction: () => currentReaction,
+    user: () => ({ id: () => '777' }),
+    discussion: () => ({ canReply: () => true }),
+    save: async (attrs) => {
+      currentReaction = currentReaction === String(attrs.reaction) ? false : String(attrs.reaction);
+      // Simulate Flarum Mithril redraw throwing after server save succeeded
+      throw new Error('Mithril redraw skipped');
+    },
+  };
+  const mainCtx = {
+    window: {
+      location: { origin: 'https://forum.exbo.net', href: 'https://forum.exbo.net/d/198440' },
+      history: { pushState: () => {}, replaceState: () => {} },
+      addEventListener: () => {},
+      app: {
+        forum: {
+          attribute: () => false,
+          reactions: () => [{ id: () => '89', identifier: 'snowman', display: () => '⛄', type: () => 'emoji', enabled: () => true }],
+        },
+        session: { user: { id: () => '90412' } },
+        store: {
+          getById: (type, id) => (type === 'posts' && String(id) === '4789394' ? postModel : null),
+          all: () => [],
+        },
+      },
+    },
+    document: mainDoc,
+    CustomEvent: FakeCustomEvent,
+    setTimeout,
+    clearTimeout,
+  };
+  vm.runInNewContext(pageBridgeSource, mainCtx);
+
+  const responses = [];
+  mainDoc.addEventListener('fpp-qr:response', (ev) => {
+    responses.push(JSON.parse(ev.detail));
+  });
+
+  mainDoc.dispatchEvent(new FakeCustomEvent('fpp-qr:request', {
+    detail: JSON.stringify({ requestId: 'ctx-1', action: 'get-context', payload: { postIds: ['4789394'] } }),
+  }));
+  assert.equal(responses[0].result.ok, true);
+  assert.equal(responses[0].result.posts['4789394'].userReaction, null);
+
+  mainDoc.dispatchEvent(new FakeCustomEvent('fpp-qr:request', {
+    detail: JSON.stringify({ requestId: 'react-1', action: 'react', payload: { postId: '4789394', reactionId: '89', trigger: 'button' } }),
+  }));
+  await new Promise((r) => setTimeout(r, 20));
+  const reactRes = responses.find((r) => r.requestId === 'react-1');
+  assert.equal(reactRes.result.ok, true);
+  assert.equal(reactRes.result.action, 'added');
+  assert.equal(reactRes.result.nextReactionId, '89');
+});
+
+test('content.js captures rich post as PNG (clipboard, download & toDataURL fallbacks, pop button)', async () => {
+  const contentSource = bundleSource('src/content.js');
+
+  const makeEl = (tag) => {
+    const classes = new Set();
+    const children = [];
+    const listeners = {};
+    const attrs = {};
+    const el = {
+      nodeType: 1,
+      tagName: String(tag || 'DIV').toUpperCase(),
+      style: { setProperty() {}, removeProperty() {}, getPropertyValue() { return ''; } },
+      dataset: {},
+      children,
+      childNodes: children,
+      isConnected: true,
+      parentNode: null,
+      get parentElement() { return el.parentNode && el.parentNode.nodeType === 1 ? el.parentNode : null; },
+      classList: {
+        add: (...c) => c.forEach((x) => classes.add(x)),
+        remove: (...c) => c.forEach((x) => classes.delete(x)),
+        contains: (c) => classes.has(c),
+        toggle: (c, f) => (f === undefined ? (classes.has(c) ? classes.delete(c) : classes.add(c)) : (f ? classes.add(c) : classes.delete(c))),
+      },
+      setAttribute(k, v) {
+        attrs[k] = String(v);
+        if (k === 'class') {
+          classes.clear();
+          String(v).split(/\s+/).filter(Boolean).forEach((x) => classes.add(x));
+        }
+        if (k === 'id') el.id = String(v);
+      },
+      getAttribute(k) { return attrs[k] ?? null; },
+      hasAttribute(k) { return Object.prototype.hasOwnProperty.call(attrs, k); },
+      removeAttribute(k) { delete attrs[k]; },
+      appendChild(c) { c.parentNode = el; children.push(c); return c; },
+      append(...nodes) {
+        nodes.forEach((n) => (typeof n === 'string' ? children.push({ nodeType: 3, nodeValue: n, parentNode: el }) : el.appendChild(n)));
+      },
+      prepend(...nodes) {
+        nodes.slice().reverse().forEach((n) => { n.parentNode = el; children.unshift(n); });
+      },
+      insertBefore(c, ref) {
+        c.parentNode = el;
+        const i = children.indexOf(ref);
+        if (i >= 0) children.splice(i, 0, c);
+        else children.push(c);
+        return c;
+      },
+      insertAdjacentElement(pos, node) {
+        if (el.parentNode && pos === 'afterend') {
+          const i = el.parentNode.children.indexOf(el);
+          el.parentNode.children.splice(i + 1, 0, node);
+          node.parentNode = el.parentNode;
+        }
+        return node;
+      },
+      remove() {
+        if (el.parentNode) {
+          const i = el.parentNode.children.indexOf(el);
+          if (i >= 0) el.parentNode.children.splice(i, 1);
+          el.parentNode = null;
+        }
+      },
+      contains(target) {
+        if (target === el) return true;
+        return children.some((c) => c === target || (c.contains && c.contains(target)));
+      },
+      matches(sel) {
+        return sel.split(',').some((raw) => {
+          const s = raw.trim();
+          if (!s) return false;
+          if (s.startsWith('.')) return classes.has(s.slice(1).split(/[\s.:[\]]/)[0]);
+          if (s.startsWith('#')) return el.id === s.slice(1);
+          return el.tagName.toLowerCase() === s.toLowerCase();
+        });
+      },
+      addEventListener(t, fn) { (listeners[t] = listeners[t] || []).push(fn); },
+      removeEventListener(t, fn) { listeners[t] = (listeners[t] || []).filter((x) => x !== fn); },
+      dispatchEvent(ev) { (listeners[ev.type] || []).forEach((fn) => fn(ev)); },
+      querySelector(sel) { return el.querySelectorAll(sel)[0] || null; },
+      querySelectorAll(sel) {
+        const out = [];
+        const parts = sel.split(',').map((s) => s.trim()).filter(Boolean);
+        const matchOne = (node, s) => {
+          if (!node || node.nodeType !== 1) return false;
+          const clean = s.replace(/^:scope\s*>\s*/, '');
+          if (clean.includes(' ')) {
+            const segs = clean.split(/\s+/);
+            return matchOne(node, segs[segs.length - 1]);
+          }
+          if (clean.startsWith('.')) return node.classList && node.classList.contains(clean.slice(1).split(/[\s.:[\]]/)[0]);
+          if (clean.startsWith('#')) return node.id === clean.slice(1);
+          if (clean === '[data-shot-lbl]') return node.hasAttribute('data-shot-lbl');
+          if (clean.startsWith('[') && clean.endsWith(']')) return node.hasAttribute(clean.slice(1, -1).split('=')[0]);
+          return node.tagName && node.tagName.toLowerCase() === clean.toLowerCase();
+        };
+        const walk = (node, directOnly) => {
+          for (const ch of (node.children || [])) {
+            if (parts.some((p) => matchOne(ch, p))) out.push(ch);
+            if (!directOnly) walk(ch, false);
+          }
+        };
+        const directOnly = parts.every((p) => p.startsWith(':scope >'));
+        walk(el, directOnly);
+        return out;
+      },
+      closest(sel) {
+        let cur = el;
+        while (cur && cur.nodeType === 1) {
+          if (cur.matches(sel)) return cur;
+          cur = cur.parentNode;
+        }
+        return null;
+      },
+      getBoundingClientRect() { return { top: 0, left: 0, width: 100, height: 30, right: 100, bottom: 30 }; },
+      get innerHTML() { return el._innerHTML || ''; },
+      set innerHTML(v) { el._innerHTML = String(v); },
+      get textContent() {
+        return el._text !== undefined
+          ? el._text
+          : children.map((c) => (c.nodeType === 3 ? c.nodeValue : c.textContent)).join('');
+      },
+      set textContent(v) { el._text = String(v); },
+      get className() { return Array.from(classes).join(' '); },
+      set className(v) {
+        classes.clear();
+        String(v).split(/\s+/).filter(Boolean).forEach((x) => classes.add(x));
+      },
+    };
+    return el;
+  };
+
+  const doc = makeEl('document');
+  doc.body = makeEl('body');
+  doc.head = makeEl('head');
+  doc.documentElement = makeEl('html');
+  doc.appendChild(doc.documentElement);
+  doc.documentElement.appendChild(doc.head);
+  doc.documentElement.appendChild(doc.body);
+
+  let forceNullToBlob = false;
+  const downloads = [];
+  const drawnEntries = [];
+  doc.createElement = (t) => {
+    const e = makeEl(t);
+    if (t === 'a') {
+      e.click = () => downloads.push({ href: e.href, download: e.download });
+    }
+    if (t === 'canvas') {
+      e.width = 0;
+      e.height = 0;
+      e.getContext = () => {
+        const cCtx = {
+          fillStyle: '',
+          strokeStyle: '',
+          lineWidth: 1,
+          font: '',
+          textAlign: 'left',
+          textBaseline: 'alphabetic',
+          globalAlpha: 1,
+          save() {},
+          restore() {},
+          scale() {},
+          beginPath() {},
+          moveTo() {},
+          lineTo() {},
+          arc() {},
+          quadraticCurveTo() {},
+          closePath() {},
+          fill() {},
+          stroke() {},
+          fillRect() {},
+          clip() {},
+          drawImage() {},
+          createLinearGradient() { return { addColorStop() {} }; },
+          measureText(str) { return { width: String(str || '').length * 7 }; },
+          fillText(txt) { drawnEntries.push({ text: String(txt || ''), fillStyle: cCtx.fillStyle, font: cCtx.font }); },
+        };
+        return cCtx;
+      };
+      e.toBlob = (cb) => cb(forceNullToBlob ? null : new Blob([new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10])], { type: 'image/png' }));
+      e.toDataURL = () => 'data:image/png;base64,iVBORw0KGgo=';
+    }
+    return e;
+  };
+  doc.createTextNode = (t) => ({ nodeType: 3, nodeValue: String(t) });
+  doc.getElementById = (id) => {
+    let found = null;
+    const walk = (n) => {
+      for (const c of (n.children || [])) {
+        if (c.id === id) found = c;
+        walk(c);
+      }
+    };
+    walk(doc);
+    return found;
+  };
+
+  let shouldRejectClipboard = false;
+  const clipboardWrites = [];
+  const storage = {};
+  const win = {
+    location: { host: 'forum.exbo.net', origin: 'https://forum.exbo.net', pathname: '/d/198484-test/12', href: 'https://forum.exbo.net/d/198484-test/12' },
+    history: { pushState() {}, replaceState() {} },
+    addEventListener() {},
+    removeEventListener() {},
+    setTimeout,
+    clearTimeout,
+    setInterval: () => 0,
+    clearInterval() {},
+    requestAnimationFrame: () => 0,
+    cancelAnimationFrame() {},
+    getComputedStyle: (node) => ({
+      color: (node && node.style && node.style.color) || 'rgb(229, 231, 235)',
+      backgroundColor: 'rgb(17, 24, 39)',
+      fontWeight: node && node.tagName === 'STRONG' ? '700' : '400',
+      fontStyle: 'normal',
+      textDecorationLine: 'none',
+      textDecoration: 'none',
+    }),
+    innerWidth: 1280,
+    innerHeight: 800,
+    ClipboardItem: function (d) { this.data = d; },
+    MutationObserver: function () { this.observe = () => {}; this.disconnect = () => {}; },
+    XMLSerializer: function () { this.serializeToString = () => '<svg></svg>'; },
+    Image: function () { setTimeout(() => this.onerror && this.onerror(), 0); },
+    localStorage: { getItem: () => null, setItem() {} },
+    chrome: {
+      runtime: { id: 'test-ext', getURL: (p) => 'chrome-extension://test/' + p, sendMessage: (_m, cb) => cb && cb(null), lastError: null },
+      storage: {
+        local: { get: (_k, cb) => cb(storage), set: (v, cb) => { Object.assign(storage, v); cb && cb(); } },
+        sync: { get: (_k, cb) => cb({}), set: (_v, cb) => cb && cb() },
+        onChanged: { addListener() {} },
+      },
+    },
+  };
+  const nav = {
+    clipboard: {
+      write: async (items) => {
+        if (shouldRejectClipboard) throw new Error('Clipboard permission denied');
+        clipboardWrites.push(items[0].data['image/png']);
+      },
+    },
+  };
+
+  const ctx = {
+    globalThis: null,
+    window: win,
+    document: doc,
+    navigator: nav,
+    location: win.location,
+    history: win.history,
+    chrome: win.chrome,
+    localStorage: win.localStorage,
+    MutationObserver: win.MutationObserver,
+    XMLSerializer: win.XMLSerializer,
+    Image: win.Image,
+    URL,
+    Blob,
+    CustomEvent: function (t, i) { this.type = t; this.detail = i && i.detail; },
+    setTimeout,
+    clearTimeout,
+    setInterval: win.setInterval,
+    clearInterval: win.clearInterval,
+    requestAnimationFrame: win.requestAnimationFrame,
+    cancelAnimationFrame: win.cancelAnimationFrame,
+    getComputedStyle: win.getComputedStyle,
+    atob,
+    console,
+  };
+  ctx.globalThis = ctx;
+  win.window = win;
+  win.document = doc;
+  win.navigator = nav;
+
+  // Build realistic Flarum post DOM (quote + styled orange bold span + video embed)
+  const stream = makeEl('div');
+  stream.classList.add('PostStream');
+  const postItem = makeEl('div');
+  postItem.classList.add('PostStream-item');
+  postItem.setAttribute('data-number', '12');
+  postItem.setAttribute('data-id', '999');
+  const article = makeEl('article');
+  article.classList.add('CommentPost', 'Post');
+  const header = makeEl('header');
+  header.classList.add('Post-header');
+  const user = makeEl('span');
+  user.classList.add('username');
+  user.appendChild(doc.createTextNode('TestUser'));
+  const meta = makeEl('div');
+  meta.classList.add('PostMeta');
+  const timeEl = makeEl('time');
+  timeEl.setAttribute('datetime', '2026-11-29T10:00:00Z');
+  timeEl.appendChild(doc.createTextNode('29.11.2026'));
+  meta.appendChild(timeEl);
+  header.appendChild(user);
+  header.appendChild(meta);
+
+  const body = makeEl('div');
+  body.classList.add('Post-body');
+  const bq = makeEl('blockquote');
+  const qP = makeEl('p');
+  const mention = makeEl('a');
+  mention.classList.add('PostMention');
+  mention.appendChild(doc.createTextNode('Author1'));
+  qP.appendChild(mention);
+  qP.appendChild(doc.createTextNode(' цитата с текстом'));
+  bq.appendChild(qP);
+  body.appendChild(bq);
+
+  const p = makeEl('p');
+  const colored = makeEl('strong');
+  colored.style.color = 'rgb(255, 85, 0)';
+  colored.appendChild(doc.createTextNode('Цветной'));
+  p.appendChild(colored);
+  p.appendChild(doc.createTextNode(' и обычный текст.'));
+  body.appendChild(p);
+
+  const vidWrap = makeEl('div');
+  const vid = makeEl('video');
+  vid.setAttribute('src', 'https://cdn.exbo.net/clip.mp4');
+  vidWrap.appendChild(vid);
+  body.appendChild(vidWrap);
+
+  article.appendChild(header);
+  article.appendChild(body);
+  postItem.appendChild(article);
+  stream.appendChild(postItem);
+  doc.body.appendChild(stream);
+
+  vm.runInNewContext(coreSource, ctx);
+  ctx.window.EXBO_QR_CORE = ctx.EXBO_QR_CORE;
+  vm.runInNewContext(contentSource, ctx);
+
+  await new Promise((r) => setTimeout(r, 80));
+
+  const shotBtn = doc.querySelector('.fp-post-shot-btn');
+  assert.ok(shotBtn, 'Expected .fp-post-shot-btn to mount in Post-header');
+  assert.ok(doc.querySelector('.fp-media-pop-btn'), 'Expected .fp-media-pop-btn to mount via 13d-content.js');
+
+  // 1) Normal click copies PNG to clipboard with styled colored text + quote + video card
+  shotBtn.dispatchEvent({ type: 'click', target: shotBtn, shiftKey: false, preventDefault() {}, stopPropagation() {} });
+  await new Promise((r) => setTimeout(r, 80));
+
+  assert.equal(clipboardWrites.length, 1);
+  assert.equal(clipboardWrites[0].type, 'image/png');
+  assert.equal(shotBtn.querySelector('[data-shot-lbl]')?.textContent, '✓ PNG');
+  assert.equal(shotBtn.classList.contains('is-copied'), true);
+
+  const coloredDraw = drawnEntries.find((d) => d.text.includes('Цветной'));
+  assert.ok(coloredDraw, 'Expected styled run text to render onto canvas');
+  assert.equal(coloredDraw.fillStyle, '#ff5500');
+  assert.ok(drawnEntries.some((d) => d.text.includes('Цитата · @Author1')));
+  assert.ok(drawnEntries.some((d) => d.text.includes('▶ ВИДЕО')));
+
+  // 2) Shift+click forces PNG download
+  shotBtn.dispatchEvent({ type: 'click', target: shotBtn, shiftKey: true, preventDefault() {}, stopPropagation() {} });
+  await new Promise((r) => setTimeout(r, 80));
+  assert.equal(downloads.length, 1);
+  assert.equal(downloads[0].download, 'post-198484-12.png');
+  assert.ok(String(downloads[0].href).startsWith('blob:'));
+  assert.equal(shotBtn.querySelector('[data-shot-lbl]')?.textContent, '↓ PNG');
+
+  // 3) Clipboard write rejection + null toBlob seamlessly falls back to toDataURL + download
+  shouldRejectClipboard = true;
+  forceNullToBlob = true;
+  shotBtn.dispatchEvent({ type: 'click', target: shotBtn, shiftKey: false, preventDefault() {}, stopPropagation() {} });
+  await new Promise((r) => setTimeout(r, 80));
+  assert.equal(downloads.length, 2);
+  assert.equal(shotBtn.querySelector('[data-shot-lbl]')?.textContent, '↓ PNG');
+});
+
+test('thread custom avatar cache enforces 15-min TTL, visited skip, pruning, and bio HTML link extraction', () => {
+  const now = 1_700_000_000_000;
+  assert.equal(core.USER_PROFILE_CACHE_TTL_MS, 15 * 60 * 1000);
+  assert.equal(core.normalizeProfileCacheUsername(' @TestUser '), 'testuser');
+
+  const entry = core.buildUserProfileCacheEntry({
+    avatarUrl: 'https://cdn.example.com/av.gif',
+    frameUrl: 'https://cdn.example.com/fr.png',
+    frameStyle: 'glow',
+    accentColor: '#38bdf8',
+  }, now, true);
+  assert.equal(entry.hasProfile, true);
+  assert.equal(entry.visited, true);
+  assert.equal(entry.avatarUrl, 'https://cdn.example.com/av.gif');
+  assert.equal(entry.frameStyle, 'glow');
+
+  const emptyVisited = core.buildUserProfileCacheEntry(null, now, true);
+  assert.equal(emptyVisited.hasProfile, false);
+  assert.equal(emptyVisited.visited, true);
+
+  // Within 15 min -> skip fetch (both visited and non-visited); at >= 15 min -> allow fetch
+  assert.equal(core.shouldSkipUserProfileFetch(emptyVisited, now + 14 * 60 * 1000), true);
+  assert.equal(core.shouldSkipUserProfileFetch(emptyVisited, now + 15 * 60 * 1000), false);
+  assert.equal(core.shouldSkipUserProfileFetch(null, now), false);
+
+  // Prune expired and enforce max entries keeping newest
+  const pruned = core.pruneUserProfileCacheMap({
+    oldUser: { ts: now - 16 * 60 * 1000, hasProfile: false },
+    olderUser: { ts: now - 5 * 60 * 1000, hasProfile: false },
+    newestUser: { ts: now - 1 * 60 * 1000, hasProfile: true, avatarUrl: 'https://cdn.example.com/new.gif' },
+  }, now, core.USER_PROFILE_CACHE_TTL_MS, 1);
+  assert.deepEqual(Object.keys(pruned), ['newestuser']);
+  assert.equal(pruned.newestuser.avatarUrl, 'https://cdn.example.com/new.gif');
+
+  // Bio HTML extraction & Flarum user record parsing
+  const htmlInfo = core.extractBioLinksFromHtml('<p>Профиль: <a href="https://forum.exbo.net/?fpp=FPP2:d:abc12&amp;x=1">ссылка</a></p>');
+  assert.equal(htmlInfo.hrefs[0], 'https://forum.exbo.net/?fpp=FPP2:d:abc12&x=1');
+  assert.ok(htmlInfo.plainText.includes('Профиль: ссылка'));
+
+  const bioRec = core.extractFlarumUserBioRecord({
+    data: {
+      type: 'users',
+      attributes: {
+        username: 'Stalker',
+        slug: 'stalker',
+        bio: 'FPP2:d:xyz99',
+        bioHtml: '<p><a href="https://forum.exbo.net/?fpp=FPP2:d:xyz99">link</a></p>',
+      },
+    },
+  });
+  assert.equal(bioRec.hasBioField, true);
+  assert.equal(bioRec.username, 'Stalker');
+  assert.ok(bioRec.bioText.includes('FPP2:d:xyz99'));
+  assert.equal(bioRec.hrefs[0], 'https://forum.exbo.net/?fpp=FPP2:d:xyz99');
+
+  assert.equal(core.normalizeUiConfig({}).threadCustomAvatarsEnabled, true);
+  assert.equal(core.normalizeUiConfig({ threadCustomAvatarsEnabled: false }).threadCustomAvatarsEnabled, false);
+  assert.equal(core.PANEL_LAYOUT_IDS.authorFeatures.includes('threadCustomAvatarsEnabled'), false);
+  assert.equal(core.extractFlarumUserBioRecord({ data: { type: 'users', attributes: { username: 'U', bio: null } } }).hasBioField, false);
+});
+
+test('41d/41e thread custom avatars sit at mountThemeEditor top level and replace post avatars in DOM', async () => {
+  const contentSource = bundleSource('src/content.js');
+  const pos41d = contentSource.indexOf('syncProfileCacheStatsHook = syncProfileCacheStats;');
+  const posPreviewFn = contentSource.indexOf('function renderProfilePreviewAndCode()');
+  assert.ok(pos41d > 0 && posPreviewFn > 0 && pos41d < posPreviewFn, '41d-content.js must execute before renderProfilePreviewAndCode, not inside it');
+
+  const mod41d = fs.readFileSync(path.resolve(__dirname, '../src/modules/extension/content/41d-content.js'), 'utf8');
+  const mod41e = fs.readFileSync(path.resolve(__dirname, '../src/modules/extension/content/41e-content.js'), 'utf8');
+
+  const makeEl = (tag) => {
+    const classes = new Set();
+    const children = [];
+    const attrs = {};
+    const el = {
+      nodeType: 1,
+      tagName: String(tag || 'DIV').toUpperCase(),
+      style: {
+        setProperty(k, v) { this[k] = String(v); },
+        removeProperty(k) { delete this[k]; },
+        getPropertyValue(k) { return this[k] || ''; },
+      },
+      dataset: {},
+      children,
+      childNodes: children,
+      isConnected: true,
+      parentNode: null,
+      get parentElement() { return el.parentNode && el.parentNode.nodeType === 1 ? el.parentNode : null; },
+      classList: {
+        add: (...c) => c.forEach((x) => classes.add(x)),
+        remove: (...c) => c.forEach((x) => classes.delete(x)),
+        contains: (c) => classes.has(c),
+      },
+      setAttribute(k, v) { attrs[k] = String(v); },
+      getAttribute(k) { return attrs[k] ?? null; },
+      appendChild(c) { c.parentNode = el; children.push(c); return c; },
+      insertAdjacentElement(pos, node) {
+        if (el.parentNode && pos === 'afterend') {
+          const i = el.parentNode.children.indexOf(el);
+          el.parentNode.children.splice(i + 1, 0, node);
+          node.parentNode = el.parentNode;
+        }
+        return node;
+      },
+      remove() {
+        if (el.parentNode) {
+          const i = el.parentNode.children.indexOf(el);
+          if (i >= 0) el.parentNode.children.splice(i, 1);
+          el.parentNode = null;
+        }
+      },
+      matches(sel) {
+        return sel.split(',').some((raw) => {
+          const s = raw.trim();
+          if (s.startsWith('.')) return classes.has(s.slice(1).split(/[\s.:[\]]/)[0]);
+          return false;
+        });
+      },
+      closest(sel) {
+        let cur = el;
+        while (cur && cur.nodeType === 1) {
+          if (cur.matches(sel)) return cur;
+          cur = cur.parentNode;
+        }
+        return null;
+      },
+      addEventListener() {},
+      getBoundingClientRect: () => ({ width: 64, height: 64 }),
+      get textContent() {
+        return el._text !== undefined ? el._text : children.map((c) => (c.nodeType === 3 ? c.nodeValue : c.textContent)).join('');
+      },
+      set textContent(v) { el._text = String(v); },
+      get className() { return Array.from(classes).join(' '); },
+      set className(v) {
+        classes.clear();
+        String(v).split(/\s+/).filter(Boolean).forEach((x) => classes.add(x));
+      },
+      querySelector(sel) { return el.querySelectorAll(sel)[0] || null; },
+      querySelectorAll(sel) {
+        const out = [];
+        const parts = sel.split(',').map((s) => s.trim()).filter(Boolean);
+        const walk = (node) => {
+          for (const ch of (node.children || [])) {
+            if (parts.some((p) => {
+              const last = p.split(/\s+/).pop();
+              if (last.startsWith('.')) return ch.classList && ch.classList.contains(last.slice(1).split(/[\s.:[\]]/)[0]);
+              if (last.startsWith('[')) return ch.hasAttribute ? ch.hasAttribute(last.slice(1, -1)) : (last.slice(1, -1) in attrs);
+              return false;
+            })) out.push(ch);
+            walk(ch);
+          }
+        };
+        walk(el);
+        return out;
+      },
+    };
+    return el;
+  };
+
+  const doc = makeEl('document');
+  doc.createElement = (t) => makeEl(t);
+  doc.createTextNode = (t) => ({ nodeType: 3, nodeValue: String(t) });
+  const cacheBadge = makeEl('span');
+  const panel = {
+    querySelector: (s) => (s === '[data-profile-cache-count]' ? cacheBadge : null),
+  };
+
+  const postItem = makeEl('div');
+  postItem.classList.add('PostStream-item');
+  postItem.setAttribute('data-type', 'comment');
+  const article = makeEl('article');
+  article.classList.add('CommentPost');
+  const header = makeEl('header');
+  header.classList.add('Post-header');
+  const postUser = makeEl('div');
+  postUser.classList.add('PostUser');
+  const userLink = makeEl('a');
+  userLink.setAttribute('href', '/u/Arti_Mnstr');
+  const origAv = makeEl('img');
+  origAv.classList.add('Avatar', 'PostUser-avatar');
+  origAv.setAttribute('src', 'https://forum.exbo.net/assets/avatars/default.png');
+  const uname = makeEl('span');
+  uname.classList.add('username');
+  uname.textContent = 'Arti_Mnstr';
+  userLink.appendChild(origAv);
+  userLink.appendChild(uname);
+  postUser.appendChild(userLink);
+  header.appendChild(postUser);
+  article.appendChild(header);
+  postItem.appendChild(article);
+  doc.appendChild(postItem);
+
+  const ctx = {
+    core,
+    document: doc,
+    window: {
+      setTimeout,
+      clearTimeout,
+      getComputedStyle: () => ({ width: '64px', height: '64px', borderRadius: '50%', position: 'static', backgroundColor: 'rgba(0, 0, 0, 0)' }),
+    },
+    panel,
+    settings: { enabled: true, ui: { threadCustomAvatarsEnabled: true } },
+    userProfileCache: {},
+    USER_PROFILE_CACHE_KEY: 'forumPlusUserProfileCache',
+    isForumPlusActive: () => true,
+    safeStorageSet: () => {},
+    detectSandboxEnv: () => false,
+    readFlarumInitialPayload: () => null,
+    getForumOrigin: () => 'https://forum.exbo.net',
+    syncProfileCacheStatsHook: null,
+    recordUserProfileCacheHook: null,
+    invalidateUserProfileCacheHook: null,
+    syncThreadAvatarsHook: null,
+    openProfileEditorHook: null,
+    syncProfileEnhancementsHook: null,
+    requestShortProfileResolve: null,
+    setStatus: () => {},
+    Set,
+    Date,
+    Promise,
+    JSON,
+    String,
+    Boolean,
+    Object,
+    Array,
+    Math,
+    parseFloat,
+    encodeURIComponent,
+    decodeURIComponent,
+    CustomEvent: function (t, i) { this.type = t; this.detail = i && i.detail; },
+  };
+  ctx.window.window = ctx.window;
+
+  vm.runInNewContext(mod41d + '\n' + mod41e, ctx);
+  assert.equal(typeof ctx.recordUserProfileCacheHook, 'function');
+  assert.equal(typeof ctx.syncThreadAvatarsHook, 'function');
+
+  ctx.recordUserProfileCacheHook('Arti_Mnstr', {
+    avatarUrl: 'https://cdn.example.com/anime.gif',
+    frameStyle: 'dashed',
+    accentColor: '#38bdf8',
+  }, true);
+
+  const host = postItem.querySelector('.fp-post-avatar-host');
+  assert.ok(host, 'Expected .fp-post-avatar-host to mount next to PostUser-avatar');
+  assert.equal(host.classList.contains('fp-frame-dashed'), true);
+  assert.equal(origAv.style.display, 'none');
+  const img = host.querySelector('.fp-post-avatar-img');
+  assert.ok(img && img.src === 'https://cdn.example.com/anime.gif');
+  assert.equal(cacheBadge.textContent, '1 в кэше · 1 оформ.');
+});
+

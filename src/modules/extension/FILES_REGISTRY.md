@@ -1,0 +1,140 @@
+# Forum+ Extension Modules Registry (`src/modules/extension/`)
+> Автосборка склеивает `plugins/pluginLoader.ts` (IIFE) + `content/*.js` -> `extension/src/content.js`, `core/*.js` -> `core.js`, `styles/*.css` -> `styles.css`. Лимит: <=300 строк.
+
+## Background & Pages (`extension/`)
+- `extension/background.js` — Service Worker MV3: онбординг, обновление, DNR `9001`, публикация/резолв `FPP2`, `optional_host_permissions`, открытие `help.html`/`permissions.html`.
+- `extension/help.html` / `extension/help.js` / `extension/permissions.html` / `extension/permissions.js` — Справка Forum+ и страница запроса опционального доступа к внешним картинкам (CSP-совместимые).
+## Core (`src/modules/extension/core/` -> `extension/src/core.js`)
+- `core/01-core.js` — Базовые константы версии, темы, градиента, стеков и каталога шрифтов (`EXTENSION_VERSION`, `DEFAULT_CUSTOM_THEME`, `FREE_FONT_CATALOG`).
+- `core/02-core.js` — Темы расширения, эффекты окружения, раскладка панели и дефолт (`EXTENSION_THEMES`, `AMBIENT_EFFECTS`, `PANEL_LAYOUT_IDS`, `cloneDefaultPanelLayout`).
+- `core/03-core.js` — Санитайзеры цветов, списков пользователей, заметок, записей тем (`clampNumber`, `normalizeHexColor`, `normalizeUserList`, `normalizeUserNotesMap`, `normalizeThreadRecords`, `buildPostPermalink`).
+- `core/04-core.js` — Нормализация закладок, ключей прочитанного, каталога шрифтов и отсчёта (`normalizePostBookmarks`, `extractThreadKeyFromPath`, `normalizePanelLayout`, `getFontFamilyStack`, `getNewYearCountdown`).
+- `core/05-core.js` — Нормализация настроек темы, градиента и UI (`normalizeCustomTheme`, `normalizeGradient`, `normalizeUiConfig`, `normalizeSettings`, `hexToRgbTuple`, `rgbToHex`).
+- `core/06-core.js` — Контрастность WCAG, резолв палитры форума и экспорт/импорт тем (`getContrastRatio`, `getThemeContrastSummary`, `resolveForumTheme`, `exportThemeBundle`, `parseImportedThemeBundle`, `normalizePresetsArray`).
+- `core/07-core.js` — Полный бэкап, короткие коды тем `FP1:` и пресеты профиля (`exportFullBackup`, `parseFullBackup`, `encodeShareCode`, `decodeShareCode`, `DEFAULT_PROFILE_THEME`, `PROFILE_PRESETS`).
+- `core/08-core.js` — Нормализация профиля, копируемые текст-кнопки (`kind: 'text'`) и `FPP1:` сериализация/парсинг (`normalizeProfileLinks`, `normalizeProfileCustomization`, `encodeProfileCode`, `decodeProfileCode`).
+- `core/08b-core.js` — Санитизация URL профиля, упаковка `FPP2:` облачных токенов и антифишинг-анализ ссылок (`sanitizeProfileUrl`, `parseShortProfileToken`, `buildShortProfileCode`, `buildShortProfileLink`, `inspectExternalLink`).
+- `core/08c-core.js` — Кэш профилей (TTL 15 мин, лимит 250, кроп аватара и `avatarFreezeFrame`), парсинг `bio`/`bioHtml` из Flarum API (`buildUserProfileCacheEntry`, `shouldSkipUserProfileFetch`, `pruneUserProfileCacheMap`, `extractFlarumUserBioRecord`).
+- `core/08d-core.js` — Извлечение кода `FPP1`/`FPP2` из текста и HTML-биографии (`extractProfileCodeFromBio`).
+- `core/09-core.js` — Время чтения, фильтрация закладок/заметок, счётчик и предпросмотр композитора (`estimateReadingStats`, `filterBookmarkFeed`, `countComposerStats`, `renderComposerMarkupPreview`, `sanitizeGalleryImageUrl`).
+- `core/09b-core.js` — Текстовые утилиты студии композитора: типограф, очистка, смена регистра, парсинг RGB/HEX, компактный многоцветный (>2) градиент и защита `@"Ник"#p123`, цитат `>`/`[quote]...[/quote]`, спойлеров `>!...!<`, Markdown и `[upl-image-preview]` (`parseColorInputToHex`, `normalizeComposerGradientStops`, `splitComposerGradientParts`, `buildComposerGradientBbcode`, `applyAutoGradientToComposerText`).
+- `core/09c-core.js` — Постоянный цветной текст (`buildComposerSolidColorBbcode`, `applyAutoSolidColorToComposerText`), снятие тегов (`stripComposerFormatting`), списки (`formatComposerListLines`) и раскладка (`convertKeyboardLayout`).
+- `core/10-core.js` — Авто-палитра из пикселей фона, regex подсветки ключевых слов и локальная ТЗ (`deriveThemePaletteFromPixels`, `buildKeywordHighlightRegex`, `getLocalTimezoneLabel`).
+- `core/10b-core.js` — Детектор URL медиафайлов (`isDirectImageUrl`, `isDirectVideoUrl`, `extractYouTubeEmbedId`, `inspectMediaUrlKind`) и математика произвольного зума относительно курсора (`computeMediaFitMetrics`, `computeZoomAtFocalPoint`, `computeDoubleClickMediaZoom`).
+- `core/11-core.js` — Форматирование дат, активность, пороги горячих тем и экспорт API (`formatExactDateTime`, `formatThreadAge`, `computeActivitySummary`, `evaluateHotDiscussion`).
+
+## Content (`src/modules/extension/content/` -> `extension/src/content.js`)
+- `content/01-content.js` — IIFE старт, ключи `chrome.storage`, проверка глобального тумблера, фоновый слой, ховер (`isForumPlusActive`, `safeStorageGet`, `safeStorageSet`, `updateHoveredPostHighlight`, `ensureBackgroundLayer`).
+- `content/02-content.js` — Синхронизация фоновой картинки, шрифтов Google и новогодних эффектов (`syncBackgroundLayer`, `syncInstalledCatalogFonts`, `startSnowAnimation`, `syncNewYearEffects`).
+- `content/03-content.js` — Ambient-эффекты (список до 2 эффектов, DOM-слои Liquid Glass / 3-слойная Aurora, ресайз канваса `ensureAmbientCanvas`).
+- `content/03b-content.js` / `03e-content.js` — Эффект дождя, кэшированные спрайты капель (`drawCachedWaterDroplet`), мокрые следы и взаимодействие с Liquid Glass.
+- `content/03c-content.js` — Инициализация улучшенных эффектов канваса (снег, сакура, светлячки, искры, звёзды, листья, пузырьки) (`createAmbientEffectPool`).
+- `content/03d-content.js` — Рендерер пулов ambient-эффектов с 3D-разворотом лепестков, метеорами звёзд и многослойным свечением (`renderAmbientEffectPool`).
+- `content/04-content.js` — Цикл одновременной анимации до 2 ambient-эффектов (`rainFps` 60/монитор) и CSS-переменные темы на `<html>` (`startAmbientAnimation`, `syncAmbientEffects`).
+- `content/05-content.js` — Root-синхронизация, `fp-inline-badges`, режим `liquidGlassMode` (`light`/`full`), очистка волн футера, чтение Flarum payload (`syncForumThemeRoot`).
+- `content/06-content.js` — Трекинг текущей темы, даты создания, точных дат постов (`getCurrentThreadInfo`, `persistThreadsData`, `recordCurrentThreadVisit`, `getDiscussionCreatedIso`, `applyExactTimestamps`).
+- `content/07-content.js` — Подсветка ключевых слов, иконка огонька, мета ленты (`applyKeywordHighlights`, `buildSmallFlameSvg`, `getFeedItemMeta`, `readDiscussionModelFromStore`).
+- `content/08-content.js` / `08b-content.js` — Скрытие тредов на 7/30 дней (`threadSnooze*`), фильтрация дискуссий (стоп-слова, прочитанное, горячие темы) и детектор ОП (`applyDiscussionFeedFilter`, `detectOpUsername`).
+- `content/09-content.js` — Сбор постов автора/ответов, картинок галереи, статистики hero-бара и ОП-фильтр (`getMyAndReplyPostItems`, `collectThreadGalleryImages`, `collectHeroStreamMetrics`, `applyOpOnlyFilterClasses`).
+- `content/10-content.js` — Переключатель точного времени и базовые утилиты Canvas для PNG-карточек (`toggleExactPostTimeSetting`, `drawCanvasRoundRect`, `wrapCanvasTextLines`).
+- `content/11-content.js` — Экстракция текста, упоминаний и URL изображений поста для PNG-экспорта (`collectPngNodeText`, `findLeadingQuoteMention`, `resolvePngImageUrl`).
+- `content/12-content.js` — Извлечение медиа, видео/аудио и блоков цитат для PNG-карточки (`extractPngVideoFromElement`, `extractPostBlocksForPng`).
+- `content/13-content.js` — Загрузка картинок через CORS/background proxy для рендера PNG (`loadImageElementFromUrl`, `fetchImageDataUrlViaExtension`, `loadPngImagesForBlocks`).
+- `content/13b-content.js` — Извлечение цветных и стилизованных текстовых фрагментов из DOM поста и цитат для экспорта в PNG (`resolvePngInlineStyle`, `cleanPngStyledRuns`, `collectPngStyledRuns`).
+- `content/13c-content.js` — Перенос строк с сохранением границ слов и отрисовка цветного/жирного/курсивного текста на Canvas в PNG-карточке (`wrapCanvasRichLines`, `drawCanvasRichLines`).
+- `content/13d-content.js` — Сборщики медиа для полноэкранного просмотрщика (картинки, `<video>`, YouTube `<iframe>`, превью композитора) и кнопка `⤢` поверх встроенных видео (`collectThreadLightboxMedia`, `collectComposerPreviewLightboxMedia`, `syncPostMediaPopButtons`).
+- `content/13e-content.js` — Нарезка длинного текста, группировка медиа-рядов и распределение блоков по колонкам PNG-карточки (`buildSingleColumnLayoutBlocks`, `distributeItemsAcrossColumns`).
+- `content/13f-content.js` — Адаптивный планировщик 9:16 -> 16:9 и отрисовка сетки медиа-рядов Canvas (`planAdaptivePostCardLayout`, `drawCanvasMediaRow`).
+- `content/14-content.js` — Расчёт размеров изображений, парсинг цветов и SVG-бейджей на Canvas (`computeCanvasImageMetrics`, `parseCssColorToHex`, `serializeBadgeSvgToDataUrl`).
+- `content/15-content.js` — Верстка/рендер PNG-карточки поста — шапка, метаданные и адаптивная раскладка (`renderPostCardCanvas`).
+- `content/16-content.js` — Инициализация Canvas, авто-масштабирование и фон/шапка внутри `renderPostCardCanvas`.
+- `content/17-content.js` — Отрисовка ролей/бейджей автора, разделителей колонок и тела блоков (`mediaRow`, `reply`, `quote`, `image`, `media`) в Canvas PNG.
+- `content/18-content.js` — Завершение отрисовки медиа, футера и брендинга PNG-карточки в `renderPostCardCanvas`.
+- `content/18b-content.js` — Конвертация в PNG Blob, скачивание/копирование в буфер обмена и старт `applyPostEnhancements` (`canvasToPngBlob`, `downloadPngBlob`, `capturePostAsPng`).
+- `content/19-content.js` — Pass 1/2 батч-обновление бейджей постов, заметок, свёртывания длинных постов и оверквот-цитат (`collapseOverquotesEnabled`).
+- `content/20-content.js` / `20b-content.js` — Планировщик обновления постов, батч-свёртывание длинных/вложенных цитат, SVG-логотип и старт монтирования панели (`schedulePostEnhancements`, `mountThemeEditor`).
+- `content/21-content.js` — Встроенные CSS-переменные, темы оформления и базовый layout UI-панели.
+- `content/22-content.js` — Встроенный CSS пикера цветов, ползунков, табов и элементов настроек панели.
+- `content/23-content.js` — Встроенный CSS модальных окон, поповеров, карточек профиля и тултипов + шапка панели (вкл. кнопку `?`), кнопки вкладок «Модули» и «Настройка профилей».
+- `content/24-content.js` — HTML-шаблон запускатора, заголовка панели и вкладок («Готовые темы», «Палитра», «Стили»).
+- `content/25-content.js` — HTML-шаблон вкладок («Фичи» вкл. `inlineBadgesEnabled`, «Настройка профилей» вкл. `gifAvatarFreezeOnHover`, «Заметки», «Стата», «Настройки», «Бэкап») и попапа шрифтов.
+- `content/26-content.js` — HTML-шаблон модалок (шрифты, закладки, галерея, раскладка, редактор профиля `#forumplus-profile-editor-modal`).
+- `content/27-content.js` — HTML редактора профиля (без `bgUrl`/`frameUrl`, с зумом баннера, кропом/стоп-кадром аватара и `+ Ссылка`/`+ Текст`), инициализация DOM и индикатор контрастности (`getTheme`, `setStatus`, `saveStorage`, `syncContrastIndicator`).
+- `content/28-content.js` — Применение тем панели, кастомной раскладки и визуал слайдеров (`applyExtensionThemeAttrs`, `applyCustomPanelLayout`, `syncUiControls`, `syncAllSlidersVisual`).
+- `content/29-content.js` — События палитры цветов, градиента, списка пользовательских и встроенных пресетов (`applyGradient`, `updateColor`, `renderColorControls`, `refreshPresets`, `renderBuiltins`).
+- `content/30-content.js` — Открытие/закрытие боковой панели, переключение вкладок и drag-обработка слайдеров (`applyPreset`, `switchTab`, `openPanel`, `closePanel`, `togglePanel`).
+- `content/31-content.js` — Интерактивный HSV Color Picker поповер (`hexToHsv`, `hsvToHex`, `openColorPopover`, `closeColorPopover`).
+- `content/31b-content.js` — CORS-безопасный авто-подбор палитры из картинки/GIF фона через `FP_SAMPLE_IMAGE_PIXELS` и fallback-цепочку (`extractPaletteFromImageUrl`).
+- `content/32-content.js` — Управление фоном (URL, локальный файл, вставка из буфера) и привязка событий UI (`applyImageBlobAsBackground`, `extractPastedImageFile`).
+- `content/33-content.js` — Пикер шрифтов и живое предпросмотр-окно шрифта при наведении (`getAllPickerFonts`, `showFontPreviewPopup`, `hideFontPreviewPopup`).
+- `content/34-content.js` — Модалка каталога бесплатных Google-шрифтов: фильтры, установка, удаление (`installCatalogFont`, `removeCatalogFont`, `openFontCatalogModal`).
+- `content/35-content.js` — Закрытие каталога шрифтов, карточки тем панели, отсчёт до 11 января и New Year режим (`renderExtensionThemeCards`, `toggleNewYearMode`).
+- `content/36-content.js` — Поповер персональных заметок об авторах и навигация к закладкам постов (`openNotePopover`, `saveUserNote`, `navigateToPostBookmark`).
+- `content/37-content.js` — Списки закладок/истории и рендер статистики активности в панели (`renderThreadsList`, `renderActivityStats`).
+- `content/38-content.js` — Модальное окно ленты закладок (поиск и фильтры) (`renderBookmarksFeedModal`, `openBookmarksFeedModal`, `closeBookmarksFeedModal`).
+- `content/39-content.js` — Модальное окно галереи вложений темы (передаёт клик в просмотрщик) и старт конструктора раскладки (`renderThreadGalleryModal`, `openThreadGalleryModal`, `jumpToGalleryPost`).
+- `content/39b-content.js` — DOM просмотрщика `#forumplus-media-lightbox`, зум колесом, отложенный `setPointerCapture` (>4px) при перетаскивании и пинче (`zoomMlbAt`, `applyMlbTransform`, `resetMlbTransform`).
+- `content/39c-content.js` — Рендерер `<img>`/`<video>`/`<iframe>`, миниатюры, открытие/закрытие и мост `window.__FPP_OPEN_LIGHTBOX__` (`renderMlbStrip`, `openMediaLightbox`, `closeMediaLightbox`).
+- `content/39d-content.js` — Док-контролы, клик по `<img>` для приближения (закрытие только по фону), горячие клавиши и перехватчик кликов по медиа.
+- `content/40-content.js` — Конструктор раскладки табов, кнопок и секций панели (`updatePanelLayoutSetting`, `renderLayoutEditorModal`, `openLayoutEditorModal`).
+- `content/40b-content.js` — Закрытие конструктора раскладки, черновик `profileDraft` и IPC-запросы `FP_PUBLISH_SHORT_PROFILE` / `FP_RESOLVE_SHORT_PROFILE`.
+- `content/41-content.js` — Визуальные CSS-переменные профиля (кроп/зум), кнопки ссылок/копирования текста (`createProfileActionButton`) и маскировка токена в био.
+- `content/41b-content.js` — Живая синхронизация позиции и зума баннера, превью и публикации короткой ссылки профиля (`updateProfileOutputFields`, `syncBannerPositionLive`, `renderProfileCropStrip`).
+- `content/41c-content.js` — Применение распарсенного `FPP1`/`FPP2` конфига (с `.fp-av-clip` кропом и кнопками) к карточке профиля `.UserCard` (`applyParsedProfileToCard`).
+- `content/41d-content.js` — Кэш профилей `forumPlusUserProfileCache` (TTL 15 мин), счётчик/сброс кэша и замена `.Avatar` в постах с кропом и предзагрузкой стоп-кадра (`recordUserProfileCacheEntry`, `applyAvatarToPostItem`).
+- `content/41e-content.js` — Ленивая подгрузка аватаров/рамок постов через `IntersectionObserver`, опрос `page-bridge` (`get-user-bios`) и очередь `/api/users/:slug` (≤2 запроса, backoff при 429) (`syncThreadAvatars`, `pumpAvatarFetchQueue`).
+- `content/41f-content.js` — Декодер GIF-кадров (`ImageDecoder` + `FP_FETCH_IMAGE_DATA_URL`) и стоп-кадр аватара при наведении на пост (`fpGifDecodeTool`, `clearHoveredGifAvatarFreeze`).
+- `content/41g-content.js` — Значок `forum+ dev` с жёсткой привязкой к проверенным Flarum ID (`1695813`, `559948`) и поддержкой сдвига в `fp-inline-badges` (`syncDevBadgesInDom`).
+- `content/42-content.js` — Синхронизация карточек на странице профиля Flarum (с записью в 15-мин кэш) и рендер превью-карточки (`syncSingleProfileCard`, `syncProfilePageEnhancements`, `renderProfilePreviewAndCode`).
+- `content/43-content.js` — Рендер кнопок ссылок/текста и инпутов/зума в редакторе профиля (`renderProfileLinksInputs`, `syncProfileEditorFieldsFromDraft`).
+- `content/43b-content.js` — Импорт кода профиля, копирование, drag+wheel баннера и открытие/закрытие редактора профиля (`openProfileEditorModal`, `closeProfileEditorModal`).
+- `content/43c-content.js` — Интерактивный кроп аватара (drag+wheel) и выбор стоп-кадра GIF в редакторе профиля (`syncAvatarCropLive`, `inspectAvatarFramesForEditor`).
+- `content/44-content.js` — Закрытие модалок (guarded backdrop), поиск композитора, шаблон таблицы, трансформация текста и En⇄Ru (`findActiveAnyComposer`, `applyComposerTransformToSelection`, `buildComposerMarkdownTable`, `fixComposerFieldLayout`).
+- `content/44b-content.js` — Боковая студия композитора: позиционирование, инлайн-формы обычного цвета (с постоянным режимом), градиента, размера и таблицы.
+- `content/44c-content.js` — Боковая студия композитора: DOM, доступность, сворачиваемый тулбар «Ещё» (без эмодзи, `^()`/`~()`, `***`), `updateComposerPreview` и `setComposerStudioVisibility`.
+- `content/44d-content.js` — Постоянный режим авто-цвета (`mode: 'solid'`) и авто-градиента (`mode: 'gradient'`) при написании сообщений, превью и перехват отправки.
+- `content/44e-content.js` — Форма настройки многоцветного (`2–8`) RGB/HEX градиента без авто-закрытия и без вставки слова-заглушки (`renderComposerGradientForm`).
+- `content/44f-content.js` — Вкладка «Таблица и правка» (`renderComposerTableAndReplaceTab`).
+- `content/44g-content.js` — Окно живого предпросмотра создаваемой новой темы `#forumplus-topic-preview-above` над `DiscussionComposer` (`ensureTopicPreviewAbove`, `collectNewTopicComposerTags`).
+- `content/44h-content.js` — Инлайн-формы студии для заголовков, цитат, спойлеров (`Скрыть текст`), кода, ссылок и изображений (`openComposerExtraInlineForm`).
+- `content/45-content.js` — Тулбар композитора (`Alt+R`, `Студия`), `ResizeObserver`, `syncComposerPanels`, `closeComposerStudio` и `Escape` навигация (`syncComposerHelpers`).
+- `content/45a-content.js` — Таймеры удержания и авто-сброс бейджей новинок «!» (`badgeDwellTimers`, `syncNewFeatureBadges`, `markFeatureSeen`).
+- `content/45b-content.js` — Глобальное отключение Forum+ (`fpp_global_enabled`) и CSS-guard инлайн-стилей баннера/цветов карточки профиля (`setGlobalEnabled`, `isProfileCardStylesIntact`, `applyCardPositionAndColorGuard`).
+- `content/46-content.js` — Авто-прочтение бейджей и антифишинг Hover Card при наведении на внешние ссылки (`scheduleVisibleBadgeAutoSeen`, `hideHoverCard`, `positionHoverCard`).
+- `content/46a-content.js` — Инъекция CSS карточек вкладки «Модули» и внешней боковой панели плагинов `#forumplus-plugin-side-panel`.
+- `content/46b-content.js` — Рендер вкладки «Модули», тумблеры `setModuleEnabled` и открытие/переключение сбоку `#forumplus-plugin-side-panel` (`renderModulesTab`).
+- `content/47-content.js` — Сброс настроек, экспорт/импорт JSON, короткий код темы `FP1:`, кнопки панели и тулбара ленты.
+- `content/48-content.js` — Шаги интерактивного онбординга, подсветка целевых элементов и кнопка «Посмотреть полный гайд» в финале (`getExtensionAssetUrl`, `highlightTourTargets`, `renderTourStep`, `finishOnboarding`).
+- `content/49-content.js` — Запуск онбординга, открытие `help.html` по кнопке `?`/финалу тура, глобальные горячие клавиши и перехват SPA `history.pushState`/`popstate`.
+- `content/49b-content.js` — Селективные `MutationObserver` (основной DOM и защита атрибута `style`/перерисовки `.UserCard` / `.UserHero`).
+- `content/50-content.js` — Инициализация состояния из `chrome.storage` при старте, `onChanged` слушатель и начальный sync страницы.
+
+## Styles (`src/modules/extension/styles/` -> `extension/src/styles.css`)
+- `styles/01-styles.css` — Подсветка ховер-поста, плавные переходы, ширина ленты, фоновый слой `#forumplus-bg-layer`, свёртывание длинных постов.
+- `styles/02-styles.css` — Оверрайды темы форума (шапка, карточки постов/дискуссий, скругления, `backdrop-filter`, композитор).
+- `styles/03-styles.css` / `03b-styles.css` — Z-index стек (`.Modal-backdrop` < `.Modal` < `.Modal-content`), прозрачность в bg-image/gradient режимах, снег и снуз-скрытие тем (`.fp-thread-snoozed`).
+- `styles/04-styles.css` — Новогодняя гирлянда, бейджи заметок авторов, `.fp-hero-bar`, фильтр стоп-слов, канвас ambient-эффектов.
+- `styles/05-styles.css` — Эффект Liquid Glass (оптическое преломление, каустика, стеклянные грани постов и UI) и Aurora.
+- `styles/05c-styles.css` — Усиленная оптика Liquid Glass (каустика, взаимодействие с дождём `fp-ambient-rain`, без цветных фоновых пятен) и 3-й слой Aurora.
+- `styles/05b-styles.css` — Бейджи статуса/ссылок в ленте и постах, шапка поста, скругление/обрезка аватарок.
+- `styles/06-styles.css` — Стили превью заголовка/контента и вспомогательных тулбаров в композиторе.
+- `styles/06b-styles.css` — Стили фиксированной боковой студии композитора (`#forumplus-composer-side`), вкладок, тулбара, форм, шаблонов и таблиц предпросмотра.
+- `styles/06c-styles.css` — Стили многоцветного (`2–8`) RGB/HEX конструктора градиента внутри боковой студии композитора.
+- `styles/07-styles.css` — Кнопки ленты, плавающий тулбар, быстрые фильтры, пины и индикатор горячей темы `.fp-hot-flame`.
+- `styles/08-styles.css` — Стили кастомной карточки профиля `.UserCard.fp-profile-customized`, рамки, ссылки, значки (вкл. `html.fp-inline-badges`) и превью.
+- `styles/08b-styles.css` — Стили кропа аватара (`.fp-av-clip`), оверлея стоп-кадра в постах, кнопок копирования текста и блока кропа/кадра в редакторе профиля.
+- `styles/09-styles.css` — Базовые стили полноэкранного просмотрщика `#forumplus-media-lightbox`, верхняя панель, сцена масштабирования и кнопка `⤢` на видео/embed.
+- `styles/09b-styles.css` — Стили стрелок навигации, нижнего док-бара управления зумом/поворотом, ленты миниатюр и мобильной адаптации просмотрщика.
+## Page Bridge (`src/modules/extension/page-bridge/` -> `extension/src/page-bridge.js`, MAIN world)
+- `page-bridge/01-page-bridge.js` — MAIN-world мост Flarum: сериализация реакций, поиск модели поста, статус поста и профильных постов (`handleGetContext`).
+- `page-bridge/01b-page-bridge.js` — Резолв моделей `PostsUserPage` (`resolveProfilePostModel`), форматирование ошибок Flarum и диспетчер `handleReact`.
+- `page-bridge/02-page-bridge.js` — Сохранение реакции через `post.save` с fallback-отправкой через `app.request`/`fetch` (`PATCH /api/posts/:id`) и поддержкой `userReactionIdentifier`.
+- `page-bridge/03-page-bridge.js` / `03b-page-bridge.js` — Быстрый ответ (`app.composer`), `get-user-bios`, `get-ignored-meta` (ID/авторы True Ignore), слушатели `fpp-qr:request` и SPA-роутинга.
+
+## Plugins (`src/modules/extension/plugins/` -> IIFE в `extension/src/content.js`)
+- `plugins/types.ts` / `plugins/registry.ts` — Контракты (`ForumPlusPlugin`, `PluginContext`) и реестр (`exbo-quick-reaction`, `thread-preview`, `true-ignore`, `zone-anonymizer`).
+- `plugins/pluginStorage.ts` / `plugins/pluginSandbox.ts` / `plugins/pluginSidePanel.ts` / `plugins/pluginLoader.ts` — Storage `fpp_mod_<id>_`, стили, `MutationObserver`, стыковка `#forumplus-plugin-side-panel`, `try/catch` изоляция.
+- `plugins/thread-preview/*` (`types`, `sanitize`, `bridge`, `styles`, `stylesReactions`, `reactionBar`, `cardRenderer`, `panel`, `index`) — Модуль превью тем и реакций (`tплюсТет`).
+- `plugins/quick-reaction/*` (`catalog`, `coreLogic`, `profilePosts`, `snowmanLogic`, `sandboxBridge`, `fireworks`, `popupCss`, `popupSubViewsCss`, `postCss`, `postToast`, `postRenderer`, `domSyncWatchers`, `panelGrid`, `panelSections`, `panelSubViews`, `panel`, `controller`, `index`) — Модуль быстрых реакций EXBO (`artimnstr`), в т.ч. в профилях `/u/*`.
+- `plugins/true-ignore/{constants,describe,matcher,styles,stylesPanel,ignoreFeedAndNotif,ignoreMessages,ignoreQuotes,ignoreProfile,ignoreRouter,panel,index}.ts` — Модуль `True Ignore (for EXBO Forum)` (`Nikita Bezrukov · Stalcraft Lab`, `v0.8.3`).
+- `plugins/zone-anonymizer/{types,catalog,callsigns,gearQuotes,namesAndFactions,styles,domRenderer,domEngine,panel,index}.ts` — Модуль `Сталкерская анонимизация` (`Med0nt · Forum+`, `v1.0.0`, детерминированные сиды тредов).

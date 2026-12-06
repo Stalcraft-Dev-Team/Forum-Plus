@@ -1,0 +1,173 @@
+.fp-mlb-nav {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 5;
+  width: 44px;
+  height: 64px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(14, 18, 30, 0.68);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  color: #ffffff;
+  font-size: 24px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 0.16s ease, border-color 0.16s ease, transform 0.16s ease;
+}
+
+.fp-mlb-nav.is-prev { left: 16px; }
+.fp-mlb-nav.is-next { right: 16px; }
+
+.fp-mlb-nav:hover:not(:disabled) {
+  background: rgba(26, 33, 52, 0.92);
+  border-color: var(--fp-ext-accent, #38bdf8);
+}
+
+.fp-mlb-nav[hidden] {
+  display: none !important;
+}
+
+.fp-mlb-bottom {
+  position: relative;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 18px 16px;
+  background: linear-gradient(0deg, rgba(4, 6, 12, 0.9) 0%, rgba(4, 6, 12, 0.42) 72%, transparent 100%);
+  pointer-events: none;
+}
+
+.fp-mlb-bottom > * {
+  pointer-events: auto;
+}
+
+.fp-mlb-dock {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px;
+  padding: 5px 7px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(14, 18, 30, 0.84);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+}
+
+.fp-mlb-dock-btn {
+  height: 30px;
+  min-width: 30px;
+  padding: 0 9px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #e2e8f0;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+
+.fp-mlb-dock-btn:hover {
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+}
+
+.fp-mlb-dock-btn.is-accent {
+  color: var(--fp-ext-accent, #38bdf8);
+}
+
+.fp-mlb-dock-sep {
+  width: 1px;
+  height: 18px;
+  margin: 0 3px;
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.fp-mlb-strip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: min(94vw, 860px);
+  overflow-x: auto;
+  padding: 4px 6px;
+  scrollbar-width: thin;
+}
+
+.fp-mlb-strip[hidden] {
+  display: none !important;
+}
+
+.fp-mlb-thumb {
+  position: relative;
+  width: 48px;
+  height: 48px;
+  flex-shrink: 0;
+  padding: 0;
+  border-radius: 8px;
+  overflow: hidden;
+  border: 2px solid rgba(255, 255, 255, 0.16);
+  background: rgba(20, 25, 38, 0.9);
+  cursor: pointer;
+  opacity: 0.65;
+  transition: opacity 0.15s ease, transform 0.15s ease, border-color 0.15s ease;
+}
+
+.fp-mlb-thumb:hover {
+  opacity: 0.95;
+}
+
+.fp-mlb-thumb.is-active {
+  opacity: 1;
+  border-color: var(--fp-ext-accent, #38bdf8);
+  transform: translateY(-2px);
+}
+
+.fp-mlb-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.fp-mlb-thumb-badge {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 15px;
+  color: #ffffff;
+  background: rgba(0, 0, 0, 0.36);
+}
+
+@media (max-width: 680px) {
+  .fp-mlb-top {
+    padding: 10px 12px;
+  }
+  .fp-mlb-nav {
+    width: 36px;
+    height: 48px;
+    font-size: 20px;
+  }
+  .fp-mlb-nav.is-prev { left: 8px; }
+  .fp-mlb-nav.is-next { right: 8px; }
+  .fp-mlb-thumb {
+    width: 42px;
+    height: 42px;
+  }
+}

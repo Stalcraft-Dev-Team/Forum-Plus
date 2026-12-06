@@ -1,0 +1,249 @@
+import type { ReactionCatalogItem } from './catalog';
+import {
+  DEFAULT_REACTION_ID,
+  normalizeDailyCounter,
+  normalizeFavoriteIds,
+  normalizeSettings,
+  type DailyCounter,
+  type QrSettings,
+} from './coreLogic';
+import { launchSnowmanFireworks } from './fireworks';
+import { removeAllExtensionNodesFromRoot } from './postRenderer';
+import { rollSnowmanEvent, sanitizeReactionStats } from './snowmanLogic';
+import type { PluginStorageApi } from '../types';
+
+export function isQuickReactionNode(node: Node | null): boolean {
+  if (!node || node.nodeType !== 1) return false;
+  const cl = (node as HTMLElement).classList;
+  return Boolean(cl && (cl.contains('item-exbo-qr') || cl.contains('item-exbo-qr-reply') || cl.contains('exbo-qr-toast')));
+}
+
+const FP_EXT_CLASSES = [
+  'fp-post-header-actions',
+  'fp-author-meta-slot',
+  'fp-post-avatar-host',
+  'fp-dev-badges-host',
+  'fp-post-expand-slot',
+  'fp-quote-expand-slot',
+  'fp-hero-bar',
+];
+
+export function isExtensionNode(node: Node | null): boolean {
+  if (!node || node.nodeType !== 1) return false;
+  const el = node as HTMLElement;
+  if (el.hasAttribute('data-fpp-plugin-node') || isQuickReactionNode(el) || FP_EXT_CLASSES.some((c) => el.classList.contains(c))) {
+    return true;
+  }
+  return Boolean(el.closest && el.closest('.item-exbo-qr, .item-exbo-qr-reply, .exbo-qr-toast, [data-fpp-plugin-node]'));
+}
+
+export function createHoverHighlighter(getSettings: () => QrSettings, isDestroyed: () => boolean) {
+  let highlightedItemEl: HTMLElement | null = null;
+  const clear = () => {
+    if (highlightedItemEl) {
+      highlightedItemEl.classList.remove('exbo-qr-plugin-hovered-post');
+      highlightedItemEl = null;
+    }
+  };
+  return {
+    clear,
+    syncRootClass() {
+      const s = getSettings();
+      const active = !isDestroyed() && Boolean(s.enabled && s.highlightHoveredPost);
+      document.documentElement?.classList.toggle('exbo-qr-plugin-hover-enabled', active);
+      if (!active) clear();
+    },
+    update(itemEl: HTMLElement | null) {
+      const s = getSettings();
+      if (!s.enabled || !s.highlightHoveredPost) { clear(); return; }
+      if (highlightedItemEl === itemEl) return;
+      clear();
+      if (itemEl && document.contains(itemEl)) {
+        itemEl.classList.add('exbo-qr-plugin-hovered-post');
+        highlightedItemEl = itemEl;
+      }
+    },
+  };
+}
+
+function isQrMissingFromTarget(target: Node, removedNode: Node): boolean {
+  const el = target && target.nodeType === 1 ? (target as HTMLElement) : target?.parentElement;
+  if (!el || !el.isConnected || !(removedNode instanceof HTMLElement)) return false;
+  if (removedNode.classList.contains('item-exbo-qr')) return !el.querySelector(':scope > .item-exbo-qr');
+  if (removedNode.classList.contains('item-exbo-qr-reply')) return !el.querySelector(':scope > .item-exbo-qr-reply');
+  return false;
+}
+
+export function shouldSyncQrFromMutations(mutations: MutationRecord[]): boolean {
+  for (const m of mutations) {
+    if (isExtensionNode(m.target)) continue;
+    const added = m.addedNodes;
+    for (let i = 0; i < added.length; i += 1) {
+      if (!isExtensionNode(added[i])) return true;
+    }
+    const removed = m.removedNodes;
+    for (let i = 0; i < removed.length; i += 1) {
+      const rNode = removed[i];
+      if (isQuickReactionNode(rNode) && isQrMissingFromTarget(m.target, rNode)) return true;
+      if (!isExtensionNode(rNode)) return true;
+    }
+  }
+  return false;
+}
+
+export function attachQrScrollSafetyNet(
+  getSettings: () => QrSettings,
+  isDestroyed: () => boolean,
+  scheduleSync: () => void,
+): () => void {
+  let timer = 0;
+  const onScroll = () => {
+    if (isDestroyed()) return;
+    if (timer) window.clearTimeout(timer);
+    timer = window.setTimeout(() => {
+      timer = 0;
+      if (isDestroyed()) return;
+      const s = getSettings();
+      if (!s.enabled) return;
+      const items = document.querySelectorAll('.PostStream-item[data-id], .PostsUserPage-list > li[data-fp-post-id], .PostsUserPage-list > li[data-id]');
+      for (let i = 0; i < items.length; i += 1) {
+        const item = items[i];
+        const dtype = item.getAttribute('data-type');
+        if (dtype && dtype !== 'comment') continue;
+        if (item.querySelector('.ReplyPlaceholder, .EventPost')) continue;
+        const actionsUl = item.querySelector('.Post-actions ul');
+        if (!actionsUl) continue;
+        const missingQr = s.activationMode !== 'dblclick' && !actionsUl.querySelector(':scope > .item-exbo-qr');
+        const missingReply = s.showQuickReplyButton && !actionsUl.querySelector('.item-reply, :scope > .item-exbo-qr-reply');
+        if (missingQr || missingReply) { scheduleSync(); return; }
+      }
+    }, 240);
+  };
+  window.addEventListener('scroll', onScroll, { passive: true });
+  return () => { if (timer) window.clearTimeout(timer); window.removeEventListener('scroll', onScroll); };
+}
+
+export function withQrSettingsLock<T>(storage: PluginStorageApi, key: string, write: () => Promise<T>): Promise<T> {
+  return navigator.locks?.request ? navigator.locks.request(storage.prefix + key, write) : write();
+}
+
+export async function initializeRandomQrFavorites(
+  catalog: Array<{ id?: string; enabled?: boolean }>,
+  baseSettings: QrSettings,
+  storage: PluginStorageApi,
+  settingsKey: string,
+  isDestroyed: () => boolean,
+): Promise<boolean> {
+  const candidates = normalizeFavoriteIds(catalog.filter((item) => item?.enabled !== false).map((item) => item?.id));
+  if (!candidates.length) return false;
+  let initialized = false;
+  await withQrSettingsLock(storage, settingsKey, async () => {
+    const latest = await storage.get(settingsKey);
+    if (isDestroyed()) return;
+    if (latest[settingsKey] != null) { initialized = true; return; }
+    const defaultIndex = candidates.indexOf(DEFAULT_REACTION_ID);
+    const favoriteReactionIds = defaultIndex >= 0 ? candidates.splice(defaultIndex, 1) : [];
+    while (candidates.length > 0 && favoriteReactionIds.length < 4) {
+      const index = Math.floor(Math.random() * candidates.length);
+      favoriteReactionIds.push(candidates.splice(index, 1)[0]);
+    }
+    if (await storage.set({ [settingsKey]: { ...baseSettings, favoriteReactionIds } })) initialized = true;
+  });
+  return initialized;
+}
+
+export interface QrStorageSyncState {
+  applySettings: (saved: unknown) => void;
+  setCounter: (v: number) => void;
+  setDaily: (v: DailyCounter) => void;
+  setStats: (v: Record<string, number>) => void;
+  setMisses: (v: number) => void;
+  setCatalog: (list: ReactionCatalogItem[]) => void;
+  refreshPanel: () => void;
+}
+
+export function applyQrStorageChanges(
+  changes: Record<string, { oldValue?: unknown; newValue?: unknown }>,
+  prefix: string,
+  keys: { settings: string; counter: string; daily: string; stats: string; misses: string; catalog: string },
+  state: QrStorageSyncState,
+): void {
+  const has = (k: string) => Object.prototype.hasOwnProperty.call(changes, prefix + k);
+  let refresh = false;
+  if (has(keys.settings)) { state.applySettings(changes[prefix + keys.settings].newValue); refresh = true; }
+  if (has(keys.counter)) {
+    const v = changes[prefix + keys.counter].newValue;
+    state.setCounter(typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.floor(v) : 0);
+    refresh = true;
+  }
+  if (has(keys.daily)) { state.setDaily(normalizeDailyCounter(changes[prefix + keys.daily].newValue)); refresh = true; }
+  if (has(keys.stats)) { state.setStats(sanitizeReactionStats(changes[prefix + keys.stats].newValue)); refresh = true; }
+  if (has(keys.misses)) {
+    const m = changes[prefix + keys.misses].newValue;
+    state.setMisses(typeof m === 'number' && Number.isFinite(m) && m > 0 ? Math.floor(m) : 0);
+    refresh = true;
+  }
+  if (has(keys.catalog) && Array.isArray(changes[prefix + keys.catalog].newValue)) {
+    state.setCatalog(changes[prefix + keys.catalog].newValue as ReactionCatalogItem[]);
+    refresh = true;
+  }
+  if (refresh) state.refreshPanel();
+}
+
+export function buildInitialQrSettings(raw: unknown): QrSettings {
+  return normalizeSettings(raw);
+}
+
+export function syncQrStateOnSettingsChange(
+  settings: QrSettings,
+  controller: { syncHoverHighlightRootClass: () => void; closeFavMenu: () => void; scheduleSync: () => void },
+): void {
+  controller.syncHoverHighlightRootClass();
+  if (!settings.enabled) {
+    controller.closeFavMenu();
+    removeAllExtensionNodesFromRoot(document);
+  } else {
+    controller.scheduleSync();
+  }
+}
+
+export async function persistQrCounterIncrement(
+  storage: PluginStorageApi,
+  keys: { counter: string; daily: string; stats: string },
+  state: { counter: number; dailyCounter: DailyCounter; reactionStats: Record<string, number> },
+  reactionId: string,
+  today: string,
+) {
+  const latest = await storage.get([keys.counter, keys.daily, keys.stats]);
+  const rawLatestCounter = latest[keys.counter];
+  const baseCount = typeof rawLatestCounter === 'number' && Number.isFinite(rawLatestCounter) ? Math.floor(rawLatestCounter) : state.counter;
+  const counter = baseCount + 1;
+  const dailyCounter = normalizeDailyCounter(latest[keys.daily] ?? state.dailyCounter, today);
+  dailyCounter.count += 1;
+  const reactionStats = sanitizeReactionStats(latest[keys.stats] ?? state.reactionStats);
+  if (reactionId) {
+    const key = String(reactionId);
+    reactionStats[key] = (Number(reactionStats[key]) || 0) + 1;
+  }
+  await storage.set({ [keys.counter]: counter, [keys.daily]: dailyCounter, [keys.stats]: reactionStats });
+  return { counter, dailyCounter, reactionStats };
+}
+
+export async function persistQrSnowmanTrigger(
+  storage: PluginStorageApi,
+  missesKey: string,
+  fallbackMisses: number,
+): Promise<number> {
+  const latest = await storage.get([missesKey]);
+  const baseMisses = typeof latest[missesKey] === 'number' && Number.isFinite(latest[missesKey])
+    ? Math.floor(latest[missesKey])
+    : fallbackMisses;
+  if (rollSnowmanEvent(baseMisses)) {
+    await storage.set({ [missesKey]: 0 });
+    launchSnowmanFireworks();
+    return 0;
+  }
+  const nextMisses = baseMisses + 1;
+  await storage.set({ [missesKey]: nextMisses });
+  return nextMisses;
+}
