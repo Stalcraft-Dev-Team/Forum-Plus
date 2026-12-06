@@ -3,7 +3,7 @@
   "displayName": "Forum+",
   "version": "1.0.0",
   "private": true,
-  "description": "Forum+ - лучшая версия форума",
+  "description": "Темы оформления, красивые профили, превью тем, True Ignore и удобные инструменты для форума EXBO (forum.exbo.net)",
   "license": "Apache-2.0",
   "engines": {
     "node": ">=22"
