@@ -221,6 +221,9 @@ test('color helpers convert HSL/HEX, check WCAG contrast, and resolve translucen
   assert.equal(customDark.accent, '#34d399');
   assert.equal(customDark.surfaceRgb, '19, 29, 27');
   assert.equal(customDark.surfaceRgba, 'rgba(19, 29, 27, 0.8)');
+  assert.equal(customDark.textRgb, '229, 242, 238');
+  assert.equal(customDark.controlRgb, '27, 43, 39');
+  assert.equal(customDark.borderRgb, '37, 57, 52');
 });
 
 test('normalizeBackgroundUrl, normalizeGradient, and getFontFamilyStack sanitize safely', () => {
@@ -968,8 +971,8 @@ test('encodeProfileCode, buildProfileShareLink, decodeProfileCode, and extractPr
   assert.equal(remoteFromHref.remoteToken, 'd:xW9aB');
 });
 
-test('version is 1.0.0 and composer gradient supports RGB, >2 stops, Flarum #p mentions, quotes, spoilers, and Markdown', () => {
-  assert.equal(core.EXTENSION_VERSION, '1.0.0');
+test('version is 1.0.1 and composer gradient supports RGB, >2 stops, Flarum #p mentions, quotes, spoilers, and Markdown', () => {
+  assert.equal(core.EXTENSION_VERSION, '1.0.1');
 
   // RGB & HEX parsing + multi-stop (>2 colors) normalization and interpolation
   assert.equal(core.parseColorInputToHex('rgb(255, 0, 128)', ''), '#ff0080');

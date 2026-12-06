@@ -51,7 +51,7 @@
   "content": {
     "out": "src/content.js",
     "plugins": "plugins/pluginLoader.ts",
-    "open": "(function () {\n  'use strict';\n\n  if (!window.EXBO_QR_CORE) {\n    return;\n  }\n\n",
+    "open": "(function () {\n  'use strict';\n\n  if (!globalThis.EXBO_QR_CORE) {\n    return;\n  }\n\n",
     "close": "\n})();\n",
     "files": [
       "content/core-api-and-storage-keys.ts",

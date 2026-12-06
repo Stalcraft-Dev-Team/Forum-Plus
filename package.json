@@ -1,7 +1,7 @@
 {
   "name": "forum-plus",
   "displayName": "Forum+",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "description": "Темы оформления, красивые профили, превью тем, True Ignore и удобные инструменты для форума EXBO (forum.exbo.net)",
   "license": "Apache-2.0",

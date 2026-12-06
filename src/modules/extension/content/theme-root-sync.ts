@@ -93,8 +93,11 @@ function syncForumThemeRoot() {
   root.style.setProperty('--exbo-qr-theme-header', palette.headerBg);
   root.style.setProperty('--exbo-qr-theme-header-rgb', palette.headerRgb);
   root.style.setProperty('--exbo-qr-theme-control', palette.controlBg);
+  root.style.setProperty('--exbo-qr-theme-control-rgb', palette.controlRgb);
   root.style.setProperty('--exbo-qr-theme-border', palette.border);
+  root.style.setProperty('--exbo-qr-theme-border-rgb', palette.borderRgb);
   root.style.setProperty('--exbo-qr-theme-text', palette.text);
+  root.style.setProperty('--exbo-qr-theme-text-rgb', palette.textRgb);
   root.style.setProperty('--exbo-qr-theme-heading', palette.heading);
   root.style.setProperty('--exbo-qr-theme-muted', palette.muted);
   root.style.setProperty('--exbo-qr-theme-accent', palette.accent);
