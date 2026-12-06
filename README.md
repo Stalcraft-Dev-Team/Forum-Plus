@@ -29,6 +29,6 @@ npm run buildAll
 - `manifests/base.json` содержит общие поля. `manifests/chrome.json` и `manifests/firefox.json` задают различия браузеров. Итоговый манифест генерируется в выходной папке.
 - `src/content.js` перенесён в виде существующего JS-бандла. Webpack копирует его в пакет. Исходные TypeScript-модули понадобятся для пересборки самого бандла.
 
-Текущее состояние подготовки к публикации описано в [CHROMEWEBSTORE.md](CHROMEWEBSTORE.md).
+Подготовка к публикации: [CHROMEWEBSTORE.md](CHROMEWEBSTORE.md) для Chrome Web Store, [FIREFOX-AMO.md](FIREFOX-AMO.md) для Firefox Add-ons, графика в `store/`. Политика конфиденциальности — [PRIVACY.md](PRIVACY.md).
 
 Лицензия репозитория — Apache-2.0, см. `LICENSE`.

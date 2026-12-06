@@ -1,0 +1,67 @@
+# Политика конфиденциальности Forum+
+
+Действует с 6 декабря 2026 года. Относится к расширению Forum+ для Chrome и Firefox.
+
+Forum+ работает на форуме EXBO (forum.exbo.net). У расширения нет своего сервера. Оно не собирает аналитику, не показывает рекламу и не продаёт данные.
+
+## Что хранится на вашем устройстве
+
+В хранилище браузера остаются:
+
+- настройки, темы, шаблоны и включённые модули;
+- закладки, личные заметки об игроках, списки VIP, мута и стоп-слов;
+- история последних открытых тем (до 25) и статистика реакций;
+- копия вашего списка игнорирования с форума для модуля True Ignore;
+- кэши аватаров, кодов профилей и базы предметов.
+
+Эти данные никуда не отправляются. Если вы включите синхронизацию настроек, браузер перенесёт основные настройки и сохранённые темы между вашими устройствами через ваш аккаунт Google или Mozilla.
+
+## Что уходит на сторонние сайты
+
+- **dpaste.org, запасной вариант bpa.st.** Когда вы создаёте короткий код оформления профиля, туда загружается код профиля. В нём ссылки на баннер и аватар, цвета, статус и кнопки, которые вы задали. Запись публичная: прочитать её может любой, у кого есть код. dpaste.org хранит её год, bpa.st — месяц. Если код получается слишком длинным для описания профиля, редактор сокращает его сам.
+- **dpaste.org, bpa.st, paste.rs.** Когда вы смотрите профиль с коротким кодом Forum+, расширение скачивает этот код.
+- **Сайты с изображениями.** Картинки по ссылкам загружаются с сайтов, где они лежат: ваш фон, баннеры и аватары из профилей других пользователей Forum+, картинки для PNG-снимка поста. Эти сайты видят ваш IP-адрес, как при обычном открытии картинки.
+- **Google Fonts.** Расширение обращается к нему, только если вы выбрали шрифт из каталога.
+- **raw.githubusercontent.com.** Модуль анонимизации загружает оттуда публичную базу предметов STALCRAFT. Ваши данные туда не передаются.
+- **YouTube (youtube-nocookie.com).** Подключается, когда вы открываете видео во встроенном просмотрщике.
+
+На самом форуме Forum+ действует от вашего имени только по вашему нажатию: ставит реакцию, отправляет быстрый ответ. Кроме того, расширение читает данные форума, которые и так доступны вашему аккаунту, например список игнорирования. Всё это идёт через обычные запросы форума.
+
+## Удаление данных
+
+Все локальные данные удаляются вместе с расширением. Кнопка «Сбросить вид и функции» в панели F+ возвращает настройки к исходным. Записи на dpaste.org и bpa.st удаляются автоматически, когда истекает срок хранения.
+
+## Контакты
+
+Вопросы и запросы: [GitHub Issues](https://github.com/Stalcraft-Dev-Team/Forum-Plus/issues).
+
+---
+
+# Forum+ Privacy Policy (English)
+
+Effective December 6, 2026.
+
+Forum+ works on the EXBO forum (forum.exbo.net). It has no server of its own. It collects no analytics, shows no ads and sells no data.
+
+**Stored on your device:**
+
+- settings, themes and templates;
+- bookmarks and personal notes about players;
+- the last 25 opened topics and reaction statistics;
+- a copy of your forum ignore list;
+- caches.
+
+None of this leaves the device. If you turn on settings sync, your browser carries the main settings and saved themes between your devices through your Google or Mozilla account.
+
+**Sent to third parties:**
+
+- **dpaste.org (fallback bpa.st).** When you create a short profile code, the profile design code you made is uploaded there: image links, colours, status and buttons. The entry is public. dpaste.org keeps it for 365 days, bpa.st for one month.
+- **dpaste.org, bpa.st, paste.rs.** Short codes are read from these sites when you view a profile that uses one.
+- **Image hosts.** Images you or other Forum+ users link to are loaded from the sites that host them.
+- **Google Fonts.** Contacted only when you pick a catalog font.
+- **raw.githubusercontent.com.** The public STALCRAFT item database is loaded from there.
+- **YouTube (youtube-nocookie.com).** Contacted when you open a video in the viewer.
+
+On the forum itself, Forum+ acts for you only when you click, for example to react or to send a quick reply.
+
+**Deleting data and contact.** Removing the extension deletes all local data. The F+ panel also has a button that resets settings to defaults. For questions, use [GitHub Issues](https://github.com/Stalcraft-Dev-Team/Forum-Plus/issues).
