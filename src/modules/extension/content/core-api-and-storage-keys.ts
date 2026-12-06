@@ -2,7 +2,8 @@
 // Ссылка на `EXBO_QR_CORE` и ключи `chrome.storage` (`SETTINGS_KEY`, `PRESET_KEY`, `GRADIENT_KEY`, …).
 // Часть общей области видимости content-скрипта: имена из других файлов видны без import, порядок файлов задаёт bundles.json.
 
-var core = window.EXBO_QR_CORE;
+// В Firefox `window` изолированного мира — отдельный объект, а core.js пишет в `globalThis`, поэтому читаем оттуда.
+var core = globalThis.EXBO_QR_CORE;
 var SETTINGS_KEY = 'exboQrSettings';
 var PRESET_KEY = 'forumPlusThemePresets';
 var GRADIENT_KEY = 'forumPlusThemeGradient';
