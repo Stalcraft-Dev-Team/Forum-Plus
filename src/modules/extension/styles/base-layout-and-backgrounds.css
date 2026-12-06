@@ -252,3 +252,17 @@ html.exbo-qr-themed.exbo-qr-gradient-enabled.exbo-qr-sandbox:not(.exbo-qr-bg-ima
 html.exbo-qr-themed.exbo-qr-gradient-enabled.exbo-qr-sandbox:not(.exbo-qr-bg-image) .exbo-forum-canvas .App-content {
   background: var(--exbo-qr-theme-gradient) !important;
 }
+
+/* Likes line («Вы, … и N других оценили это»): the focus ring of the «N других» button has a 14px
+   radius and hugged the text, so the ring cut through the last letter. Horizontal padding gives the
+   ring room; the spaces around the button keep it clear of the neighbouring words. */
+html:not(.fp-global-disabled) .Post-likedBy .Button--text {
+  padding-inline: 4px;
+}
+
+/* Notification counter: the forum anchors it by its left edge, so 100+ and 1000+ grew over the
+   profile button. Anchor it by the right edge instead: wider counts grow to the left, over the bell. */
+html:not(.fp-global-disabled) .NotificationsDropdown-unread {
+  left: auto;
+  right: -1px;
+}
