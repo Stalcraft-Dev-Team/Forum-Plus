@@ -371,6 +371,104 @@ function handleImageFetchMessage(msg, sendResponse) {
   return true;
 }
 
+// Access to images on other sites is an optional permission. When a click-triggered action
+// could not load an image without it, the content script asks here; a small extension page
+// then explains why and requests the permission on the user's click.
+var HOST_ACCESS_PAGE = 'permissions.html';
+var HOST_ACCESS_WINDOW_KEY = 'fpHostAccessWindowId';
+var HOST_ACCESS_REASONS = { palette: true, png: true, save: true };
+var hostAccessOpening = null;
+
+function hasHostAccessFor(url) {
+  return new Promise(function (resolve) {
+    var pattern = '';
+    try {
+      var parsed = new URL(url);
+      if (parsed.protocol === 'https:' || parsed.protocol === 'http:') pattern = parsed.origin + '/*';
+    } catch (_err) {
+      pattern = '';
+    }
+    if (!pattern || !chrome.permissions || typeof chrome.permissions.contains !== 'function') {
+      resolve(true);
+      return;
+    }
+    chrome.permissions.contains({ origins: [pattern] }, function (granted) {
+      void chrome.runtime.lastError;
+      resolve(Boolean(granted));
+    });
+  });
+}
+
+function sessionArea() {
+  return chrome.storage && chrome.storage.session ? chrome.storage.session : null;
+}
+
+function focusExistingHostAccessWindow() {
+  var area = sessionArea();
+  if (!area || !chrome.windows) return Promise.resolve(false);
+  return new Promise(function (resolve) {
+    area.get(HOST_ACCESS_WINDOW_KEY, function (data) {
+      var id = data && data[HOST_ACCESS_WINDOW_KEY];
+      if (chrome.runtime.lastError || typeof id !== 'number') {
+        resolve(false);
+        return;
+      }
+      chrome.windows.update(id, { focused: true }, function (win) {
+        resolve(!chrome.runtime.lastError && Boolean(win));
+      });
+    });
+  });
+}
+
+function openHostAccessPage(reason) {
+  if (hostAccessOpening) return hostAccessOpening;
+  var url = chrome.runtime.getURL(HOST_ACCESS_PAGE) + (HOST_ACCESS_REASONS[reason] ? '?reason=' + reason : '');
+  hostAccessOpening = focusExistingHostAccessWindow().then(function (focused) {
+    if (focused) return true;
+    return new Promise(function (resolve) {
+      // Firefox for Android has no windows API: fall back to a tab.
+      if (!chrome.windows || typeof chrome.windows.create !== 'function') {
+        chrome.tabs.create({ url: url }, function () {
+          resolve(!chrome.runtime.lastError);
+        });
+        return;
+      }
+      chrome.windows.create({ url: url, type: 'popup', width: 580, height: 600, focused: true }, function (win) {
+        if (chrome.runtime.lastError || !win) {
+          resolve(false);
+          return;
+        }
+        var area = sessionArea();
+        if (area) {
+          area.set({ [HOST_ACCESS_WINDOW_KEY]: win.id }, function () {
+            void chrome.runtime.lastError;
+          });
+        }
+        resolve(true);
+      });
+    });
+  }).finally(function () {
+    hostAccessOpening = null;
+  });
+  return hostAccessOpening;
+}
+
+function handleHostAccessRequest(msg, sendResponse) {
+  var rawUrl = typeof msg.url === 'string' ? msg.url.trim() : '';
+  hasHostAccessFor(rawUrl).then(function (granted) {
+    if (granted) {
+      sendResponse({ ok: true, granted: true, opened: false });
+      return;
+    }
+    return openHostAccessPage(String(msg.reason || '')).then(function (opened) {
+      sendResponse({ ok: true, granted: false, opened: opened });
+    });
+  }).catch(function () {
+    sendResponse({ ok: false });
+  });
+  return true;
+}
+
 chrome.runtime.onMessage.addListener(function (msg, _sender, sendResponse) {
   if (!msg || typeof msg.type !== 'string') {
     return false;
@@ -391,6 +489,9 @@ chrome.runtime.onMessage.addListener(function (msg, _sender, sendResponse) {
   }
   if (msg.type === 'FP_RESOLVE_SHORT_PROFILE') {
     return handleResolveShortProfile(msg, sendResponse);
+  }
+  if (msg.type === 'FP_REQUEST_HOST_ACCESS') {
+    return handleHostAccessRequest(msg, sendResponse);
   }
   if (msg.type === 'FP_FETCH_IMAGE_DATA_URL' || msg.type === 'FP_SAMPLE_IMAGE_PIXELS') {
     return handleImageFetchMessage(msg, sendResponse);

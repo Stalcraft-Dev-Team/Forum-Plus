@@ -6,6 +6,12 @@
   ],
   "host_permissions": [
     "https://forum.exbo.net/*",
+    "https://forum-cdn.exbo.net/*",
+    "https://dpaste.org/*",
+    "https://bpa.st/*",
+    "https://paste.rs/*"
+  ],
+  "optional_host_permissions": [
     "https://*/*",
     "http://*/*"
   ],

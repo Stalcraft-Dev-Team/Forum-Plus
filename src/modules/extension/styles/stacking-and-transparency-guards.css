@@ -1,0 +1,280 @@
+/* Stacking-context guard: never allow subsequent cards to cover open Flarum dropdowns, reaction pickers, tooltips, or modals */
+html.exbo-qr-themed .PostStream-item:hover,
+html.exbo-qr-themed .DiscussionListItem:hover {
+  position: relative !important;
+  z-index: 30 !important;
+}
+html.exbo-qr-themed .PostStream-item:focus-within,
+html.exbo-qr-themed .CommentPost:focus-within,
+html.exbo-qr-themed .Post:focus-within,
+html.exbo-qr-themed .DiscussionListItem:focus-within {
+  position: relative !important;
+  z-index: 60 !important;
+}
+html.exbo-qr-themed .PostStream-item:has(.open, .show, .Dropdown--open, [aria-expanded="true"], [data-state="open"], .ReactionPicker),
+html.exbo-qr-themed .DiscussionListItem:has(.open, .show, .Dropdown--open, [aria-expanded="true"], [data-state="open"], .ReactionPicker) {
+  position: relative !important;
+  z-index: 95 !important;
+}
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .App-header {
+  z-index: 1000 !important;
+}
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .App-header:has(.open, [aria-expanded="true"]),
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .App-header:focus-within {
+  z-index: 1010 !important;
+}
+html.exbo-qr-themed .Dropdown-menu {
+  z-index: 1020 !important;
+}
+
+/* Profile reply previews can overlap the next post and its discussion heading. */
+html:not(.exbo-qr-sandbox, .fp-global-disabled) .PostsUserPage-list > li:has(> .Post > .Post-mentionedBy-preview.in) {
+  position: relative;
+  z-index: 2;
+}
+
+html:not(.exbo-qr-sandbox, .fp-global-disabled) .PostsUserPage-list > li > .Post > .Dropdown-menu.Post-mentionedBy-preview {
+  background: var(--exbo-qr-theme-surface, var(--body-bg)) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .PostsUserPage-list > li > .Post > .Post-mentionedBy-preview :is(.PostPreview, .username) {
+  color: var(--exbo-qr-theme-text) !important;
+}
+
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .App-composer,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .Composer {
+  z-index: 1030 !important;
+}
+html.exbo-qr-themed .Composer .Dropdown-menu,
+html.exbo-qr-themed .ComposerBody-mentionsWrapper .Dropdown-menu,
+html.exbo-qr-themed .MentionsDropdown {
+  z-index: 1038 !important;
+}
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .Modal-backdrop,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .modal-backdrop,
+html.exbo-qr-bg-image:not(.exbo-qr-sandbox) .Modal-backdrop,
+html.exbo-qr-bg-image:not(.exbo-qr-sandbox) .modal-backdrop {
+  z-index: 1040 !important;
+}
+html.exbo-qr-themed:not(.exbo-qr-sandbox) #modal,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .ModalManager,
+html.exbo-qr-bg-image:not(.exbo-qr-sandbox) #modal,
+html.exbo-qr-bg-image:not(.exbo-qr-sandbox) .ModalManager {
+  z-index: 1050 !important;
+  pointer-events: auto !important;
+}
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .Modal,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .modal,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .ReactionsModal,
+html.exbo-qr-bg-image:not(.exbo-qr-sandbox) .Modal,
+html.exbo-qr-bg-image:not(.exbo-qr-sandbox) .modal,
+html.exbo-qr-bg-image:not(.exbo-qr-sandbox) .ReactionsModal {
+  z-index: 1055 !important;
+  pointer-events: auto !important;
+}
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .Modal-dialog,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .Modal-content,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .Modal-close,
+html.exbo-qr-bg-image:not(.exbo-qr-sandbox) .Modal-dialog,
+html.exbo-qr-bg-image:not(.exbo-qr-sandbox) .Modal-content,
+html.exbo-qr-bg-image:not(.exbo-qr-sandbox) .Modal-close {
+  position: relative !important;
+  z-index: 1056 !important;
+  pointer-events: auto !important;
+}
+
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .PostStream-item + .PostStream-item,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .Post-header,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .Post-actions {
+  border-color: var(--exbo-qr-theme-border) !important;
+}
+
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .DiscussionHero-title,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .Post-header .username,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .DiscussionListItem-title,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .Modal-header h3 {
+  color: var(--exbo-qr-theme-heading) !important;
+}
+
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .PostMeta,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .Post-header time,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .DiscussionListItem-info,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .DiscussionListItem-count {
+  color: var(--exbo-qr-theme-muted) !important;
+}
+
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .Post-body a:not(.PostMention):not(.UserMention):not(.GroupMention):not(.Button),
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .DiscussionListItem-title:hover {
+  color: var(--exbo-qr-theme-accent) !important;
+}
+
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .PostMention,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .Button:not(.Button--primary):not(.Button--link):not(.Button--danger):not(:where(.Post-likedBy .Button--text)),
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .FormControl {
+  background-color: var(--exbo-qr-theme-control) !important;
+  color: var(--exbo-qr-theme-text) !important;
+  border-color: var(--exbo-qr-theme-border) !important;
+}
+
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .Button--primary {
+  background-color: var(--exbo-qr-theme-accent) !important;
+  color: var(--exbo-qr-theme-on-accent) !important;
+  border-color: var(--exbo-qr-theme-accent) !important;
+}
+
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .Post-body blockquote,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .Post-body pre,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .Post-body code {
+  background-color: var(--exbo-qr-theme-shaded) !important;
+  color: var(--exbo-qr-theme-text) !important;
+  border-color: var(--exbo-qr-theme-border) !important;
+}
+
+/* Forum+ theme editor: live gradient background preview. */
+html.exbo-qr-themed.exbo-qr-gradient-enabled:not(.exbo-qr-bg-image):not(.exbo-qr-sandbox),
+html.exbo-qr-themed.exbo-qr-gradient-enabled:not(.exbo-qr-bg-image):not(.exbo-qr-sandbox) body,
+html.exbo-qr-themed.exbo-qr-gradient-enabled:not(.exbo-qr-bg-image):not(.exbo-qr-sandbox) .App,
+html.exbo-qr-themed.exbo-qr-gradient-enabled:not(.exbo-qr-bg-image):not(.exbo-qr-sandbox) .App-content {
+  background: var(--exbo-qr-theme-gradient) !important;
+}
+html.exbo-qr-themed.exbo-qr-gradient-enabled:not(.exbo-qr-bg-image):not(.exbo-qr-sandbox) .IndexPage,
+html.exbo-qr-themed.exbo-qr-gradient-enabled:not(.exbo-qr-bg-image):not(.exbo-qr-sandbox) .DiscussionPage,
+html.exbo-qr-themed.exbo-qr-gradient-enabled:not(.exbo-qr-bg-image):not(.exbo-qr-sandbox) .TagsPage,
+html.exbo-qr-themed.exbo-qr-gradient-enabled:not(.exbo-qr-bg-image):not(.exbo-qr-sandbox) .UserPage,
+html.exbo-qr-themed.exbo-qr-gradient-enabled:not(.exbo-qr-bg-image):not(.exbo-qr-sandbox) .App-footer,
+html.exbo-qr-themed.exbo-qr-gradient-enabled:not(.exbo-qr-bg-image):not(.exbo-qr-sandbox) .Footer,
+html.exbo-qr-themed.exbo-qr-gradient-enabled:not(.exbo-qr-bg-image):not(.exbo-qr-sandbox) footer {
+  background: transparent !important;
+  background-color: transparent !important;
+}
+
+/* Custom background image visibility overrides (must sit AFTER theme overrides so bg image shows through) */
+html.exbo-qr-bg-image:not(.exbo-qr-sandbox) {
+  background-color: var(--exbo-qr-theme-bg, #0d111a) !important;
+}
+html.exbo-qr-bg-image:not(.exbo-qr-sandbox) body {
+  position: relative;
+  z-index: 1;
+  background: transparent !important;
+  background-color: transparent !important;
+}
+html.exbo-qr-bg-image:not(.exbo-qr-sandbox) #app {
+  position: relative;
+  z-index: auto;
+  background: transparent !important;
+  background-color: transparent !important;
+}
+html.exbo-qr-bg-image:not(.exbo-qr-sandbox) .App,
+html.exbo-qr-bg-image:not(.exbo-qr-sandbox) .App-content,
+html.exbo-qr-bg-image:not(.exbo-qr-sandbox) .IndexPage,
+html.exbo-qr-bg-image:not(.exbo-qr-sandbox) .DiscussionPage,
+html.exbo-qr-bg-image:not(.exbo-qr-sandbox) .TagsPage,
+html.exbo-qr-bg-image:not(.exbo-qr-sandbox) .UserPage,
+html.exbo-qr-bg-image:not(.exbo-qr-sandbox) .App-footer,
+html.exbo-qr-bg-image:not(.exbo-qr-sandbox) .Footer,
+html.exbo-qr-bg-image:not(.exbo-qr-sandbox) footer,
+html.exbo-qr-bg-image:not(.exbo-qr-sandbox) .App-footer > div,
+html.exbo-qr-bg-image:not(.exbo-qr-sandbox) .Footer > div,
+html.exbo-qr-bg-image:not(.exbo-qr-sandbox) footer > div {
+  background: transparent !important;
+  background-color: transparent !important;
+  background-image: none !important;
+}
+
+/* Remove hardcoded dark decorative wave dividers at page/footer boundary when custom theme or background is active */
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .App-footer::before,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .App-footer::after,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .Footer::before,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .Footer::after,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) footer::before,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) footer::after,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .App-content::after,
+html.exbo-qr-bg-image:not(.exbo-qr-sandbox) .App-footer::before,
+html.exbo-qr-bg-image:not(.exbo-qr-sandbox) .App-footer::after,
+html.exbo-qr-bg-image:not(.exbo-qr-sandbox) .Footer::before,
+html.exbo-qr-bg-image:not(.exbo-qr-sandbox) .Footer::after,
+html.exbo-qr-bg-image:not(.exbo-qr-sandbox) footer::before,
+html.exbo-qr-bg-image:not(.exbo-qr-sandbox) footer::after,
+html.exbo-qr-bg-image:not(.exbo-qr-sandbox) .App-content::after {
+  background: transparent !important;
+  background-color: transparent !important;
+  background-image: none !important;
+  mask-image: none !important;
+  -webkit-mask-image: none !important;
+  box-shadow: none !important;
+}
+
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .App-footer [class*="wave"],
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .App-footer [class*="Wave"],
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .Footer [class*="wave"],
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .Footer [class*="Wave"],
+html.exbo-qr-themed:not(.exbo-qr-sandbox) footer [class*="wave"],
+html.exbo-qr-themed:not(.exbo-qr-sandbox) footer [class*="Wave"],
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .App-content > [class*="wave"],
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .App-content > [class*="Wave"],
+html.exbo-qr-bg-image:not(.exbo-qr-sandbox) .App-footer [class*="wave"],
+html.exbo-qr-bg-image:not(.exbo-qr-sandbox) .App-footer [class*="Wave"],
+html.exbo-qr-bg-image:not(.exbo-qr-sandbox) .Footer [class*="wave"],
+html.exbo-qr-bg-image:not(.exbo-qr-sandbox) .Footer [class*="Wave"],
+html.exbo-qr-bg-image:not(.exbo-qr-sandbox) footer [class*="wave"],
+html.exbo-qr-bg-image:not(.exbo-qr-sandbox) footer [class*="Wave"],
+html.exbo-qr-bg-image:not(.exbo-qr-sandbox) .App-content > [class*="wave"],
+html.exbo-qr-bg-image:not(.exbo-qr-sandbox) .App-content > [class*="Wave"],
+.fp-hidden-footer-wave {
+  display: none !important;
+}
+
+.fp-clear-before::before {
+  content: none !important;
+  background: none !important;
+  display: none !important;
+}
+
+.fp-clear-after::after {
+  content: none !important;
+  background: none !important;
+  display: none !important;
+}
+
+html.exbo-qr-bg-image.exbo-qr-sandbox .exbo-forum-canvas {
+  position: relative;
+  background: transparent !important;
+  background-color: transparent !important;
+}
+html.exbo-qr-bg-image.exbo-qr-sandbox .exbo-forum-canvas > *:not(#forumplus-bg-layer) {
+  position: relative;
+  z-index: 1;
+}
+html.exbo-qr-bg-image.exbo-qr-sandbox .exbo-forum-canvas .App-content,
+html.exbo-qr-bg-image.exbo-qr-sandbox .exbo-forum-canvas .DiscussionHero {
+  background: transparent !important;
+  background-color: transparent !important;
+}
+
+/* On desktop this dropdown is the sidebar, not a floating menu. */
+@media (min-width: 768px) {
+  html.exbo-qr-themed:not(.exbo-qr-sandbox) .PostStreamScrubber .Dropdown-menu {
+    background: var(--exbo-qr-theme-bg, var(--body-bg)) !important;
+    box-shadow: none !important;
+  }
+  html.exbo-qr-scrubber-transparent:not(.exbo-qr-sandbox) .PostStreamScrubber .Dropdown-menu,
+  html.exbo-qr-scrubber-transparent:not(.exbo-qr-sandbox) .PostStreamScrubber .Scrubber {
+    background: transparent !important;
+    box-shadow: none !important;
+  }
+}
+
+html:not(.fp-global-disabled) .Header-secondary .Header-controls
+  > :is(.item-Drafts, .item-notifications, .item-session)
+  + :is(.item-Drafts, .item-notifications, .item-session) {
+  margin-inline-start: 3px;
+}
+
+/* Flarum marks the current user's own reaction with .active. */
+html:not(.fp-global-disabled) .Post-actions .Reactions--reactions .Button.Button-emoji-parent:not(.active) {
+  border-color: transparent !important;
+  background-color: transparent !important;
+  box-shadow: none !important;
+}

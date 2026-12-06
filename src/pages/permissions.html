@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Forum+ — доступ к картинкам с других сайтов</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0b0e17;
+      --card: rgba(20, 24, 38, 0.92);
+      --border: rgba(255, 255, 255, 0.12);
+      --accent: #818cf8;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --ok: #4ade80;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Inter", system-ui, sans-serif;
+      background: radial-gradient(600px 300px at 15% -10%, rgba(129, 140, 248, 0.22), transparent 60%), var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+      padding: 22px;
+    }
+    .card { max-width: 520px; margin: 0 auto; background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 20px 22px; }
+    .head { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+    .head img { width: 40px; height: 40px; border-radius: 10px; }
+    h1 { font-size: 18px; margin: 0; }
+    p { margin: 8px 0; color: var(--muted); font-size: 14px; }
+    .reason { color: var(--text); }
+    ul { margin: 8px 0 12px; padding-left: 20px; color: var(--muted); font-size: 14px; }
+    .buttons { display: flex; gap: 10px; margin-top: 16px; flex-wrap: wrap; }
+    button { font: inherit; font-size: 14px; font-weight: 600; border-radius: 9px; padding: 9px 16px; cursor: pointer; border: 1px solid var(--border); background: transparent; color: var(--text); }
+    button.primary { background: var(--accent); border-color: var(--accent); color: #0b0e17; }
+    button[hidden] { display: none; }
+    .status { margin-top: 12px; font-size: 14px; min-height: 21px; }
+    .status.ok { color: var(--ok); }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <div class="head">
+      <img src="icons/icon48.png" alt="">
+      <h1>Доступ к картинкам с других сайтов</h1>
+    </div>
+    <p class="reason" id="reason"></p>
+    <p>Forum+ загружает картинку по ссылке, чтобы:</p>
+    <ul>
+      <li>подобрать цвета темы по фону;</li>
+      <li>вставить картинки в PNG-снимок поста;</li>
+      <li>сохранить фото из просмотрщика;</li>
+      <li>показать стоп-кадр GIF-аватара.</li>
+    </ul>
+    <p>Картинки с самого форума загружаются без этого разрешения. Скрипты Forum+ работают только на forum.exbo.net: страницы других сайтов расширение не читает и не меняет. Отозвать доступ можно в настройках расширения в браузере.</p>
+    <div class="buttons">
+      <button type="button" class="primary" id="grant">Разрешить</button>
+      <button type="button" id="close">Не сейчас</button>
+    </div>
+    <div class="status" id="status" role="status"></div>
+  </main>
+  <script src="permissions.js"></script>
+</body>
+</html>

@@ -2,6 +2,7 @@ const { existsSync, readFileSync } = require('node:fs');
 const path = require('node:path');
 const CopyWebpackPlugin = require('copy-webpack-plugin');
 const ZipPlugin = require('zip-webpack-plugin');
+const { buildBundles, SOURCE_ROOT } = require('./scripts/bundles.cjs');
 const { name, displayName, version, description } = require('./package.json');
 
 const outputDirectories = { chrome: 'build', firefox: 'build-firefox' };
@@ -10,10 +11,8 @@ const assets = {
     'src/pages/help.html': 'help.html',
     'src/pages/help.js': 'help.js',
     'src/pages/whats-new.html': 'whats-new.html',
-    'src/core.js': 'src/core.js',
-    'src/content.js': 'src/content.js',
-    'src/page-bridge.js': 'src/page-bridge.js',
-    'src/styles.css': 'src/styles.css',
+    'src/pages/permissions.html': 'permissions.html',
+    'src/pages/permissions.js': 'permissions.js',
     'src/icons/icon16.png': 'icons/icon16.png',
     'src/icons/icon48.png': 'icons/icon48.png',
     'src/icons/icon128.png': 'icons/icon128.png',
@@ -21,6 +20,25 @@ const assets = {
     'src/icons/raincoat.png': 'icons/raincoat.png',
     LICENSE: 'LICENSE',
 };
+
+// Emits src/core.js, src/content.js, src/page-bridge.js and src/styles.css built from
+// src/modules/extension/ (see scripts/bundles.cjs).
+class ExtensionBundlesPlugin {
+    apply(compiler) {
+        const { Compilation, sources } = compiler.webpack;
+        compiler.hooks.thisCompilation.tap('ExtensionBundlesPlugin', (compilation) => {
+            compilation.hooks.processAssets.tap(
+                { name: 'ExtensionBundlesPlugin', stage: Compilation.PROCESS_ASSETS_STAGE_ADDITIONAL },
+                () => {
+                    compilation.contextDependencies.add(path.join(__dirname, SOURCE_ROOT));
+                    for (const bundle of buildBundles(__dirname)) {
+                        compilation.emitAsset(bundle.out, new sources.RawSource(bundle.contents));
+                    }
+                },
+            );
+        });
+    }
+}
 
 function buildManifest(base, browser) {
     const manifest = {
@@ -49,7 +67,7 @@ module.exports = ({ browser = 'chrome' } = {}) => {
     return {
         context: __dirname,
         mode: 'production',
-        // content.js is an imported bundle. Keep it and the other scripts byte-for-byte.
+        // Scripts are copied as is; the four bundles come from ExtensionBundlesPlugin.
         entry: {},
         output: {
             path: path.resolve(__dirname, outputDirectories[browser]),
@@ -59,6 +77,7 @@ module.exports = ({ browser = 'chrome' } = {}) => {
         devtool: false,
         stats: 'errors-warnings',
         plugins: [
+            new ExtensionBundlesPlugin(),
             new CopyWebpackPlugin({
                 patterns: [
                     ...Object.entries(assets).map(([from, to]) => ({ from, to, toType: 'file' })),

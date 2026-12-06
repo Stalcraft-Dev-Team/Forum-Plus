@@ -1,0 +1,296 @@
+import { renderPreviewReactionsFooter } from './reactionBar';
+import type { ThreadPreviewData, ThreadPreviewSettings } from './types';
+
+export interface PreviewCardController {
+  showLoading: (anchorEl: HTMLElement, discussionId: string, title: string, url: string) => void;
+  showData: (data: ThreadPreviewData, settings: ThreadPreviewSettings) => void;
+  showError: (msg: string) => void;
+  hide: (force?: boolean) => void;
+  scheduleHide: (delayMs?: number) => void;
+  cancelHide: () => void;
+  containsNode: (node: Node | null) => boolean;
+  setHovered: (val: boolean) => void;
+  isPinned: () => boolean;
+  isHovered: () => boolean;
+  isVisible: () => boolean;
+  getActiveDiscussionId: () => string;
+  destroy: () => void;
+}
+
+function formatPreviewTime(raw: string): string {
+  if (!raw) return '';
+  const dt = new Date(raw);
+  if (Number.isNaN(dt.getTime())) return raw;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${pad(dt.getDate())}.${pad(dt.getMonth() + 1)}.${dt.getFullYear()} ${pad(dt.getHours())}:${pad(dt.getMinutes())}`;
+}
+
+export function createPreviewCardController(options: {
+  onToggleReaction: (data: ThreadPreviewData, reactionId: string) => Promise<void>;
+  onNavigateUrl: (url: string) => void;
+}): PreviewCardController {
+  const card = document.createElement('div');
+  card.id = 'fp-thread-preview-card';
+  card.hidden = true;
+  card.setAttribute('data-fpp-plugin-node', 'thread-preview');
+  card.setAttribute('role', 'dialog');
+  card.setAttribute('aria-label', 'Превью темы');
+
+  let activeId = '';
+  let currentAnchor: HTMLElement | null = null;
+  let pinned = false;
+  let hovered = false;
+  let pickerOpen = false;
+  let hideTimer = 0;
+  let reactingBusy = false;
+
+  const cancelHide = () => {
+    if (hideTimer) {
+      window.clearTimeout(hideTimer);
+      hideTimer = 0;
+    }
+  };
+
+  const syncThemeAttr = () => {
+    const host = document.getElementById('exbo-qr-theme-panel');
+    const theme = host?.getAttribute('data-ext-theme') || 'classic';
+    card.setAttribute('data-ext-theme', theme);
+  };
+
+  const positionCard = (anchorEl: HTMLElement) => {
+    if (!anchorEl || !anchorEl.isConnected) return;
+    const rect = anchorEl.getBoundingClientRect();
+    const vw = window.innerWidth || 1280;
+    const vh = window.innerHeight || 800;
+    const cardW = Math.min(440, vw - 24);
+    const estH = Math.min(500, Math.max(240, card.offsetHeight || 360));
+
+    let left = rect.right + 12;
+    if (left + cardW > vw - 12) {
+      left = Math.max(12, Math.min(vw - cardW - 12, rect.left + Math.min(180, rect.width * 0.35)));
+    }
+    let top = rect.top - 12;
+    if (top + estH > vh - 12) {
+      top = Math.max(12, vh - estH - 12);
+    }
+    if (top < 12) top = 12;
+    card.style.left = Math.round(left) + 'px';
+    card.style.top = Math.round(top) + 'px';
+  };
+
+  card.addEventListener('pointerenter', () => {
+    hovered = true;
+    cancelHide();
+  });
+  card.addEventListener('pointerleave', () => {
+    hovered = false;
+    if (!pinned) scheduleHide(240);
+  });
+
+  function hide(force = false): void {
+    cancelHide();
+    if (pinned && !force) return;
+    pinned = false;
+    hovered = false;
+    pickerOpen = false;
+    activeId = '';
+    currentAnchor = null;
+    card.hidden = true;
+    card.innerHTML = '';
+  }
+
+  function scheduleHide(delayMs = 240): void {
+    cancelHide();
+    if (pinned) return;
+    hideTimer = window.setTimeout(() => {
+      if (!hovered && !pinned) hide(true);
+    }, delayMs);
+  }
+
+  function renderHeader(title: string, url: string, metaText: string, avatarUrl: string, authorName: string, authorColor: string): void {
+    const head = document.createElement('div');
+    head.className = 'fp-tp-head';
+
+    const main = document.createElement('div');
+    main.className = 'fp-tp-head-main';
+
+    const titleLink = document.createElement('a');
+    titleLink.className = 'fp-tp-title';
+    titleLink.href = url || '#';
+    titleLink.textContent = title || 'Загрузка темы...';
+    titleLink.addEventListener('click', (e) => {
+      if (e.metaKey || e.ctrlKey || e.shiftKey) return;
+      if (url) {
+        e.preventDefault();
+        hide(true);
+        options.onNavigateUrl(url);
+      }
+    });
+    main.appendChild(titleLink);
+
+    if (metaText) {
+      const meta = document.createElement('div');
+      meta.className = 'fp-tp-meta';
+      if (avatarUrl) {
+        const av = document.createElement('img');
+        av.className = 'fp-tp-avatar';
+        av.src = avatarUrl;
+        av.alt = authorName;
+        meta.appendChild(av);
+      } else if (authorName) {
+        const avFallback = document.createElement('span');
+        avFallback.className = 'fp-tp-avatar';
+        avFallback.style.backgroundColor = authorColor || '#38bdf8';
+        avFallback.textContent = authorName.slice(0, 2).toUpperCase();
+        meta.appendChild(avFallback);
+      }
+      const txt = document.createElement('span');
+      txt.textContent = metaText;
+      meta.appendChild(txt);
+      main.appendChild(meta);
+    }
+
+    const actions = document.createElement('div');
+    actions.className = 'fp-tp-head-actions';
+
+    const pinBtn = document.createElement('button');
+    pinBtn.type = 'button';
+    pinBtn.className = 'fp-tp-icon-btn' + (pinned ? ' is-pinned' : '');
+    pinBtn.textContent = '📌';
+    pinBtn.title = pinned ? 'Открепить превью' : 'Закрепить превью';
+    pinBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      pinned = !pinned;
+      pinBtn.classList.toggle('is-pinned', pinned);
+    });
+
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'fp-tp-icon-btn';
+    closeBtn.textContent = '✕';
+    closeBtn.title = 'Закрыть превью (Esc)';
+    closeBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      hide(true);
+    });
+
+    actions.append(pinBtn, closeBtn);
+    head.append(main, actions);
+    card.appendChild(head);
+  }
+
+  return {
+    showLoading(anchorEl, discussionId, title, url) {
+      cancelHide();
+      syncThemeAttr();
+      activeId = discussionId;
+      currentAnchor = anchorEl;
+      pickerOpen = false;
+      card.innerHTML = '';
+      renderHeader(title, url, 'Загрузка первого сообщения...', '', '', '');
+      const body = document.createElement('div');
+      body.className = 'fp-tp-body';
+      const st = document.createElement('div');
+      st.className = 'fp-tp-status';
+      st.textContent = '⏳ Загружаем содержимое и реакции...';
+      body.appendChild(st);
+      card.appendChild(body);
+      if (!card.isConnected) (document.documentElement || document.body).appendChild(card);
+      card.hidden = false;
+      positionCard(anchorEl);
+    },
+
+    showData(data, settings) {
+      if (data.discussionId !== activeId) return;
+      syncThemeAttr();
+      card.innerHTML = '';
+      const timeLabel = formatPreviewTime(data.createdAt);
+      const metaParts = [`@${data.authorName}`];
+      if (timeLabel) metaParts.push(timeLabel);
+      if (data.replyCount > 0) metaParts.push(`💬 ${data.replyCount}`);
+      renderHeader(data.title, data.url, metaParts.join(' · '), data.authorAvatar, data.authorName, data.authorColor);
+
+      const body = document.createElement('div');
+      body.className = 'fp-tp-body';
+      if (data.bodyHtml) {
+        body.innerHTML = data.bodyHtml;
+      } else {
+        const p = document.createElement('p');
+        p.textContent = data.plainExcerpt || '(Пустое сообщение)';
+        body.appendChild(p);
+      }
+      if (!settings.showImages) {
+        body.querySelectorAll('.fp-tp-img-wrap').forEach((n) => n.remove());
+      } else {
+        body.querySelectorAll<HTMLElement>('.fp-tp-img-wrap').forEach((imgBtn) => {
+          imgBtn.addEventListener('click', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            const idx = Number(imgBtn.getAttribute('data-tp-img-idx') || 0);
+            const openLb = (window as unknown as Record<string, any>).__FPP_OPEN_LIGHTBOX__;
+            if (typeof openLb === 'function' && data.images.length) {
+              const lbItems = data.images.map((im) => ({
+                kind: 'image',
+                src: im.src,
+                thumbSrc: im.src,
+                href: im.src,
+                postId: data.firstPostId,
+                postNumber: 1,
+                author: data.authorName,
+                alt: im.alt,
+              }));
+              openLb(lbItems, idx);
+            }
+          });
+        });
+      }
+      card.appendChild(body);
+
+      if (settings.showReactions) {
+        const foot = renderPreviewReactionsFooter({
+          data,
+          pickerOpen,
+          reactingBusy,
+          onPickerToggle: (next) => { pickerOpen = next; },
+          onReact: (reactionId) => {
+            if (reactingBusy || !data.firstPostId) return;
+            reactingBusy = true;
+            void options.onToggleReaction(data, reactionId).finally(() => {
+              reactingBusy = false;
+            });
+          },
+        });
+        card.appendChild(foot);
+      }
+
+      if (!card.isConnected) (document.documentElement || document.body).appendChild(card);
+      card.hidden = false;
+      if (currentAnchor) positionCard(currentAnchor);
+    },
+
+    showError(msg) {
+      if (card.hidden) return;
+      let errEl = card.querySelector('.fp-tp-err');
+      if (!errEl) {
+        errEl = document.createElement('div');
+        errEl.className = 'fp-tp-err';
+        card.appendChild(errEl);
+      }
+      errEl.textContent = msg;
+    },
+
+    hide,
+    scheduleHide,
+    cancelHide,
+    containsNode: (node) => Boolean(node && card.contains(node)),
+    setHovered: (val) => { hovered = Boolean(val); },
+    isPinned: () => pinned,
+    isHovered: () => hovered,
+    isVisible: () => !card.hidden,
+    getActiveDiscussionId: () => activeId,
+    destroy() {
+      hide(true);
+      card.remove();
+    },
+  };
+}

@@ -1,0 +1,32 @@
+/* New Year Mode effects (snow canvas, top garland lights, winter card glow) */
+html.exbo-qr-sandbox .exbo-forum-canvas {
+  position: relative;
+}
+
+html.fp-new-year-mode.fp-ny-glow.exbo-qr-sandbox .exbo-forum-canvas .CommentPost.Post,
+html.fp-new-year-mode.fp-ny-glow:not(.exbo-qr-sandbox) .CommentPost,
+html.fp-new-year-mode.fp-ny-glow:not(.exbo-qr-sandbox) .DiscussionListItem {
+  box-shadow:
+    inset 0 1px 0 rgba(186, 230, 253, 0.22),
+    0 0 0 1px rgba(56, 189, 248, 0.22),
+    0 10px 28px rgba(14, 165, 233, 0.1);
+}
+
+#forumplus-ny-snow {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 2147482990;
+  pointer-events: none;
+  display: none;
+}
+#forumplus-ny-snow.is-active {
+  display: block;
+}
+#forumplus-ny-snow.is-sandbox-snow {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  border-radius: inherit;
+}

@@ -1,0 +1,145 @@
+// @ts-nocheck
+// Тумблеры настроек панели, сброс и случайная тема.
+// Часть общей области видимости content-скрипта: имена из других файлов видны без import, порядок файлов задаёт bundles.json.
+
+// VIP, muted, keyword & stop-word lists
+panel.querySelectorAll('[data-user-list]').forEach(function (input) {
+  input.addEventListener('input', function () {
+    var key = input.dataset.userList;
+    var limit = key === 'vipUsers' || key === 'highlightKeywords' ? 30 : key === 'feedStopWords' ? 40 : 50;
+    var parsed = core.parseUserListInput(input.value, limit);
+    var nextUi = Object.assign({}, settings.ui, { [key]: parsed });
+    settings = core.normalizeSettings(Object.assign({}, settings, { ui: nextUi }));
+    applyPostEnhancements(true);
+    if (typeof syncStatsUiHook === 'function') syncStatsUiHook();
+    saveStorage();
+    var msg = key === 'feedStopWords'
+      ? 'Стоп-слова обновлены'
+      : key === 'highlightKeywords'
+        ? 'Ключевые слова обновлены'
+        : 'Список пользователей обновлён';
+    setStatus(msg);
+  });
+});
+
+// Appearance & Feature toggles / ranges / segmented controls
+panel.querySelectorAll('[data-ui-toggle]').forEach(function (input) {
+  input.addEventListener('change', function () {
+    var key = input.dataset.uiToggle;
+    var nextUi = Object.assign({}, settings.ui, { [key]: input.checked });
+    settings = core.normalizeSettings(Object.assign({}, settings, {
+      ui: nextUi,
+      highlightHoveredPost: key === 'hoverHighlight' ? input.checked : settings.highlightHoveredPost
+    }));
+    syncForumThemeRoot();
+    syncUiControls();
+    if ((key === 'gifAvatarFreezeOnHover' || key === 'threadCustomAvatarsEnabled') && !input.checked && typeof clearHoveredGifAvatarFreezeHook === 'function') {
+      clearHoveredGifAvatarFreezeHook();
+    }
+    if (key === 'showUserNotes') {
+      if (!input.checked) closeNotePopover();
+      syncProfilePageEnhancements(false);
+    }
+    applyPostEnhancements(true);
+    saveStorage();
+
+    if (key === 'cloudSyncEnabled' && input.checked) {
+      safeStorageGet([SETTINGS_KEY, GRADIENT_KEY, PRESET_KEY], 'sync').then(function (syncData) {
+        if (syncData && syncData[SETTINGS_KEY]) {
+          setStatus('Синхронизация включена и связана с Chrome Sync');
+        } else {
+          setStatus('Текущие настройки сохранены в Chrome Sync');
+        }
+      });
+    } else {
+      setStatus('Настройка обновлена');
+    }
+  });
+});
+
+panel.querySelectorAll('[data-ui-range]').forEach(function (range) {
+  range.addEventListener('input', function () {
+    var key = range.dataset.uiRange;
+    var nextUi = Object.assign({}, settings.ui, { [key]: Number(range.value) });
+    settings = core.normalizeSettings(Object.assign({}, settings, { ui: nextUi }));
+    syncForumThemeRoot();
+    syncUiControls();
+    if (key === 'postFontSize' || key === 'postLineHeight') {
+      showFontPreviewPopup(settings.ui.postFontFamily, 'metrics');
+    }
+    if (key === 'longPostMaxHeight' || key === 'postFontSize' || key === 'postLineHeight' || key === 'feedMaxWidth') {
+      schedulePostEnhancements();
+    }
+    saveStorage();
+  });
+});
+
+panel.querySelectorAll('[data-ui-seg]').forEach(function (group) {
+  var key = group.dataset.uiSeg;
+  group.querySelectorAll('[data-seg-val]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var nextUi = Object.assign({}, settings.ui, { [key]: btn.dataset.segVal });
+      settings = core.normalizeSettings(Object.assign({}, settings, { ui: nextUi }));
+      syncForumThemeRoot();
+      syncUiControls();
+      saveStorage();
+      setStatus(key === 'rainFps' || key === 'liquidGlassMode' ? 'Настройка эффекта сохранена' : 'Расположение обновлено');
+    });
+  });
+});
+
+var resetUiBtn = panel.querySelector('[data-reset-ui]');
+if (resetUiBtn) {
+  resetUiBtn.addEventListener('click', function () {
+    settings = core.normalizeSettings(Object.assign({}, settings, {
+      highlightHoveredPost: core.DEFAULT_UI_CONFIG.hoverHighlight,
+      ui: clone(core.DEFAULT_UI_CONFIG)
+    }));
+    syncForumThemeRoot();
+    syncUiControls();
+    applyPostEnhancements();
+    saveStorage();
+    setStatus('Вид и функции сброшены к стандарту');
+  });
+}
+
+var randomThemeBtn = panel.querySelector('[data-random]');
+if (randomThemeBtn) {
+  randomThemeBtn.addEventListener('click', function () {
+  var h = Math.floor(Math.random() * 360);
+  var s = 44 + Math.floor(Math.random() * 28);
+  var l = 14 + Math.floor(Math.random() * 14);
+  var bg = core.hslToHex(h, s, l);
+  var surface = core.hslToHex(h, Math.max(18, s - 8), Math.min(l + 8, 38));
+  var text = core.hslToHex(h, 12, 94);
+  var accent = core.hslToHex((h + 35 + Math.floor(Math.random() * 85)) % 360, 76, 62);
+
+  settings = core.normalizeSettings(Object.assign({}, settings, {
+    forumTheme: 'custom',
+    enabled: true,
+    customTheme: {
+      bg: bg,
+      surface: surface,
+      text: text,
+      accent: accent,
+      header: core.mixHexColors(bg, '#000000', 0.2),
+      control: core.mixHexColors(surface, text, 0.12),
+      border: core.mixHexColors(surface, text, 0.2),
+      muted: core.mixHexColors(text, bg, 0.44)
+    }
+  }));
+  gradient = core.normalizeGradient({
+    enabled: true,
+    color: core.hslToHex((h + 68) % 360, 58, Math.min(l + 22, 52)),
+    angle: 95 + Math.floor(Math.random() * 170),
+    intensity: 55 + Math.floor(Math.random() * 35)
+  });
+
+  syncForumThemeRoot();
+  syncLauncherAndPanelLayout();
+  syncGradientControls();
+  saveStorage();
+  renderColorControls();
+  setStatus('Случайная тема создана');
+  });
+}

@@ -1,0 +1,128 @@
+// @ts-nocheck
+// Переходы по SPA, сообщения расширения и доступ к панели (`window.__FORUM_PLUS_TOGGLE_PANEL`).
+// Часть общей области видимости content-скрипта: имена из других файлов видны без import, порядок файлов задаёт bundles.json.
+
+// SPA history listeners for thread switching & bookmarks/history bar
+if (!window.__FORUM_PLUS_SPA_HOOKED) {
+  window.__FORUM_PLUS_SPA_HOOKED = true;
+  var origPushState = window.history.pushState;
+  if (typeof origPushState === 'function') {
+    window.history.pushState = function () {
+      var res = origPushState.apply(this, arguments);
+      jumpMatchIndex = -1;
+      schedulePostEnhancements(false);
+      return res;
+    };
+  }
+  window.addEventListener('popstate', function () {
+    jumpMatchIndex = -1;
+    schedulePostEnhancements(false);
+  });
+}
+
+
+// Multi-tab / external storage sync
+try {
+  if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.onChanged &&
+      typeof chrome.storage.onChanged.addListener === 'function') {
+    chrome.storage.onChanged.addListener(function (changes, area) {
+      if (area === 'local' && changes[GLOBAL_ENABLED_KEY] && !isSelfStorageWrite(area, GLOBAL_ENABLED_KEY, changes)) {
+        globalEnabled = changes[GLOBAL_ENABLED_KEY].newValue !== false;
+        if (!globalEnabled) {
+          clearHoveredPostHighlight();
+          var hc = document.getElementById('forumplus-hover-card');
+          if (hc) hc.hidden = true;
+        }
+        syncForumThemeRoot();
+        syncLauncherAndPanelLayout();
+        applyPostEnhancements(true);
+        if (typeof syncProfileEnhancementsHook === 'function') {
+          syncProfileEnhancementsHook(true);
+        }
+      }
+      if (area === 'local' && changes[ONBOARDING_KEY] && !isSelfStorageWrite(area, ONBOARDING_KEY, changes) &&
+          changes[ONBOARDING_KEY].newValue === true) {
+        startOnboardingGuide();
+      }
+      if (area === 'local' && changes[SEEN_BADGES_KEY] && !isSelfStorageWrite(area, SEEN_BADGES_KEY, changes)) {
+        seenFeaturesSet = new Set(core.normalizeSeenFeatures(changes[SEEN_BADGES_KEY].newValue));
+        syncNewFeatureBadges();
+        syncDiscussionHeroBar(true);
+        applyPostEnhancements(false);
+      }
+      if (area === 'local' && changes[THREADS_DATA_KEY] && !isSelfStorageWrite(area, THREADS_DATA_KEY, changes)) {
+        var td = changes[THREADS_DATA_KEY].newValue || {};
+        threadsData = {
+          bookmarks: core.normalizeThreadRecords(td.bookmarks, 40),
+          postBookmarks: core.normalizePostBookmarks(td.postBookmarks, 100),
+          personalPins: core.normalizeThreadRecords(td.personalPins, 30),
+          history: core.normalizeThreadRecords(td.history, 25),
+          readKeys: core.normalizeReadKeys(td.readKeys, 200),
+          stats: {
+            totalOpens: core.clampNumber(td.stats && td.stats.totalOpens, 0, 1000000, 0)
+          }
+        };
+        renderThreadsList();
+        if (typeof syncBookmarksFeedModalHook === 'function') {
+          syncBookmarksFeedModalHook();
+        }
+        if (typeof syncStatsUiHook === 'function') {
+          syncStatsUiHook();
+        }
+        syncDiscussionHeroBar(true);
+        applyPostEnhancements(false);
+      }
+      if (area === 'local' && changes[USER_PROFILE_CACHE_KEY] && !isSelfStorageWrite(area, USER_PROFILE_CACHE_KEY, changes)) {
+        userProfileCache = typeof core.pruneUserProfileCacheMap === 'function'
+          ? core.pruneUserProfileCacheMap(changes[USER_PROFILE_CACHE_KEY].newValue, Date.now())
+          : {};
+        if (typeof syncThreadAvatarsHook === 'function') {
+          syncThreadAvatarsHook();
+        }
+        if (typeof syncProfileCacheStatsHook === 'function') {
+          syncProfileCacheStatsHook();
+        }
+      }
+      if (area !== 'local' && !(area === 'sync' && settings.ui.cloudSyncEnabled)) {
+        return;
+      }
+      var dirty = false;
+      if (changes[SETTINGS_KEY] && !isSelfStorageWrite(area, SETTINGS_KEY, changes)) {
+        settings = core.normalizeSettings(changes[SETTINGS_KEY].newValue);
+        settings.enabled = true;
+        dirty = true;
+      }
+      if (changes[GRADIENT_KEY] && !isSelfStorageWrite(area, GRADIENT_KEY, changes)) {
+        gradient = core.normalizeGradient(changes[GRADIENT_KEY].newValue);
+        dirty = true;
+      }
+      if (changes[PRESET_KEY] && !isSelfStorageWrite(area, PRESET_KEY, changes)) {
+        presets = core.normalizePresetsArray(changes[PRESET_KEY].newValue);
+        refreshPresets();
+      }
+      if (dirty) {
+        syncForumThemeRoot();
+        syncUiControls();
+        syncGradientControls();
+        renderColorControls();
+        applyPostEnhancements(false);
+        if (typeof syncProfileEnhancementsHook === 'function') {
+          syncProfileEnhancementsHook(true);
+        }
+      }
+    });
+  }
+} catch (_error) {
+  // ignore outside extension storage
+}
+
+syncPanelUiAfterSyncHook = function () {
+  if (!panel || !panel.classList.contains('open')) return;
+  syncUiControls();
+  syncGradientControls();
+  renderColorControls();
+  refreshPresets();
+};
+
+// Expose safe toggle hook for sandbox button
+window.__FORUM_PLUS_TOGGLE_PANEL = togglePanel;

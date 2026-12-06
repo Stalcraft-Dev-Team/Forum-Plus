@@ -15,7 +15,9 @@
     "package": "npm run buildAll",
     "buildAll": "npm run buildChrome && npm run buildFirefox",
     "buildChrome": "webpack --mode=production --env browser=chrome",
-    "buildFirefox": "webpack --mode=production --env browser=firefox"
+    "buildFirefox": "webpack --mode=production --env browser=firefox",
+    "test": "node --test tests/*.test.mjs",
+    "typecheck": "tsc --noEmit -p ."
   },
   "repository": {
     "type": "git",
@@ -26,7 +28,10 @@
   },
   "homepage": "https://github.com/Stalcraft-Dev-Team/Forum-Plus#readme",
   "devDependencies": {
+    "@types/chrome": "0.3.10",
     "copy-webpack-plugin": "14.0.0",
+    "esbuild": "0.25.12",
+    "typescript": "5.9.3",
     "webpack": "5.111.0",
     "webpack-cli": "7.2.3",
     "zip-webpack-plugin": "4.0.3"
