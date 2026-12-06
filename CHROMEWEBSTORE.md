@@ -153,6 +153,14 @@ Forum+ улучшает форум EXBO (forum.exbo.net): меняет офор�
 
 **URL политики конфиденциальности:** `https://github.com/Stalcraft-Dev-Team/Forum-Plus/blob/release/PRIVACY.md`. Ссылка открывается (проверено после пуша 2026-12-06).
 
+## Инструкции для тестирования (Test instructions)
+
+Имя пользователя и пароль оставить пустыми: форум читается без входа, а свой аккаунт в проверку отдавать не нужно. В «Дополнительные инструкции» (лимит 500 знаков, ревьюеры читают по-английски):
+
+```text
+No account needed: forum.exbo.net is publicly readable. Open https://forum.exbo.net/ and click the Forum+ button on the page to open the settings panel; turn on themes and features, the "?" button opens built-in help. Open any topic to see post tools (PNG card, reactions). Posting and reactions need a free forum account (registration on forum.exbo.net). Optional broad site access is asked only when an image fails to load after a user click.
+```
+
 ## Распространение и издатель
 
 - Видимость — Public. Регионы — все.
