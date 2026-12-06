@@ -62,7 +62,7 @@ Forum+ меняет оформление форума EXBO (forum.exbo.net) и �
 3. Выберите тему или включите нужные функции. Подробности — в справке по кнопке «?».
 
 КОНФИДЕНЦИАЛЬНОСТЬ
-Forum+ работает только на forum.exbo.net. У него нет своего сервера, аналитики и рекламы. Настройки, заметки и история хранятся в вашем браузере. Расширение отправляет данные на сторонние сайты только в двух случаях. Первый: вы нажимаете «Копировать» в редакторе профиля, и длинный код оформления публикуется на dpaste.org. Второй: картинки, шрифты и видео подгружаются с тех сайтов, где они лежат. Подробности и полный список сайтов — в политике конфиденциальности: https://github.com/Stalcraft-Dev-Team/Forum-Plus/blob/main/PRIVACY.md
+Forum+ работает только на forum.exbo.net. У него нет своего сервера, аналитики и рекламы. Настройки, заметки и история хранятся в вашем браузере. Расширение отправляет данные на сторонние сайты только в двух случаях. Первый: вы нажимаете «Копировать» в редакторе профиля, и длинный код оформления публикуется на dpaste.org. Второй: картинки, шрифты и видео подгружаются с тех сайтов, где они лежат. Подробности и полный список сайтов — в политике конфиденциальности: https://github.com/Stalcraft-Dev-Team/Forum-Plus/blob/release/PRIVACY.md
 
 Forum+ — неофициальное расширение и не связано с EXBO.
 
@@ -151,7 +151,15 @@ Forum+ улучшает форум EXBO (forum.exbo.net): меняет офор�
 
 Нужно подтвердить все три пункта сертификации: данные не продаются, используются только для работы расширения, не используются для оценки кредитоспособности.
 
-**URL политики конфиденциальности:** `https://github.com/Stalcraft-Dev-Team/Forum-Plus/blob/main/PRIVACY.md`. Ссылка открывается (проверено после пуша 2026-12-06).
+**URL политики конфиденциальности:** `https://github.com/Stalcraft-Dev-Team/Forum-Plus/blob/release/PRIVACY.md`. Ссылка открывается (проверено после пуша 2026-12-06).
+
+## Инструкции для тестирования (Test instructions)
+
+Имя пользователя и пароль оставить пустыми: форум читается без входа, а свой аккаунт в проверку отдавать не нужно. В «Дополнительные инструкции» (лимит 500 знаков, ревьюеры читают по-английски):
+
+```text
+No account needed: forum.exbo.net is publicly readable. Open https://forum.exbo.net/ and click the Forum+ button on the page to open the settings panel; turn on themes and features, the "?" button opens built-in help. Open any topic to see post tools (PNG card, reactions). Posting and reactions need a free forum account (registration on forum.exbo.net). Optional broad site access is asked only when an image fails to load after a user click.
+```
 
 ## Распространение и издатель
 
