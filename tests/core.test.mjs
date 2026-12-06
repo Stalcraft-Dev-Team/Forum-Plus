@@ -1852,3 +1852,168 @@ test('thread custom avatars sit at mountThemeEditor top level and replace post a
   assert.equal(cacheBadge.textContent, '1 в кэше · 1 оформ.');
 });
 
+
+test('PNG card gallery: rows are justified to one height and fill the width without letterboxing', () => {
+  // The images of post #1525: 932x146 is a separate single image, these three form the gallery.
+  const aspects = [1076 / 2060, 1231 / 710, 1192 / 308];
+  // Results come from the VM realm: clone them so deepEqual can compare plain arrays.
+  const rows = structuredClone(core.planJustifiedRows(aspects, 652, 10, 248, 360, 3));
+  assert.equal(rows.length, 2, 'a portrait + a landscape in one row, the panorama alone');
+  assert.deepEqual(rows.map((r) => r.cells.map((c) => c.index)), [[0, 1], [2]]);
+  // First row: both images at the same height, together exactly the row width.
+  const first = rows[0];
+  assert.ok(first.h >= 270 && first.h <= 300, 'row height ' + first.h);
+  assert.equal(first.cells[0].x, 0);
+  assert.equal(first.cells[1].x, first.cells[0].w + 10);
+  assert.equal(first.cells[1].x + first.cells[1].w, 652);
+  for (const cell of first.cells) {
+    const ratio = cell.w / first.h;
+    assert.ok(Math.abs(ratio - aspects[cell.index]) / aspects[cell.index] < 0.02, 'aspect of image ' + cell.index + ' is kept');
+  }
+  // The panorama alone fills the row width at its own proportions.
+  assert.equal(rows[1].cells[0].w, 652);
+  assert.ok(Math.abs(rows[1].h - 652 / aspects[2]) <= 1);
+});
+
+test('PNG card gallery: tall rows are capped and small images are not blown up', () => {
+  const single = structuredClone(core.planJustifiedRows([1.6], 652, 10, 248, 360, 3));
+  assert.equal(single[0].h, 360, 'a lone landscape image is capped by maxH');
+  assert.ok(single[0].cells[0].w < 652, 'a capped row is left-aligned and narrower than the row');
+
+  const small = structuredClone(core.planJustifiedRows([1.5, 1.5], 652, 10, 248, 360, 3, [60, 60]));
+  assert.ok(small[0].h <= 60, 'hard height limit of small images is respected');
+
+  assert.deepEqual(structuredClone(core.planJustifiedRows([], 652, 10, 248, 360, 3)), []);
+  const many = structuredClone(core.planJustifiedRows(new Array(7).fill(1.5), 652, 10, 248, 360, 3));
+  assert.equal(many.reduce((n, r) => n + r.cells.length, 0), 7, 'every image lands in exactly one row');
+  assert.ok(many.every((r) => r.cells.length <= 3));
+});
+
+test('PNG card columns: balanced split keeps reading order and leaves no empty column', () => {
+  // Heights of the real post: text, wide image, text, gallery rows, text.
+  const heights = [56, 102, 25, 285, 168, 56];
+  const gaps = heights.map(() => 14);
+  const three = structuredClone(core.partitionIntoColumns(heights, gaps, 3));
+  assert.equal(three.groups.length, 3);
+  assert.ok(three.groups.every(([from, to]) => to > from), 'no empty column');
+  assert.deepEqual(three.groups.map(([from]) => from).sort((x, y) => x - y), three.groups.map(([from]) => from), 'order is kept');
+  assert.equal(three.groups[0][0], 0);
+  assert.equal(three.groups[2][1], heights.length);
+  for (let i = 1; i < three.groups.length; i++) assert.equal(three.groups[i][0], three.groups[i - 1][1], 'columns are contiguous');
+
+  const colH = ([from, to]) => heights.slice(from, to).reduce((s, h, i) => s + h + (i < to - from - 1 ? 14 : 0), 0);
+  const worst = Math.max(...three.groups.map(colH));
+  assert.equal(Math.round(three.maxH), Math.round(worst), 'reported height is the tallest column');
+  assert.ok(worst <= 285 + 14 + 168 + 14, 'the tallest item pair is the lower bound region');
+
+  // Fewer items than columns: only as many columns as items (the caller then rejects the wide layout).
+  const two = structuredClone(core.partitionIntoColumns([100, 40], [14, 14], 4));
+  assert.equal(two.groups.length, 2);
+  assert.equal(structuredClone(core.partitionIntoColumns([], [], 3)).groups.length, 0);
+  const one = structuredClone(core.partitionIntoColumns([100, 40, 60], [14, 14, 14], 1));
+  assert.deepEqual(one.groups, [[0, 3]]);
+  assert.equal(one.maxH, 100 + 14 + 40 + 14 + 60);
+});
+
+
+// The PNG card layout and mention chips live in content/*.ts as plain functions: load just those files
+// into a sandbox with the built core, a fake text measurer and fake loaded images.
+function loadPngLayoutFunctions() {
+  const dir = path.resolve(__dirname, '../src/modules/extension/content/');
+  const source = ['canvas-rich-text.ts', 'canvas-images-and-badges.ts', 'png-styled-text-runs.ts', 'png-card-layout.ts']
+    .map((f) => fs.readFileSync(path.join(dir, f), 'utf8').replace(/\r\n?/g, '\n'))
+    .join('\n');
+  const ctx = { core, window: {}, document: {}, Array, Math, Number, String, Boolean, Object, parseFloat };
+  vm.createContext(ctx);
+  vm.runInContext(source + '\n;this.__fn = { planAdaptivePostCardLayout, wrapCanvasRichLines, parsePngChipBackground, pickReadablePngChipText };', ctx);
+  return ctx.__fn;
+}
+const pngFn = loadPngLayoutFunctions();
+const fakeMeasure = { font: '', measureText: (t) => ({ width: String(t).length * 8 }) };
+const pngFonts = { bodyFont: '400 16px sans-serif', quoteFont: '400 14px sans-serif', quoteAuthorFont: '600 12px sans-serif', bodyLineHeight: 25, quoteLineHeight: 22 };
+const textBlock = (text) => ({ type: 'text', text, runs: [{ text, color: '', bold: false, italic: false, bg: '' }] });
+const imageBlock = (w, h) => ({ type: 'image', loadedImg: { naturalWidth: w, naturalHeight: h }, alt: '' });
+const planPng = (blocks) => pngFn.planAdaptivePostCardLayout(fakeMeasure, blocks, pngFonts, false, 250, 14);
+
+test('PNG card layout: a post that fits stays a portrait card, pictures alone do not widen it', () => {
+  // Post #1525: text, a wide image, text, three images in a row, text. Four pictures used to force the wide layout.
+  const post = [
+    textBlock('Так, котятки, наткнувшись в очередной раз на те псиопы, что выдают рупоры'),
+    imageBlock(932, 146),
+    textBlock('В очередной раз хочу напомнить всем и каждому'),
+    imageBlock(1076, 2060),
+    imageBlock(1231, 710),
+    imageBlock(1192, 308),
+    textBlock('А так же на всякий случай, мало ли позиция поменялась. @Команда EXENS позиция прежняя?'),
+  ];
+  const plan = planPng(post);
+  assert.equal(plan.width, 760, 'portrait card');
+  assert.equal(plan.cols, 1);
+  assert.ok(plan.contentH <= 960, 'content height ' + plan.contentH);
+  assert.ok(plan.columns[0].some((item) => item.type === 'mediaRow'), 'tall stack of images became a gallery');
+
+  // Four small pictures and one line of text: stacked they are tall, as a gallery they fit one card.
+  const small = planPng([textBlock('Скрины'), imageBlock(400, 300), imageBlock(400, 300), imageBlock(400, 300), imageBlock(400, 300)]);
+  assert.equal(small.width, 760);
+
+  // No media at all: always the portrait card.
+  assert.equal(planPng([textBlock('Короткое сообщение')]).width, 760);
+});
+
+test('PNG card layout: a really long or tall post gets balanced columns and none of them is empty', () => {
+  const longText = [];
+  for (let i = 0; i < 12; i++) longText.push(textBlock('Абзац номер ' + i + '. ' + 'слово '.repeat(60)));
+  const wide = planPng(longText);
+  assert.equal(wide.isWide, true);
+  assert.ok(wide.cols >= 2);
+  assert.equal(wide.columns.length, wide.cols);
+  assert.ok(wide.columns.every((col) => col.length > 0), 'every column has content');
+
+  const manyShots = [textBlock('Много скриншотов')];
+  for (let i = 0; i < 14; i++) manyShots.push(imageBlock(1920, 1080));
+  const gallery = planPng(manyShots);
+  assert.equal(gallery.isWide, true);
+  assert.ok(gallery.columns.every((col) => col.length > 0), 'every column has content');
+  // Every picture is drawn exactly once, in gallery rows that fill the column width.
+  const rows = gallery.columns.flat().filter((item) => item.type === 'mediaRow');
+  assert.equal(rows.reduce((n, row) => n + row.cells.length, 0), 14);
+  for (const row of rows) {
+    const last = row.cells[row.cells.length - 1];
+    assert.ok(row.cells.every((cell) => cell.metric.drawH === row.totalH), 'all pictures of a row have the row height');
+    if (row.cells.length > 1) assert.equal(last.x + last.w, gallery.colW, 'a full row ends at the column edge');
+  }
+});
+
+test('PNG card text: mention chips keep their own background and stay readable on it', () => {
+  const red = pngFn.parsePngChipBackground('rgb(230, 76, 60)');
+  assert.equal(red.css, '#e64c3c');
+  assert.equal(pngFn.parsePngChipBackground('rgba(0, 0, 0, 0)'), null, 'transparent is no chip');
+  assert.equal(pngFn.parsePngChipBackground('transparent'), null);
+  assert.ok(String(pngFn.parsePngChipBackground('rgba(129, 140, 248, 0.2)').css).startsWith('rgba(129, 140, 248'), 'translucent chip keeps its alpha');
+
+  // White on the red role chip reads well: kept. Dark text on a dark chip does not: replaced by white.
+  assert.equal(pngFn.pickReadablePngChipText('#ffffff', red), '#ffffff');
+  const dark = pngFn.parsePngChipBackground('rgb(27, 34, 50)');
+  assert.equal(pngFn.pickReadablePngChipText('#1b2232', dark), '#ffffff');
+  const light = pngFn.parsePngChipBackground('rgb(188, 198, 247)');
+  assert.equal(pngFn.pickReadablePngChipText('#f5f5f5', light), '#10131c', 'light text on a light chip becomes dark');
+
+  const runs = [
+    { text: 'Привет ', color: '', bold: false, italic: false, bg: '' },
+    { text: '@Команда EXENS', color: '#ffffff', bold: true, italic: false, bg: '#e64c3c' },
+    { text: ' позиция прежняя?', color: '', bold: false, italic: false, bg: '' },
+  ];
+  const oneLine = pngFn.wrapCanvasRichLines(fakeMeasure, runs, '400 16px sans-serif', 2000, 10);
+  assert.equal(oneLine.length, 1);
+  const chip = Array.from(oneLine[0]).find((seg) => seg.bg === '#e64c3c');
+  assert.ok(chip && chip.text === '@Команда EXENS', 'the chip stays one segment with its background');
+  assert.equal(Array.from(oneLine[0]).filter((seg) => seg.bg).length, 1, 'text around the chip has no background');
+
+  // A chip that has to wrap keeps its background on both lines, and no line exceeds the width.
+  const narrow = pngFn.wrapCanvasRichLines(fakeMeasure, runs, '400 16px sans-serif', 200, 10);
+  assert.ok(narrow.length >= 2);
+  const lineWidth = (line) => Array.from(line).reduce((w, seg) => w + seg.text.length * 8 + (seg.bg ? 12 : 0), 0);
+  for (const line of narrow) assert.ok(lineWidth(line) <= 200, 'line fits: ' + lineWidth(line));
+  const chipLines = narrow.filter((line) => Array.from(line).some((seg) => seg.bg === '#e64c3c'));
+  assert.ok(chipLines.length >= 1);
+});

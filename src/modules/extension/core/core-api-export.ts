@@ -116,7 +116,9 @@ var api = {
   inspectExternalLink: inspectExternalLink,
   estimateReadingStats: estimateReadingStats,
   exportFullBackup: exportFullBackup,
-  parseFullBackup: parseFullBackup
+  parseFullBackup: parseFullBackup,
+  planJustifiedRows: planJustifiedRows,
+  partitionIntoColumns: partitionIntoColumns
 };
 
 global.EXBO_QR_CORE = api;

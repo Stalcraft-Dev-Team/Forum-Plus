@@ -12,6 +12,31 @@ function getPngElementComputedColor(el) {
   }
 }
 
+// Mentions (@user, @group, a reply chip) are drawn on the forum as chips: their text colour is made for the
+// chip's own background. Returns { css, hex, alpha } for a usable chip background, null for none.
+function parsePngChipBackground(cssColor) {
+  var raw = String(cssColor || '').trim();
+  var m = raw.match(/^rgba?\(\s*([\d.]+)\s*[,\s]\s*([\d.]+)\s*[,\s]\s*([\d.]+)(?:\s*[,/]\s*([\d.]+))?\s*\)$/i);
+  if (!m) return null;
+  var alpha = m[4] === undefined ? 1 : Number(m[4]);
+  if (!(alpha > 0.05)) return null;
+  var hex = parseCssColorToHex('rgb(' + m[1] + ', ' + m[2] + ', ' + m[3] + ')');
+  if (!hex) return null;
+  var css = alpha >= 0.995
+    ? hex
+    : 'rgba(' + Math.round(Number(m[1])) + ', ' + Math.round(Number(m[2])) + ', ' + Math.round(Number(m[3])) + ', ' + alpha + ')';
+  return { css: css, hex: hex, alpha: alpha };
+}
+
+// Keeps the chip's own text colour while it reads on the chip; otherwise white or near-black, whichever reads better.
+function pickReadablePngChipText(textHex, chipBg) {
+  if (!chipBg || chipBg.alpha < 0.6 || typeof core.getContrastRatio !== 'function') return textHex || '';
+  if (textHex && core.getContrastRatio(textHex, chipBg.hex) >= 3) return textHex;
+  var light = '#ffffff';
+  var dark = '#10131c';
+  return core.getContrastRatio(light, chipBg.hex) >= core.getContrastRatio(dark, chipBg.hex) ? light : dark;
+}
+
 function resolvePngInlineStyle(el, inherited, baseColorHex) {
   var cur = inherited || { color: '', bold: false, italic: false, parentComputed: baseColorHex || '' };
   if (!el || el.nodeType !== 1) return cur;
@@ -19,6 +44,7 @@ function resolvePngInlineStyle(el, inherited, baseColorHex) {
   var bold = Boolean(cur.bold || tag === 'STRONG' || tag === 'B' || /^H[1-6]$/.test(tag));
   var italic = Boolean(cur.italic || tag === 'EM' || tag === 'I');
   var color = cur.color || '';
+  var bg = cur.bg || '';
   var nextComputed = cur.parentComputed || baseColorHex || '';
 
   try {
@@ -51,6 +77,18 @@ function resolvePngInlineStyle(el, inherited, baseColorHex) {
       color = csCol;
     }
     nextComputed = csCol || nextComputed;
+
+    var isChip = Boolean(el.classList &&
+      (el.classList.contains('PostMention') ||
+        el.classList.contains('UserMention') ||
+        el.classList.contains('GroupMention')));
+    if (isChip) {
+      var chipBg = parsePngChipBackground(cs && cs.backgroundColor);
+      if (chipBg) {
+        bg = chipBg.css;
+        color = pickReadablePngChipText(inlineCol || csCol || color, chipBg);
+      }
+    }
   } catch (_errStyle) {
     // ignore computed style errors
   }
@@ -59,6 +97,7 @@ function resolvePngInlineStyle(el, inherited, baseColorHex) {
     color: color,
     bold: bold,
     italic: italic,
+    bg: bg,
     parentComputed: nextComputed
   };
 }
@@ -68,11 +107,12 @@ function pushPngStyledText(runs, text, style) {
   var color = style && style.color ? style.color : '';
   var bold = Boolean(style && style.bold);
   var italic = Boolean(style && style.italic);
+  var bg = style && style.bg ? style.bg : '';
   var prev = runs.length ? runs[runs.length - 1] : null;
-  if (prev && prev.color === color && prev.bold === bold && prev.italic === italic) {
+  if (prev && prev.color === color && prev.bold === bold && prev.italic === italic && (prev.bg || '') === bg) {
     prev.text += text;
   } else {
-    runs.push({ text: text, color: color, bold: bold, italic: italic });
+    runs.push({ text: text, color: color, bold: bold, italic: italic, bg: bg });
   }
 }
 
@@ -94,7 +134,7 @@ function cleanPngStyledRuns(rawRuns) {
 
   var trimmedLines = lines.map(function (lineRuns) {
     var arr = lineRuns.map(function (seg) {
-      return { text: seg.text, color: seg.color, bold: seg.bold, italic: seg.italic };
+      return { text: seg.text, color: seg.color, bold: seg.bold, italic: seg.italic, bg: seg.bg || '' };
     });
     while (arr.length && !arr[0].text.replace(/^[ \t]+/, '')) arr.shift();
     if (arr.length) arr[0].text = arr[0].text.replace(/^[ \t]+/, '');

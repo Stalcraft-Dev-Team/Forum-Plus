@@ -18,7 +18,8 @@ function splitTextRunsIntoParagraphChunks(runsOrText) {
           text: parts[p],
           color: seg.color || '',
           bold: Boolean(seg.bold),
-          italic: Boolean(seg.italic)
+          italic: Boolean(seg.italic),
+          bg: seg.bg || ''
         });
       }
     }
@@ -28,72 +29,75 @@ function splitTextRunsIntoParagraphChunks(runsOrText) {
   });
 }
 
-function buildSingleColumnLayoutBlocks(mCtx, cleanBlocks, colW, fonts, isWide) {
+// useGallery: several images in a row of the post become a justified gallery (rows of one height that fill
+// the column); without it they are stacked one under another. By default only the wide layout uses it.
+function buildSingleColumnLayoutBlocks(mCtx, cleanBlocks, colW, fonts, isWide, useGallery) {
   var items = [];
   var mediaBatch = [];
+  var galleryOn = useGallery === undefined ? Boolean(isWide) : Boolean(useGallery);
   var maxLineCap = isWide ? 40 : 200;
   var maxQuoteCap = isWide ? 24 : 80;
   var mediaCount = cleanBlocks.filter(function (b) { return b.type === 'image' || b.type === 'media'; }).length;
   var maxTopImgH = isWide ? 240 : (mediaCount <= 1 ? 380 : 280);
 
-  var flushMediaBatch = function () {
-    if (!mediaBatch.length) return;
-    if (!isWide || mediaBatch.length === 1) {
-      for (var mi = 0; mi < mediaBatch.length; mi++) {
-        var mb = mediaBatch[mi];
-        if (mb.type === 'image') {
-          var imgMetric = computeCanvasImageMetrics(mb, colW, maxTopImgH);
-          var showCap = Boolean(!imgMetric.isPlaceholder && imgMetric.alt && !/^изображение$/i.test(imgMetric.alt));
-          var capH = showCap ? 20 : 0;
-          items.push({
-            type: 'image',
-            metric: imgMetric,
-            showCap: showCap,
-            capH: capH,
-            totalH: imgMetric.drawH + capH
-          });
-        } else {
-          var hasThumb = Boolean(mb.loadedImg);
-          var mediaMetric = hasThumb ? computeCanvasImageMetrics(mb, colW, maxTopImgH) : null;
-          items.push({
-            type: 'media',
-            metric: mediaMetric,
-            mediaKind: mb.mediaKind || 'file',
-            title: mb.title || 'Медиафайл',
-            subtitle: mb.subtitle || '',
-            badge: mb.badge || '🎬 МЕДИА',
-            totalH: hasThumb ? mediaMetric.drawH : 62
-          });
-        }
-      }
-      mediaBatch = [];
-      return;
+  var pushSingleMedia = function (mb) {
+    if (mb.type === 'image') {
+      var imgMetric = computeCanvasImageMetrics(mb, colW, maxTopImgH);
+      var showCap = Boolean(!imgMetric.isPlaceholder && imgMetric.alt && !/^изображение$/i.test(imgMetric.alt));
+      var capH = showCap ? 20 : 0;
+      items.push({
+        type: 'image',
+        metric: imgMetric,
+        showCap: showCap,
+        capH: capH,
+        totalH: imgMetric.drawH + capH
+      });
+    } else {
+      var hasThumb = Boolean(mb.loadedImg);
+      var mediaMetric = hasThumb ? computeCanvasImageMetrics(mb, colW, maxTopImgH) : null;
+      items.push({
+        type: 'media',
+        metric: mediaMetric,
+        mediaKind: mb.mediaKind || 'file',
+        title: mb.title || 'Медиафайл',
+        subtitle: mb.subtitle || '',
+        badge: mb.badge || '🎬 МЕДИА',
+        totalH: hasThumb ? mediaMetric.drawH : 62
+      });
     }
+  };
 
+  // Images that follow each other: rows of one height, each row fills the column width, so there are
+  // no empty margins around narrow or tall pictures (the split into rows is computed in core).
+  var pushGallery = function (group) {
+    var aspects = [];
+    var hardMaxH = [];
+    for (var gi = 0; gi < group.length; gi++) {
+      var im = group[gi].loadedImg;
+      var natW = Math.max(1, Number(im.naturalWidth) || Number(im.width) || Number(group[gi].widthHint) || 480);
+      var natH = Math.max(1, Number(im.naturalHeight) || Number(im.height) || Number(group[gi].heightHint) || 270);
+      aspects.push(natW / natH);
+      hardMaxH.push(natH * 1.6);
+    }
     var gridGap = 10;
-    var gridCols = mediaBatch.length >= 3 && colW >= 460 ? 3 : 2;
-    var cellW = Math.floor((colW - gridGap * (gridCols - 1)) / gridCols);
-    var tileMaxH = gridCols >= 3 ? 190 : 230;
-    for (var rStart = 0; rStart < mediaBatch.length; rStart += gridCols) {
-      var slice = mediaBatch.slice(rStart, rStart + gridCols);
+    var targetH = Math.max(170, Math.min(260, Math.round(colW * 0.38)));
+    var maxPerRow = colW >= 460 ? 3 : 2;
+    var rows = core.planJustifiedRows(aspects, colW, gridGap, targetH, Math.round(targetH * 1.45), maxPerRow, hardMaxH);
+    for (var ri = 0; ri < rows.length; ri++) {
+      var row = rows[ri];
       var rowCells = [];
-      var rowH = 0;
-      for (var si = 0; si < slice.length; si++) {
-        var cellBlk = slice[si];
+      for (var ci = 0; ci < row.cells.length; ci++) {
+        var info = row.cells[ci];
+        var cellBlk = group[info.index];
+        var cellMetric = { isPlaceholder: false, img: cellBlk.loadedImg, drawW: info.w, drawH: row.h, alt: cellBlk.alt || '' };
         if (cellBlk.type === 'image') {
-          var cm = computeCanvasImageMetrics(cellBlk, cellW, tileMaxH);
-          rowH = Math.max(rowH, cm.drawH);
-          rowCells.push({ kind: 'image', metric: cm, cellW: cellW });
+          rowCells.push({ kind: 'image', metric: cellMetric, x: info.x, w: info.w });
         } else {
-          var hasMThumb = Boolean(cellBlk.loadedImg);
-          var mm = hasMThumb ? computeCanvasImageMetrics(cellBlk, cellW, tileMaxH) : null;
-          var mh = hasMThumb ? mm.drawH : 62;
-          rowH = Math.max(rowH, mh);
           rowCells.push({
             kind: 'media',
-            metric: mm,
-            cellW: cellW,
-            drawH: mh,
+            metric: cellMetric,
+            x: info.x,
+            w: info.w,
             mediaKind: cellBlk.mediaKind || 'file',
             title: cellBlk.title || 'Медиафайл',
             subtitle: cellBlk.subtitle || '',
@@ -101,15 +105,29 @@ function buildSingleColumnLayoutBlocks(mCtx, cleanBlocks, colW, fonts, isWide) {
           });
         }
       }
-      items.push({
-        type: 'mediaRow',
-        cells: rowCells,
-        gridCols: gridCols,
-        gridGap: gridGap,
-        cellW: cellW,
-        totalH: Math.max(56, rowH)
-      });
+      items.push({ type: 'mediaRow', cells: rowCells, gridGap: gridGap, totalH: row.h });
     }
+  };
+
+  var flushMediaBatch = function () {
+    if (!mediaBatch.length) return;
+    var group = [];
+    var closeGroup = function () {
+      if (group.length === 1) pushSingleMedia(group[0]);
+      else if (group.length > 1) pushGallery(group);
+      group = [];
+    };
+    for (var mi = 0; mi < mediaBatch.length; mi++) {
+      var mb = mediaBatch[mi];
+      // Pictures that failed to load (no pixels) keep their own placeholder box.
+      if (galleryOn && mb.loadedImg) {
+        group.push(mb);
+        continue;
+      }
+      closeGroup();
+      pushSingleMedia(mb);
+    }
+    closeGroup();
     mediaBatch = [];
   };
 
@@ -222,58 +240,52 @@ function getLayoutItemHeight(blk) {
   return blk.totalH || 0;
 }
 
+// Splits the items into `cols` columns in reading order so that the tallest column is as short as possible.
+// Returns the columns, the height of the tallest one and the height of everything in one column.
 function distributeItemsAcrossColumns(items, cols, blockGap) {
-  if (cols <= 1) {
-    var singleH = 0;
-    for (var i = 0; i < items.length; i++) {
-      singleH += getLayoutItemHeight(items[i]);
-      if (i < items.length - 1) singleH += items[i].type === 'reply' ? 9 : blockGap;
-    }
-    return { columns: [items], maxColH: singleH };
-  }
-
+  var heights = [];
+  var gaps = [];
   var totalH = 0;
-  for (var j = 0; j < items.length; j++) {
-    totalH += getLayoutItemHeight(items[j]) + blockGap;
+  for (var i = 0; i < items.length; i++) {
+    var h = getLayoutItemHeight(items[i]);
+    var g = items[i].type === 'reply' ? 9 : blockGap;
+    heights.push(h);
+    gaps.push(g);
+    totalH += h + (i < items.length - 1 ? g : 0);
   }
-  var targetH = Math.max(220, totalH / cols);
-  var columns = Array.from({ length: cols }, function () { return []; });
-  var colHeights = Array(cols).fill(0);
-  var colIdx = 0;
-
-  for (var k = 0; k < items.length; k++) {
-    var item = items[k];
-    var ih = getLayoutItemHeight(item);
-    var gap = item.type === 'reply' ? 9 : blockGap;
-    var remainingItems = items.length - k;
-    var remainingCols = cols - colIdx;
-    if (colIdx < cols - 1 && colHeights[colIdx] > 0) {
-      if (colHeights[colIdx] + ih * 0.55 > targetH && remainingItems >= remainingCols) {
-        colIdx++;
-      }
-    }
-    if (columns[colIdx].length > 0) {
-      colHeights[colIdx] += columns[colIdx][columns[colIdx].length - 1].type === 'reply' ? 9 : blockGap;
-    }
-    columns[colIdx].push(item);
-    colHeights[colIdx] += ih;
+  if (cols <= 1) {
+    return { columns: [items], maxColH: totalH, totalH: totalH };
   }
-
-  var maxColH = 0;
-  for (var c = 0; c < colHeights.length; c++) {
-    if (colHeights[c] > maxColH) maxColH = colHeights[c];
-  }
-  return { columns: columns, maxColH: maxColH };
+  var part = core.partitionIntoColumns(heights, gaps, cols);
+  var columns = part.groups.map(function (grp) { return items.slice(grp[0], grp[1]); });
+  while (columns.length < cols) columns.push([]);
+  return { columns: columns, maxColH: part.maxH, totalH: totalH };
 }
 function planAdaptivePostCardLayout(mCtx, cleanBlocks, fonts, hasBgImg, estChromeH, blockGap) {
   var padX = 34;
   var cardX = hasBgImg ? 28 : 20;
   var cardY = hasBgImg ? 28 : 20;
   var colGap = 24;
+  var NARROW_MAX_H = 960;
 
   var baseInnerW = 760 - cardX * 2 - padX * 2;
-  var baseItems = buildSingleColumnLayoutBlocks(mCtx, cleanBlocks, baseInnerW, fonts, false);
-  var baseDist = distributeItemsAcrossColumns(baseItems, 1, blockGap);
+  var buildNarrowPlan = function (useGallery) {
+    var items = buildSingleColumnLayoutBlocks(mCtx, cleanBlocks, baseInnerW, fonts, false, useGallery);
+    var dist = distributeItemsAcrossColumns(items, 1, blockGap);
+    return {
+      width: 760,
+      cardX: cardX,
+      cardY: cardY,
+      padX: padX,
+      innerW: baseInnerW,
+      colW: baseInnerW,
+      colGap: 0,
+      cols: 1,
+      columns: dist.columns,
+      contentH: dist.maxColH,
+      isWide: false
+    };
+  };
 
   var mediaCount = 0;
   var totalChars = 0;
@@ -284,24 +296,17 @@ function planAdaptivePostCardLayout(mCtx, cleanBlocks, fonts, hasBgImg, estChrom
     if (cb.text) totalChars += cb.text.length;
     if (cb.type === 'quote' && Array.isArray(cb.images)) mediaCount += cb.images.length;
   }
+  var longText = totalChars > 1250;
 
-  var shouldUseWide = mediaCount >= 4 || totalChars > 1250 || baseDist.maxColH > 960;
-  if (!shouldUseWide) {
-    return {
-      width: 760,
-      cardX: cardX,
-      cardY: cardY,
-      padX: padX,
-      innerW: baseInnerW,
-      colW: baseInnerW,
-      colGap: 0,
-      cols: 1,
-      columns: baseDist.columns,
-      contentH: baseDist.maxColH,
-      isWide: false
-    };
-  }
+  // 1. A post that fits a normal portrait card stays one: the number of pictures alone never widens it.
+  var stackedPlan = buildNarrowPlan(false);
+  if (!longText && stackedPlan.contentH <= NARROW_MAX_H) return stackedPlan;
 
+  // 2. Several pictures one under another made it tall: as a justified gallery they often fit the same card.
+  var galleryPlan = mediaCount >= 2 ? buildNarrowPlan(true) : null;
+  if (!longText && galleryPlan && galleryPlan.contentH <= NARROW_MAX_H) return galleryPlan;
+
+  // 3. Really long or tall: balanced columns, the width that gives a shape closest to 16:9.
   var candidates = [
     { width: 1280, cols: 2 },
     { width: 1480, cols: 2 },
@@ -319,13 +324,18 @@ function planAdaptivePostCardLayout(mCtx, cleanBlocks, fonts, hasBgImg, estChrom
     var cand = candidates[ci];
     var innerW = cand.width - cardX * 2 - padX * 2;
     var colW = Math.floor((innerW - colGap * (cand.cols - 1)) / cand.cols);
-    var items = buildSingleColumnLayoutBlocks(mCtx, cleanBlocks, colW, fonts, true);
+    var items = buildSingleColumnLayoutBlocks(mCtx, cleanBlocks, colW, fonts, true, true);
     var dist = distributeItemsAcrossColumns(items, cand.cols, blockGap);
+    var usedCols = dist.columns.filter(function (col) { return col.length > 0; }).length;
+    // Never spend width on columns that stay empty.
+    if (usedCols < cand.cols) continue;
     var totalH = estChromeH + Math.max(44, dist.maxColH) + cardY * 2;
     var ratio = cand.width / Math.max(1, totalH);
     var ratioDiff = Math.abs(ratio - targetRatio);
     var portraitPenalty = ratio < 1.25 ? (1.25 - ratio) * 1.4 : 0;
-    var score = ratioDiff + portraitPenalty;
+    // Columns of very different height leave empty areas: prefer the split that fills the card.
+    var fill = dist.totalH / Math.max(1, cand.cols * dist.maxColH);
+    var score = ratioDiff + portraitPenalty + (1 - Math.min(1, fill)) * 0.6;
 
     if (score < bestScore) {
       bestScore = score;
@@ -345,96 +355,59 @@ function planAdaptivePostCardLayout(mCtx, cleanBlocks, fonts, hasBgImg, estChrom
     }
   }
 
-  return bestPlan;
+  if (bestPlan) return bestPlan;
+  // Not enough content to fill even two columns: the shorter portrait card.
+  return galleryPlan && galleryPlan.contentH < stackedPlan.contentH ? galleryPlan : stackedPlan;
 }
 
+// Draws one gallery row: every picture has its own size (all of the row's height), no empty tiles around them.
 function drawCanvasMediaRow(ctx, rowBlk, curX, curY, paletteColors) {
   var cells = rowBlk.cells || [];
-  var rowH = rowBlk.totalH || 56;
   for (var ci = 0; ci < cells.length; ci++) {
     var cell = cells[ci];
-    var cx = curX + ci * (rowBlk.cellW + rowBlk.gridGap);
-    var cw = rowBlk.cellW;
+    if (!cell.metric) continue;
+    var cx = curX + (cell.x || 0);
+    var cw = cell.w;
+    var cellH = drawCanvasImageBox(
+      ctx,
+      cell.metric,
+      cx,
+      curY,
+      cw,
+      paletteColors.quoteBorderHex,
+      paletteColors.quoteBgHex,
+      paletteColors.textHex,
+      paletteColors.mutedHex,
+      paletteColors.accentHex
+    );
 
-    drawCanvasRoundRect(ctx, cx, curY, cw, rowH, 10);
-    ctx.fillStyle = paletteColors.quoteBgHex;
-    ctx.fill();
-    ctx.strokeStyle = paletteColors.quoteBorderHex;
-    ctx.lineWidth = 1;
-    ctx.stroke();
-
-    if (cell.kind === 'image' && cell.metric) {
-      var dx = cx + Math.max(0, Math.round((cw - cell.metric.drawW) / 2));
-      var dy = curY + Math.max(0, Math.round((rowH - cell.metric.drawH) / 2));
-      drawCanvasImageBox(
-        ctx,
-        cell.metric,
-        dx,
-        dy,
-        cw,
-        paletteColors.quoteBorderHex,
-        paletteColors.quoteBgHex,
-        paletteColors.textHex,
-        paletteColors.mutedHex,
-        paletteColors.accentHex
-      );
-    } else if (cell.kind === 'media') {
-      if (cell.metric && !cell.metric.isPlaceholder) {
-        var mdx = cx + Math.max(0, Math.round((cw - cell.metric.drawW) / 2));
-        var mdy = curY + Math.max(0, Math.round((rowH - cell.metric.drawH) / 2));
-        var mH = drawCanvasImageBox(
-          ctx,
-          cell.metric,
-          mdx,
-          mdy,
-          cw,
-          paletteColors.quoteBorderHex,
-          paletteColors.quoteBgHex,
-          paletteColors.textHex,
-          paletteColors.mutedHex,
-          paletteColors.accentHex
-        );
-        if (cell.mediaKind === 'video' || cell.mediaKind === 'youtube') {
-          var pcx = mdx + Math.min(cw, cell.metric.drawW) / 2;
-          var pcy = mdy + mH / 2;
-          ctx.save();
-          ctx.beginPath();
-          ctx.arc(pcx, pcy, 18, 0, Math.PI * 2);
-          ctx.fillStyle = 'rgba(10, 14, 26, 0.78)';
-          ctx.fill();
-          ctx.beginPath();
-          ctx.moveTo(pcx - 5, pcy - 7);
-          ctx.lineTo(pcx + 8, pcy);
-          ctx.lineTo(pcx - 5, pcy + 7);
-          ctx.closePath();
-          ctx.fillStyle = '#ffffff';
-          ctx.fill();
-          ctx.restore();
-        }
-        ctx.font = '700 10px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-        var bTxt = cell.badge || '▶ МЕДИА';
-        var bW = ctx.measureText(bTxt).width + 12;
-        drawCanvasRoundRect(ctx, mdx + 8, mdy + mH - 24, bW, 18, 5);
+    if (cell.kind === 'media') {
+      if (cell.mediaKind === 'video' || cell.mediaKind === 'youtube') {
+        var pcx = cx + cw / 2;
+        var pcy = curY + cellH / 2;
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(pcx, pcy, 18, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(10, 14, 26, 0.78)';
+        ctx.fill();
+        ctx.beginPath();
+        ctx.moveTo(pcx - 5, pcy - 7);
+        ctx.lineTo(pcx + 8, pcy);
+        ctx.lineTo(pcx - 5, pcy + 7);
+        ctx.closePath();
+        ctx.fillStyle = '#ffffff';
+        ctx.fill();
+        ctx.restore();
+      }
+      ctx.font = '700 10px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+      var bTxt = cell.badge || '▶ МЕДИА';
+      var bW = ctx.measureText(bTxt).width + 12;
+      if (bW + 16 <= cw) {
+        drawCanvasRoundRect(ctx, cx + 8, curY + cellH - 24, bW, 18, 5);
         ctx.fillStyle = 'rgba(10, 14, 26, 0.84)';
         ctx.fill();
         ctx.fillStyle = '#ffffff';
-        ctx.fillText(bTxt, mdx + 14, mdy + mH - 11);
-      } else {
-        ctx.fillStyle = paletteColors.accentHex;
-        ctx.font = '700 10.5px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-        ctx.fillText(cell.badge || '🎬 МЕДИА', cx + 10, curY + 20);
-        ctx.fillStyle = paletteColors.headingHex;
-        ctx.font = '600 12px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-        var tStr = String(cell.title || 'Медиафайл');
-        while (tStr.length > 6 && ctx.measureText(tStr).width > cw - 20) tStr = tStr.slice(0, -2) + '…';
-        ctx.fillText(tStr, cx + 10, curY + 38);
-        if (cell.subtitle) {
-          ctx.fillStyle = paletteColors.mutedHex;
-          ctx.font = '400 10.5px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-          var sStr = String(cell.subtitle);
-          while (sStr.length > 6 && ctx.measureText(sStr).width > cw - 20) sStr = sStr.slice(0, -2) + '…';
-          ctx.fillText(sStr, cx + 10, curY + 54);
-        }
+        ctx.fillText(bTxt, cx + 14, curY + cellH - 11);
       }
     }
   }

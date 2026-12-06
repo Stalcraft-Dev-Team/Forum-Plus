@@ -2,6 +2,9 @@
 // Перенос строк и отрисовка цветного, жирного и курсивного текста на canvas (`drawCanvasRichLines`).
 // Часть общей области видимости content-скрипта: имена из других файлов видны без import, порядок файлов задаёт bundles.json.
 
+// Horizontal padding of a mention chip (a piece of text with its own background) on each side.
+var CANVAS_CHIP_PAD_X = 6;
+
 function buildCanvasFontSpec(baseFont, bold, italic) {
   var raw = String(baseFont || '400 16px -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, sans-serif');
   var m = raw.match(/^(?:italic\s+|normal\s+)?(\d+|normal|bold)\s+(.+)$/i);
@@ -36,7 +39,8 @@ function wrapCanvasRichLines(ctx, runsOrText, baseFont, maxWidth, maxLines) {
           text: parts[pi],
           color: seg.color || '',
           bold: Boolean(seg.bold),
-          italic: Boolean(seg.italic)
+          italic: Boolean(seg.italic),
+          bg: seg.bg || ''
         });
       }
     }
@@ -46,11 +50,24 @@ function wrapCanvasRichLines(ctx, runsOrText, baseFont, maxWidth, maxLines) {
   var truncated = false;
   var pushWordPiece = function (line, piece) {
     var prev = line.length ? line[line.length - 1] : null;
-    if (prev && prev.color === piece.color && prev.bold === piece.bold && prev.italic === piece.italic) {
+    if (prev && prev.color === piece.color && prev.bold === piece.bold && prev.italic === piece.italic && (prev.bg || '') === (piece.bg || '')) {
       prev.text += piece.text;
     } else {
-      line.push({ text: piece.text, color: piece.color, bold: piece.bold, italic: piece.italic });
+      line.push({ text: piece.text, color: piece.color, bold: piece.bold, italic: piece.italic, bg: piece.bg || '' });
     }
+  };
+
+  // Extra width of the chips that a piece list starts on a line (a chip joined to the previous segment adds none).
+  var chipPadFor = function (pieces, prevSeg) {
+    var extra = 0;
+    var prev = prevSeg;
+    for (var q = 0; q < pieces.length; q++) {
+      var pc = pieces[q];
+      var joined = prev && (prev.bg || '') === (pc.bg || '') && prev.color === pc.color && prev.bold === pc.bold && prev.italic === pc.italic;
+      if (pc.bg && !joined) extra += CANVAS_CHIP_PAD_X * 2;
+      prev = pc;
+    }
+    return extra;
   };
 
   for (var p = 0; p < paragraphs.length; p++) {
@@ -84,10 +101,10 @@ function wrapCanvasRichLines(ctx, runsOrText, baseFont, maxWidth, maxLines) {
         if (/^\s+$/.test(sub)) {
           flushWord();
           if (tokens.length && tokens[tokens.length - 1].kind !== 'space') {
-            tokens.push({ kind: 'space', piece: { text: ' ', color: r.color, bold: r.bold, italic: r.italic } });
+            tokens.push({ kind: 'space', piece: { text: ' ', color: r.color, bold: r.bold, italic: r.italic, bg: r.bg || '' } });
           }
         } else {
-          curWord.push({ text: sub, color: r.color, bold: r.bold, italic: r.italic });
+          curWord.push({ text: sub, color: r.color, bold: r.bold, italic: r.italic, bg: r.bg || '' });
         }
       }
     }
@@ -102,7 +119,8 @@ function wrapCanvasRichLines(ctx, runsOrText, baseFont, maxWidth, maxLines) {
       var hasSpace = curLine.length > 0 && ti > 0 && tokens[ti - 1].kind === 'space';
       var spPiece = hasSpace ? tokens[ti - 1].piece : null;
       var spW = spPiece ? measureCanvasRichPieces(ctx, [spPiece], baseFont) : 0;
-      var wWidth = measureCanvasRichPieces(ctx, tok.pieces, baseFont);
+      var prevSegNow = hasSpace && spPiece ? spPiece : (curLine.length ? curLine[curLine.length - 1] : null);
+      var wWidth = measureCanvasRichPieces(ctx, tok.pieces, baseFont) + chipPadFor(tok.pieces, prevSegNow);
 
       if (curLine.length > 0 && curLineW + spW + wWidth > maxWidth) {
         lines.push(curLine);
@@ -114,6 +132,7 @@ function wrapCanvasRichLines(ctx, runsOrText, baseFont, maxWidth, maxLines) {
         }
         hasSpace = false;
         spW = 0;
+        wWidth = measureCanvasRichPieces(ctx, tok.pieces, baseFont) + chipPadFor(tok.pieces, null);
       }
 
       if (wWidth <= maxWidth) {
@@ -130,7 +149,7 @@ function wrapCanvasRichLines(ctx, runsOrText, baseFont, maxWidth, maxLines) {
           var pc = tok.pieces[pi2];
           var chars = Array.from(pc.text);
           for (var ci = 0; ci < chars.length; ci++) {
-            var chPiece = { text: chars[ci], color: pc.color, bold: pc.bold, italic: pc.italic };
+            var chPiece = { text: chars[ci], color: pc.color, bold: pc.bold, italic: pc.italic, bg: pc.bg || '' };
             var chW = measureCanvasRichPieces(ctx, [chPiece], baseFont);
             if (curLine.length > 0 && curLineW + chW > maxWidth) {
               lines.push(curLine);
@@ -173,7 +192,7 @@ function wrapCanvasRichLines(ctx, runsOrText, baseFont, maxWidth, maxLines) {
         lastLine.pop();
       }
     }
-    pushWordPiece(lastLine, { text: '…', color: lastColor, bold: false, italic: false });
+    pushWordPiece(lastLine, { text: '…', color: lastColor, bold: false, italic: false, bg: '' });
   }
   return lines.length ? lines : [[{ text: '(сообщение без текста)', color: '', bold: false, italic: false }]];
 }
@@ -191,9 +210,20 @@ function drawCanvasRichLines(ctx, richLines, x, yStart, baselineOffset, lineH, b
       var seg = line[j];
       if (!seg || !seg.text) continue;
       ctx.font = buildCanvasFontSpec(baseFont, seg.bold, seg.italic);
+      var segW = ctx.measureText(seg.text).width;
+      if (seg.bg) {
+        // A mention is a chip: its own background behind the text, like on the forum.
+        var fontPx = parseFloat((/(\d+(?:\.\d+)?)px/.exec(ctx.font) || [])[1]) || 16;
+        var chipH = Math.round(fontPx * 1.42);
+        var chipY = y + baselineOffset - Math.round(fontPx * 1.02);
+        drawCanvasRoundRect(ctx, dx, chipY, segW + CANVAS_CHIP_PAD_X * 2, chipH, Math.min(11, chipH / 2));
+        ctx.fillStyle = seg.bg;
+        ctx.fill();
+        dx += CANVAS_CHIP_PAD_X;
+      }
       ctx.fillStyle = seg.color || defaultHex;
       ctx.fillText(seg.text, dx, y + baselineOffset);
-      dx += ctx.measureText(seg.text).width;
+      dx += segW + (seg.bg ? CANVAS_CHIP_PAD_X : 0);
     }
     y += lineH;
   }

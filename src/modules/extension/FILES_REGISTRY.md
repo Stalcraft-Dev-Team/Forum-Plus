@@ -33,6 +33,7 @@
 - `core/theme-palette-from-pixels.ts` — Палитра темы по пикселям фона (`deriveThemePaletteFromPixels`).
 - `core/keyword-highlight-and-timezone.ts` — Подсветка ключевых слов и часовой пояс.
 - `core/media-url-detection-and-zoom.ts` — Тип ссылки на медиа и расчёт масштаба просмотрщика (`inspectMediaUrlKind`, `computeZoomAtFocalPoint`).
+- `core/png-layout-math.ts` — Математика раскладки PNG-карточки: ряды галереи без пустых полей и баланс колонок (`planJustifiedRows`, `partitionIntoColumns`).
 - `core/hot-discussion-and-dates.ts` — Форматирование дат, активность и горячие темы (`evaluateHotDiscussion`).
 - `core/core-api-export.ts` — Экспорт API в `EXBO_QR_CORE` и `module.exports` для тестов.
 

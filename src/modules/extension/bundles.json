@@ -30,6 +30,7 @@
       "core/keyword-highlight-and-timezone.ts",
       "core/media-url-detection-and-zoom.ts",
       "core/hot-discussion-and-dates.ts",
+      "core/png-layout-math.ts",
       "core/core-api-export.ts"
     ]
   },
