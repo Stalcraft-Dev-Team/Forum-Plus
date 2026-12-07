@@ -215,6 +215,18 @@ html.exbo-qr-themed:not(.exbo-qr-sandbox) textarea.Composer-flexible {
   border-color: var(--exbo-qr-theme-border) !important;
   caret-color: var(--exbo-qr-theme-accent) !important;
 }
+/* Редактор закрашен цветом темы, а у форума поля без внутренних отступов: текст и заголовок липнут к краям. */
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .Composer .TextEditor-editor,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .Composer textarea.FormControl,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .Composer textarea.Composer-flexible {
+  box-sizing: border-box !important;
+  padding: 10px 14px !important;
+}
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .ComposerBody-header input.FormControl,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .ComposerBody-header input[type="text"] {
+  box-sizing: border-box !important;
+  padding-inline: 14px !important;
+}
 html.exbo-qr-themed:not(.exbo-qr-sandbox) .Composer input::placeholder,
 html.exbo-qr-themed:not(.exbo-qr-sandbox) .Composer textarea::placeholder,
 html.exbo-qr-themed:not(.exbo-qr-sandbox) .FormControl::placeholder {
