@@ -97,7 +97,6 @@ var NEW_FEATURE_BADGES = {
   'f-hide-pinned': { tab: 'features', label: 'Скрытие закреплённых тем' },
   'f-exact-time': { tab: 'features', label: 'Точный формат даты и времени постов' },
   'f-local-time-age': { tab: 'features', label: 'Локальный часовой пояс и возраст темы' },
-  'f-personal-pins': { tab: 'features', label: 'Личное закрепление тем вверху ленты' },
   'f-hot-flame': { tab: 'features', label: 'Индикатор «Горячей темы» (огонёк)' },
   'f-activity-stats': { tab: 'stats', label: 'Личная статистика активности' }
 };

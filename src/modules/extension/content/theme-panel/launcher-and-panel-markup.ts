@@ -302,7 +302,7 @@ panel.innerHTML = [
   '          <div class="fp-feat-item" data-feature-item="vipUsers">',
   '            <div class="fp-field-col">',
   '              <label for="fp-vip-users">Важные авторы (ники через запятую)</label>',
-  '              <input id="fp-vip-users" type="text" placeholder="Например: arti_mnstr, artimns, NewGrafon" data-user-list="vipUsers">',
+  '              <input id="fp-vip-users" type="text" placeholder="Например: ZIV, arti_mnstr, NewGrafon" data-user-list="vipUsers">',
   '            </div>',
   '          </div>',
   '          <div class="fp-feat-item" data-feature-item="feedStopWords">',
