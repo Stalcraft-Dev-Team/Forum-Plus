@@ -222,7 +222,8 @@ function renderComposerMarkupPreview(rawText) {
     .replace(/<\/ol><br>/g, '</ol>');
 
   for (var i = 0; i < codeTokens.length; i++) {
-    html = html.replace('@@FPCODE' + i + '@@', codeTokens[i]);
+    // split/join instead of replace: a string replacement would expand `$$`, `$&` and `$'` in code.
+    html = html.split('@@FPCODE' + i + '@@').join(codeTokens[i]);
   }
   return html;
 }

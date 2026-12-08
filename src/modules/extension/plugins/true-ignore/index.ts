@@ -35,11 +35,11 @@ function mergeCatalogEntries(items: ReactionCatalogItem[]): ReactionCatalogItem[
 
 export const trueIgnorePlugin: ForumPlusPlugin = {
   id: 'true-ignore',
-  name: 'True Ignore (for EXBO Forum)',
+  name: 'True Ignore',
   author: 'Nikita Bezrukov · Stalcraft Lab',
   description:
     'Теперь игнорируемые пользователи точно будут скрыты от ваших глаз! Скрытие дискуссий, сообщений, ответов, цитат, уведомлений и блюр профиля.',
-  version: '0.8.3',
+  version: '1.0.0',
   status: 'active',
   enabledByDefault: true,
 
@@ -214,8 +214,8 @@ export const trueIgnorePlugin: ForumPlusPlugin = {
 
     ctx.registerStyle(TRUE_IGNORE_CSS);
     ctx.registerPanel({
-      title: 'Модуль · True Ignore (for EXBO Forum)',
-      subtitle: 'Автор: Nikita Bezrukov · Stalcraft Lab · v0.8.3',
+      title: 'Модуль · True Ignore',
+      subtitle: 'Автор: Nikita Bezrukov · Stalcraft Lab · v1.0.0',
       render: (container) =>
         renderTrueIgnorePanel(container, {
           getState: () => ({ settings, forumUsers, manualUsers: manualIgnoredUsers, reactions }),

@@ -15,6 +15,7 @@ function syncGlobalToggleUi() {
   var sub = panel.querySelector('.qr-theme-sub');
   if (sub) {
     sub.textContent = isOn ? 'Живой предпросмотр изменений' : 'Расширение отключено на странице';
+    sub.title = sub.textContent;
   }
   panel.classList.toggle('fp-is-disabled', !isOn);
   launch.classList.toggle('is-global-off', !isOn);

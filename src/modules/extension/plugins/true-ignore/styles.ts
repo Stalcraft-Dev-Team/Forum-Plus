@@ -1,7 +1,7 @@
 import { TRUE_IGNORE_PANEL_CSS } from './stylesPanel';
 
 const TRUE_IGNORE_BASE_CSS = `
-/* True Ignore (for EXBO Forum) — isolated plugin styles */
+/* True Ignore — isolated plugin styles */
 .trueIgnore-hideNode,
 .trueIgnore-hiddenNotification {
   display: none !important;

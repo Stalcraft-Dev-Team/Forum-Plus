@@ -40,9 +40,9 @@ let runtimeCleanup: (() => void) | null = null;
 
 export const quickReactionPlugin: ForumPlusPlugin = {
   id: 'exbo-quick-reaction',
-  name: 'EXBO Quick Reaction',
+  name: 'Quick Reaction',
   author: 'artimnstr',
-  description: 'Быстрые реакции, избранное, быстрый ответ, хоткей, счётчик и пасхалка ⛄',
+  description: 'Быстрые реакции, избранное, быстрый ответ, хоткей и счётчик',
   version: EXTENSION_VERSION,
   status: 'active',
   enabledByDefault: true,
@@ -206,7 +206,7 @@ export const quickReactionPlugin: ForumPlusPlugin = {
 
     ctx.registerStyle(QUICK_REACTION_CSS);
     ctx.registerPanel({
-      title: 'Модуль · EXBO Quick Reaction',
+      title: 'Модуль · Quick Reaction',
       subtitle: 'Порт оригинального расширения v' + EXTENSION_VERSION,
       render: (container) => panelRenderer.render(container),
     });

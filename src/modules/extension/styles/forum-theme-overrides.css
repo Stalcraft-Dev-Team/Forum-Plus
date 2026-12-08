@@ -151,9 +151,12 @@ html.exbo-qr-themed:not(.exbo-qr-sandbox) .ReplyPlaceholder .Post-body {
   color: var(--exbo-qr-theme-muted) !important;
 }
 
-html.exbo-qr-themed.exbo-qr-has-blur:not(.exbo-qr-sandbox) .CommentPost,
-html.exbo-qr-themed.exbo-qr-has-blur:not(.exbo-qr-sandbox) .Post,
-html.exbo-qr-themed.exbo-qr-has-blur:not(.exbo-qr-sandbox) .DiscussionListItem,
+/* Posts and feed rows sit on the page background. Over a plain colour or a gradient the blur looks
+   the same as no blur but still costs one GPU layer per post, so it is kept only when there is a
+   picture or an animated layer behind them. Menus, modals and the composer cover text and keep it. */
+html.exbo-qr-themed.exbo-qr-has-blur:not(.exbo-qr-sandbox):is(.exbo-qr-bg-image, .fp-ambient-aurora, .fp-ambient-liquid-glass) .CommentPost,
+html.exbo-qr-themed.exbo-qr-has-blur:not(.exbo-qr-sandbox):is(.exbo-qr-bg-image, .fp-ambient-aurora, .fp-ambient-liquid-glass) .Post,
+html.exbo-qr-themed.exbo-qr-has-blur:not(.exbo-qr-sandbox):is(.exbo-qr-bg-image, .fp-ambient-aurora, .fp-ambient-liquid-glass) .DiscussionListItem,
 html.exbo-qr-themed.exbo-qr-has-blur:not(.exbo-qr-sandbox) .Dropdown-menu,
 html.exbo-qr-themed.exbo-qr-has-blur:not(.exbo-qr-sandbox) .Modal-content,
 html.exbo-qr-themed.exbo-qr-has-blur:not(.exbo-qr-sandbox) .Composer {
@@ -214,6 +217,18 @@ html.exbo-qr-themed:not(.exbo-qr-sandbox) textarea.Composer-flexible {
   color: var(--exbo-qr-theme-text) !important;
   border-color: var(--exbo-qr-theme-border) !important;
   caret-color: var(--exbo-qr-theme-accent) !important;
+}
+/* Редактор закрашен цветом темы, а у форума поля без внутренних отступов: текст и заголовок липнут к краям. */
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .Composer .TextEditor-editor,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .Composer textarea.FormControl,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .Composer textarea.Composer-flexible {
+  box-sizing: border-box !important;
+  padding: 10px 14px !important;
+}
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .ComposerBody-header input.FormControl,
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .ComposerBody-header input[type="text"] {
+  box-sizing: border-box !important;
+  padding-inline: 14px !important;
 }
 html.exbo-qr-themed:not(.exbo-qr-sandbox) .Composer input::placeholder,
 html.exbo-qr-themed:not(.exbo-qr-sandbox) .Composer textarea::placeholder,

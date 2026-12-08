@@ -3,6 +3,10 @@
 // Часть общей области видимости core-скрипта: имена из других файлов видны без import, порядок файлов задаёт bundles.json.
 
 function clampNumber(val, min, max, fallback) {
+  // Number(null) and Number('') are 0: a missing value must give the fallback, not the minimum.
+  if (val === null || val === undefined || (typeof val === 'string' && !val.trim())) {
+    return fallback;
+  }
   var num = Number(val);
   if (!Number.isFinite(num)) {
     return fallback;

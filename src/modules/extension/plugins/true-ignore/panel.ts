@@ -152,7 +152,7 @@ export function renderTrueIgnorePanel(container: HTMLElement, deps: PanelDeps): 
         <a class="ti-privacy-link" href="https://github.com/Stalcraft-Dev-Team/EXBO-Forum-True-Ignore" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
       </div>
       <div class="ti-privacy-box" data-ti-privacy-box hidden>
-        True Ignore (for EXBO Forum) не собирает, не передаёт и не продаёт личные данные. Настройки и список игнорируемых (из ЧС форума и добавленных вручную) хранятся исключительно локально в вашем браузере и работают только на форуме EXBO.
+        True Ignore не собирает, не передаёт и не продаёт личные данные. Настройки и список игнорируемых (из ЧС форума и добавленных вручную) хранятся исключительно локально в вашем браузере и работают только на форуме EXBO.
       </div>
     </div>
   `;

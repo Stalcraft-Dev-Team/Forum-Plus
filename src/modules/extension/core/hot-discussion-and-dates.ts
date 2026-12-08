@@ -54,7 +54,8 @@ function formatThreadAge(rawDate, nowMsInput) {
     label = Math.floor(totalDays / 30) + ' мес.';
   } else {
     var years = Math.floor(totalDays / 365);
-    var remMonths = Math.floor((totalDays % 365) / 30);
+    // 360–364 leftover days would give "12 мес.".
+    var remMonths = Math.min(11, Math.floor((totalDays % 365) / 30));
     label = remMonths > 0 && years < 3 ? (years + ' г. ' + remMonths + ' мес.') : (years + ' г.');
   }
   return {

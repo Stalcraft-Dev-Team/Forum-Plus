@@ -74,6 +74,8 @@ function bundlePlugins(rootDir, relEntry) {
         format: 'iife',
         platform: 'browser',
         target: 'es2020',
+        // Keep Cyrillic as is: escaping it as \uXXXX adds ~160 KB and makes the shipped code unreadable.
+        charset: 'utf8',
         minify: false,
         sourcemap: false,
         logLevel: 'silent',
@@ -83,7 +85,7 @@ function bundlePlugins(rootDir, relEntry) {
 
 function compileScript(code, label) {
     try {
-        return lf(transformSync(code, { loader: 'ts', target: 'es2020', minify: false, sourcemap: false, logLevel: 'silent' }).code);
+        return lf(transformSync(code, { loader: 'ts', target: 'es2020', charset: 'utf8', minify: false, sourcemap: false, logLevel: 'silent' }).code);
     } catch (error) {
         throw new Error(`${label}: ${error.errors?.map((e) => `${e.text} (${e.location?.line}:${e.location?.column})`).join('; ') || error.message}`);
     }

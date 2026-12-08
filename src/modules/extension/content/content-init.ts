@@ -2,6 +2,10 @@
 // Запуск: чтение настроек из `chrome.storage`, монтирование панели, слушатель `onChanged`.
 // Часть общей области видимости content-скрипта: имена из других файлов видны без import, порядок файлов задаёт bundles.json.
 
+// Set once the stored settings are in memory: after that a failed boot step must not reset them,
+// otherwise the next save would overwrite the user's settings with defaults.
+var bootSettingsLoaded = false;
+
 // Fast non-blocking boot: apply local settings immediately without awaiting network/sync storage
 safeStorageGet([SETTINGS_KEY, GRADIENT_KEY, PRESET_KEY, ONBOARDING_KEY, THREADS_DATA_KEY, SEEN_BADGES_KEY, GLOBAL_ENABLED_KEY, USER_PROFILE_CACHE_KEY], 'local').then(function (localData) {
   var hasLocal = Boolean(localData && localData[SETTINGS_KEY]);
@@ -12,6 +16,7 @@ safeStorageGet([SETTINGS_KEY, GRADIENT_KEY, PRESET_KEY, ONBOARDING_KEY, THREADS_
   settings.enabled = true;
   gradient = core.normalizeGradient(localData && localData[GRADIENT_KEY]);
   presets = core.normalizePresetsArray(localData && localData[PRESET_KEY]);
+  bootSettingsLoaded = true;
   userProfileCache = typeof core.pruneUserProfileCacheMap === 'function'
     ? core.pruneUserProfileCacheMap(localData && localData[USER_PROFILE_CACHE_KEY], Date.now())
     : {};
@@ -312,12 +317,19 @@ safeStorageGet([SETTINGS_KEY, GRADIENT_KEY, PRESET_KEY, ONBOARDING_KEY, THREADS_
       }
     }).catch(function () {});
   }
-}).catch(function () {
-  settings = core.normalizeSettings(null);
-  settings.enabled = true;
-  gradient = core.normalizeGradient(null);
+}).catch(function (error) {
+  if (bootSettingsLoaded) {
+    // A later boot step threw: keep the loaded settings and finish what can still run.
+    console.error('[Forum+ Boot Error]', error);
+  } else {
+    settings = core.normalizeSettings(null);
+    settings.enabled = true;
+    gradient = core.normalizeGradient(null);
+  }
   syncForumThemeRoot();
   mountThemeEditor();
   applyPostEnhancements(false);
-  showStorageUnavailable();
+  if (!bootSettingsLoaded) {
+    showStorageUnavailable();
+  }
 });

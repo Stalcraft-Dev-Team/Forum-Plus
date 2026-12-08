@@ -146,7 +146,7 @@ export function createQrPanelRenderer(callbacks: QrPanelCallbacks): {
     logo.height = 26;
     const titleWrap = document.createElement('div');
     titleWrap.innerHTML =
-      '<h1 class="qr-header__title">EXBO Quick Reaction</h1><p class="qr-header__sub">Только для forum.exbo.net</p>';
+      '<h1 class="qr-header__title">Quick Reaction</h1><p class="qr-header__sub">Только для forum.exbo.net</p>';
     brand.append(logo, titleWrap);
 
     const actions = document.createElement('div');
