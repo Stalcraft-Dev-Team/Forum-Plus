@@ -63,7 +63,7 @@ function openNotePopover(rawUsername, anchorEl) {
   npActiveKey = cleanKey;
   npAnchor = anchorEl;
   applyExtensionThemeAttrs();
-  var existing = (settings.ui.userNotes && settings.ui.userNotes[cleanKey]) || '';
+  var existing = readUserNoteText(settings.ui.userNotes, cleanKey);
   if (npTitle) npTitle.textContent = 'Заметка: ' + rawUsername;
   if (npInput) npInput.value = existing;
   if (npDeleteBtn) npDeleteBtn.hidden = !existing;

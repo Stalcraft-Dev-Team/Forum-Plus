@@ -151,9 +151,12 @@ html.exbo-qr-themed:not(.exbo-qr-sandbox) .ReplyPlaceholder .Post-body {
   color: var(--exbo-qr-theme-muted) !important;
 }
 
-html.exbo-qr-themed.exbo-qr-has-blur:not(.exbo-qr-sandbox) .CommentPost,
-html.exbo-qr-themed.exbo-qr-has-blur:not(.exbo-qr-sandbox) .Post,
-html.exbo-qr-themed.exbo-qr-has-blur:not(.exbo-qr-sandbox) .DiscussionListItem,
+/* Posts and feed rows sit on the page background. Over a plain colour or a gradient the blur looks
+   the same as no blur but still costs one GPU layer per post, so it is kept only when there is a
+   picture or an animated layer behind them. Menus, modals and the composer cover text and keep it. */
+html.exbo-qr-themed.exbo-qr-has-blur:not(.exbo-qr-sandbox):is(.exbo-qr-bg-image, .fp-ambient-aurora, .fp-ambient-liquid-glass) .CommentPost,
+html.exbo-qr-themed.exbo-qr-has-blur:not(.exbo-qr-sandbox):is(.exbo-qr-bg-image, .fp-ambient-aurora, .fp-ambient-liquid-glass) .Post,
+html.exbo-qr-themed.exbo-qr-has-blur:not(.exbo-qr-sandbox):is(.exbo-qr-bg-image, .fp-ambient-aurora, .fp-ambient-liquid-glass) .DiscussionListItem,
 html.exbo-qr-themed.exbo-qr-has-blur:not(.exbo-qr-sandbox) .Dropdown-menu,
 html.exbo-qr-themed.exbo-qr-has-blur:not(.exbo-qr-sandbox) .Modal-content,
 html.exbo-qr-themed.exbo-qr-has-blur:not(.exbo-qr-sandbox) .Composer {

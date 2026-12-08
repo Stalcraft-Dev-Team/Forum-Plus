@@ -42,15 +42,29 @@ function saveUserProfileCacheDebounced() {
   }, 280);
 }
 
+// Avatar URLs that failed to load in this tab (see applyAvatarToPostItem).
+var failedPostAvatarUrls = new Set();
+// Users whose cache entry changed; their posts are updated once per frame, not once per user.
+var pendingAvatarRefreshKeys = new Set();
+var pendingAvatarRefreshRaf = 0;
+
 function applyCachedAvatarToMatchingPosts(targetKey) {
   if (!targetKey) return;
-  var items = document.querySelectorAll('.PostStream-item[data-type="comment"], .PostStream-item');
-  for (var i = 0; i < items.length; i++) {
-    var desc = getPostAuthorDescriptor(items[i]);
-    if (desc && (desc.key === targetKey || desc.slugKey === targetKey)) {
-      applyAvatarToPostItem(items[i], desc);
+  pendingAvatarRefreshKeys.add(targetKey);
+  if (pendingAvatarRefreshRaf) return;
+  pendingAvatarRefreshRaf = window.requestAnimationFrame(function () {
+    pendingAvatarRefreshRaf = 0;
+    var keys = pendingAvatarRefreshKeys;
+    pendingAvatarRefreshKeys = new Set();
+    syncProfileCacheStats();
+    var items = document.querySelectorAll('.PostStream-item');
+    for (var i = 0; i < items.length; i++) {
+      var desc = getPostAuthorDescriptor(items[i]);
+      if (desc && (keys.has(desc.key) || (desc.slugKey && keys.has(desc.slugKey)))) {
+        applyAvatarToPostItem(items[i], desc);
+      }
     }
-  }
+  });
 }
 
 function recordUserProfileCacheEntry(username, rawProfile, visited) {
@@ -60,7 +74,6 @@ function recordUserProfileCacheEntry(username, rawProfile, visited) {
   if (!key || typeof core.buildUserProfileCacheEntry !== 'function') return;
   userProfileCache[key] = core.buildUserProfileCacheEntry(rawProfile, Date.now(), Boolean(visited));
   saveUserProfileCacheDebounced();
-  syncProfileCacheStats();
   applyCachedAvatarToMatchingPosts(key);
 }
 
@@ -177,13 +190,14 @@ function applyAvatarToPostItem(postItem, descInput) {
 
   var active = isForumPlusActive() && Boolean(settings.ui && settings.ui.threadCustomAvatarsEnabled !== false);
   var entry = userProfileCache[desc.key] || (desc.slugKey ? userProfileCache[desc.slugKey] : null);
+  var avUrl = entry && entry.avatarUrl && !failedPostAvatarUrls.has(entry.avatarUrl) ? entry.avatarUrl : '';
   var ax = entry && entry.avatarPosX != null ? core.clampNumber(entry.avatarPosX, 0, 100, 50) : 50;
   var ay = entry && entry.avatarPosY != null ? core.clampNumber(entry.avatarPosY, 0, 100, 50) : 50;
   var az = entry && entry.avatarZoom != null ? core.clampNumber(entry.avatarZoom, 100, 300, 110) : 110;
   var af = entry && typeof entry.avatarFreezeFrame === 'number' && entry.avatarFreezeFrame >= 0 ? entry.avatarFreezeFrame : -1;
-  var hasVisual = Boolean(active && entry && entry.hasProfile && (entry.avatarUrl || entry.frameUrl || (entry.frameStyle && entry.frameStyle !== 'none') || af >= 0));
+  var hasVisual = Boolean(active && entry && entry.hasProfile && (avUrl || entry.frameUrl || (entry.frameStyle && entry.frameStyle !== 'none') || af >= 0));
   var sig = hasVisual
-    ? [entry.avatarUrl || '', entry.frameUrl || '', entry.frameStyle || 'none', entry.accentColor || '#38bdf8', ax, ay, az, af].join('|')
+    ? [avUrl || '', entry.frameUrl || '', entry.frameStyle || 'none', entry.accentColor || '#38bdf8', ax, ay, az, af].join('|')
     : 'off';
 
   var existingHost = postItem.querySelector('.fp-post-avatar-host');
@@ -242,23 +256,27 @@ function applyAvatarToPostItem(postItem, descInput) {
   host.style.setProperty('--fp-prof-av-zoom', (az / 100).toFixed(2));
   host.dataset.fpAvFreezeFrame = String(af);
   host.dataset.fpAvCrop = ax + ',' + ay + ',' + az;
-  if (entry.avatarUrl) host.dataset.fpAvUrl = entry.avatarUrl;
-  var origBgColor = origAv.style.backgroundColor || (!entry.avatarUrl && !avCs && typeof window.getComputedStyle === 'function' ? window.getComputedStyle(origAv).backgroundColor : (avCs ? avCs.backgroundColor : ''));
+  if (avUrl) host.dataset.fpAvUrl = avUrl;
+  var origBgColor = origAv.style.backgroundColor || (!avUrl && !avCs && typeof window.getComputedStyle === 'function' ? window.getComputedStyle(origAv).backgroundColor : (avCs ? avCs.backgroundColor : ''));
   if (origBgColor === 'rgba(0, 0, 0, 0)') origBgColor = '';
-  if (origBgColor && !entry.avatarUrl) {
+  if (origBgColor && !avUrl) {
     host.style.setProperty('--fp-orig-av-bg', origBgColor);
   }
 
   var nativeImgEl = origAv.tagName === 'IMG' ? origAv : (origAv.querySelector ? origAv.querySelector('img') : null);
-  if (entry.avatarUrl) {
+  if (avUrl) {
     var avClip = document.createElement('span');
     avClip.className = 'fp-av-clip';
     var avImg = document.createElement('img');
     avImg.className = 'fp-post-avatar-img';
-    avImg.src = entry.avatarUrl;
+    avImg.src = avUrl;
     avImg.alt = desc.username;
     avImg.referrerPolicy = 'no-referrer';
     avImg.addEventListener('error', function () {
+      // Remember the broken URL: without this every later post sync would rebuild the avatar
+      // and request the same image again.
+      if (failedPostAvatarUrls.size >= 300) failedPostAvatarUrls.clear();
+      failedPostAvatarUrls.add(avUrl);
       host.remove();
       origAv.style.removeProperty('display');
       postItem.dataset.fpPostAvatarSig = 'err';
@@ -266,7 +284,7 @@ function applyAvatarToPostItem(postItem, descInput) {
     avClip.appendChild(avImg);
     host.appendChild(avClip);
     if (af >= 0 && settings.ui && settings.ui.gifAvatarFreezeOnHover && typeof prewarmPostAvatarFreezeFrameHook === 'function') {
-      prewarmPostAvatarFreezeFrameHook(entry.avatarUrl, af);
+      prewarmPostAvatarFreezeFrameHook(avUrl, af);
     }
   } else if (nativeImgEl && nativeImgEl.getAttribute('src')) {
     var nClip = document.createElement('span');

@@ -7,6 +7,9 @@ var gifBytesCache = Object.create(null);
 var gifBytesKeys = [];
 var gifFrameBitmapCache = Object.create(null);
 var gifFrameBitmapKeys = [];
+// Requests still running, so that posts by the same author share one download and one decode.
+var gifBytesInflight = Object.create(null);
+var gifFrameInflight = Object.create(null);
 var activeHoverFreezePost = null;
 var activeHoverFreezeCanvas = null;
 var hoverFreezeSeq = 0;
@@ -39,6 +42,15 @@ function rememberBounded(map, keys, key, val, limit) {
 function fetchMediaBufferForDecoder(url) {
   if (!url || typeof url !== 'string') return Promise.resolve(null);
   if (gifBytesCache[url]) return Promise.resolve(gifBytesCache[url]);
+  if (gifBytesInflight[url]) return gifBytesInflight[url];
+  var pending = requestMediaBufferForDecoder(url).finally(function () {
+    delete gifBytesInflight[url];
+  });
+  gifBytesInflight[url] = pending;
+  return pending;
+}
+
+function requestMediaBufferForDecoder(url) {
   var finish = function (buf, mime) {
     if (!buf || !buf.byteLength) return null;
     var finalMime = mime || inferImageMimeFromUrl(url) || 'image/gif';
@@ -95,6 +107,15 @@ function getOrDecodeFrameBitmap(url, frameIndex) {
   if (gifFrameBitmapCache[cKey]) {
     return Promise.resolve(gifFrameBitmapCache[cKey]);
   }
+  if (gifFrameInflight[cKey]) return gifFrameInflight[cKey];
+  var pending = decodeFrameBitmap(url, idx, cKey).finally(function () {
+    delete gifFrameInflight[cKey];
+  });
+  gifFrameInflight[cKey] = pending;
+  return pending;
+}
+
+function decodeFrameBitmap(url, idx, cKey) {
   return createGifDecoderSession(url).then(function (sess) {
     if (!sess || !sess.ok || !sess.decoder) return null;
     var safeIdx = Math.min(idx, Math.max(0, sess.frameCount - 1));

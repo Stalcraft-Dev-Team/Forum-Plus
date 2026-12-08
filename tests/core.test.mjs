@@ -1795,12 +1795,14 @@ test('thread custom avatars sit at mountThemeEditor top level and replace post a
   postItem.appendChild(article);
   doc.appendChild(postItem);
 
+  const rafQueue = [];
   const ctx = {
     core,
     document: doc,
     window: {
       setTimeout,
       clearTimeout,
+      requestAnimationFrame: (cb) => rafQueue.push(cb),
       getComputedStyle: () => ({ width: '64px', height: '64px', borderRadius: '50%', position: 'static', backgroundColor: 'rgba(0, 0, 0, 0)' }),
     },
     panel,
@@ -1845,6 +1847,9 @@ test('thread custom avatars sit at mountThemeEditor top level and replace post a
     frameStyle: 'dashed',
     accentColor: '#38bdf8',
   }, true);
+  // Posts are updated once per frame for all users whose cache entry changed.
+  assert.equal(postItem.querySelector('.fp-post-avatar-host'), null);
+  rafQueue.splice(0).forEach((cb) => cb(0));
 
   const host = postItem.querySelector('.fp-post-avatar-host');
   assert.ok(host, 'Expected .fp-post-avatar-host to mount next to PostUser-avatar');
@@ -2029,4 +2034,20 @@ test('every new-feature badge in the registry can actually be marked as seen', (
       'badge ' + id + ' is registered but never rendered, so its tab "!" would never go away'
     );
   });
+});
+
+test('missing numbers fall back to defaults, code keeps $ signs, thread age never shows 12 months', () => {
+  assert.equal(core.clampNumber(null, 20, 100, 96), 96);
+  assert.equal(core.clampNumber('', 20, 100, 96), 96);
+  assert.equal(core.clampNumber('  ', 20, 100, 96), 96);
+  assert.equal(core.clampNumber(0, 20, 100, 96), 20);
+  assert.equal(core.clampNumber('50', 20, 100, 96), 50);
+  assert.equal(core.normalizeUiConfig({ cardOpacity: null }).cardOpacity, core.normalizeUiConfig({}).cardOpacity);
+
+  const preview = core.renderComposerMarkupPreview("```\necho $$ $& $' $`\n```");
+  assert.ok(preview.includes("echo $$ $&amp; $&#39; $`") || preview.includes("echo $$ $&amp; $' $`"), preview);
+
+  const nowMs = Date.UTC(2026, 11, 8, 12, 0, 0);
+  const age = core.formatThreadAge(new Date(nowMs - (365 + 362) * 86400000).toISOString(), nowMs);
+  assert.equal(age.label, '1 г. 11 мес.');
 });

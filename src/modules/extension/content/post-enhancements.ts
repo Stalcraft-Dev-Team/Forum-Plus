@@ -2,6 +2,16 @@
 // Обновление постов: бейджи, заметки, сворачивание длинных постов и цитат (`applyPostEnhancements`).
 // Часть общей области видимости content-скрипта: имена из других файлов видны без import, порядок файлов задаёт bundles.json.
 
+// Notes are a plain object keyed by nickname: an own-property check keeps names such as
+// `constructor` from reading Object.prototype.
+function readUserNoteText(notesMap, lowerUsername) {
+  if (!notesMap || !lowerUsername || !Object.prototype.hasOwnProperty.call(notesMap, lowerUsername)) {
+    return '';
+  }
+  var note = notesMap[lowerUsername];
+  return typeof note === 'string' ? note : '';
+}
+
 function applyPostEnhancements(forceAll) {
   if (isApplyingPostEnhancements) {
     postEnhancePending = true;
@@ -124,7 +134,7 @@ function applyPostEnhancements(forceAll) {
       var expOp = Boolean(fpActive && ui.highlightOp && opUsername && itemLowerUser && itemLowerUser === opUsername);
       var expVip = Boolean(fpActive && itemLowerUser && vipSet.has(itemLowerUser));
       var expNoteBtn = Boolean(fpActive && ui.showUserNotes && itemRawUser);
-      var expNoteBadge = Boolean(expNoteBtn && notesMap[itemLowerUser]);
+      var expNoteBadge = Boolean(expNoteBtn && readUserNoteText(notesMap, itemLowerUser));
       var missingHeaderActions = Boolean(
         itemHeader && (
           ((wantShotBtn || wantBookmarkBtn) && !itemHeader.querySelector('.fp-post-header-actions')) ||
@@ -151,7 +161,7 @@ function applyPostEnhancements(forceAll) {
         itemBody && (
           hasKwMatch ||
           (fpActive && ui.collapseOverquotesEnabled && itemBody.querySelector('blockquote:not([data-fp-quote-checked="1"])')) ||
-          (fpActive && ui.autoOpenSpoilers && itemBody.querySelector('details:not([open]), .Spoiler:not([data-fp-spoiler-opened])')) ||
+          (fpActive && ui.autoOpenSpoilers && itemBody.querySelector('details:not([data-fp-spoiler-opened]), .Spoiler:not([data-fp-spoiler-opened])')) ||
           (fpActive && ui.collapseLongPosts && itemBody.dataset.fpWasCollapsed === '1' &&
             !itemBody.classList.contains('fp-post-collapsed') && itemBody.dataset.fpUserExpanded !== '1')
         )
@@ -275,7 +285,7 @@ function enhanceSingleStalePost(entry, ctx, toMeasure, quotesToMeasure) {
       metaSlot.appendChild(vipBadge);
     }
     if (ui.showUserNotes && rawUsername) {
-      var noteText = ctx.notesMap[lowerUsername] || '';
+      var noteText = readUserNoteText(ctx.notesMap, lowerUsername);
       if (noteText) {
         var noteBadge = document.createElement('span');
         noteBadge.className = 'fp-user-note-badge';
@@ -415,7 +425,11 @@ function enhanceSingleStalePost(entry, ctx, toMeasure, quotesToMeasure) {
       syncPostMediaPopButtons(postBody, Boolean(fpActive && ui.mediaLightboxEnabled !== false));
     }
     if (fpActive && ui.autoOpenSpoilers) {
-      postBody.querySelectorAll('details:not([open])').forEach(function (det) { det.open = true; });
+      // Open each spoiler once: one the user closed again stays closed.
+      postBody.querySelectorAll('details:not([data-fp-spoiler-opened])').forEach(function (det) {
+        det.setAttribute('data-fp-spoiler-opened', '1');
+        det.open = true;
+      });
       postBody.querySelectorAll('.Spoiler:not([data-fp-spoiler-opened])').forEach(function (sp) {
         sp.setAttribute('data-fp-spoiler-opened', '1');
         var trigger = sp.querySelector('.Spoiler-toggle, summary, button');

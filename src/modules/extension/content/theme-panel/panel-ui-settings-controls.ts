@@ -3,6 +3,8 @@
 // Часть общей области видимости content-скрипта: имена из других файлов видны без import, порядок файлов задаёт bundles.json.
 
 // VIP, muted, keyword & stop-word lists
+// Re-applying to every post is a full pass: while the user types, run it once after a short pause.
+var userListApplyTimer = null;
 panel.querySelectorAll('[data-user-list]').forEach(function (input) {
   input.addEventListener('input', function () {
     var key = input.dataset.userList;
@@ -10,7 +12,11 @@ panel.querySelectorAll('[data-user-list]').forEach(function (input) {
     var parsed = core.parseUserListInput(input.value, limit);
     var nextUi = Object.assign({}, settings.ui, { [key]: parsed });
     settings = core.normalizeSettings(Object.assign({}, settings, { ui: nextUi }));
-    applyPostEnhancements(true);
+    clearTimeout(userListApplyTimer);
+    userListApplyTimer = setTimeout(function () {
+      userListApplyTimer = null;
+      applyPostEnhancements(true);
+    }, 200);
     if (typeof syncStatsUiHook === 'function') syncStatsUiHook();
     saveStorage();
     var msg = key === 'feedStopWords'

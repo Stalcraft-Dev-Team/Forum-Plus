@@ -184,7 +184,11 @@ function pumpAvatarFetchQueue() {
   }
   if (!bridgeCandidates.length) return;
 
+  // While the bridge answers (up to 600 ms) these users are already out of the queue: mark them in
+  // flight, otherwise every post sync in that window queues them again and repeats the requests.
+  bridgeCandidates.forEach(function (cand) { avatarInflightSet.add(cand.key); });
   requestUserBiosFromBridge(bridgeLookupNames).then(function (bridgeUsers) {
+    bridgeCandidates.forEach(function (cand) { avatarInflightSet.delete(cand.key); });
     bridgeCandidates.forEach(function (cand) {
       var hit = bridgeUsers[cand.key] || bridgeUsers[cand.slug.toLowerCase()];
       if (hit && hit.id && typeof recordVerifiedUserIdHook === 'function') {
