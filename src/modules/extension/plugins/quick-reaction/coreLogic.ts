@@ -14,7 +14,6 @@ export interface QrSettings {
   favoriteReactionIds: string[];
   activationMode: ActivationMode;
   showCounter: boolean;
-  highlightHoveredPost: boolean;
   hotkey: string;
   showQuickReplyButton: boolean;
   quickReplyText: string;
@@ -46,7 +45,6 @@ export const DEFAULT_SETTINGS: QrSettings = {
   favoriteReactionIds: DEFAULT_FAVORITE_IDS.slice(),
   activationMode: 'both',
   showCounter: true,
-  highlightHoveredPost: true,
   hotkey: '',
   showQuickReplyButton: true,
   quickReplyText: DEFAULT_QUICK_REPLY_TEXT,
@@ -114,9 +112,6 @@ export function normalizeSettings(raw: unknown): QrSettings {
       ? (input.activationMode as ActivationMode)
       : DEFAULT_SETTINGS.activationMode,
     showCounter: typeof input.showCounter === 'boolean' ? input.showCounter : DEFAULT_SETTINGS.showCounter,
-    highlightHoveredPost: typeof input.highlightHoveredPost === 'boolean'
-      ? input.highlightHoveredPost
-      : DEFAULT_SETTINGS.highlightHoveredPost,
     hotkey: normalizeHotkeyString(input.hotkey),
     showQuickReplyButton: typeof input.showQuickReplyButton === 'boolean'
       ? input.showQuickReplyButton

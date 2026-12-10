@@ -37,35 +37,6 @@ export function isExtensionNode(node: Node | null): boolean {
   return Boolean(el.closest && el.closest('.item-exbo-qr, .item-exbo-qr-reply, .exbo-qr-toast, [data-fpp-plugin-node]'));
 }
 
-export function createHoverHighlighter(getSettings: () => QrSettings, isDestroyed: () => boolean) {
-  let highlightedItemEl: HTMLElement | null = null;
-  const clear = () => {
-    if (highlightedItemEl) {
-      highlightedItemEl.classList.remove('exbo-qr-plugin-hovered-post');
-      highlightedItemEl = null;
-    }
-  };
-  return {
-    clear,
-    syncRootClass() {
-      const s = getSettings();
-      const active = !isDestroyed() && Boolean(s.enabled && s.highlightHoveredPost);
-      document.documentElement?.classList.toggle('exbo-qr-plugin-hover-enabled', active);
-      if (!active) clear();
-    },
-    update(itemEl: HTMLElement | null) {
-      const s = getSettings();
-      if (!s.enabled || !s.highlightHoveredPost) { clear(); return; }
-      if (highlightedItemEl === itemEl) return;
-      clear();
-      if (itemEl && document.contains(itemEl)) {
-        itemEl.classList.add('exbo-qr-plugin-hovered-post');
-        highlightedItemEl = itemEl;
-      }
-    },
-  };
-}
-
 function isQrMissingFromTarget(target: Node, removedNode: Node): boolean {
   const el = target && target.nodeType === 1 ? (target as HTMLElement) : target?.parentElement;
   if (!el || !el.isConnected || !(removedNode instanceof HTMLElement)) return false;
@@ -197,9 +168,8 @@ export function buildInitialQrSettings(raw: unknown): QrSettings {
 
 export function syncQrStateOnSettingsChange(
   settings: QrSettings,
-  controller: { syncHoverHighlightRootClass: () => void; closeFavMenu: () => void; scheduleSync: () => void },
+  controller: { closeFavMenu: () => void; scheduleSync: () => void },
 ): void {
-  controller.syncHoverHighlightRootClass();
   if (!settings.enabled) {
     controller.closeFavMenu();
     removeAllExtensionNodesFromRoot(document);

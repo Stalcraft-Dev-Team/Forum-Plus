@@ -1,5 +1,6 @@
 /* Hover post highlight (real forum + local sandbox, O(1) class selectors) */
 html.exbo-qr-hover-enabled .PostStream-item[data-type="comment"]:hover > .CommentPost,
+html.exbo-qr-hover-enabled .PostsUserPage-list > li:hover > .CommentPost,
 .PostStream-item.exbo-qr-hovered-post > .CommentPost {
   border-radius: var(--exbo-qr-card-radius, 12px) !important;
   box-shadow:

@@ -2051,3 +2051,12 @@ test('missing numbers fall back to defaults, code keeps $ signs, thread age neve
   const age = core.formatThreadAge(new Date(nowMs - (365 + 362) * 86400000).toISOString(), nowMs);
   assert.equal(age.label, '1 г. 11 мес.');
 });
+
+test('post hover highlight has one switch: Forum+ "Вид", not Quick Reaction', () => {
+  const contentSource = bundleSource('src/content.js');
+  const stylesSource = bundleSource('src/styles.css');
+  assert.ok(!contentSource.includes('exbo-qr-plugin-hover'), 'Quick Reaction must not draw its own hover highlight');
+  assert.ok(!contentSource.includes('Подсвечивать сообщение под курсором'), 'Quick Reaction panel must not offer a second highlight switch');
+  assert.ok(stylesSource.includes('html.exbo-qr-hover-enabled .PostStream-item[data-type="comment"]:hover > .CommentPost'));
+  assert.ok(stylesSource.includes('html.exbo-qr-hover-enabled .PostsUserPage-list > li:hover > .CommentPost'));
+});

@@ -114,18 +114,6 @@ export const QUICK_REACTION_CSS = `
   white-space: nowrap; transition: opacity 0.35s ease, transform 0.35s cubic-bezier(0.22, 1, 0.36, 1);
 }
 .exbo-qr-festive-banner.is-visible { opacity: 1; transform: translate(-50%, 0); }
-html.exbo-qr-plugin-hover-enabled .PostStream-item[data-id][data-type="comment"]:not(:has(.ReplyPlaceholder)):hover:not(:has(> .CommentPost, > .Post)),
-html.exbo-qr-plugin-hover-enabled .PostStream-item[data-id][data-type="comment"]:not(:has(.ReplyPlaceholder)):hover > .CommentPost,
-html.exbo-qr-plugin-hover-enabled .PostStream-item[data-id][data-type="comment"]:not(:has(.ReplyPlaceholder)):hover > .Post:not(.ReplyPlaceholder),
-.PostStream-item.exbo-qr-plugin-hovered-post:not(:has(> .CommentPost, > .Post)),
-.PostStream-item.exbo-qr-plugin-hovered-post > .CommentPost,
-.PostStream-item.exbo-qr-plugin-hovered-post > .Post:not(.ReplyPlaceholder),
-.PostsUserPage-list > li.exbo-qr-plugin-hovered-post > .CommentPost,
-.PostsUserPage-list > li.exbo-qr-plugin-hovered-post > .Post:not(.ReplyPlaceholder) {
-  border-radius: 10px !important;
-  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--exbo-qr-theme-accent, #40c6ff) 72%, transparent), inset 0 0 0 9999px color-mix(in srgb, var(--exbo-qr-theme-accent, #40c6ff) 6%, transparent) !important;
-  transition: box-shadow 0.14s ease !important;
-}
 .Post-actions:has(.exbo-qr-fav-menu:not(.is-hidden)) {
   opacity: 1 !important;
 }
