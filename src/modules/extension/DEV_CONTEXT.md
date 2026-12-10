@@ -37,10 +37,10 @@
 - `forumPlusThreadSnooze:<key>` — ключи `chrome.storage.local` со сроком скрытия треда на 7 или 30 дней (`content/thread-snooze.ts`).
 - `fpp_mod_zone-anonymizer_threadSeeds` — детерминированные сиды для `zone-anonymizer` внутри треда (`plugins/zone-anonymizer/`).
 
-### `window.localStorage`
-- `forumplus_profile_draft_v1` — локальный черновик редактора профиля (`content/shared-state-and-hooks.ts`, `content/theme-panel/profile-draft-and-short-codes.ts`).
-- `forumplus_composer_grad_v1` — состояние постоянного авто-цвета/градиента (`enabled: false`, `mode: 'gradient' | 'solid'`, `solidColor`, `colors[]` 2–8 HEX/RGB остановок, `content/theme-panel/composer-auto-color-and-gradient.ts`, `composer-gradient-form.ts`, `44b-content.js`).
-- `exbo-qr-sandbox-*` — зеркальные ключи настроек для локальной веб-песочницы при отсутствии `chrome.storage`.
+### `window.localStorage` (хранилище страницы `forum.exbo.net`)
+- `forumPlusProfileDraft` — локальный черновик редактора профиля, строка `FPP1:…` (константа `PROFILE_DRAFT_KEY` в `content/shared-state-and-hooks.ts`, чтение и запись — `content/theme-panel/profile-draft-and-short-codes.ts`). Ключ не переименовывать: миграции нет, у пользователей пропадут черновики.
+- `forumplus_composer_grad_v1` — состояние постоянного авто-цвета/градиента (`enabled: false`, `mode: 'gradient' | 'solid'`, `solidColor`, `colors[]` 2–8 HEX/RGB остановок). Константа `COMPOSER_AUTO_GRAD_STORAGE_KEY` в `content/theme-panel/composer-auto-color-and-gradient.ts`; состояние читают `composer-gradient-form.ts` и `composer-studio-inline-forms.ts` (через `getComposerAutoGradState()`).
+- `exboSandboxProfileBios` — биографии пользователей для локальной веб-песочницы ArtiMns (`content/theme-panel/avatar-fetch-queue.ts`). Читается, только если на странице есть `.exbo-forum-canvas`; на настоящем форуме не используется, самой песочницы в репозитории нет.
 
 ## 4. Фоновые правила `declarativeNetRequest` (`src/background.js`)
 - Требует разрешения `"declarativeNetRequest"` в `manifests/base.json`.
@@ -66,7 +66,7 @@
   - Стили модуля помечаются `<style data-fpp-plugin="<id>">` и автоматически удаляются при выключении; общий `MutationObserver` игнорирует `#forumplus-plugin-side-panel` и `[data-fpp-plugin-node]`.
   - Все вызовы `init`, `destroy`, `render` и `observeDom` обёрнуты в `try/catch` (`[Forum+ Isolated Plugin Error]`) чтобы падение модуля не ломало Forum+. Если `destroy` отсутствует, UI выводит «Обновите страницу для применения».
 - **Вкладка «Модули» и боковая панель (`content/theme-panel/launcher-and-panel-markup.ts`, `content/theme-panel/modules-tab.ts`, `plugins/pluginSidePanel.ts`)**:
-  - Кнопка `🧩 Модули` открывается по умолчанию первой строкой над вкладками (`switchTab('modules')`). Клик по активному модулю стыкует `#forumplus-plugin-side-panel` вплотную к `#exbo-qr-theme-panel`. Плагины: `exbo-quick-reaction` (`artimnstr`, v1.1.0), `thread-preview` (`tплюсТет`), `true-ignore` (`Nikita Bezrukov · Stalcraft Lab`, v1.0.0), `zone-anonymizer` (`Med0nt · Forum+`, v1.0.0).
+  - Кнопка `🧩 Модули` открывается по умолчанию первой строкой над вкладками (`switchTab('modules')`). Клик по активному модулю стыкует `#forumplus-plugin-side-panel` вплотную к `#exbo-qr-theme-panel`. Плагины: `exbo-quick-reaction` (`artimnstr`, версия = `EXTENSION_VERSION`), `thread-preview` (`tплюсТет`, v1.1.0), `true-ignore` (`Nikita Bezrukov · Stalcraft Lab`, v1.0.0), `zone-anonymizer` (`Med0nt · Forum+`, v1.0.0).
 - **Двойные атмосферные эффекты (`core/settings-normalization.ts`, `content/ambient-*.ts`, `content/water-droplets.ts`)**:
   - Поле `ui.ambientEffects` хранит до 2 эффектов одновременно (`rainFps`: `'60' | 'display'`, `liquidGlassMode`: `'light' | 'full'`). При сочетании `liquid-glass` + `rain` капли дождя и брызги взаимодействуют с карточками Liquid Glass.
 - **Градиенты и медиа (`core/composer-gradient-text.ts`, `core/composer-markup-preview.ts`, `content/theme-panel/media-lightbox-*.ts`)**:
