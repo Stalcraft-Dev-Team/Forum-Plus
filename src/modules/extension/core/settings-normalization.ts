@@ -133,6 +133,12 @@ function normalizeUiConfig(raw, legacyHighlight) {
     inlineBadgesEnabled: typeof input.inlineBadgesEnabled === 'boolean'
       ? input.inlineBadgesEnabled
       : DEFAULT_UI_CONFIG.inlineBadgesEnabled,
+    showDevBadges: typeof input.showDevBadges === 'boolean'
+      ? input.showDevBadges
+      : DEFAULT_UI_CONFIG.showDevBadges,
+    profileEditButtonVisible: typeof input.profileEditButtonVisible === 'boolean'
+      ? input.profileEditButtonVisible
+      : DEFAULT_UI_CONFIG.profileEditButtonVisible,
     highlightOp: typeof input.highlightOp === 'boolean'
       ? input.highlightOp
       : DEFAULT_UI_CONFIG.highlightOp,

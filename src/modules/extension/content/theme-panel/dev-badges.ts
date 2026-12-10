@@ -214,7 +214,7 @@ function ensureBadgesList(containerEl, listClass, insertAfterEl, uid) {
 }
 
 function syncDevBadgesInDom(allowNetwork, scopeCardsOnly) {
-  if (!isForumPlusActive()) {
+  if (!isForumPlusActive() || settings.ui.showDevBadges === false) {
     removeDevBadgesInScope(document);
     return;
   }

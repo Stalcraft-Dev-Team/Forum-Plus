@@ -4,7 +4,8 @@
 
 function syncProfileNoteButton(ctx) {
   var button = ctx.card.querySelector('.fp-profile-note-btn');
-  if (!ctx.isProfilePage || !settings.ui.showUserNotes) {
+  // Notes are about other people: your own profile gets no note button.
+  if (!ctx.isProfilePage || !settings.ui.showUserNotes || ctx.isOwn) {
     button?.remove();
     return;
   }
@@ -35,7 +36,7 @@ function syncSingleProfileCard(ctx, forceReapply) {
     if (bioEl) restoreBioTokenChips(bioEl);
     return;
   }
-  if (ctx.isOwn && ctx.isProfilePage) {
+  if (ctx.isOwn && ctx.isProfilePage && settings.ui.profileEditButtonVisible !== false) {
     if (!existingBtns.length) {
       var editBtn = document.createElement('button');
       editBtn.type = 'button';

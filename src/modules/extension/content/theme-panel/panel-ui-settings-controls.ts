@@ -46,6 +46,9 @@ panel.querySelectorAll('[data-ui-toggle]').forEach(function (input) {
       if (!input.checked) closeNotePopover();
       syncProfilePageEnhancements(false);
     }
+    if (key === 'profileEditButtonVisible') {
+      syncProfilePageEnhancements(false);
+    }
     applyPostEnhancements(true);
     saveStorage();
 

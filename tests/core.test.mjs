@@ -158,6 +158,8 @@ test('normalizeSettings applies 8-color defaults and clamps extended UI config c
     threadGalleryEnabled: false,
     mediaLightboxEnabled: false,
     inlineBadgesEnabled: false,
+    showDevBadges: true,
+    profileEditButtonVisible: true,
     compactFeedEnabled: true,
     highlightKeywordsEnabled: false,
     highlightKeywords: ['Патч', 'баг', '[c++]'],
@@ -2059,4 +2061,35 @@ test('post hover highlight has one switch: Forum+ "Вид", not Quick Reaction',
   assert.ok(!contentSource.includes('Подсвечивать сообщение под курсором'), 'Quick Reaction panel must not offer a second highlight switch');
   assert.ok(stylesSource.includes('html.exbo-qr-hover-enabled .PostStream-item[data-type="comment"]:hover > .CommentPost'));
   assert.ok(stylesSource.includes('html.exbo-qr-hover-enabled .PostsUserPage-list > li:hover > .CommentPost'));
+});
+
+test('dev badges and the profile edit button can be hidden; both are shown by default', () => {
+  const def = core.normalizeUiConfig({});
+  assert.equal(def.showDevBadges, true);
+  assert.equal(def.profileEditButtonVisible, true);
+  const off = core.normalizeUiConfig({ showDevBadges: false, profileEditButtonVisible: false });
+  assert.equal(off.showDevBadges, false);
+  assert.equal(off.profileEditButtonVisible, false);
+  assert.equal(core.normalizeUiConfig({ showDevBadges: 'no' }).showDevBadges, true);
+
+  const markup = fs.readFileSync(path.resolve(__dirname, '../src/modules/extension/content/theme-panel/launcher-and-panel-markup.ts'), 'utf8');
+  assert.ok(markup.includes('data-ui-toggle="showDevBadges"'));
+  assert.ok(markup.includes('data-ui-toggle="profileEditButtonVisible"'));
+  assert.ok(markup.includes('data-ui-toggle="showUserNotes"'), 'notes must keep their on/off switch');
+});
+
+test('Quick Reaction quick reply defaults to the ZIV mention and replaces the old default', async () => {
+  const { buildSync } = await import('esbuild');
+  const out = buildSync({
+    entryPoints: [path.resolve(__dirname, '../src/modules/extension/plugins/quick-reaction/coreLogic.ts')],
+    bundle: true, write: false, format: 'cjs', platform: 'neutral', logLevel: 'silent',
+  }).outputFiles[0].text;
+  const mod = { exports: {} };
+  vm.runInNewContext(out, { module: mod, exports: mod.exports, document: undefined, window: undefined });
+  const { normalizeSettings, DEFAULT_QUICK_REPLY_TEXT } = mod.exports;
+  assert.equal(DEFAULT_QUICK_REPLY_TEXT, '@"ZIV"#4 при-и-и-и-вет!!!');
+  assert.equal(normalizeSettings({}).quickReplyText, DEFAULT_QUICK_REPLY_TEXT);
+  assert.equal(normalizeSettings({ quickReplyText: '@ZIV при-и-и-и-вет!!!' }).quickReplyText, DEFAULT_QUICK_REPLY_TEXT);
+  assert.equal(normalizeSettings({ quickReplyText: 'Свой текст' }).quickReplyText, 'Свой текст');
+  assert.ok(bundleSource('src/page-bridge.js').includes('@"ZIV"#4 при-и-и-и-вет!!!'));
 });

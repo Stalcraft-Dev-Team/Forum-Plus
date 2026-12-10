@@ -26,6 +26,8 @@ var DEFAULT_UI_CONFIG = {
   threadCustomAvatarsEnabled: true,
   gifAvatarFreezeOnHover: false,
   inlineBadgesEnabled: true,
+  showDevBadges: true,
+  profileEditButtonVisible: true,
   highlightOp: true,
   vipUsers: [],
   showUserNotes: true,

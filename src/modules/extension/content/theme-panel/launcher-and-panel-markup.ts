@@ -214,6 +214,7 @@ panel.innerHTML = [
   '      <div class="qr-line"><label for="fp-hover">Подсветка поста под курсором</label><input id="fp-hover" class="fp-switch" type="checkbox" data-ui-toggle="hoverHighlight"></div>',
   '      <div class="qr-line"><label for="fp-header-blur">Полупрозрачная шапка форума</label><input id="fp-header-blur" class="fp-switch" type="checkbox" data-ui-toggle="compactHeader"></div>',
   '      <div class="qr-line"><label for="fp-scrubber">Прозрачный скроллер справа</label><input id="fp-scrubber" class="fp-switch" type="checkbox" data-ui-toggle="scrubberTransparent"></div>',
+  '      <div class="qr-line"><label for="fp-dev-badges">Значки «forum+ dev»<span class="fp-subhint">Значок разработчиков Forum+ у ника в постах и в профиле</span></label><input id="fp-dev-badges" class="fp-switch" type="checkbox" data-ui-toggle="showDevBadges"></div>',
   '    </div>',
   '  </div>',
 
@@ -372,6 +373,7 @@ panel.innerHTML = [
   '      <div class="qr-section-title"><span>Мой профиль Forum+</span></div>',
   '      <p class="fp-catalog-note">Настройте свой GIF-аватар, рамку, баннер, цвета и ссылки, затем вставьте код FPP1/FPP2 в описание профиля на форуме.</p>',
   '      <button type="button" class="qr-primary fp-catalog-open-btn" data-open-profile-editor>✦ Открыть редактор своего профиля</button>',
+  '      <div class="qr-line" style="margin-top:8px;"><label for="fp-profile-edit-btn-vis">Кнопка «Редактировать профиль (Forum+)»<span class="fp-subhint">На странице своего профиля. Если скрыть, редактор открывается кнопкой выше</span></label><input id="fp-profile-edit-btn-vis" class="fp-switch" type="checkbox" data-ui-toggle="profileEditButtonVisible"></div>',
   '    </div>',
   '  </div>',
   '  <div class="fp-view" data-view="settings" hidden>',
