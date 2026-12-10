@@ -2,6 +2,14 @@
 // Страница профиля Flarum: карточка, превью и кнопка заметки (`syncProfilePageEnhancements`).
 // Часть общей области видимости content-скрипта: имена из других файлов видны без import, порядок файлов задаёт bundles.json.
 
+// Flarum's phone layout starts below 768 px.
+var profilePhoneLayoutQuery = typeof window.matchMedia === 'function' ? window.matchMedia('(max-width: 767.98px)') : null;
+if (profilePhoneLayoutQuery && typeof profilePhoneLayoutQuery.addEventListener === 'function') {
+  profilePhoneLayoutQuery.addEventListener('change', function () {
+    syncProfilePageEnhancements(false);
+  });
+}
+
 function syncProfileNoteButton(ctx) {
   var button = ctx.card.querySelector('.fp-profile-note-btn');
   // Notes are about other people: your own profile gets no note button.
@@ -37,6 +45,17 @@ function syncSingleProfileCard(ctx, forceReapply) {
     return;
   }
   if (ctx.isOwn && ctx.isProfilePage && settings.ui.profileEditButtonVisible !== false) {
+    // On a phone Flarum pins .UserCard-controls to the top bar, where the wide button would cover
+    // the "⋮" menu: there it goes under the profile details instead.
+    var phoneLayout = profilePhoneLayoutQuery ? profilePhoneLayoutQuery.matches : false;
+    var targetHost = (!phoneLayout && ctx.card.querySelector('.UserCard-controls')) ||
+      ctx.card.querySelector('.UserCard-profile') ||
+      ctx.card.querySelector('.UserCard-identity') ||
+      ctx.card;
+    existingBtns.forEach(function (b) {
+      if (b.parentElement !== targetHost) targetHost.appendChild(b);
+      b.classList.toggle('fp-profile-edit-btn--phone', phoneLayout);
+    });
     if (!existingBtns.length) {
       var editBtn = document.createElement('button');
       editBtn.type = 'button';
@@ -51,11 +70,8 @@ function syncSingleProfileCard(ctx, forceReapply) {
           openProfileEditorHook();
         }
       });
-      var controlsHost = ctx.card.querySelector('.UserCard-controls') ||
-        ctx.card.querySelector('.UserCard-identity') ||
-        ctx.card.querySelector('.UserCard-profile') ||
-        ctx.card;
-      controlsHost.appendChild(editBtn);
+      editBtn.classList.toggle('fp-profile-edit-btn--phone', phoneLayout);
+      targetHost.appendChild(editBtn);
     }
   } else {
     existingBtns.forEach(function (b) {

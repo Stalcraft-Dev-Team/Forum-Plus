@@ -283,3 +283,25 @@ html:not(.fp-global-disabled) .Post-actions .Reactions--reactions .Button.Button
   background-color: transparent !important;
   box-shadow: none !important;
 }
+
+/* Phones: the top bar holds the menu, back and "⋮" buttons, the page title and the "new topic"
+   button. Flarum draws them without a background; the theme's button fill would turn them into tiles.
+   The title and "new topic" buttons are moved there from the side navigation, so they are matched
+   by their own classes. Ids outrank the theme's .Button rules. */
+@media (max-width: 767.98px) {
+  html.exbo-qr-themed:not(.exbo-qr-sandbox) #app-navigation .Button,
+  html.exbo-qr-themed:not(.exbo-qr-sandbox) #app .App-primaryControl > .Button,
+  html.exbo-qr-themed:not(.exbo-qr-sandbox) #app .App-titleControl .Dropdown-toggle.Button {
+    background-color: transparent !important;
+    border-color: transparent !important;
+    box-shadow: none !important;
+  }
+  html.exbo-qr-themed:not(.exbo-qr-sandbox) #app .App-primaryControl > .Button,
+  html.exbo-qr-themed:not(.exbo-qr-sandbox) #app .App-titleControl .Dropdown-toggle.Button {
+    color: var(--exbo-qr-theme-accent) !important;
+  }
+  /* The reply count is a filled accent bubble on phones: its number takes the text colour for accent. */
+  html.exbo-qr-themed:not(.exbo-qr-sandbox) .DiscussionListItem-count {
+    color: var(--exbo-qr-theme-on-accent) !important;
+  }
+}

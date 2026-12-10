@@ -142,6 +142,12 @@ html.fp-compact-feed .DiscussionPage-list .DiscussionListItem-content > .fp-tp-f
   cursor: pointer;
   transition: background-color 0.18s ease, border-color 0.18s ease, transform 0.18s ease, box-shadow 0.18s ease;
 }
+/* Phone: the button sits under the profile details, centred like the rest of the card. */
+.fp-profile-edit-btn.fp-profile-edit-btn--phone {
+  display: flex;
+  margin: 10px auto 0;
+  justify-content: center;
+}
 .fp-profile-edit-btn:hover {
   background: rgba(var(--exbo-qr-theme-accent-rgb, 56, 189, 248), 0.28);
   border-color: var(--exbo-qr-theme-accent, #38bdf8);
@@ -224,4 +230,13 @@ html .UserCard.fp-profile-customized,
   inset: 0;
   background: linear-gradient(180deg, rgba(10, 14, 24, 0.24) 0%, rgba(10, 14, 24, 0.62) 100%);
   pointer-events: none;
+}
+
+/* Phones: Forum+ buttons widen the toolbar, so the floated "refresh / mark as read" block drops to a
+   second line. Without containing it, the float hangs over the discussion list and squeezes every
+   topic to a narrow column. */
+@media (max-width: 767.98px) {
+  html:not(.fp-global-disabled) .IndexPage-toolbar:has(.fp-feed-toolbar) {
+    display: flow-root;
+  }
 }

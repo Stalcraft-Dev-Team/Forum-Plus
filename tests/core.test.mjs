@@ -2093,3 +2093,16 @@ test('Quick Reaction quick reply defaults to the ZIV mention and replaces the ol
   assert.equal(normalizeSettings({ quickReplyText: 'Свой текст' }).quickReplyText, 'Свой текст');
   assert.ok(bundleSource('src/page-bridge.js').includes('@"ZIV"#4 при-и-и-и-вет!!!'));
 });
+
+test('Forum+ avatars reach reply previews, profile post lists and the header; the anonymizer covers previews', () => {
+  // esbuild rewrites quotes, so the built code is compared with quotes normalised.
+  const contentSource = bundleSource('src/content.js').replace(/"/g, "'");
+  const stylesSource = bundleSource('src/styles.css');
+  assert.ok(contentSource.includes("document.querySelectorAll('.PostStream-item, .PostsUserPage-list > li')"), 'profile post list must get thread avatars');
+  assert.ok(contentSource.includes("document.querySelectorAll('.PostPreview')"), 'reply previews must get avatars');
+  assert.ok(contentSource.includes('.SessionDropdown .Button--user'), 'header account button must get the avatar');
+  assert.ok(contentSource.includes("mention.closest('.PostPreview')"), 'anonymizer must replace preview avatars');
+  assert.ok(contentSource.includes("comment.classList.contains('LoadingPost')"), 'loading placeholders get no post buttons');
+  assert.ok(stylesSource.includes('.IndexPage-toolbar:has(.fp-feed-toolbar)'), 'phone toolbar must contain its float');
+  assert.ok(stylesSource.includes('#app-navigation .Button'), 'phone top bar buttons stay unfilled');
+});

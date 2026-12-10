@@ -127,7 +127,8 @@ function applyPostEnhancements(forceAll) {
     for (var idx = 0; idx < postItems.length; idx++) {
       var item = postItems[idx];
       var comment = item.querySelector('.CommentPost');
-      if (!comment || !comment.isConnected) continue;
+      // A post that is still loading is a grey placeholder: it gets its buttons once it loads.
+      if (!comment || !comment.isConnected || comment.classList.contains('LoadingPost')) continue;
       var itemHeader = comment.querySelector('.Post-header');
       var itemBody = comment.querySelector('.Post-body');
       var itemUserEl = itemHeader ? itemHeader.querySelector('.username') : null;
