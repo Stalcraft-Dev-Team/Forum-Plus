@@ -5,8 +5,16 @@ export const ZONE_ANONYMIZER_CSS = `
 .PostUser.fp-za-has-avatar .PostUser-avatar:not(.fp-za-avatar-wrap),
 .PostUser.fp-za-has-avatar .fp-post-avatar-host,
 .PostUser.fp-za-has-avatar .fp-post-avatar-native-freeze,
-.exbo-post-head.fp-za-has-avatar .exbo-avatar:not(.fp-za-avatar-wrap) {
+.exbo-post-head.fp-za-has-avatar .exbo-avatar:not(.fp-za-avatar-wrap),
+.PostPreview-content.fp-za-has-avatar .Avatar:not(.fp-za-avatar-wrap),
+.PostPreview-content.fp-za-has-avatar .fp-post-avatar-host {
   display: none !important;
+}
+/* A preview can be built while its dropdown is still hidden, so its size is not measured. */
+.PostPreview-content .fp-za-avatar-wrap {
+  width: 24px !important;
+  height: 24px !important;
+  vertical-align: top;
 }
 .fp-za-avatar-wrap {
   display: inline-flex !important;

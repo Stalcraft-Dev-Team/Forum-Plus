@@ -205,6 +205,9 @@ export function createZoneAnonymizerEngine(initialSettings: ZaSettings): ZoneAno
       const threadKey = currentThread || feedThreadKey(mention.closest(feedSelector));
       const persona = getPersona(name, threadKey);
       if (persona) replaceName(label, original, persona, prefix + persona.fakeName + attribution);
+      // A reply preview shows the author's avatar next to the nickname: it is replaced as well.
+      const preview = persona ? mention.closest<HTMLElement>('.PostPreview') : null;
+      if (preview) replaceAvatar(preview.querySelector<HTMLElement>('.PostPreview-content') || preview, persona);
     });
 
     const preview = document.querySelector<HTMLElement>('#fp-thread-preview-card');

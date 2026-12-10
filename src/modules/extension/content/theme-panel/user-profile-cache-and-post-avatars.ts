@@ -57,13 +57,16 @@ function applyCachedAvatarToMatchingPosts(targetKey) {
     var keys = pendingAvatarRefreshKeys;
     pendingAvatarRefreshKeys = new Set();
     syncProfileCacheStats();
-    var items = document.querySelectorAll('.PostStream-item');
+    var items = document.querySelectorAll('.PostStream-item, .PostsUserPage-list > li');
     for (var i = 0; i < items.length; i++) {
       var desc = getPostAuthorDescriptor(items[i]);
       if (desc && (keys.has(desc.key) || (desc.slugKey && keys.has(desc.slugKey)))) {
         applyAvatarToPostItem(items[i], desc);
       }
     }
+    // Small avatars are cheap to re-check and only apply what is cached (no new requests).
+    syncSessionAvatar(false, 0);
+    syncPreviewAvatars(false, 0);
   });
 }
 
@@ -173,7 +176,8 @@ function findOriginalPostAvatar(header, postItem) {
           el.classList.contains('fp-profile-custom-avatar')) {
         continue;
       }
-      if (el.closest && el.closest('.UserCard, .UserCard--popover, .PostUser-card, .fp-post-avatar-host')) {
+      // Reply previews inside a post body have their own avatar, handled by syncPreviewAvatars.
+      if (el.closest && el.closest('.UserCard, .UserCard--popover, .PostUser-card, .fp-post-avatar-host, .PostPreview')) {
         continue;
       }
       return el;
@@ -187,21 +191,31 @@ function applyAvatarToPostItem(postItem, descInput) {
   if (!desc || !desc.header) return;
   var origAv = findOriginalPostAvatar(desc.header, postItem);
   if (!origAv) return;
+  applyCustomAvatarHost(postItem, origAv, desc, false);
+}
 
+// Replaces one forum avatar `origAv` with the author's Forum+ avatar. `sigEl` keeps the signature of
+// what was applied. A mini avatar (reply previews, the header) gets only the picture: frames and
+// the GIF stop-frame are made for the big avatar of a post.
+function applyCustomAvatarHost(sigEl, origAv, desc, mini) {
   var active = isForumPlusActive() && Boolean(settings.ui && settings.ui.threadCustomAvatarsEnabled !== false);
   var entry = userProfileCache[desc.key] || (desc.slugKey ? userProfileCache[desc.slugKey] : null);
   var avUrl = entry && entry.avatarUrl && !failedPostAvatarUrls.has(entry.avatarUrl) ? entry.avatarUrl : '';
   var ax = entry && entry.avatarPosX != null ? core.clampNumber(entry.avatarPosX, 0, 100, 50) : 50;
   var ay = entry && entry.avatarPosY != null ? core.clampNumber(entry.avatarPosY, 0, 100, 50) : 50;
   var az = entry && entry.avatarZoom != null ? core.clampNumber(entry.avatarZoom, 100, 300, 110) : 110;
-  var af = entry && typeof entry.avatarFreezeFrame === 'number' && entry.avatarFreezeFrame >= 0 ? entry.avatarFreezeFrame : -1;
-  var hasVisual = Boolean(active && entry && entry.hasProfile && (avUrl || entry.frameUrl || (entry.frameStyle && entry.frameStyle !== 'none') || af >= 0));
+  var af = !mini && entry && typeof entry.avatarFreezeFrame === 'number' && entry.avatarFreezeFrame >= 0 ? entry.avatarFreezeFrame : -1;
+  var hasVisual = mini
+    ? Boolean(active && entry && entry.hasProfile && avUrl)
+    : Boolean(active && entry && entry.hasProfile && (avUrl || entry.frameUrl || (entry.frameStyle && entry.frameStyle !== 'none') || af >= 0));
   var sig = hasVisual
-    ? [avUrl || '', entry.frameUrl || '', entry.frameStyle || 'none', entry.accentColor || '#38bdf8', ax, ay, az, af].join('|')
+    ? (mini ? ['mini', avUrl, ax, ay, az] : [avUrl || '', entry.frameUrl || '', entry.frameStyle || 'none', entry.accentColor || '#38bdf8', ax, ay, az, af]).join('|')
     : 'off';
 
-  var existingHost = postItem.querySelector('.fp-post-avatar-host');
-  if (postItem.dataset.fpPostAvatarSig === sig && ((sig === 'off' && !existingHost) || (sig !== 'off' && existingHost))) {
+  // The host is inserted right after the avatar, so it is looked up among the avatar's siblings:
+  // a reply preview inside the post body has a host of its own that must not be taken for this one.
+  var existingHost = origAv.parentElement ? origAv.parentElement.querySelector(':scope > .fp-post-avatar-host') : null;
+  if (sigEl.dataset.fpPostAvatarSig === sig && ((sig === 'off' && !existingHost) || (sig !== 'off' && existingHost))) {
     if (sig !== 'off' && existingHost && origAv.style.display !== 'none') {
       origAv.style.setProperty('display', 'none', 'important');
     }
@@ -211,11 +225,11 @@ function applyAvatarToPostItem(postItem, descInput) {
 
   if (!hasVisual) {
     if (origAv.style.display) origAv.style.removeProperty('display');
-    postItem.dataset.fpPostAvatarSig = 'off';
+    sigEl.dataset.fpPostAvatarSig = 'off';
     return;
   }
 
-  var isStandardThreadAv = origAv.classList.contains('PostUser-avatar') && (!origAv.closest || !origAv.closest('.UserCard'));
+  var isStandardThreadAv = !mini && origAv.classList.contains('PostUser-avatar') && (!origAv.closest || !origAv.closest('.UserCard'));
   var metrics = isStandardThreadAv ? cachedThreadAvMetrics : null;
   var avCs = null;
   if (!metrics) {
@@ -238,8 +252,8 @@ function applyAvatarToPostItem(postItem, descInput) {
   }
 
   var host = document.createElement('span');
-  var frameCls = entry.frameStyle && entry.frameStyle !== 'none' ? (' fp-frame-' + entry.frameStyle) : '';
-  host.className = (origAv.className ? origAv.className + ' ' : 'Avatar ') + 'fp-post-avatar-host' + frameCls;
+  var frameCls = !mini && entry.frameStyle && entry.frameStyle !== 'none' ? (' fp-frame-' + entry.frameStyle) : '';
+  host.className = (origAv.className ? origAv.className + ' ' : 'Avatar ') + 'fp-post-avatar-host' + (mini ? ' fp-post-avatar-host--mini' : '') + frameCls;
   if (metrics.w && metrics.h) {
     host.style.width = host.style.minWidth = host.style.maxWidth = metrics.w;
     host.style.height = host.style.minHeight = host.style.maxHeight = metrics.h;
@@ -279,7 +293,7 @@ function applyAvatarToPostItem(postItem, descInput) {
       failedPostAvatarUrls.add(avUrl);
       host.remove();
       origAv.style.removeProperty('display');
-      postItem.dataset.fpPostAvatarSig = 'err';
+      sigEl.dataset.fpPostAvatarSig = 'err';
     });
     avClip.appendChild(avImg);
     host.appendChild(avClip);
@@ -306,7 +320,7 @@ function applyAvatarToPostItem(postItem, descInput) {
     host.appendChild(letterSpan);
   }
 
-  if (entry.frameUrl) {
+  if (!mini && entry.frameUrl) {
     var fImg = document.createElement('img');
     fImg.className = 'fp-profile-avatar-frame fp-post-avatar-frame';
     fImg.src = entry.frameUrl;
@@ -318,5 +332,5 @@ function applyAvatarToPostItem(postItem, descInput) {
 
   origAv.style.setProperty('display', 'none', 'important');
   origAv.insertAdjacentElement('afterend', host);
-  postItem.dataset.fpPostAvatarSig = sig;
+  sigEl.dataset.fpPostAvatarSig = sig;
 }
