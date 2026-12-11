@@ -131,16 +131,16 @@ html.fp-compact-feed .DiscussionPage-list .DiscussionListItem-content > .fp-tp-f
   gap: 6px;
   padding: 6px 12px;
   border-radius: 10px;
-  border: 1px solid rgba(var(--exbo-qr-theme-accent-rgb, 56, 189, 248), 0.72);
-  background: rgba(15, 23, 42, 0.78);
+  border: 1px solid rgba(var(--exbo-qr-theme-accent-rgb, 56, 189, 248), 0.32);
+  background: rgba(15, 23, 42, 0.8);
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
-  color: #f8fafc;
+  color: #e2e8f0;
   font-size: 12px;
-  font-weight: 700;
+  font-weight: 600;
   line-height: 1.25;
   cursor: pointer;
-  transition: background-color 0.18s ease, border-color 0.18s ease, transform 0.18s ease, box-shadow 0.18s ease;
+  transition: background-color 0.18s ease, border-color 0.18s ease;
 }
 /* Phone: the button sits under the profile details, centred like the rest of the card. */
 .fp-profile-edit-btn.fp-profile-edit-btn--phone {
@@ -149,10 +149,13 @@ html.fp-compact-feed .DiscussionPage-list .DiscussionListItem-content > .fp-tp-f
   justify-content: center;
 }
 .fp-profile-edit-btn:hover {
-  background: rgba(var(--exbo-qr-theme-accent-rgb, 56, 189, 248), 0.28);
-  border-color: var(--exbo-qr-theme-accent, #38bdf8);
-  transform: translateY(-1px);
-  box-shadow: 0 6px 18px rgba(var(--exbo-qr-theme-accent-rgb, 56, 189, 248), 0.28);
+  background: rgba(15, 23, 42, 0.9);
+  border-color: rgba(var(--exbo-qr-theme-accent-rgb, 56, 189, 248), 0.48);
+}
+.fp-profile-edit-btn:focus-visible {
+  outline: 2px solid #e2e8f0;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 2px #0f172a;
 }
 
 html.exbo-qr-themed:not(.exbo-qr-sandbox) .UserCard.fp-profile-customized,
