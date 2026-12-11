@@ -42,6 +42,82 @@ function switchTab(tab) {
   }
 }
 
+function bindPanelSettingsSearch() {
+  var search = panel.querySelector('[data-settings-search]');
+  var results = panel.querySelector('[data-settings-results]');
+  var status = panel.querySelector('[data-settings-search-status]');
+  if (!search || !results || !status) return;
+
+  function normalize(value) {
+    return value.toLocaleLowerCase('ru').replaceAll('ё', 'е').trim();
+  }
+
+  function renderResults() {
+    var query = normalize(search.value);
+    results.replaceChildren();
+    results.hidden = true;
+    status.hidden = true;
+    status.textContent = '';
+    if (!query) return;
+
+    var terms = query.split(/\s+/);
+    var found = 0;
+    var views = panel.querySelectorAll('[data-view="colors"], [data-view="presets"], [data-view="look"], [data-view="features"], [data-view="settings"], [data-view="profiles"]');
+    for (const view of views) {
+      const tab = view.dataset.view;
+      if (!tabOrder.includes(tab)) continue;
+      const tabButton = panel.querySelector('[data-tab="' + tab + '"]');
+      var tabLabel = tabButton?.firstChild?.textContent?.trim() || tab;
+      var controls = view.querySelectorAll('input:not([type="hidden"]), select, textarea, [data-ui-seg], .qr-actions button, button.qr-primary');
+      for (const control of controls) {
+        var hidden = control.closest('[hidden]');
+        if (hidden && hidden !== view) continue;
+        var labelEl = control.labels?.[0];
+        var rangeLabel = control.matches('[data-ui-range]') && control.previousElementSibling?.matches('.qr-range-label')
+          ? control.previousElementSibling.firstElementChild?.textContent : '';
+        var label = rangeLabel || labelEl?.firstChild?.textContent?.trim() || control.getAttribute('aria-label')
+          || control.getAttribute('title') || control.getAttribute('placeholder') || control.textContent;
+        label = label.trim();
+        var searchable = normalize([label, labelEl?.textContent, control.getAttribute('aria-label'), tabLabel].join(' '));
+        if (!label || !terms.every(function (term) { return searchable.includes(term); })) continue;
+        found++;
+        if (found > 12) continue;
+        var result = document.createElement('button');
+        result.type = 'button';
+        result.textContent = label + ' · ' + tabLabel;
+        result.addEventListener('click', function () {
+          search.value = '';
+          renderResults();
+          var nowHidden = control.closest('[hidden]');
+          if (!tabOrder.includes(tab) || (nowHidden && nowHidden !== view)) return;
+          switchTab(tab);
+          control.scrollIntoView({ block: 'nearest' });
+          var focusTarget = control.disabled ? tabButton : control.querySelector('[data-seg-val]') || control;
+          focusTarget?.focus({ preventScroll: true });
+        });
+        results.appendChild(result);
+      }
+    }
+    results.hidden = found === 0;
+    status.hidden = false;
+    status.textContent = found === 0 ? 'Ничего не найдено' : 'Найдено: ' + found + (found > 12 ? ' (первые 12)' : '');
+  }
+
+  search.addEventListener('input', renderResults);
+  search.addEventListener('keydown', function (event) {
+    if (event.key === 'Enter' && results.firstElementChild) {
+      event.preventDefault();
+      results.firstElementChild.click();
+    } else if (event.key === 'Escape' && search.value) {
+      event.stopPropagation();
+      search.value = '';
+      renderResults();
+    }
+  });
+}
+
+bindPanelSettingsSearch();
+
 function openPanel() {
   panel.classList.add('open');
   panel.setAttribute('aria-hidden', 'false');
