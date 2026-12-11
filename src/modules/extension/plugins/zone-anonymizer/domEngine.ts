@@ -56,6 +56,8 @@ export function createZoneAnonymizerEngine(initialSettings: ZaSettings): ZoneAno
 
   const personas = new Map<string, ZaPersona>();
   const avatarCache = new Map<string, string>();
+  const draftMentions = new Map<string, string>();
+  const replyInputSelector = '.Composer textarea, textarea.TextEditor-editor';
   const postSelector = '.PostStream .CommentPost, .exbo-thread-posts .exbo-post';
   const feedSelector = '.DiscussionListItem, .DiscussionList-discussions > li';
   const userSelector = '.PostUser-name .username, .exbo-post-author';
@@ -64,6 +66,8 @@ export function createZoneAnonymizerEngine(initialSettings: ZaSettings): ZoneAno
     '.exbo-thread-posts :is(.UserMention, .PostMention)',
     '.MentionedByModal-list .PostPreview .username',
     '.DiscussionListItem :is(.UserMention, .PostMention)',
+    '.Composer :is(.UserMention, .PostMention, .PostPreview .username)',
+    '.MentionsDropdown .username',
   ].join(', ');
   const authorLabelAttrs = ['data-original-title', 'title', 'aria-label'];
 
@@ -86,7 +90,63 @@ export function createZoneAnonymizerEngine(initialSettings: ZaSettings): ZoneAno
     return persona;
   }
 
+  function rewriteReplyMentions(textarea: HTMLTextAreaElement, mask: boolean): boolean {
+    const thread = extractThreadIdentity();
+    const originalValue = textarea.value;
+    const edits: { start: number; end: number; length: number }[] = [];
+    const nextValue = originalValue.replace(/@["“]([^"”\r\n]+)["”]#p?\d+\b/g, (token, label: string, start: number) => {
+      const previous = draftMentions.get(token);
+      let replacement = token;
+      if (mask) {
+        if (previous) return token;
+        // Flarum resolves both mention forms by ID. Keep the ID and replace the display name.
+        const alias = getPersona(label, thread).fakeName;
+        replacement = token.slice(0, 2) + alias + token.slice(2 + label.length);
+        if (replacement !== token && !draftMentions.has(replacement)) draftMentions.set(replacement, token);
+      } else if (previous) {
+        replacement = previous;
+      }
+      if (replacement !== token) edits.push({ start, end: start + token.length, length: replacement.length });
+      return replacement;
+    });
+    if (!edits.length) return false;
+
+    function updateCursor(position: number): number {
+      let shift = 0;
+      for (const edit of edits) {
+        if (position <= edit.start) break;
+        if (position < edit.end) return edit.start + shift + Math.min(position - edit.start, edit.length);
+        shift += edit.length - (edit.end - edit.start);
+      }
+      return position + shift;
+    }
+
+    const { selectionStart, selectionEnd, selectionDirection, scrollTop } = textarea;
+    textarea.value = nextValue;
+    textarea.setSelectionRange(updateCursor(selectionStart), updateCursor(selectionEnd), selectionDirection);
+    textarea.scrollTop = scrollTop;
+    return true;
+  }
+
+  function syncReplyMentions(mask: boolean): void {
+    document.querySelectorAll<HTMLTextAreaElement>(replyInputSelector).forEach((textarea) => {
+      if (rewriteReplyMentions(textarea, mask)) textarea.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    if (!mask) draftMentions.clear();
+  }
+
+  function onReplyInput(event: Event): void {
+    const target = event.target;
+    if (ready && !destroyed && settings.enabled && settings.replaceNames
+      && !(event instanceof InputEvent && event.isComposing)
+      && target instanceof HTMLTextAreaElement && target.matches(replyInputSelector)) {
+      rewriteReplyMentions(target, true);
+    }
+  }
+  document.addEventListener('input', onReplyInput, true);
+
   function restoreAllDom() {
+    syncReplyMentions(false);
     document.querySelectorAll<HTMLElement>('[data-fp-za-orig]').forEach(restoreTextEl);
     document.querySelectorAll<HTMLElement>('[data-fp-za-attributes]').forEach(restoreZaAttributes);
     document.querySelectorAll<HTMLElement>('.fp-za-has-avatar').forEach(restoreAvatarWrap);
@@ -102,6 +162,17 @@ export function createZoneAnonymizerEngine(initialSettings: ZaSettings): ZoneAno
     const leading = match?.[1] || '';
     const trailing = match?.[2] || '';
     applyTextEl(el, original, leading + rendered + trailing);
+  }
+
+  function syncNameAttributes(element: HTMLElement, name: string, alias: string): void {
+    if (!settings.replaceNames) {
+      restoreZaAttributes(element);
+      return;
+    }
+    for (const attribute of authorLabelAttrs) {
+      const value = getZaAttribute(element, attribute);
+      if (value?.includes(name)) maskZaAttribute(element, attribute, value, value.replaceAll(name, alias));
+    }
   }
 
   function replaceAvatar(scope: HTMLElement | null, persona: ZaPersona) {
@@ -151,6 +222,9 @@ export function createZoneAnonymizerEngine(initialSettings: ZaSettings): ZoneAno
       rememberAlias(name, user.closest('a[href*="/u/"]'));
       const persona = getPersona(name, currentThread);
       replaceName(user, original, persona);
+      syncNameAttributes(user, name, persona.fakeName);
+      const authorLink = user.closest<HTMLElement>('a');
+      if (authorLink) syncNameAttributes(authorLink, name, persona.fakeName);
       replaceAvatar(post.querySelector<HTMLElement>('.PostUser, .exbo-post-head'), persona);
       const postBody = post.querySelector<HTMLElement>('.Post-body, .exbo-post-body');
       const oldSignature = post.querySelector<HTMLElement>('.fp-za-sig');
@@ -159,7 +233,7 @@ export function createZoneAnonymizerEngine(initialSettings: ZaSettings): ZoneAno
         return;
       }
       if (!persona.gear) Object.assign(persona, pickRandomGearAndQuote(getActiveCatalog(), settings.includeSkins));
-      const sig = gearRevision + '/' + persona.origKey + '/' + persona.gear!.id;
+      const sig = gearRevision + '/' + hashZoneIdentity(persona.origKey) + '/' + persona.gear!.id;
       if (oldSignature?.getAttribute('data-fp-za-sig-key') === sig) return;
       oldSignature?.remove();
       postBody.insertAdjacentElement('afterend', buildSignatureEl(persona, sig));
@@ -172,14 +246,7 @@ export function createZoneAnonymizerEngine(initialSettings: ZaSettings): ZoneAno
       rememberAlias(name, author);
       const persona = getPersona(name, feedThreadKey(author.closest(feedSelector)));
       replaceAvatar(author, persona);
-      if (!settings.replaceNames) {
-        restoreZaAttributes(author);
-        return;
-      }
-      for (const attribute of authorLabelAttrs) {
-        const value = getZaAttribute(author, attribute);
-        if (value && value.includes(name)) maskZaAttribute(author, attribute, value, value.replace(name, persona.fakeName));
-      }
+      syncNameAttributes(author, name, persona.fakeName);
     });
 
     document
@@ -204,11 +271,15 @@ export function createZoneAnonymizerEngine(initialSettings: ZaSettings): ZoneAno
       const name = fromPost || aliases.get(norm(nickname)) || nickname;
       const threadKey = currentThread || feedThreadKey(mention.closest(feedSelector));
       const persona = getPersona(name, threadKey);
-      if (persona) replaceName(label, original, persona, prefix + persona.fakeName + attribution);
+      replaceName(label, original, persona, prefix + persona.fakeName + attribution);
+      syncNameAttributes(mention, nickname, persona.fakeName);
+      if (label !== mention) syncNameAttributes(label, nickname, persona.fakeName);
       // A reply preview shows the author's avatar next to the nickname: it is replaced as well.
       const preview = persona ? mention.closest<HTMLElement>('.PostPreview') : null;
       if (preview) replaceAvatar(preview.querySelector<HTMLElement>('.PostPreview-content') || preview, persona);
     });
+
+    syncReplyMentions(settings.replaceNames);
 
     const preview = document.querySelector<HTMLElement>('#fp-thread-preview-card');
     const previewMeta = preview?.querySelector<HTMLElement>('.fp-tp-meta') || null;
@@ -236,7 +307,7 @@ export function createZoneAnonymizerEngine(initialSettings: ZaSettings): ZoneAno
       mutations.some(({ target }) => {
         const parent = (target as Node).parentElement;
         return (
-          parent?.closest('.PostStream, .DiscussionList-discussions, .exbo-thread-posts, .MentionedByModal-list') &&
+          parent?.closest('.PostStream, .DiscussionList-discussions, .exbo-thread-posts, .MentionedByModal-list, .Composer, .MentionsDropdown') &&
           maskedZaText.get(target as Text)?.rendered !== target.nodeValue
         );
       })
@@ -275,6 +346,7 @@ export function createZoneAnonymizerEngine(initialSettings: ZaSettings): ZoneAno
       destroyed = true;
       if (rafId) window.cancelAnimationFrame(rafId);
       characterObserver.disconnect();
+      document.removeEventListener('input', onReplyInput, true);
       restoreAllDom();
       personas.clear();
       avatarCache.clear();
