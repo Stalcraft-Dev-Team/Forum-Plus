@@ -97,7 +97,8 @@ function encodeShareCode(settingsObj, gradientObj) {
       s.ui.ambientEffects,
       s.ui.rainFps,
       s.ui.liquidGlassMode,
-      s.ui.customPostFontSizeEnabled
+      s.ui.customPostFontSizeEnabled,
+      s.ui.customPostLineHeightEnabled
     ]
   };
   return 'FP1:' + utf8ToBase64Url(JSON.stringify(payload));
@@ -149,6 +150,7 @@ function decodeShareCode(rawCode) {
           postFontFamily: VALID_FONT_FAMILIES.has(u[3]) ? u[3] : DEFAULT_UI_CONFIG.postFontFamily,
           postFontSize: postFontSize,
           customPostFontSizeEnabled: normalizeCustomPostFontSizeEnabled(u[11], postFontSize),
+          customPostLineHeightEnabled: typeof u[12] === 'boolean' ? u[12] : DEFAULT_UI_CONFIG.customPostLineHeightEnabled,
           postLineHeight: clampNumber(u[5], 120, 200, DEFAULT_UI_CONFIG.postLineHeight),
           ambientEffect: decEffects[0] || 'none',
           ambientEffects: decEffects,

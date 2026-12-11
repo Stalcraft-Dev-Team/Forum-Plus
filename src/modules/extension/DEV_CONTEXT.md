@@ -19,12 +19,13 @@
 - **`FPP1:<b64url>`** (`core/profile-code-encoding.ts`): Base64URL-кодированный компактный JSON/key-value пакет кастомизации профиля (`a`, `c`, `bc`, `bg`, `bx`, `by`, `bz`, `ax`, `ay`, `az`, `af`, `op`, `bl`, `r`, `fs`, `badge`, `bio`, `links` с `[label, url]` и `[label, text, 1]`, `ver`) для вставки в био Flarum или локального импорта.
 - **`FPP2:d:<id>`** (`core/profile-short-links.ts`, `src/background.js`): короткий облачный указатель на `https://dpaste.org/<id>/raw` со сроком хранения **365 дней** (выдаётся API `dpaste.org/api/v2/` при отсутствии браузерного `Origin`/`Referer`). Основной формат публикации профиля, помещается в короткое био Flarum.
 - **`FPP2:b:<id>`** (`core/profile-short-links.ts`, `src/background.js`): резервный короткий указатель на `https://bpa.st` / `bytebin` (fallback при недоступности `dpaste.org`).
-- **`FP1:<b64url>`** (`core/share-codes.ts`, `content/theme-panel/panel-actions-and-backup.ts`): компактный код шеринга темы оформления (палитра + базовые UI-флаги, `rainFps`, `liquidGlassMode`).
+- **`FP1:<b64url>`** (`core/share-codes.ts`, `content/theme-panel/panel-actions-and-backup.ts`): компактный код шеринга темы оформления (палитра + базовые UI-флаги, `rainFps`, `liquidGlassMode`). В конце массива `u` отдельно хранится флаг своего межстрочного интервала. В старых кодах интервал считается включённым.
 - **Полный бэкап (JSON)** (`core/theme-bundle-and-backup.ts`): содержит настройки (`v1.0.0`, `threadSnoozeEnabled`, `rainFps`, `liquidGlassMode`), пресеты, градиент, закладки, историю, заметки и прочитанные бейджи.
 
 ## 3. Ключи `chrome.storage` и `localStorage`
 ### `chrome.storage.local` / `chrome.storage.sync` (`content/core-api-and-storage-keys.ts`, `content/storage-access.ts`, `src/background.js`)
 - `exboQrSettings` — основной объект настроек темы, UI-переключателей (в т.ч. `gifAvatarFreezeOnHover: false`), списков VIP, стоп-слов, ключевых слов и пользовательских заметок.
+- «Выключить все функции и модули» сохраняет настройки форума, градиент и карту включённых модулей одной записью в `chrome.storage.local`. Значения для выключенных функций, например список VIP или URL фонового изображения, остаются в `exboQrSettings`. Автоцвет композера выключается в своём ключе `forumplus_composer_grad_v1`.
 - `forumPlusThemePresets` — массив сохранённых пользовательских пресетов тем.
 - `forumPlusThemeGradient` — активная конфигурация линейного градиента фона.
 - `forumPlusOnboardingPending` — флаг показа интерактивного онбординга (взводится в `onInstalled` при `install`).

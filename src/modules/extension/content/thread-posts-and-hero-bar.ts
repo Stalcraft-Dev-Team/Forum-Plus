@@ -276,6 +276,7 @@ function syncDiscussionHeroBar(forceRebuild) {
 
   var heroSig = [
     curThreadKey,
+    ui.forumShortcutsEnabled ? '1' : '0',
     isBookmarked ? '1' : '0',
     ui.jumpToMyPostsEnabled ? ('j' + metrics.myCount + ':' + me) : 'j-',
     ui.opOnlyFilterEnabled ? ('o' + opName + ':' + metrics.opCount + ':' + (isOpFilterActive ? '1' : '0')) : 'o-',
@@ -328,7 +329,7 @@ function syncDiscussionHeroBar(forceRebuild) {
 
   var heroFactories = {
     bookmark: function () {
-      if (!info) return null;
+      if (!info || !ui.forumShortcutsEnabled) return null;
       var bmBtn = document.createElement('button');
       bmBtn.type = 'button';
       bmBtn.dataset.heroId = 'bookmark';

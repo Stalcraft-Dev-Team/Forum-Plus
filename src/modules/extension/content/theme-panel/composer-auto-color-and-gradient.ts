@@ -5,6 +5,13 @@
 var COMPOSER_AUTO_GRAD_STORAGE_KEY = 'forumplus_composer_grad_v1';
 var composerAutoGradState = null;
 
+window.addEventListener('storage', function (event) {
+  if (event.key !== COMPOSER_AUTO_GRAD_STORAGE_KEY) return;
+  composerAutoGradState = null;
+  var side = document.getElementById('forumplus-composer-side');
+  if (side && side.isConnected) syncComposerAutoGradToolbarBtn(side);
+});
+
 function normalizeAutoGradColorsList(colorsInput, c1Fallback, c2Fallback) {
   if (typeof core.normalizeComposerGradientStops === 'function') {
     return core.normalizeComposerGradientStops(colorsInput, c1Fallback || '#38bdf8', c2Fallback || '#f472b6');

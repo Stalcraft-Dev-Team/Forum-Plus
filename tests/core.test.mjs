@@ -17,6 +17,40 @@ sandbox.globalThis = sandbox;
 vm.runInNewContext(coreSource, sandbox);
 const core = sandbox.EXBO_QR_CORE;
 
+test('disabling forum enhancements preserves saved data and allows individual opt-in', () => {
+  const existing = core.normalizeSettings({
+    forumTheme: 'custom',
+    customTheme: { bg: '#654321' },
+    ui: {
+      hoverHighlight: true,
+      launcherVisible: false,
+      cloudSyncEnabled: true,
+      bgImageUrl: 'https://example.com/background.png',
+      bgImageEnabled: true,
+      vipUsers: ['Player'],
+      postFontFamily: 'verdana'
+    }
+  });
+  const disabled = core.disableForumEnhancements(existing);
+  assert.equal(existing.forumTheme, 'custom');
+  assert.equal(disabled.forumTheme, 'default');
+  assert.deepEqual(disabled.customTheme, existing.customTheme);
+  assert.equal(disabled.highlightHoveredPost, false);
+  assert.equal(disabled.ui.launcherVisible, false);
+  assert.equal(disabled.ui.cloudSyncEnabled, true);
+  assert.deepEqual(disabled.ui.vipUsers, existing.ui.vipUsers);
+  assert.equal(disabled.ui.bgImageUrl, existing.ui.bgImageUrl);
+  assert.equal(disabled.ui.postFontFamily, 'system');
+  assert.equal(disabled.ui.bgImageEnabled, false);
+  assert.equal(disabled.ui.mediaLightboxEnabled, false);
+  assert.equal(disabled.ui.postBookmarksEnabled, false);
+  assert.equal(disabled.ui.customPostLineHeightEnabled, false);
+  assert.equal(disabled.ui.profileThemesEnabled, false);
+  const selected = core.normalizeSettings({ ...disabled, ui: { ...disabled.ui, mediaLightboxEnabled: true } });
+  assert.equal(selected.ui.mediaLightboxEnabled, true);
+  assert.equal(selected.ui.postBookmarksEnabled, false);
+});
+
 test('normalizeSettings applies 8-color defaults and clamps extended UI config cleanly', () => {
   const def = structuredClone(core.normalizeSettings(null));
   assert.equal(def.enabled, true);

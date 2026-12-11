@@ -41,7 +41,7 @@ function applyPostEnhancements(forceAll) {
       ui.exactPostTimeEnabled ||
       ui.localTimeAndAgeEnabled ||
       kwActive ||
-      ui.vipUsers.length > 0 ||
+      (ui.vipHighlightEnabled && ui.vipUsers.length > 0) ||
       ui.showUserNotes ||
       ui.postBookmarksEnabled ||
       ui.postScreenshotEnabled ||
@@ -62,7 +62,7 @@ function applyPostEnhancements(forceAll) {
     if (!anyFeatureActive && !postEnhancementsActiveBefore) return;
     postEnhancementsActiveBefore = anyFeatureActive;
 
-    var vipSet = fpActive ? new Set(ui.vipUsers.map(function (u) { return u.toLowerCase(); })) : new Set();
+    var vipSet = fpActive && ui.vipHighlightEnabled ? new Set(ui.vipUsers.map(function (u) { return u.toLowerCase(); })) : new Set();
     var notesMap = (fpActive && ui.userNotes && typeof ui.userNotes === 'object') ? ui.userNotes : {};
     var kwRegex = kwActive && typeof core.buildKeywordHighlightRegex === 'function'
       ? core.buildKeywordHighlightRegex(ui.highlightKeywords)
@@ -107,7 +107,7 @@ function applyPostEnhancements(forceAll) {
       (fpActive && ui.collapseOverquotesEnabled) ? '1' : '0',
       (fpActive && ui.autoOpenSpoilers) ? '1' : '0',
       (fpActive && ui.highlightOp) ? opUsername : '',
-      fpActive ? ui.vipUsers.join(',') : '',
+      Array.from(vipSet).join(','),
       notesSig,
       postBmSig,
       (fpActive && ui.postScreenshotEnabled) ? '1' : '0',

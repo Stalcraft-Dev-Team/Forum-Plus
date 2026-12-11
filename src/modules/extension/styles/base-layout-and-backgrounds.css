@@ -29,12 +29,10 @@ html.fp-global-disabled #forumplus-aurora {
 }
 
 /* Custom typography, feed width, and card radius overrides */
-html:not(.fp-global-disabled) .Post-body {
+html.fp-custom-post-line-height .Post-body {
   line-height: var(--exbo-qr-post-line-height, 1.5) !important;
 }
-html:not(.fp-global-disabled) .Post-body p,
-html:not(.fp-global-disabled) .Post-body li,
-html:not(.fp-global-disabled) .Post-body blockquote {
+html.fp-custom-post-line-height .Post-body :is(p, li, blockquote) {
   line-height: inherit !important;
 }
 html.fp-custom-post-font-size:not(.fp-global-disabled) .Post-body {

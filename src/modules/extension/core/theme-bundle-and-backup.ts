@@ -19,6 +19,7 @@ function exportThemeBundle(settingsObj, gradientObj) {
       postFontSize: s.ui.postFontSize,
       customPostFontSizeEnabled: s.ui.customPostFontSizeEnabled,
       postFontFamily: s.ui.postFontFamily,
+      customPostLineHeightEnabled: s.ui.customPostLineHeightEnabled,
       postLineHeight: s.ui.postLineHeight,
       compactHeader: s.ui.compactHeader,
       hoverHighlight: s.ui.hoverHighlight,
@@ -80,7 +81,11 @@ function parseImportedThemeBundle(rawText) {
       partial.customPostFontSizeEnabled = rawUi.customPostFontSizeEnabled;
     }
     if (has('postFontFamily') && VALID_FONT_FAMILIES.has(rawUi.postFontFamily)) partial.postFontFamily = rawUi.postFontFamily;
-    if (has('postLineHeight')) partial.postLineHeight = clampNumber(rawUi.postLineHeight, 120, 200, DEFAULT_UI_CONFIG.postLineHeight);
+    if (has('postLineHeight')) {
+      partial.postLineHeight = clampNumber(rawUi.postLineHeight, 120, 200, DEFAULT_UI_CONFIG.postLineHeight);
+      partial.customPostLineHeightEnabled = DEFAULT_UI_CONFIG.customPostLineHeightEnabled;
+    }
+    if (typeof rawUi.customPostLineHeightEnabled === 'boolean') partial.customPostLineHeightEnabled = rawUi.customPostLineHeightEnabled;
     if (has('compactHeader') && typeof rawUi.compactHeader === 'boolean') partial.compactHeader = rawUi.compactHeader;
     if (has('hoverHighlight') && typeof rawUi.hoverHighlight === 'boolean') partial.hoverHighlight = rawUi.hoverHighlight;
     if (has('bgImageEnabled') && typeof rawUi.bgImageEnabled === 'boolean') partial.bgImageEnabled = rawUi.bgImageEnabled;

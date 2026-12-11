@@ -82,6 +82,9 @@ function normalizeUiConfig(raw, legacyHighlight) {
     postFontFamily: VALID_FONT_FAMILIES.has(input.postFontFamily)
       ? input.postFontFamily
       : DEFAULT_UI_CONFIG.postFontFamily,
+    customPostLineHeightEnabled: typeof input.customPostLineHeightEnabled === 'boolean'
+      ? input.customPostLineHeightEnabled
+      : DEFAULT_UI_CONFIG.customPostLineHeightEnabled,
     postLineHeight: clampNumber(
       input.postLineHeight == null ? DEFAULT_UI_CONFIG.postLineHeight : input.postLineHeight,
       120,
@@ -143,12 +146,18 @@ function normalizeUiConfig(raw, legacyHighlight) {
     showDevBadges: typeof input.showDevBadges === 'boolean'
       ? input.showDevBadges
       : DEFAULT_UI_CONFIG.showDevBadges,
+    profileThemesEnabled: typeof input.profileThemesEnabled === 'boolean'
+      ? input.profileThemesEnabled
+      : DEFAULT_UI_CONFIG.profileThemesEnabled,
     profileEditButtonVisible: typeof input.profileEditButtonVisible === 'boolean'
       ? input.profileEditButtonVisible
       : DEFAULT_UI_CONFIG.profileEditButtonVisible,
     highlightOp: typeof input.highlightOp === 'boolean'
       ? input.highlightOp
       : DEFAULT_UI_CONFIG.highlightOp,
+    vipHighlightEnabled: typeof input.vipHighlightEnabled === 'boolean'
+      ? input.vipHighlightEnabled
+      : DEFAULT_UI_CONFIG.vipHighlightEnabled,
     vipUsers: normalizeUserList(input.vipUsers, 30),
     showUserNotes: typeof input.showUserNotes === 'boolean'
       ? input.showUserNotes
@@ -167,6 +176,12 @@ function normalizeUiConfig(raw, legacyHighlight) {
     threadHistoryEnabled: typeof input.threadHistoryEnabled === 'boolean'
       ? input.threadHistoryEnabled
       : DEFAULT_UI_CONFIG.threadHistoryEnabled,
+    threadStatsEnabled: typeof input.threadStatsEnabled === 'boolean'
+      ? input.threadStatsEnabled
+      : DEFAULT_UI_CONFIG.threadStatsEnabled,
+    forumShortcutsEnabled: typeof input.forumShortcutsEnabled === 'boolean'
+      ? input.forumShortcutsEnabled
+      : DEFAULT_UI_CONFIG.forumShortcutsEnabled,
     composerPreviewEnabled: typeof input.composerPreviewEnabled === 'boolean'
       ? input.composerPreviewEnabled
       : DEFAULT_UI_CONFIG.composerPreviewEnabled,
@@ -289,4 +304,22 @@ function normalizeSettings(raw) {
     customTheme: customTheme,
     ui: ui
   };
+}
+
+function disableForumEnhancements(raw) {
+  var current = normalizeSettings(raw);
+  var ui = current.ui;
+  // Keep the panel, sync opt-in and saved options for currently inactive effects.
+  var retainedSwitches = new Set(['launcherVisible', 'cloudSyncEnabled', 'newYearSnow', 'newYearGarland', 'newYearGlow', 'newYearAutoStopJan11']);
+  Object.keys(ui).forEach(function (key) {
+    if (typeof ui[key] === 'boolean' && !retainedSwitches.has(key)) ui[key] = false;
+  });
+  ui.postFontFamily = 'system';
+  ui.cardBlur = 0;
+  ui.ambientEffect = 'none';
+  ui.ambientEffects = [];
+  current.enabled = true;
+  current.forumTheme = 'default';
+  current.highlightHoveredPost = false;
+  return current;
 }

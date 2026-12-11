@@ -136,7 +136,7 @@ function handleBioRemoteExtraction(ctx, bioEl, extracted, forceReapply) {
     return;
   }
   requestShortProfileResolve(tok).then(function (res) {
-    if (!isForumPlusActive()) return;
+    if (!isForumPlusActive() || !settings.ui.profileThemesEnabled) return;
     if (res && res.ok && res.payload && typeof core.decodeProfileCode === 'function') {
       var resolved = core.decodeProfileCode(res.payload);
       if (resolved && resolved.ok) {

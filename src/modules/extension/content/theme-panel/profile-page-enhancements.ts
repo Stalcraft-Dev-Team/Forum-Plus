@@ -79,8 +79,10 @@ function syncSingleProfileCard(ctx, forceReapply) {
     });
   }
 
-  if (!bioEl || typeof core.extractProfileCodeFromBio !== 'function') {
+  if (!settings.ui.profileThemesEnabled || !bioEl || typeof core.extractProfileCodeFromBio !== 'function') {
     resetProfileCardVisuals(ctx.card);
+    if (bioEl) restoreBioTokenChips(bioEl);
+    ctx.card.querySelectorAll('.fp-profile-bio-warn').forEach(function (w) { w.remove(); });
     return;
   }
   if (bioEl.querySelector('textarea, input')) {

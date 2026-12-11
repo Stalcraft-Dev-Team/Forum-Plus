@@ -16,13 +16,15 @@ function syncUiClassesAndVars() {
   var customPostFontSize = active && ui.customPostFontSizeEnabled;
   root.classList.toggle('fp-custom-post-font-size', Boolean(customPostFontSize));
   root.style.setProperty('--exbo-qr-post-font-size', customPostFontSize ? ui.postFontSize + 'px' : '');
+  var customPostLineHeight = active && ui.customPostLineHeightEnabled;
+  root.classList.toggle('fp-custom-post-line-height', Boolean(customPostLineHeight));
+  root.style.setProperty('--exbo-qr-post-line-height', customPostLineHeight ? (ui.postLineHeight / 100).toFixed(2) : '');
 
   if (active) {
     syncInstalledCatalogFonts();
     root.style.setProperty('--exbo-qr-card-radius', ui.cardRadius + 'px');
     root.style.setProperty('--exbo-qr-card-blur', ui.cardBlur + 'px');
     root.style.setProperty('--exbo-qr-post-font-family', core.getFontFamilyStack(ui.postFontFamily));
-    root.style.setProperty('--exbo-qr-post-line-height', String((ui.postLineHeight / 100).toFixed(2)));
     root.style.setProperty('--exbo-qr-feed-max-width', ui.feedMaxWidth + 'px');
     root.style.setProperty('--fp-long-post-max', ui.longPostMaxHeight + 'px');
   } else {
@@ -30,7 +32,6 @@ function syncUiClassesAndVars() {
       '--exbo-qr-card-radius',
       '--exbo-qr-card-blur',
       '--exbo-qr-post-font-family',
-      '--exbo-qr-post-line-height',
       '--exbo-qr-feed-max-width',
       '--fp-long-post-max'
     ].forEach(function (prop) {

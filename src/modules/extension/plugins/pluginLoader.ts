@@ -20,6 +20,7 @@ const activePlugins = new Map<string, ActiveRuntimeEntry>();
 const errorPlugins = new Set<string>();
 const toggleQueueByPlugin = new Map<string, Promise<unknown>>();
 let storageWriteQueue: Promise<boolean> = Promise.resolve(true);
+let moduleSelectionQueue: Promise<void> = Promise.resolve();
 let enabledStateMap: Record<string, boolean> = Object.create(null);
 let statusHandler: (msg: string) => void = () => {};
 let unsubscribeStorageListener: (() => void) | null = null;
@@ -41,7 +42,7 @@ function persistPluginEnabledState(pluginId: string, enabled: boolean): Promise<
 
 function enqueuePluginToggle<T>(pluginId: string, task: () => Promise<T>): Promise<T> {
   const prev = toggleQueueByPlugin.get(pluginId) ?? Promise.resolve();
-  const next = prev.catch(() => undefined).then(task);
+  const next = Promise.all([prev.catch(() => undefined), moduleSelectionQueue]).then(task);
   const tracked = next.then(
     () => {
       if (toggleQueueByPlugin.get(pluginId) === tracked) {
@@ -110,14 +111,14 @@ function stopPlugin(plugin: ForumPlusPlugin): boolean {
   return false;
 }
 
-function syncFromExternalEnabledMap(rawMap: unknown): void {
+function syncFromExternalEnabledMap(rawMap: unknown, skipPending = true): void {
   const nextMap = rawMap && typeof rawMap === 'object' ? (rawMap as Record<string, boolean>) : {};
   for (const plugin of PLUGIN_REGISTRY) {
     if (plugin.status === 'soon') continue;
     const isEnabled = Object.prototype.hasOwnProperty.call(nextMap, plugin.id)
       ? Boolean(nextMap[plugin.id])
       : plugin.enabledByDefault;
-    if (toggleQueueByPlugin.has(plugin.id)) continue;
+    if (skipPending && toggleQueueByPlugin.has(plugin.id)) continue;
     enabledStateMap[plugin.id] = isEnabled;
     const isRunning = activePlugins.has(plugin.id);
     if (isEnabled && !isRunning) {
@@ -204,6 +205,25 @@ export const pluginLoader: PluginLoaderApi = {
       if (!cleanlyStopped) statusHandler('Обновите страницу для применения');
       return { ok: true, needsReload: !cleanlyStopped };
     });
+  },
+
+  setModuleSelection(enabledIds, persist) {
+    const pending = Array.from(toggleQueueByPlugin.values());
+    const selection = moduleSelectionQueue.then(async () => {
+      await Promise.all(pending);
+      const saved = await rawLocalGet([ENABLED_MODULES_KEY]);
+      const existing = saved[ENABLED_MODULES_KEY];
+      const enabled = existing && typeof existing === 'object' ? { ...existing } as Record<string, boolean> : {};
+      const selected = new Set(enabledIds);
+      for (const plugin of PLUGIN_REGISTRY) {
+        if (plugin.status !== 'soon') enabled[plugin.id] = selected.has(plugin.id);
+      }
+      const persisted = await persist(enabled);
+      if (persisted) syncFromExternalEnabledMap(enabled, false);
+      return persisted;
+    });
+    moduleSelectionQueue = selection.then(() => undefined, () => undefined);
+    return selection;
   },
 
   openModulePanel(pluginId) {
