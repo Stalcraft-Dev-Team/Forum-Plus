@@ -198,7 +198,7 @@ function syncUiControls() {
     cardRadius: function (v) { return v + ' px'; },
     cardOpacity: function (v) { return v + '%'; },
     cardBlur: function (v) { return v + ' px'; },
-    postFontSize: function (v) { return v + ' px'; },
+    postFontSize: function (v) { return ui.customPostFontSizeEnabled ? v + ' px' : 'Как на форуме'; },
     postLineHeight: function (v) { return (v / 100).toFixed(2); },
     feedMaxWidth: function (v) { return v + ' px'; },
     longPostMaxHeight: function (v) { return v + ' px'; },
@@ -226,6 +226,7 @@ function syncUiControls() {
 
   panel.querySelectorAll('[data-ui-range]').forEach(function (range) {
     var key = range.dataset.uiRange;
+    if (key === 'postFontSize') range.disabled = !ui.customPostFontSizeEnabled;
     if (key && Object.prototype.hasOwnProperty.call(ui, key)) {
       if (document.activeElement !== range) {
         range.value = String(ui[key]);
