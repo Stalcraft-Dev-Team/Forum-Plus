@@ -68,6 +68,11 @@ panel.innerHTML = [
   '  </div>',
   '</div>',
 
+  '<div class="fp-settings-search" role="search" aria-label="Настройки Forum+">',
+  '  <input type="text" role="searchbox" data-settings-search placeholder="Поиск по настройкам" aria-label="Поиск по настройкам" autocomplete="off" maxlength="80">',
+  '  <div data-settings-results hidden></div>',
+  '  <div data-settings-search-status role="status" hidden></div>',
+  '</div>',
   '<div class="fp-scroll">',
   '  <div class="fp-view" data-view="colors" hidden>',
   '    <div class="qr-section">',
