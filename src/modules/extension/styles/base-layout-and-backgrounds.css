@@ -52,11 +52,16 @@ html.exbo-qr-custom-font:not(.exbo-qr-sandbox) .Post-body *:not(code):not(pre):n
 html.exbo-qr-custom-font:not(.exbo-qr-sandbox) .DiscussionHero-title,
 html.exbo-qr-custom-font:not(.exbo-qr-sandbox) .DiscussionListItem-title,
 html.exbo-qr-custom-font:not(.exbo-qr-sandbox) .Post-header .username,
-html.exbo-qr-custom-font:not(.exbo-qr-sandbox) .Button:not(.Button--icon),
-html.exbo-qr-custom-font:not(.exbo-qr-sandbox) .Dropdown-menu,
-html.exbo-qr-custom-font:not(.exbo-qr-sandbox) .FormControl,
+html.exbo-qr-custom-font:not(.exbo-qr-sandbox) .Button:not(.Button--icon):where(:not(.App-header *)),
+html.exbo-qr-custom-font:not(.exbo-qr-sandbox) .Dropdown-menu:where(:not(.App-header *)),
+html.exbo-qr-custom-font:not(.exbo-qr-sandbox) .FormControl:where(:not(.App-header *)),
 html.exbo-qr-custom-font:not(.exbo-qr-sandbox) .ComposerBody-editor {
   font-family: var(--exbo-qr-post-font-family) !important;
+}
+
+/* Keep the forum's navigation metrics when a wider font is selected. */
+html.exbo-qr-custom-font:not(.exbo-qr-sandbox) .App-header {
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Ubuntu, Cantarell, Oxygen, Roboto, Helvetica, Arial, sans-serif;
 }
 
 html.exbo-qr-custom-font.exbo-qr-sandbox .exbo-forum-canvas,
