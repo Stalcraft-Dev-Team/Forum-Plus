@@ -112,14 +112,15 @@ function showFontPreviewPopup(fontId, mode) {
   fontPreviewPopup.dataset.side = ui.panelSide === 'left' ? 'left' : 'right';
   if (fppSample) {
     fppSample.style.fontFamily = stack;
-    fppSample.style.fontSize = ui.postFontSize + 'px';
+    fppSample.style.fontSize = ui.customPostFontSizeEnabled ? ui.postFontSize + 'px' : '';
     fppSample.style.lineHeight = String((ui.postLineHeight / 100).toFixed(2));
   }
   if (fppFontName) {
     fppFontName.textContent = meta.label;
   }
   if (fppMetrics) {
-    fppMetrics.textContent = ui.postFontSize + ' px · интервал ' + (ui.postLineHeight / 100).toFixed(2);
+    var sizeLabel = ui.customPostFontSizeEnabled ? ui.postFontSize + ' px' : 'Размер форума';
+    fppMetrics.textContent = sizeLabel + ' · интервал ' + (ui.postLineHeight / 100).toFixed(2);
   }
   if (fppBadge) {
     var isApplied = activePreviewMode === 'applied' || (activePreviewMode === 'metrics' && targetId === ui.postFontFamily);
