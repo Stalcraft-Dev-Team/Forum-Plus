@@ -57,9 +57,15 @@ function normalizeAmbientEffectsList(rawList, legacySingle) {
   return out;
 }
 
+function normalizeCustomPostFontSizeEnabled(value, postFontSize) {
+  // Older settings saved 15 px even when the size slider was never used.
+  return typeof value === 'boolean' ? value : postFontSize !== DEFAULT_UI_CONFIG.postFontSize;
+}
+
 function normalizeUiConfig(raw, legacyHighlight) {
   var input = raw && typeof raw === 'object' ? raw : {};
   var normalizedAmbientEffects = normalizeAmbientEffectsList(input.ambientEffects, input.ambientEffect);
+  var postFontSize = clampNumber(input.postFontSize, 12, 18, DEFAULT_UI_CONFIG.postFontSize);
   var fallbackHover = typeof legacyHighlight === 'boolean'
     ? legacyHighlight
     : DEFAULT_UI_CONFIG.hoverHighlight;
@@ -71,7 +77,8 @@ function normalizeUiConfig(raw, legacyHighlight) {
     cardRadius: clampNumber(input.cardRadius, 0, 24, DEFAULT_UI_CONFIG.cardRadius),
     cardOpacity: clampNumber(input.cardOpacity, 20, 100, DEFAULT_UI_CONFIG.cardOpacity),
     cardBlur: clampNumber(input.cardBlur, 0, 24, DEFAULT_UI_CONFIG.cardBlur),
-    postFontSize: clampNumber(input.postFontSize, 12, 18, DEFAULT_UI_CONFIG.postFontSize),
+    postFontSize: postFontSize,
+    customPostFontSizeEnabled: normalizeCustomPostFontSizeEnabled(input.customPostFontSizeEnabled, postFontSize),
     postFontFamily: VALID_FONT_FAMILIES.has(input.postFontFamily)
       ? input.postFontFamily
       : DEFAULT_UI_CONFIG.postFontFamily,
