@@ -13,12 +13,14 @@ function syncUiClassesAndVars() {
   root.classList.toggle('exbo-qr-sandbox', detectSandboxEnv());
   root.classList.toggle('fp-global-disabled', !globalEnabled);
   root.style.setProperty('--fp-panel-width', ui.panelWidth + 'px');
+  var customPostFontSize = active && ui.customPostFontSizeEnabled;
+  root.classList.toggle('fp-custom-post-font-size', Boolean(customPostFontSize));
+  root.style.setProperty('--exbo-qr-post-font-size', customPostFontSize ? ui.postFontSize + 'px' : '');
 
   if (active) {
     syncInstalledCatalogFonts();
     root.style.setProperty('--exbo-qr-card-radius', ui.cardRadius + 'px');
     root.style.setProperty('--exbo-qr-card-blur', ui.cardBlur + 'px');
-    root.style.setProperty('--exbo-qr-post-font-size', ui.postFontSize + 'px');
     root.style.setProperty('--exbo-qr-post-font-family', core.getFontFamilyStack(ui.postFontFamily));
     root.style.setProperty('--exbo-qr-post-line-height', String((ui.postLineHeight / 100).toFixed(2)));
     root.style.setProperty('--exbo-qr-feed-max-width', ui.feedMaxWidth + 'px');
@@ -27,7 +29,6 @@ function syncUiClassesAndVars() {
     [
       '--exbo-qr-card-radius',
       '--exbo-qr-card-blur',
-      '--exbo-qr-post-font-size',
       '--exbo-qr-post-font-family',
       '--exbo-qr-post-line-height',
       '--exbo-qr-feed-max-width',
