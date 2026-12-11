@@ -118,12 +118,74 @@ function bindPanelSettingsSearch() {
 
 bindPanelSettingsSearch();
 
+var panelOpeningAnimation = null;
+
+function stopPanelOpening() {
+  if (!panelOpeningAnimation) return;
+  panelOpeningAnimation.cancel();
+  panelOpeningAnimation = null;
+  panel.classList.remove('fp-panel-opening');
+}
+
+function panelOpeningFrame(source, destination, progress) {
+  var anchor = Math.max(0, Math.min(1, (source.top + source.height / 2 - destination.top) / destination.height));
+  var bend = Math.sin(Math.PI * progress);
+  var rise = progress + bend * 0.15;
+  var top = source.top + (destination.top - source.top) * rise;
+  var height = source.height + (destination.height - source.height) * rise;
+  var rows = Array.from({ length: 9 }, function (_, index) {
+    var y = index / 8;
+    var distance = Math.min(1, Math.abs(y - anchor) * 2);
+    // The part next to the button stays narrow while the far side opens first.
+    var spread = progress + bend * 0.5 * (distance - 0.5);
+    return {
+      y: y,
+      left: source.left + (destination.left - source.left) * spread,
+      right: source.right + (destination.right - source.right) * spread
+    };
+  });
+  var left = Math.min(...rows.map(function (row) { return row.left; }));
+  var width = Math.max(...rows.map(function (row) { return row.right; })) - left;
+  var points = rows.map(function (row) { return [(row.left - left) / width, row.y]; });
+  points.push(...rows.slice().reverse().map(function (row) { return [(row.right - left) / width, row.y]; }));
+  return {
+    transformOrigin: '0 0',
+    transform: 'translate(' + (left - destination.left) + 'px, ' + (top - destination.top) + 'px) scale(' + width / destination.width + ', ' + height / destination.height + ')',
+    clipPath: 'polygon(' + points.map(function (point) { return (point[0] * 100).toFixed(3) + '% ' + (point[1] * 100) + '%'; }).join(', ') + ')',
+    opacity: Math.min(1, 0.35 + progress * 1.8)
+  };
+}
+
+function animatePanelOpening(source) {
+  var destination = panel.getBoundingClientRect();
+  if (!destination.width || !destination.height) {
+    panel.classList.remove('fp-panel-opening');
+    return;
+  }
+  var frames = Array.from({ length: 9 }, function (_, index) {
+    return panelOpeningFrame(source, destination, index / 8);
+  });
+  var animation = panel.animate(frames, { duration: 460, easing: 'cubic-bezier(.22,.62,.27,1)' });
+  panelOpeningAnimation = animation;
+  animation.onfinish = function () {
+    if (panelOpeningAnimation === animation) stopPanelOpening();
+  };
+}
+
 function openPanel() {
+  var source = null;
+  if (!panel.classList.contains('open') && launch.isConnected && !launch.classList.contains('is-hidden-launcher')
+    && typeof panel.animate === 'function' && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    source = launch.getBoundingClientRect();
+    if (source.width && source.height) panel.classList.add('fp-panel-opening');
+    else source = null;
+  }
   panel.classList.add('open');
   panel.setAttribute('aria-hidden', 'false');
   launch.setAttribute('aria-expanded', 'true');
   launch.classList.add('is-panel-open');
   switchTab('modules');
+  if (source) animatePanelOpening(source);
 }
 
 function closePanel() {
@@ -140,6 +202,7 @@ function closePanel() {
     hideFontPreviewPopup();
   }
   panel.classList.remove('open');
+  stopPanelOpening();
   panel.setAttribute('aria-hidden', 'true');
   launch.setAttribute('aria-expanded', 'false');
   launch.classList.remove('is-panel-open');
