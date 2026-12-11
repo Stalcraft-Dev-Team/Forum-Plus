@@ -21,7 +21,10 @@ test('normalizeSettings applies 8-color defaults and clamps extended UI config c
   const def = structuredClone(core.normalizeSettings(null));
   assert.equal(def.enabled, true);
   assert.equal(def.forumTheme, 'default');
-  assert.equal(def.highlightHoveredPost, true);
+  assert.equal(def.highlightHoveredPost, false);
+  assert.equal(def.ui.hoverHighlight, false);
+  assert.equal(core.normalizeSettings({ highlightHoveredPost: true }).ui.hoverHighlight, true);
+  assert.equal(core.normalizeSettings({ ui: { hoverHighlight: true } }).ui.hoverHighlight, true);
   assert.deepEqual(def.customTheme, structuredClone(core.DEFAULT_CUSTOM_THEME));
   assert.deepEqual(def.ui, structuredClone(core.DEFAULT_UI_CONFIG));
 
