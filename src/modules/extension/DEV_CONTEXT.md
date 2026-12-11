@@ -34,6 +34,7 @@
 - `fpShortPublishCache` — кэш `FPP1:...` -> `d:<id>`/`b:<id>` в `background.js` для дедупликации повторных публикаций.
 - `fpShortResolveCache` — кэш разрешённых коротких токенов `FPP2` -> `FPP1:...` в `background.js`.
 - `forumPlusUserProfileCache` — локальный кэш профиля (`avatarUrl`/`frameUrl`/`frameStyle`/`accentColor`/`avatarFreezeFrame`, TTL **15 мин**, лимит **250** записей).
+- `forumPlusComposerSignature` — локальный текст подписи Студии длиной до 500 символов. Читается при открытии формы, записывается по кнопке сохранения, в Chrome Sync не включается (`content/theme-panel/composer-extra-inline-forms.ts`).
 - `forumPlusThreadSnooze:<key>` — ключи `chrome.storage.local` со сроком скрытия треда на 7 или 30 дней (`content/thread-snooze.ts`).
 - `fpp_mod_zone-anonymizer_threadSeeds` — детерминированные сиды для `zone-anonymizer` внутри треда (`plugins/zone-anonymizer/`).
 
