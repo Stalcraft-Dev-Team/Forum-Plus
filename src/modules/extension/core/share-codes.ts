@@ -96,7 +96,8 @@ function encodeShareCode(settingsObj, gradientObj) {
       s.ui.ambientIntensity,
       s.ui.ambientEffects,
       s.ui.rainFps,
-      s.ui.liquidGlassMode
+      s.ui.liquidGlassMode,
+      s.ui.customPostFontSizeEnabled
     ]
   };
   return 'FP1:' + utf8ToBase64Url(JSON.stringify(payload));
@@ -139,13 +140,15 @@ function decodeShareCode(rawCode) {
     var decEffects = u
       ? normalizeAmbientEffectsList(Array.isArray(u[8]) ? u[8] : undefined, decSingle)
       : [];
+    var postFontSize = u ? clampNumber(u[4], 12, 18, DEFAULT_UI_CONFIG.postFontSize) : DEFAULT_UI_CONFIG.postFontSize;
     var uiPartial = u
       ? {
           cardRadius: clampNumber(u[0], 0, 24, DEFAULT_UI_CONFIG.cardRadius),
           cardOpacity: clampNumber(u[1], 20, 100, DEFAULT_UI_CONFIG.cardOpacity),
           cardBlur: clampNumber(u[2], 0, 24, DEFAULT_UI_CONFIG.cardBlur),
           postFontFamily: VALID_FONT_FAMILIES.has(u[3]) ? u[3] : DEFAULT_UI_CONFIG.postFontFamily,
-          postFontSize: clampNumber(u[4], 12, 18, DEFAULT_UI_CONFIG.postFontSize),
+          postFontSize: postFontSize,
+          customPostFontSizeEnabled: normalizeCustomPostFontSizeEnabled(u[11], postFontSize),
           postLineHeight: clampNumber(u[5], 120, 200, DEFAULT_UI_CONFIG.postLineHeight),
           ambientEffect: decEffects[0] || 'none',
           ambientEffects: decEffects,
