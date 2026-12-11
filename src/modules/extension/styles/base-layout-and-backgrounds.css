@@ -30,14 +30,18 @@ html.fp-global-disabled #forumplus-aurora {
 
 /* Custom typography, feed width, and card radius overrides */
 html:not(.fp-global-disabled) .Post-body {
-  font-size: var(--exbo-qr-post-font-size, 15px) !important;
   line-height: var(--exbo-qr-post-line-height, 1.5) !important;
 }
 html:not(.fp-global-disabled) .Post-body p,
 html:not(.fp-global-disabled) .Post-body li,
 html:not(.fp-global-disabled) .Post-body blockquote {
-  font-size: inherit !important;
   line-height: inherit !important;
+}
+html.fp-custom-post-font-size:not(.fp-global-disabled) .Post-body {
+  font-size: var(--exbo-qr-post-font-size) !important;
+}
+html.fp-custom-post-font-size:not(.fp-global-disabled) .Post-body :is(p, li, blockquote) {
+  font-size: inherit !important;
 }
 
 html.exbo-qr-custom-font:not(.exbo-qr-sandbox) body,
