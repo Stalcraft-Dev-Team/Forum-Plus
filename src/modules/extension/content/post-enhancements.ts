@@ -116,7 +116,7 @@ function applyPostEnhancements(forceAll) {
       kwSig,
       (fpActive && ui.localTimeAndAgeEnabled) ? '1' : '0',
       (fpActive && ui.mediaLightboxEnabled !== false) ? '1' : '0',
-      fpActive ? ui.postFontSize : '',
+      fpActive && ui.customPostFontSizeEnabled ? ui.postFontSize : '',
       fpActive ? ui.postFontFamily : '',
       fpActive ? ui.postLineHeight : ''
     ].join('|');
