@@ -221,6 +221,11 @@ style.textContent = [
   '#exbo-qr-theme-panel .fp-stats-row span:first-child{color:var(--fp-ext-muted);}',
   '#exbo-qr-theme-panel .fp-stats-row strong{color:var(--fp-ext-title);font-variant-numeric:tabular-nums;}',
 
+  '#exbo-qr-theme-panel .fp-settings-search{flex-shrink:0;padding:8px 14px 0;}',
+  '#exbo-qr-theme-panel [data-settings-results]{margin-top:4px;max-height:min(26vh,180px);overflow-y:auto;border-radius:8px;border:1px solid var(--fp-ext-border);}',
+  '#exbo-qr-theme-panel [data-settings-results] button{display:block;width:100%;padding:6px 8px;text-align:start;border:0;background:var(--fp-ext-input);color:var(--fp-ext-text);font-size:12px;}',
+  '#exbo-qr-theme-panel [data-settings-results] button:is(:hover,:focus-visible){background:var(--fp-ext-btn-hover);color:var(--fp-ext-title);}',
+  '#exbo-qr-theme-panel [data-settings-search-status]{padding:4px 0;color:var(--fp-ext-muted);font-size:11px;}',
   '#exbo-qr-theme-panel .fp-scroll{flex:1;overflow-y:auto;overscroll-behavior:contain;padding:10px 14px 12px;}',
   '#exbo-qr-theme-panel .fp-scroll::-webkit-scrollbar{width:6px;}',
   '#exbo-qr-theme-panel .fp-scroll::-webkit-scrollbar-thumb{background:rgba(148,163,184,0.28);border-radius:999px;}',
