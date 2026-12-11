@@ -4,9 +4,38 @@
 
 // #35 Auto-palette extraction from background image (CORS-safe background proxy + GIF/OffscreenCanvas support)
 var paletteExtractSeq = 0;
+var previousAutoPalette = null;
+var bgUndoPaletteBtn = panel.querySelector('[data-bg-undo-palette]');
 
-function applyDerivedPalettePixels(rgbaData, seq) {
-  if (seq !== paletteExtractSeq) {
+function applyBackgroundPalette(palette) {
+  settings = core.normalizeSettings(Object.assign({}, settings, {
+    forumTheme: palette.forumTheme,
+    enabled: palette.enabled,
+    customTheme: palette.customTheme
+  }));
+  gradient = core.normalizeGradient(palette.gradient);
+  if (bgUndoPaletteBtn) bgUndoPaletteBtn.hidden = !previousAutoPalette;
+  syncForumThemeRoot();
+  syncUiControls();
+  syncGradientControls();
+  renderColorControls();
+  saveStorage();
+}
+
+if (bgUndoPaletteBtn) {
+  bgUndoPaletteBtn.addEventListener('click', function () {
+    if (!previousAutoPalette) return;
+    var palette = previousAutoPalette;
+    previousAutoPalette = null;
+    paletteExtractSeq++;
+    applyBackgroundPalette(palette);
+    setStatus('Прежние цвета восстановлены');
+  });
+}
+
+function applyDerivedPalettePixels(rgbaData, seq, sourceUrl, isManual) {
+  if (seq !== paletteExtractSeq || settings.ui.bgImageUrl !== sourceUrl ||
+    (!isManual && !settings.ui.bgAutoPaletteEnabled)) {
     return true;
   }
   var derived = typeof core.deriveThemePaletteFromPixels === 'function'
@@ -18,17 +47,18 @@ function applyDerivedPalettePixels(rgbaData, seq) {
   if (!derived || !derived.theme) {
     return false;
   }
-  settings = core.normalizeSettings(Object.assign({}, settings, {
+  previousAutoPalette = isManual ? null : {
+    forumTheme: settings.forumTheme,
+    enabled: settings.enabled,
+    customTheme: Object.assign({}, settings.customTheme),
+    gradient: Object.assign({}, gradient)
+  };
+  applyBackgroundPalette({
     forumTheme: 'custom',
     enabled: true,
-    customTheme: derived.theme
-  }));
-  gradient = core.normalizeGradient(derived.gradient);
-  syncForumThemeRoot();
-  syncUiControls();
-  syncGradientControls();
-  renderColorControls();
-  saveStorage();
+    customTheme: derived.theme,
+    gradient: derived.gradient
+  });
   setStatus(
     derived.isMonochrome
       ? 'Монохромная палитра подобрана из фона'
@@ -131,7 +161,7 @@ function extractPaletteFromImageUrl(imgUrl, isManual) {
   if (/^(?:data|blob):/i.test(clean)) {
     samplePixelsFromImageSource(clean, false).then(function (res) {
       if (seq !== paletteExtractSeq) return;
-      if (!res || !res.pixels || !applyDerivedPalettePixels(res.pixels, seq)) {
+      if (!res || !res.pixels || !applyDerivedPalettePixels(res.pixels, seq, clean, isManual)) {
         if (isManual) setStatus('Не удалось прочитать картинку для подбора палитры');
       }
     });
@@ -143,13 +173,13 @@ function extractPaletteFromImageUrl(imgUrl, isManual) {
   }
   samplePixelsViaBackground(clean).then(function (bgRes) {
     if (seq !== paletteExtractSeq) return true;
-    if (bgRes && bgRes.pixels && applyDerivedPalettePixels(bgRes.pixels, seq)) {
+    if (bgRes && bgRes.pixels && applyDerivedPalettePixels(bgRes.pixels, seq, clean, isManual)) {
       return true;
     }
     if (bgRes && bgRes.dataUrl) {
       return samplePixelsFromImageSource(bgRes.dataUrl, false).then(function (res) {
         if (seq !== paletteExtractSeq) return true;
-        return Boolean(res && res.pixels && applyDerivedPalettePixels(res.pixels, seq));
+        return Boolean(res && res.pixels && applyDerivedPalettePixels(res.pixels, seq, clean, isManual));
       });
     }
     return false;
@@ -174,7 +204,7 @@ function extractPaletteFromImageUrl(imgUrl, isManual) {
         return samplePixelsFromImageSource(objUrl, false).then(function (res) {
           try { URL.revokeObjectURL(objUrl); } catch (_e) {}
           if (seq !== paletteExtractSeq) return true;
-          return Boolean(res && res.pixels && applyDerivedPalettePixels(res.pixels, seq));
+          return Boolean(res && res.pixels && applyDerivedPalettePixels(res.pixels, seq, clean, isManual));
         });
       });
     }).catch(function () {
@@ -184,7 +214,7 @@ function extractPaletteFromImageUrl(imgUrl, isManual) {
     if (done || seq !== paletteExtractSeq) return;
     samplePixelsFromImageSource(clean, true).then(function (res) {
       if (seq !== paletteExtractSeq) return;
-      if (res && res.pixels && applyDerivedPalettePixels(res.pixels, seq)) return;
+      if (res && res.pixels && applyDerivedPalettePixels(res.pixels, seq, clean, isManual)) return;
       if (isManual) {
         requestExternalImageAccess(clean, 'palette');
         setStatus(
