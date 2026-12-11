@@ -21,7 +21,7 @@ onboardingOverlay.setAttribute('role', 'dialog');
 onboardingOverlay.setAttribute('aria-modal', 'true');
 onboardingOverlay.setAttribute('aria-label', 'Знакомство с Forum+');
 onboardingOverlay.innerHTML = [
-  '<div class="fp-ob-card">',
+  '<div class="fp-ob-card" data-onboarding-welcome>',
   '  <div class="fp-ob-top">',
   '    <span class="fp-ob-logo">' + buildFPlusLogoSvg(24) + '</span>',
   '    <div>',
@@ -161,7 +161,7 @@ function finishOnboarding() {
   onboardingOverlay.hidden = true;
   tourCard.hidden = true;
   clearTourHighlights();
-  safeStorageSet({ [ONBOARDING_KEY]: false }, 'local');
+  safeStorageSet({ [ONBOARDING_KEY]: 'complete' }, 'local');
 }
 
 function renderTourStep(idx) {
@@ -228,7 +228,12 @@ function startOnboardingGuide() {
   if (tourCard) tourCard.hidden = true;
   clearTourHighlights();
   setActiveOnboardingTile('novice');
-  if (onboardingOverlay) onboardingOverlay.hidden = false;
+  var starter = onboardingOverlay.querySelector('[data-starter-settings]');
+  if (starter) starter.hidden = true;
+  onboardingOverlay.querySelector('[data-onboarding-welcome]').hidden = false;
+  onboardingOverlay.setAttribute('aria-label', 'Знакомство с Forum+');
+  onboardingOverlay.hidden = false;
+  onboardingOverlay.querySelector('[data-ob-choice="novice"]')?.focus();
 }
 
 startOnboardingGuideHook = startOnboardingGuide;

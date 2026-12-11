@@ -266,6 +266,10 @@ document.addEventListener('keydown', function (e) {
       closeLayoutEditorModal();
       return;
     }
+    if (handleStarterSettingsEscape()) {
+      e.preventDefault();
+      return;
+    }
     if (((onboardingOverlay && !onboardingOverlay.hidden) || (tourCard && !tourCard.hidden)) && typeof finishOnboardingHook === 'function') {
       finishOnboardingHook();
       return;

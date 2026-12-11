@@ -7,17 +7,18 @@ function onPanelClick(sel, fn) {
   if (el) el.addEventListener('click', fn);
 }
 
-async function applyForumSettingsSelection(nextSettings, nextGradient, moduleIds) {
+async function applyForumSettingsSelection(nextSettings, nextGradient, moduleIds, persistSelection) {
   var pluginApi = window.__FPP_PLUGIN_SYSTEM__;
   if (!pluginApi || typeof pluginApi.setModuleSelection !== 'function') return false;
   var saved = await pluginApi.setModuleSelection(moduleIds, function (enabledModules) {
     clearTimeout(saveTimer);
-    return safeStorageSet({
+    var values = {
       [SETTINGS_KEY]: nextSettings,
       [GRADIENT_KEY]: nextGradient,
       [GLOBAL_ENABLED_KEY]: true,
       [pluginApi.STORAGE_KEY]: enabledModules
-    }, 'local');
+    };
+    return persistSelection ? persistSelection(values) : safeStorageSet(values, 'local');
   });
   if (!saved) return false;
   settings = nextSettings;

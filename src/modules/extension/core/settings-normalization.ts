@@ -323,3 +323,33 @@ function disableForumEnhancements(raw) {
   current.highlightHoveredPost = false;
   return current;
 }
+
+var STARTER_QOL_FEATURES = {
+  postScreenshotEnabled: 'Скриншот поста карточкой (PNG)',
+  mediaLightboxEnabled: 'Просмотр медиа как в мессенджере',
+  inlineBadgesEnabled: 'Значки за ником',
+  safeLinksEnabled: 'Проверка замаскированных ссылок',
+  threadSnoozeEnabled: 'Временное скрытие тем',
+  postBookmarksEnabled: 'Закладки на любые сообщения',
+  threadHistoryEnabled: 'История посещённых тем'
+};
+
+var STARTER_VISUAL_FEATURES = {
+  composerPreviewEnabled: 'Боковая студия редактора и предпросмотр',
+  dimReadThreadsEnabled: 'Приглушать прочитанные темы',
+  hotThreadIndicatorEnabled: 'Огонёк «Горячей темы»',
+  highlightOp: 'Выделять автора темы (OP)',
+  smoothAnimations: 'Плавные анимации',
+  hoverHighlight: 'Подсветка поста под курсором',
+  scrubberTransparent: 'Прозрачный скроллер справа',
+  showDevBadges: 'Значки «forum+ dev»'
+};
+
+function buildStarterForumSettings(raw, preset) {
+  var current = disableForumEnhancements(raw);
+  var enabled = preset === 'qol-visual' ? Object.assign({}, STARTER_QOL_FEATURES, STARTER_VISUAL_FEATURES)
+    : preset === 'qol' ? STARTER_QOL_FEATURES : {};
+  Object.keys(enabled).forEach(function (feature) { current.ui[feature] = true; });
+  current.highlightHoveredPost = current.ui.hoverHighlight;
+  return current;
+}

@@ -18,6 +18,7 @@ import { removeAllExtensionNodesFromRoot } from './postRenderer';
 import {
   applyQrStorageChanges,
   attachQrScrollSafetyNet,
+  hasSavedQrFavorites,
   initializeRandomQrFavorites,
   persistQrCounterIncrement,
   persistQrSnowmanTrigger,
@@ -227,7 +228,7 @@ export const quickReactionPlugin: ForumPlusPlugin = {
         { settings: KEY_SETTINGS, counter: KEY_COUNTER, daily: KEY_DAILY, stats: KEY_STATS, misses: KEY_MISSES, catalog: KEY_CATALOG },
         {
           applySettings: (saved) => {
-            favoritesInitialized = saved != null;
+            favoritesInitialized = hasSavedQrFavorites(saved);
             settings = normalizeSettings(saved);
             syncQrStateOnSettingsChange(settings, controller);
           },
@@ -249,7 +250,7 @@ export const quickReactionPlugin: ForumPlusPlugin = {
       if (destroyed) return;
       if (!favoritesInitialized) {
         settings = normalizeSettings(stored[KEY_SETTINGS]);
-        favoritesInitialized = stored[KEY_SETTINGS] != null;
+        favoritesInitialized = hasSavedQrFavorites(stored[KEY_SETTINGS]);
       }
       settingsLoaded = true;
       const rawCount = stored[KEY_COUNTER] ?? legacy.exboQrCounter;

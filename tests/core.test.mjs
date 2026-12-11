@@ -51,6 +51,20 @@ test('disabling forum enhancements preserves saved data and allows individual op
   assert.equal(selected.ui.postBookmarksEnabled, false);
 });
 
+test('starter settings enable exactly the features shown in each preset', () => {
+  const saved = { forumTheme: 'custom', ui: { threadCustomAvatarsEnabled: true, postFontFamily: 'verdana' } };
+  const off = core.buildStarterForumSettings(saved, 'off');
+  const qol = core.buildStarterForumSettings(saved, 'qol');
+  const visual = core.buildStarterForumSettings(saved, 'qol-visual');
+  const enabledDiff = (settings) => Object.keys(off.ui).filter((key) => off.ui[key] === false && settings.ui[key] === true).sort();
+  assert.deepEqual(enabledDiff(qol), Object.keys(core.STARTER_QOL_FEATURES).sort());
+  assert.deepEqual(enabledDiff(visual), Object.keys({ ...core.STARTER_QOL_FEATURES, ...core.STARTER_VISUAL_FEATURES }).sort());
+  assert.equal(visual.highlightHoveredPost, true);
+  assert.equal(qol.highlightHoveredPost, false);
+  assert.equal(qol.ui.threadCustomAvatarsEnabled, false);
+  assert.equal(qol.forumTheme, 'default');
+});
+
 test('normalizeSettings applies 8-color defaults and clamps extended UI config cleanly', () => {
   const def = structuredClone(core.normalizeSettings(null));
   assert.equal(def.enabled, true);

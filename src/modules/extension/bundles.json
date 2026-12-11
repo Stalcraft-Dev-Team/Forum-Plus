@@ -148,6 +148,7 @@
           "content/theme-panel/panel-actions-and-backup.ts",
           "content/theme-panel/panel-initial-render.ts",
           "content/theme-panel/onboarding-tour.ts",
+          "content/theme-panel/starter-settings-choice.ts",
           "content/theme-panel/spa-navigation-and-panel-api.ts"
         ]
       },

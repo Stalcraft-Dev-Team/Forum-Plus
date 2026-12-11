@@ -271,11 +271,14 @@ safeStorageGet([SETTINGS_KEY, GRADIENT_KEY, PRESET_KEY, ONBOARDING_KEY, THREADS_
       }, delayMs);
     });
   }
-  if (localData && localData[ONBOARDING_KEY] === true && typeof startOnboardingGuideHook === 'function') {
-    startOnboardingGuideHook();
-  }
   if (extensionStorageUnavailable) {
     showStorageUnavailable();
+  }
+
+  function showStarterSettings(restoredSettings) {
+    if (localData && typeof syncStarterSettingsChoiceHook === 'function') {
+      syncStarterSettingsChoiceHook(localData[ONBOARDING_KEY], hasLocal || restoredSettings === true);
+    }
   }
 
   // A fresh device may restore settings from an opted-in browser profile.
@@ -315,8 +318,11 @@ safeStorageGet([SETTINGS_KEY, GRADIENT_KEY, PRESET_KEY, ONBOARDING_KEY, THREADS_
           [GRADIENT_KEY]: gradient,
           [PRESET_KEY]: presets
         }, 'local');
+        return true;
       }
-    }).catch(function () {});
+    }).then(showStarterSettings, function () { showStarterSettings(false); });
+  } else {
+    showStarterSettings(false);
   }
 }).catch(function (error) {
   if (bootSettingsLoaded) {

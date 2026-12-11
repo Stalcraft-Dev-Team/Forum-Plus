@@ -99,6 +99,10 @@ export function withQrSettingsLock<T>(storage: PluginStorageApi, key: string, wr
   return navigator.locks?.request ? (navigator.locks.request(storage.prefix + key, write) as unknown as Promise<T>) : write();
 }
 
+export function hasSavedQrFavorites(settings: unknown): boolean {
+  return Boolean(settings && typeof settings === 'object' && 'favoriteReactionIds' in settings && Array.isArray(settings.favoriteReactionIds));
+}
+
 export async function initializeRandomQrFavorites(
   catalog: Array<{ id?: string; enabled?: boolean }>,
   baseSettings: QrSettings,
@@ -112,14 +116,16 @@ export async function initializeRandomQrFavorites(
   await withQrSettingsLock(storage, settingsKey, async () => {
     const latest = await storage.get(settingsKey);
     if (isDestroyed()) return;
-    if (latest[settingsKey] != null) { initialized = true; return; }
+    const savedSettings = latest[settingsKey];
+    if (hasSavedQrFavorites(savedSettings)) { initialized = true; return; }
     const defaultIndex = candidates.indexOf(DEFAULT_REACTION_ID);
     const favoriteReactionIds = defaultIndex >= 0 ? candidates.splice(defaultIndex, 1) : [];
     while (candidates.length > 0 && favoriteReactionIds.length < 4) {
       const index = Math.floor(Math.random() * candidates.length);
       favoriteReactionIds.push(candidates.splice(index, 1)[0]);
     }
-    if (await storage.set({ [settingsKey]: { ...baseSettings, favoriteReactionIds } })) initialized = true;
+    const settings = savedSettings && typeof savedSettings === 'object' ? normalizeSettings(savedSettings) : baseSettings;
+    if (await storage.set({ [settingsKey]: { ...settings, favoriteReactionIds } })) initialized = true;
   });
   return initialized;
 }
