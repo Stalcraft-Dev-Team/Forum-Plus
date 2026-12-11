@@ -9,6 +9,7 @@ Forum+ работает на форуме EXBO (forum.exbo.net). У расшир
 В хранилище браузера остаются:
 
 - настройки, темы, шаблоны и включённые модули;
+- сохранённая подпись Студии редактора. Она хранится на этом устройстве. После вставки подписи в черновик она становится частью текста сообщения;
 - закладки, личные заметки об игроках, списки VIP, мута и стоп-слов;
 - история последних открытых тем (до 25) и статистика реакций;
 - копия вашего списка игнорирования с форума для модуля True Ignore;
@@ -46,6 +47,7 @@ Forum+ works on the EXBO forum (forum.exbo.net). It has no server of its own. It
 **Stored on your device:**
 
 - settings, themes and templates;
+- the saved editor signature, stored on this device. Inserting a signature into a draft adds it to the message text;
 - bookmarks and personal notes about players;
 - the last 25 opened topics and reaction statistics;
 - a copy of your forum ignore list;
