@@ -159,8 +159,9 @@ function ensureDpasteDnrRule() {
             ]
           },
           condition: {
-            urlFilter: '||dpaste.org/api/',
-            resourceTypes: ['xmlhttprequest']
+            regexFilter: '^https://dpaste\\.org/(api/|[A-Za-z0-9_-]{3,24}/raw/?)$',
+            resourceTypes: ['xmlhttprequest', 'other'],
+            requestMethods: ['get', 'post']
           }
         }
       ]
@@ -175,12 +176,12 @@ ensureDpasteDnrRule();
 function publishToDpasteOrg(payload) {
   var body = new URLSearchParams({
     content: payload,
-    syntax: 'text',
-    expiry_days: '365',
+    lexer: '_text',
+    expires: '31536000',
     format: 'json'
   });
   return ensureDpasteDnrRule().then(function () {
-    return fetch('https://dpaste.org/api/v2/', {
+    return fetch('https://dpaste.org/api/', {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
       body: body.toString(),
@@ -188,6 +189,7 @@ function publishToDpasteOrg(payload) {
     });
   }).then(function (resp) {
     if (!resp || !resp.ok) throw new Error('dpaste HTTP ' + (resp ? resp.status : 0));
+    // dpaste can serve a JSON body with a text/html content type.
     return resp.json();
   }).then(function (json) {
     var m = json && typeof json.url === 'string' && json.url.match(/^https:\/\/dpaste\.org\/([A-Za-z0-9_-]{3,24})\/?$/);
@@ -286,11 +288,14 @@ function handleResolveShortProfile(msg, sendResponse) {
       sendResponse({ ok: false });
       return;
     }
-    fetch(targetUrl, {
-      credentials: 'omit',
-      cache: 'default',
-      redirect: 'follow',
-      signal: AbortSignal.timeout(PROFILE_REQUEST_TIMEOUT_MS)
+    var ready = m[1] === 'd' ? ensureDpasteDnrRule() : Promise.resolve();
+    ready.then(function () {
+      return fetch(targetUrl, {
+        credentials: 'omit',
+        cache: 'default',
+        redirect: 'follow',
+        signal: AbortSignal.timeout(PROFILE_REQUEST_TIMEOUT_MS)
+      });
     })
       .then(function (resp) {
         if (!resp || !resp.ok) throw new Error('HTTP ' + (resp ? resp.status : 0));

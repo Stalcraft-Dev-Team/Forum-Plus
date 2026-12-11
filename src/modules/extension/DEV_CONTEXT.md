@@ -17,7 +17,7 @@
 
 ## 2. Форматы пресетов и профилей
 - **`FPP1:<b64url>`** (`core/profile-code-encoding.ts`): Base64URL-кодированный компактный JSON/key-value пакет кастомизации профиля (`a`, `c`, `bc`, `bg`, `bx`, `by`, `bz`, `ax`, `ay`, `az`, `af`, `op`, `bl`, `r`, `fs`, `badge`, `bio`, `links` с `[label, url]` и `[label, text, 1]`, `ver`) для вставки в био Flarum или локального импорта.
-- **`FPP2:d:<id>`** (`core/profile-short-links.ts`, `src/background.js`): короткий облачный указатель на `https://dpaste.org/<id>/raw` со сроком хранения **365 дней** (выдаётся API `dpaste.org/api/v2/` при отсутствии браузерного `Origin`/`Referer`). Основной формат публикации профиля, помещается в короткое био Flarum.
+- **`FPP2:d:<id>`** (`core/profile-short-links.ts`, `src/background.js`): короткий облачный указатель на `https://dpaste.org/<id>/raw`. Для публикации используется `POST https://dpaste.org/api/` с `lexer=_text`, `expires=31536000` (365 дней) и `format=json`. Основной формат публикации профиля, помещается в короткое био Flarum.
 - **`FPP2:b:<id>`** (`core/profile-short-links.ts`, `src/background.js`): резервный короткий указатель на `https://bpa.st` / `bytebin` (fallback при недоступности `dpaste.org`).
 - **`FP1:<b64url>`** (`core/share-codes.ts`, `content/theme-panel/panel-actions-and-backup.ts`): компактный код шеринга темы оформления (палитра + базовые UI-флаги, `rainFps`, `liquidGlassMode`). В конце массива `u` отдельно хранится флаг своего межстрочного интервала. В старых кодах интервал считается включённым.
 - **Полный бэкап (JSON)** (`core/theme-bundle-and-backup.ts`): содержит настройки (`v1.0.0`, `threadSnoozeEnabled`, `rainFps`, `liquidGlassMode`), пресеты, градиент, закладки, историю, заметки и прочитанные бейджи.
@@ -47,7 +47,7 @@
 ## 4. Фоновые правила `declarativeNetRequest` (`src/background.js`)
 - Требует разрешения `"declarativeNetRequest"` в `manifests/base.json`.
 - Динамическое правило `id: 9001` (`installDpasteRequestRules`, вызывается при `onInstalled`, `onStartup` и перед публикацией):
-  - Условие: `urlFilter: '||dpaste.org/api/'`, `resourceTypes: ['xmlhttprequest']`.
+  - Условие: только HTTPS-запросы `GET` и `POST` к `dpaste.org/api/` и `dpaste.org/<id>/raw`, типы `xmlhttprequest` и `other`.
   - Действие: `modifyHeaders` — `operation: 'remove'` для `Origin` и `Referer`.
   - Причина: без удаления браузерных заголовков расширения API `dpaste.org` сокращает TTL ссылки с 365 дней (`FPP2:d:...`) или отклоняет/урезает публикацию.
 - `chrome.runtime.onInstalled`: при `reason === 'install'` ставит `forumPlusOnboardingPending` и активирует/перезагружает вкладку `forum.exbo.net`; при `reason === 'update'` перезагружает все открытые вкладки `forum.exbo.net/*` (логика `reloadOpenForumTabs` — не менять).

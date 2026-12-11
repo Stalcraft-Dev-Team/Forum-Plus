@@ -104,7 +104,7 @@ Forum+ улучшает форум EXBO (forum.exbo.net): меняет офор�
 **declarativeNetRequest:**
 
 ```text
-Одно правило убирает заголовки Origin и Referer только у запросов к dpaste.org/api/. Без этого dpaste отклоняет запрос, и пользователь не может создать короткий код оформления профиля. Другие запросы правило не затрагивает.
+Правило убирает заголовки Origin и Referer у запросов публикации к `dpaste.org/api/` и чтения коротких кодов к `dpaste.org/<id>/raw`.
 ```
 
 **Host permission https://forum.exbo.net/\*:**
