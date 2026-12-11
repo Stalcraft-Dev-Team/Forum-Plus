@@ -59,9 +59,9 @@ profileEditorModal.querySelectorAll('[data-pe-copy]').forEach(function (copyBtn)
       copyTextValueToField(mode === 'code' ? rawCode : rawLink, targetField, labelNoun);
       return;
     }
-    if (shortPublishCache[rawCode]) {
+    var tokReady = getCachedDpasteProfileToken(rawCode);
+    if (tokReady) {
       syncOwnCache();
-      var tokReady = shortPublishCache[rawCode];
       var valReady = mode === 'code' ? core.buildShortProfileCode(tokReady) : core.buildShortProfileLink(tokReady, origin);
       applyPublishedFieldsToEditor(core.buildShortProfileCode(tokReady), core.buildShortProfileLink(tokReady, origin), maxBio);
       copyTextValueToField(valReady, targetField, labelNoun);

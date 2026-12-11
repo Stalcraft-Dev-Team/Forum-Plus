@@ -6,8 +6,7 @@ import vm from 'node:vm';
 const source = readFileSync(new URL('../src/background.js', import.meta.url), 'utf8');
 const payload = 'FPP1:dGVzdA';
 
-function startBackground(fetch) {
-  const data = {};
+function startBackground(fetch, data = {}) {
   let handler;
   let rule;
   const chrome = {
@@ -81,4 +80,18 @@ test('falls back to bpa.st when dpaste rejects publication', async () => {
   const result = await background.send({ type: 'FP_PUBLISH_SHORT_PROFILE', payload });
   assert.equal(result.code, 'FPP2:b:backup-id');
   assert.deepEqual(requestedUrls, ['https://dpaste.org/api/', 'https://bpa.st/api/v1/paste']);
+});
+
+test('retries dpaste when copying a cached fallback code', async () => {
+  const data = { fpShortPublishCache: { [payload]: 'b:old-id' } };
+  const urls = [];
+  const background = startBackground(async (url) => {
+    urls.push(url);
+    return Response.json({ url: 'https://dpaste.org/new-id' });
+  }, data);
+  const copy = { type: 'FP_PUBLISH_SHORT_PROFILE', payload };
+  assert.equal((await background.send(copy)).code, 'FPP2:d:new-id');
+  assert.equal((await background.send(copy)).code, 'FPP2:d:new-id');
+  assert.equal(data.fpShortPublishCache[payload], 'd:new-id');
+  assert.deepEqual(urls, ['https://dpaste.org/api/']);
 });

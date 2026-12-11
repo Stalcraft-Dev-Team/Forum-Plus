@@ -114,14 +114,18 @@ var shortCacheWriteQueue = Promise.resolve();
 
 function cacheShortMapping(payload, token) {
   if (!payload || !token) return Promise.resolve();
-  shortPubMem[payload] = token;
+  if (token.indexOf('d:') === 0 || !shortPubMem[payload]?.startsWith('d:')) {
+    shortPubMem[payload] = token;
+  }
   shortResMem[token] = payload;
   // Read and write both maps together, in the order the requests complete.
   shortCacheWriteQueue = shortCacheWriteQueue.then(async function () {
     var data = await chrome.storage.local.get([SHORT_PUB_KEY, SHORT_RES_KEY]);
     var pubMap = data && data[SHORT_PUB_KEY] && typeof data[SHORT_PUB_KEY] === 'object' ? data[SHORT_PUB_KEY] : {};
     var resMap = data && data[SHORT_RES_KEY] && typeof data[SHORT_RES_KEY] === 'object' ? data[SHORT_RES_KEY] : {};
-    pubMap[payload] = token;
+    if (token.indexOf('d:') === 0 || !String(pubMap[payload] || '').startsWith('d:')) {
+      pubMap[payload] = token;
+    }
     resMap[token] = payload;
     var pubKeys = Object.keys(pubMap);
     while (pubKeys.length > 60) {
@@ -223,25 +227,29 @@ function handlePublishShortProfile(msg, sendResponse) {
     sendResponse({ ok: false, error: 'Некорректный формат кода профиля.' });
     return false;
   }
-  if (shortPubMem[payload]) {
-    var memTok = shortPubMem[payload];
+  var memTok = shortPubMem[payload];
+  if (memTok && memTok.indexOf('d:') === 0) {
     sendResponse({ ok: true, token: memTok, code: 'FPP2:' + memTok });
     return false;
   }
 
   chrome.storage.local.get([SHORT_PUB_KEY], function (data) {
+    var fallbackTok = memTok;
     if (!chrome.runtime.lastError && data && data[SHORT_PUB_KEY] && typeof data[SHORT_PUB_KEY][payload] === 'string') {
       var cachedTok = data[SHORT_PUB_KEY][payload];
       if (/^[dbr]:[A-Za-z0-9_-]{3,24}$/.test(cachedTok)) {
         shortPubMem[payload] = cachedTok;
         shortResMem[cachedTok] = payload;
-        sendResponse({ ok: true, token: cachedTok, code: 'FPP2:' + cachedTok });
-        return;
+        if (cachedTok.indexOf('d:') === 0) {
+          sendResponse({ ok: true, token: cachedTok, code: 'FPP2:' + cachedTok });
+          return;
+        }
+        fallbackTok = cachedTok;
       }
     }
 
     publishToDpasteOrg(payload).catch(function () {
-      return publishToBpaSt(payload);
+      return fallbackTok || publishToBpaSt(payload);
     }).then(async function (token) {
       await cacheShortMapping(payload, token);
       sendResponse({ ok: true, token: token, code: 'FPP2:' + token });

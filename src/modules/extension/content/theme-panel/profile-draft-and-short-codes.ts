@@ -65,10 +65,14 @@ function sendBgMessage(msg) {
   });
 }
 
+function getCachedDpasteProfileToken(fpp1Code) {
+  var token = shortPublishCache[fpp1Code];
+  return token && token.indexOf('d:') === 0 ? token : '';
+}
+
 function requestShortProfilePublish(fpp1Code) {
-  if (shortPublishCache[fpp1Code]) {
-    return Promise.resolve({ ok: true, token: shortPublishCache[fpp1Code] });
-  }
+  var cachedToken = getCachedDpasteProfileToken(fpp1Code);
+  if (cachedToken) return Promise.resolve({ ok: true, token: cachedToken });
   if (shortPublishInflight[fpp1Code]) {
     return shortPublishInflight[fpp1Code];
   }
