@@ -284,8 +284,13 @@ function buildMiniAvatarDescriptor(unameEl, fallbackName) {
 // list of replies in its modal.
 function syncPreviewAvatars(active, now) {
   document.querySelectorAll('.PostPreview').forEach(function (previewEl) {
-    var origAv = previewEl.querySelector('.PostPreview-content > .Avatar:not(.fp-post-avatar-host):not(.fp-za-avatar-wrap)');
-    var desc = buildMiniAvatarDescriptor(previewEl.querySelector('.username'));
+    var origAv = Array.from(previewEl.querySelectorAll('.PostPreview-content .Avatar')).find(function (avatar) {
+      return avatar.closest('.PostPreview') === previewEl && !avatar.closest('.fp-post-avatar-host, .fp-za-avatar-wrap');
+    });
+    var username = Array.from(previewEl.querySelectorAll('.username')).find(function (label) {
+      return label.closest('.PostPreview') === previewEl;
+    });
+    var desc = buildMiniAvatarDescriptor(username);
     if (!origAv || !desc) return;
     applyCustomAvatarHost(previewEl, origAv, desc, true);
     if (active && needsAuthorProfileFetch(desc, now)) enqueueAuthorIfNeeded(desc);
