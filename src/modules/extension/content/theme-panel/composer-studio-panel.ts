@@ -143,6 +143,7 @@ function ensureComposerSidePanel() {
           <button type="button" class="fp-cs-fmt-btn" data-cs-fmt="cleanup" title="Убрать лишние пробелы и пустые строки">Очистить пробелы</button>
           <button type="button" class="fp-cs-fmt-btn" data-cs-fmt="strip" title="Снять теги форматирования ([color], [b], [size]...)">Снять оформление</button>
           <button type="button" class="fp-cs-fmt-btn" data-cs-fmt="layout" title="Исправить раскладку En⇄Ru">Исправить раскладку</button>
+          <button type="button" class="fp-cs-fmt-btn" data-cs-fmt="signature">Подпись</button>
         </div>
         <div class="fp-cs-inline-form" data-cs-inline-form hidden></div>
         <div class="fp-cs-body">
@@ -164,7 +165,7 @@ function ensureComposerSidePanel() {
     setComposerMoreOpen(sideEl, moreBtn.getAttribute('aria-expanded') === 'false');
   });
 
-  var INLINE_FORM_KINDS = { color: 1, gradient: 1, size: 1, table: 1, heading: 1, quote: 1, spoiler: 1, code: 1, link: 1, image: 1 };
+  var INLINE_FORM_KINDS = { color: 1, gradient: 1, size: 1, table: 1, heading: 1, quote: 1, spoiler: 1, code: 1, link: 1, image: 1, signature: 1 };
 
   sideEl.querySelectorAll('[data-cs-fmt]').forEach(function (btn) {
     btn.addEventListener('click', function (event) {
@@ -177,7 +178,7 @@ function ensureComposerSidePanel() {
       if (INLINE_FORM_KINDS[kind]) {
         openComposerInlineForm(sideEl, kind);
         if (event.detail === 0) {
-          var formControl = sideEl.querySelector('[data-cs-inline-form]:not([hidden]) :is(input, select, button)');
+          var formControl = sideEl.querySelector('[data-cs-inline-form]:not([hidden]) :is(input, select, textarea, button)');
           (formControl || (fromMore ? moreBtn : btn)).focus();
         }
         return;
