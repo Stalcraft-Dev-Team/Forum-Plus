@@ -81,7 +81,7 @@ function syncForumThemeRoot() {
     for (var i = 0; i < THEME_STYLE_PROPS.length; i++) {
       root.style.removeProperty(THEME_STYLE_PROPS[i]);
     }
-    syncFooterWaveCleanup();
+    syncFooterWaveCleanup(true);
     return;
   }
 
@@ -115,7 +115,7 @@ function syncForumThemeRoot() {
     gradient.enabled ? 'linear-gradient(' + gradient.angle + 'deg, ' + palette.bg + ', ' + secondColor + ')' : 'none'
   );
   root.classList.toggle('exbo-qr-gradient-enabled', Boolean(gradient.enabled));
-  syncFooterWaveCleanup();
+  syncFooterWaveCleanup(true);
 }
 
 function clearFooterWaveArtifacts() {
@@ -174,7 +174,11 @@ function isDecorativeWaveElement(el) {
   return hasBg || hasMask || hasWideSvg;
 }
 
-function syncFooterWaveCleanup() {
+var FOOTER_WAVE_SCAN_INTERVAL = 600;
+var footerWaveLastScan = 0;
+var footerWaveScanTimer = null;
+
+function syncFooterWaveCleanup(force) {
   if (detectSandboxEnv()) return;
   var shouldHideWave = Boolean(
     isForumPlusActive() && (
@@ -182,16 +186,33 @@ function syncFooterWaveCleanup() {
       (settings.ui && settings.ui.bgImageEnabled && settings.ui.bgImageUrl)
     )
   );
-  if (!shouldHideWave) {
-    clearFooterWaveArtifacts();
+  var now = Date.now();
+  var wait = FOOTER_WAVE_SCAN_INTERVAL - (now - footerWaveLastScan);
+  if (shouldHideWave && !force && footerWaveLastScan && wait > 0) {
+    if (footerWaveScanTimer === null) {
+      footerWaveScanTimer = setTimeout(function () {
+        footerWaveScanTimer = null;
+        syncFooterWaveCleanup();
+      }, wait);
+    }
     return;
   }
+  if (footerWaveScanTimer !== null) {
+    clearTimeout(footerWaveScanTimer);
+    footerWaveScanTimer = null;
+  }
+  if (!shouldHideWave) {
+    if (force || footerWaveLastScan) clearFooterWaveArtifacts();
+    footerWaveLastScan = 0;
+    return;
+  }
+  footerWaveLastScan = now;
 
   var pseudoTargets = document.querySelectorAll('.App-footer, .Footer, footer, .App-content, .IndexPage, .DiscussionPage');
   for (var i = 0; i < pseudoTargets.length; i++) {
     var target = pseudoTargets[i];
     if (!target || !window.getComputedStyle) continue;
-    var beforeCs = window.getComputedStyle(target, '::before');
+    var beforeCs = target.classList.contains('fp-clear-before') ? null : window.getComputedStyle(target, '::before');
     if (beforeCs && beforeCs.content && beforeCs.content !== 'none') {
       var bH = parseFloat(beforeCs.height) || 0;
       var bW = parseFloat(beforeCs.width) || 0;
@@ -204,7 +225,7 @@ function syncFooterWaveCleanup() {
         ));
       if (bHasWave) target.classList.add('fp-clear-before');
     }
-    var afterCs = window.getComputedStyle(target, '::after');
+    var afterCs = target.classList.contains('fp-clear-after') ? null : window.getComputedStyle(target, '::after');
     if (afterCs && afterCs.content && afterCs.content !== 'none') {
       var aH = parseFloat(afterCs.height) || 0;
       var aW = parseFloat(afterCs.width) || 0;
