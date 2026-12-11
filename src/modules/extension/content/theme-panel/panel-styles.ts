@@ -168,6 +168,7 @@ style.textContent = [
   '#exbo-qr-theme-panel[data-ext-theme="zone"],#exbo-qr-theme-panel[data-ext-theme="cyberpunk"]{background-size:18px 18px;}',
   '#exbo-qr-theme-panel[data-side="left"]{right:auto;left:14px;transform:translate3d(-28px,0,0) scale(0.965);}',
   '#exbo-qr-theme-panel.open{opacity:1;visibility:visible;pointer-events:auto;transform:translate3d(0,0,0) scale(1);}',
+  '#exbo-qr-theme-panel.fp-panel-opening{transition:none;}',
   '#exbo-qr-theme-panel *{box-sizing:border-box;}',
 
   /* Snowdrift cap + miniature twinkling garland on the panel for New Year extension theme */
