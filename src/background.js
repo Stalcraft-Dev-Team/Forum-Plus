@@ -56,6 +56,9 @@ chrome.runtime.onInstalled.addListener(function (details) {
   }
 });
 
+var PROFILE_REQUEST_TIMEOUT_MS = 8000;
+var IMAGE_REQUEST_TIMEOUT_MS = 20000;
+
 function arrayBufferToBase64(buffer) {
   var bytes = new Uint8Array(buffer);
   var chunkSize = 0x4000;
@@ -107,13 +110,15 @@ var SHORT_PUB_KEY = 'fpShortPublishCache';
 var SHORT_RES_KEY = 'fpShortResolveCache';
 var shortPubMem = {};
 var shortResMem = {};
+var shortCacheWriteQueue = Promise.resolve();
 
 function cacheShortMapping(payload, token) {
-  if (!payload || !token) return;
+  if (!payload || !token) return Promise.resolve();
   shortPubMem[payload] = token;
   shortResMem[token] = payload;
-  chrome.storage.local.get([SHORT_PUB_KEY, SHORT_RES_KEY], function (data) {
-    if (chrome.runtime.lastError) return;
+  // Read and write both maps together, in the order the requests complete.
+  shortCacheWriteQueue = shortCacheWriteQueue.then(async function () {
+    var data = await chrome.storage.local.get([SHORT_PUB_KEY, SHORT_RES_KEY]);
     var pubMap = data && data[SHORT_PUB_KEY] && typeof data[SHORT_PUB_KEY] === 'object' ? data[SHORT_PUB_KEY] : {};
     var resMap = data && data[SHORT_RES_KEY] && typeof data[SHORT_RES_KEY] === 'object' ? data[SHORT_RES_KEY] : {};
     pubMap[payload] = token;
@@ -126,10 +131,9 @@ function cacheShortMapping(payload, token) {
     while (resKeys.length > 100) {
       delete resMap[resKeys.shift()];
     }
-    chrome.storage.local.set({ [SHORT_PUB_KEY]: pubMap, [SHORT_RES_KEY]: resMap }, function () {
-      void chrome.runtime.lastError;
-    });
-  });
+    await chrome.storage.local.set({ [SHORT_PUB_KEY]: pubMap, [SHORT_RES_KEY]: resMap });
+  }).catch(function () {});
+  return shortCacheWriteQueue;
 }
 
 function ensureDpasteDnrRule() {
@@ -179,7 +183,8 @@ function publishToDpasteOrg(payload) {
     return fetch('https://dpaste.org/api/v2/', {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
-      body: body.toString()
+      body: body.toString(),
+      signal: AbortSignal.timeout(PROFILE_REQUEST_TIMEOUT_MS)
     });
   }).then(function (resp) {
     if (!resp || !resp.ok) throw new Error('dpaste HTTP ' + (resp ? resp.status : 0));
@@ -198,7 +203,8 @@ function publishToBpaSt(payload) {
     body: JSON.stringify({
       expiry: '1month',
       files: [{ name: 'fpp.txt', lexer: 'text', content: payload }]
-    })
+    }),
+    signal: AbortSignal.timeout(PROFILE_REQUEST_TIMEOUT_MS)
   }).then(function (resp) {
     if (!resp || !resp.ok) throw new Error('bpast HTTP ' + (resp ? resp.status : 0));
     return resp.json();
@@ -234,8 +240,8 @@ function handlePublishShortProfile(msg, sendResponse) {
 
     publishToDpasteOrg(payload).catch(function () {
       return publishToBpaSt(payload);
-    }).then(function (token) {
-      cacheShortMapping(payload, token);
+    }).then(async function (token) {
+      await cacheShortMapping(payload, token);
       sendResponse({ ok: true, token: token, code: 'FPP2:' + token });
     }).catch(function () {
       sendResponse({ ok: false, error: 'Не удалось создать короткий код онлайн — проверьте соединение.' });
@@ -280,17 +286,22 @@ function handleResolveShortProfile(msg, sendResponse) {
       sendResponse({ ok: false });
       return;
     }
-    fetch(targetUrl, { credentials: 'omit', cache: 'default', redirect: 'follow' })
+    fetch(targetUrl, {
+      credentials: 'omit',
+      cache: 'default',
+      redirect: 'follow',
+      signal: AbortSignal.timeout(PROFILE_REQUEST_TIMEOUT_MS)
+    })
       .then(function (resp) {
         if (!resp || !resp.ok) throw new Error('HTTP ' + (resp ? resp.status : 0));
         return resp.text();
       })
-      .then(function (text) {
+      .then(async function (text) {
         var clean = String(text || '').trim();
         if (!/^FPP1:[A-Za-z0-9_-]{4,32768}$/.test(clean)) {
           throw new Error('Invalid profile payload');
         }
-        cacheShortMapping(clean, token);
+        await cacheShortMapping(clean, token);
         sendResponse({ ok: true, payload: clean });
       })
       .catch(function () {
@@ -298,6 +309,40 @@ function handleResolveShortProfile(msg, sendResponse) {
       });
   });
   return true;
+}
+
+async function readImageWithinLimit(resp, maxBytes) {
+  var body = resp.body;
+  if (!body) throw new Error('Empty image');
+  if (Number(resp.headers.get('content-length')) > maxBytes) {
+    await body.cancel();
+    throw new Error('Image too large');
+  }
+  var reader = body.getReader();
+  var chunks = [];
+  var length = 0;
+  try {
+    while (true) {
+      var part = await reader.read();
+      if (part.done) break;
+      length += part.value.byteLength;
+      if (length > maxBytes) {
+        await reader.cancel();
+        throw new Error('Image too large');
+      }
+      chunks.push(part.value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  if (!length) throw new Error('Empty image');
+  var bytes = new Uint8Array(length);
+  var offset = 0;
+  chunks.forEach(function (chunk) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  });
+  return bytes.buffer;
 }
 
 function handleImageFetchMessage(msg, sendResponse) {
@@ -313,16 +358,14 @@ function handleImageFetchMessage(msg, sendResponse) {
   fetch(rawUrl, {
     credentials: isForumHost ? 'include' : 'omit',
     cache: 'default',
-    redirect: 'follow'
+    redirect: 'follow',
+    signal: AbortSignal.timeout(IMAGE_REQUEST_TIMEOUT_MS)
   }).then(function (resp) {
     if (!resp || !resp.ok) {
       throw new Error('HTTP ' + (resp ? resp.status : 0));
     }
     var headerMime = (resp.headers && resp.headers.get('content-type')) || '';
-    return resp.arrayBuffer().then(function (buf) {
-      if (!buf || buf.byteLength === 0 || buf.byteLength > maxBytes) {
-        throw new Error('Image too large or empty');
-      }
+    return readImageWithinLimit(resp, maxBytes).then(function (buf) {
       var bytes = new Uint8Array(buf);
       var mime = detectImageMime(bytes, rawUrl, headerMime);
       if (!mime) {
