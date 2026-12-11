@@ -13,7 +13,7 @@ var DEFAULT_UI_CONFIG = {
   feedWidthEnabled: false,
   feedMaxWidth: 960,
   compactHeader: false,
-  hoverHighlight: true,
+  hoverHighlight: false,
   scrubberTransparent: true,
   panelSide: 'right',
   panelWidth: 364,
@@ -115,7 +115,7 @@ var VALID_FONT_FAMILIES = new Set([
 
 var DEFAULT_SETTINGS = {
   enabled: true,
-  highlightHoveredPost: true,
+  highlightHoveredPost: false,
   forumTheme: 'default',
   customTheme: {
     bg: DEFAULT_CUSTOM_THEME.bg,
