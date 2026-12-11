@@ -14,6 +14,31 @@ function syncComposerSideTabs(sideEl) {
   if (toolsWrap) toolsWrap.hidden = composerSideTab !== 'tools';
 }
 
+var composerPreviewContentCache = new WeakMap();
+
+function getComposerPreviewContent(composer, rawBody) {
+  var autoFormat = isForumPlusActive() ? getComposerAutoGradState() : null;
+  var preview = composerPreviewContentCache.get(composer);
+  if (preview && preview.rawBody === rawBody && preview.autoFormat === autoFormat) return preview;
+
+  var statsText = null;
+  if (typeof core.countComposerStats === 'function') {
+    var st = core.countComposerStats(rawBody);
+    var sec = Math.max(1, Math.round(st.words / 3.2));
+    statsText = st.chars + ' симв. · ' + st.words + ' сл. · ~' + sec + 'с';
+  }
+  preview = {
+    rawBody: rawBody,
+    autoFormat: autoFormat,
+    statsText: statsText,
+    html: typeof core.renderComposerMarkupPreview === 'function'
+      ? core.renderComposerMarkupPreview(formatComposerBodyForPreview(rawBody))
+      : null
+  };
+  composerPreviewContentCache.set(composer, preview);
+  return preview;
+}
+
 function updateComposerPreview(panel, active) {
   var statsEl = panel.querySelector('[data-fp-composer-stats]');
   var tagsEl = panel.querySelector('[data-fp-composer-tags]');
@@ -36,13 +61,11 @@ function updateComposerPreview(panel, active) {
   titleEl.textContent = rawTitle || 'Заголовок новой темы...';
   titleEl.classList.toggle('is-placeholder', !rawTitle);
 
-  if (typeof core.countComposerStats === 'function') {
-    var st = core.countComposerStats(rawBody);
-    var sec = Math.max(1, Math.round(st.words / 3.2));
-    statsEl.textContent = st.chars + ' симв. · ' + st.words + ' сл. · ~' + sec + 'с';
-  }
-  if (typeof core.renderComposerMarkupPreview === 'function') {
-    bodyEl.innerHTML = core.renderComposerMarkupPreview(formatComposerBodyForPreview(rawBody));
+  var preview = getComposerPreviewContent(active.composer, rawBody);
+  if (bodyEl._fpComposerPreviewContent !== preview) {
+    if (preview.statsText !== null) statsEl.textContent = preview.statsText;
+    if (preview.html !== null) bodyEl.innerHTML = preview.html;
+    bodyEl._fpComposerPreviewContent = preview;
   }
 }
 
