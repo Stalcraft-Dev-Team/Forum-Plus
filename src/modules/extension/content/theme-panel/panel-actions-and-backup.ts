@@ -7,6 +7,12 @@ function onPanelClick(sel, fn) {
   if (el) el.addEventListener('click', fn);
 }
 
+onPanelClick('[data-builtins-toggle]', function (event) {
+  var grid = panel.querySelector('[data-builtins]');
+  grid.hidden = !grid.hidden;
+  event.currentTarget.setAttribute('aria-expanded', String(!grid.hidden));
+});
+
 var resetArmed = false;
 onPanelClick('[data-reset]', function () {
   var button = panel.querySelector('[data-reset]');

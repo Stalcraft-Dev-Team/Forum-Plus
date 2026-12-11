@@ -68,7 +68,7 @@ function bindPanelSettingsSearch() {
       if (!tabOrder.includes(tab)) continue;
       const tabButton = panel.querySelector('[data-tab="' + tab + '"]');
       var tabLabel = tabButton?.firstChild?.textContent?.trim() || tab;
-      var controls = view.querySelectorAll('input:not([type="hidden"]), select, textarea, [data-ui-seg], .qr-actions button, button.qr-primary');
+      var controls = view.querySelectorAll('input:not([type="hidden"]), select, textarea, [data-ui-seg], [data-builtins-toggle], .qr-actions button, button.qr-primary');
       for (const control of controls) {
         var hidden = control.closest('[hidden]');
         if (hidden && hidden !== view) continue;
