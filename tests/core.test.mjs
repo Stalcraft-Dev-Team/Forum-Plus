@@ -27,6 +27,11 @@ test('normalizeSettings applies 8-color defaults and clamps extended UI config c
   assert.equal(core.normalizeSettings({ ui: { hoverHighlight: true } }).ui.hoverHighlight, true);
   assert.deepEqual(def.customTheme, structuredClone(core.DEFAULT_CUSTOM_THEME));
   assert.deepEqual(def.ui, structuredClone(core.DEFAULT_UI_CONFIG));
+  assert.equal(def.ui.customPostFontSizeEnabled, false);
+  assert.equal(core.normalizeUiConfig({ postFontSize: 15 }).customPostFontSizeEnabled, false);
+  assert.equal(core.normalizeUiConfig({ postFontSize: 17 }).customPostFontSizeEnabled, true);
+  assert.equal(core.normalizeUiConfig({ postFontSize: 15, customPostFontSizeEnabled: true }).customPostFontSizeEnabled, true);
+  assert.equal(core.normalizeUiConfig({ postFontSize: 17, customPostFontSizeEnabled: false }).customPostFontSizeEnabled, false);
 
   const clamped = structuredClone(core.normalizeSettings({
     enabled: false,
@@ -126,6 +131,7 @@ test('normalizeSettings applies 8-color defaults and clamps extended UI config c
     cardOpacity: 20,
     cardBlur: 0,
     postFontSize: 18,
+    customPostFontSizeEnabled: true,
     postFontFamily: 'jetbrains',
     postLineHeight: 200,
     feedWidthEnabled: true,
@@ -287,6 +293,9 @@ test('exportThemeBundle, parseImportedThemeBundle, and full backup export/import
   assert.equal(imported.bundle.customTheme.bg, '#111827');
   assert.equal(imported.bundle.ui.cardRadius, 16);
   assert.equal(imported.bundle.ui.postFontFamily, 'inter');
+  assert.equal(imported.bundle.ui.customPostFontSizeEnabled, false);
+  const legacyTheme = core.parseImportedThemeBundle(JSON.stringify({ customTheme: settings.customTheme, ui: { postFontSize: 17 } }));
+  assert.equal(legacyTheme.bundle.ui.customPostFontSizeEnabled, true);
 
   const backupJson = core.exportFullBackup(settings, gradient, [
     { name: 'Мой пресет', theme: settings.customTheme, gradient }
@@ -387,6 +396,11 @@ test('share codes (FP1:...), user notes, thread records, link inspection, and re
   assert.equal(decoded.bundle.gradient.angle, 120);
   assert.equal(decoded.bundle.ui.ambientEffect, 'liquid-glass');
   assert.equal(decoded.bundle.ui.ambientIntensity, 75);
+  assert.equal(decoded.bundle.ui.customPostFontSizeEnabled, false);
+  const sizeCode = core.encodeShareCode({ ...s, ui: { ...s.ui, postFontSize: 15, customPostFontSizeEnabled: true } }, g);
+  const decodedSizeCode = core.decodeShareCode(sizeCode);
+  assert.equal(decodedSizeCode.bundle.ui.postFontSize, 15);
+  assert.equal(decodedSizeCode.bundle.ui.customPostFontSizeEnabled, true);
   assert.equal(core.decodeShareCode('bad!code').ok, false);
 
   const sakuraShare = core.encodeShareCode(
