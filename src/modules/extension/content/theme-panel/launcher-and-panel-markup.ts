@@ -142,7 +142,7 @@ panel.innerHTML = [
   '        <input type="file" accept="image/*" data-bg-file hidden>',
   '      </div>',
   '      <div class="qr-line" style="margin-top:8px;" data-new-target="f-bg-autopalette"><label for="fp-bg-autopalette">Автоподбор палитры из картинки<span class="fp-new-bang" data-new-badge="f-bg-autopalette" title="Новая функция">!</span><span class="fp-subhint">Можно отключить и настроить цвета вручную</span></label><input id="fp-bg-autopalette" class="fp-switch" type="checkbox" data-ui-toggle="bgAutoPaletteEnabled"></div>',
-  '      <div class="qr-actions" style="margin-top:4px;margin-bottom:6px;"><button type="button" data-bg-extract>Подобрать цвета из фона</button></div>',
+  '      <div class="qr-actions" style="margin-top:4px;margin-bottom:6px;"><button type="button" data-bg-extract>Подобрать цвета из фона</button><button type="button" data-bg-undo-palette hidden>Вернуть прежние цвета</button></div>',
   '      <div class="qr-range-label"><span>Затемнение фона</span><span data-ui-val="bgImageDim">55%</span></div>',
   '      <input type="range" min="0" max="92" value="55" data-ui-range="bgImageDim" aria-label="Затемнение фонового изображения">',
   '      <div class="qr-range-label"><span>Размытие фона</span><span data-ui-val="bgImageBlur">4 px</span></div>',
