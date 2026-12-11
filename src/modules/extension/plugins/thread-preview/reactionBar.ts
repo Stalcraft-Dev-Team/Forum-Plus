@@ -106,11 +106,6 @@ export function renderPreviewReactionsFooter(options: {
     foot.appendChild(picker);
   }
 
-  const credit = document.createElement('span');
-  credit.className = 'fp-tp-credit';
-  credit.textContent = 'by tплюсТет';
-  credit.title = 'Модуль превью тем и быстрых реакций (автор: tплюсТет)';
-
-  foot.append(row, credit);
+  foot.appendChild(row);
   return foot;
 }
