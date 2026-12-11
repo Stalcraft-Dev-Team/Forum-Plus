@@ -197,7 +197,7 @@ safeStorageGet([SETTINGS_KEY, GRADIENT_KEY, PRESET_KEY, ONBOARDING_KEY, THREADS_
       if (scrollSafetyTimer) clearTimeout(scrollSafetyTimer);
       scrollSafetyTimer = window.setTimeout(function () {
         scrollSafetyTimer = null;
-        if (!isForumPlusActive()) return;
+        if (!isForumPlusActive() || !postEnhancementsActiveBefore) return;
         var stream = document.querySelector('.PostStream');
         if (!stream) return;
         var layout = typeof core.normalizePanelLayout === 'function' ? core.normalizePanelLayout(settings.ui.panelLayout) : { postButtonsHidden: [] };
