@@ -8,6 +8,7 @@ var DEFAULT_UI_CONFIG = {
   cardOpacity: 96,
   cardBlur: 12,
   postFontSize: 15,
+  customPostFontSizeEnabled: false,
   postFontFamily: 'system',
   postLineHeight: 150,
   feedWidthEnabled: false,
