@@ -14,6 +14,7 @@ export const QUICK_REACTION_CSS = `
 .Post-actions .item-exbo-qr,
 .Post-actions .item-exbo-qr-reply {
   display: inline-flex;
+  flex: 0 0 auto;
   align-items: center;
   vertical-align: middle;
   position: relative;
@@ -30,7 +31,20 @@ export const QUICK_REACTION_CSS = `
   border: 1px solid transparent; cursor: pointer;
   transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease, opacity 0.15s ease;
 }
-.Post-actions .exbo-qr-fav-toggle { padding: 4px 5px; font-size: 11px; line-height: 1; margin-left: 1px; }
+.Post-actions .exbo-qr-fav-toggle {
+  flex: 0 0 auto; justify-content: center; min-inline-size: 34px;
+  padding: 4px; font-size: 16px; line-height: 1; margin-inline-start: 2px;
+  color: var(--exbo-qr-theme-text, var(--text-color, #e2e8f0));
+  background: var(--exbo-qr-theme-control, var(--control-bg, #262b3d));
+  border-color: var(--exbo-qr-theme-border, var(--border-color, #42506a));
+}
+.Post-actions .exbo-qr-fav-toggle:focus-visible {
+  outline: 2px solid var(--exbo-qr-theme-accent, var(--primary-color, #40c6ff));
+  outline-offset: 2px;
+}
+.Post-actions .exbo-qr-fav-toggle[aria-expanded="true"]:not(:disabled) {
+  border-color: var(--exbo-qr-theme-accent, var(--primary-color, #40c6ff));
+}
 .Post-actions .exbo-qr-btn:hover:not(:disabled),
 .Post-actions .exbo-qr-fav-toggle:hover:not(:disabled),
 .Post-actions .exbo-qr-reply-btn:hover:not(:disabled) {

@@ -120,7 +120,7 @@ function ensureComposerSidePanel() {
           <button type="button" class="fp-cs-fmt-btn" data-cs-fmt="strike" title="Зачёркнутый (~~текст~~)"><s>S</s></button>
           <button type="button" class="fp-cs-fmt-btn" data-cs-fmt="color" title="Цвет текста ([color=#...]) и постоянный цвет">Цвет</button>
           <button type="button" class="fp-cs-fmt-btn" data-cs-fmt="gradient" title="Градиентный перелив цвета текста">Градиент</button>
-          <button type="button" class="fp-cs-fmt-btn" data-cs-fmt="size" title="Размер шрифта ([size=...])">Размер</button>
+          <button type="button" class="fp-cs-fmt-btn" data-cs-fmt="size" title="Размер текста ([size=...])">Размер текста</button>
           <button type="button" class="fp-cs-fmt-btn" data-cs-more aria-controls="forumplus-composer-more" aria-expanded="false">Ещё</button>
         </div>
         <div class="fp-cs-toolbar" id="forumplus-composer-more" role="group" aria-label="Дополнительное форматирование" hidden>
