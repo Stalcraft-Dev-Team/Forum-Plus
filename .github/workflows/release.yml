@@ -1,0 +1,108 @@
+name: Сборка ZIP Forum+
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: forum-plus-zips-${{ github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    outputs:
+      artifact-id: ${{ steps.packages.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+
+      - name: Проверить версию и ветку релиза
+        if: github.event_name == 'release'
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          test "v$version" = "$RELEASE_TAG"
+          git merge-base --is-ancestor HEAD origin/release
+
+      - run: npm ci
+      - run: npm test
+      - run: npm run typecheck
+      - run: npm run buildAll
+        env:
+          AMO_ID: ${{ vars.AMO_ID }}
+
+      - name: Проверить и собрать архивы
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          chrome="build/forum-plus-v$version-chrome.zip"
+          firefox="build-firefox/forum-plus-v$version-firefox.zip"
+          test -s "$chrome"
+          test -s "$firefox"
+          mkdir release-zips
+          cp "$chrome" "$firefox" release-zips/
+
+      - uses: actions/upload-artifact@v7
+        id: packages
+        with:
+          name: forum-plus-zips-${{ github.run_attempt }}
+          path: release-zips/*.zip
+          if-no-files-found: error
+
+  attach:
+    if: github.event_name == 'release'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          artifact-ids: ${{ needs.build.outputs.artifact-id }}
+          path: release-zips
+
+      - name: Прикрепить ZIP к GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_ID: ${{ github.event.release.id }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          existing="$(gh api "repos/$GH_REPO/releases/$RELEASE_ID/assets" --paginate --jq '.[] | [.name, (.digest // "")] | @tsv')"
+          pending=()
+          for zip in release-zips/*.zip; do
+            test -s "$zip"
+            name="${zip##*/}"
+            sum="$(sha256sum "$zip")"
+            digest="sha256:${sum%% *}"
+            already_uploaded=false
+            while IFS=$'\t' read -r existing_name existing_digest; do
+              [[ "$existing_name" == "$name" ]] || continue
+              if [[ "$existing_digest" != "$digest" ]]; then
+                printf 'Архив с таким именем уже есть в релизе: %s\n' "$name" >&2
+                exit 1
+              fi
+              already_uploaded=true
+            done <<< "$existing"
+            if [[ "$already_uploaded" == false ]]; then
+              pending+=("$zip")
+            fi
+          done
+          if (( ${#pending[@]} )); then
+            gh release upload "$RELEASE_TAG" "${pending[@]}"
+          fi
