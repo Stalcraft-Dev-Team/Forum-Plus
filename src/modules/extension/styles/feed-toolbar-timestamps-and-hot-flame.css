@@ -13,7 +13,7 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 5px 10px;
+  padding-inline: 10px;
   border-radius: 9px;
   border: 1px solid var(--exbo-qr-theme-border, var(--border-color, rgba(148, 163, 184, 0.28)));
   background: var(--exbo-qr-theme-control, var(--control-bg, rgba(148, 163, 184, 0.14)));
