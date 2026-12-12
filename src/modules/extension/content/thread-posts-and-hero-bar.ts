@@ -225,8 +225,65 @@ function applyOpOnlyFilterClasses(stream, opFilterOn, opName) {
   }
 }
 
+var threadActionDock = null;
+
+function syncThreadActionDock(bar) {
+  var actions = bar && Array.from(bar.children).filter(function (button) {
+    return ['jumpMy', 'opOnly', 'gallery'].indexOf(button.dataset.heroId) !== -1;
+  });
+  if (threadActionDock && (threadActionDock.bar !== bar || !actions?.length)) {
+    threadActionDock.observer.disconnect();
+    threadActionDock.node.remove();
+    threadActionDock = null;
+  }
+  if (!actions?.length || typeof IntersectionObserver !== 'function') return;
+
+  if (!threadActionDock) {
+    var node = document.createElement('div');
+    node.className = 'fp-thread-action-dock';
+    node.setAttribute('data-fpp-plugin-node', 'thread-actions');
+    node.setAttribute('role', 'group');
+    node.setAttribute('aria-label', 'Действия в теме');
+    node.hidden = true;
+    var observer = new IntersectionObserver(function (entries) {
+      var entry = entries[0];
+      if (entry) node.hidden = entry.isIntersecting || entry.boundingClientRect.bottom > 0;
+    });
+    document.body.appendChild(node);
+    observer.observe(bar);
+    threadActionDock = { bar: bar, node: node, observer: observer };
+  }
+
+  var dock = threadActionDock.node;
+  var actionOrder = actions.map(function (action) { return action.dataset.heroId; }).join(' ');
+  if (dock.dataset.actionOrder !== actionOrder) {
+    dock.dataset.actionOrder = actionOrder;
+    dock.replaceChildren();
+    actions.forEach(function (action) {
+      var shortcut = document.createElement('button');
+      shortcut.type = 'button';
+      shortcut.className = 'fp-hero-chip fp-hero-btn';
+      var id = action.dataset.heroId;
+      shortcut.addEventListener('click', function () {
+        bar.querySelector('[data-hero-id="' + id + '"]')?.click();
+      });
+      dock.appendChild(shortcut);
+    });
+  }
+  actions.forEach(function (action, index) {
+    var shortcut = dock.children[index];
+    var label = action.firstElementChild?.textContent || action.textContent.replace(/ →$/, '');
+    if (shortcut.textContent !== label) shortcut.textContent = label;
+    shortcut.disabled = action.disabled;
+    shortcut.title = action.title;
+    shortcut.classList.toggle('is-active', action.classList.contains('is-active'));
+    if (action.hasAttribute('aria-pressed')) shortcut.setAttribute('aria-pressed', action.getAttribute('aria-pressed'));
+  });
+}
+
 function syncDiscussionHeroBar(forceRebuild) {
   if (!isForumPlusActive()) {
+    syncThreadActionDock(null);
     syncHeroPostBodyObserver(null);
     document.querySelectorAll('.DiscussionHero .fp-hero-bar, .fp-hero-bar').forEach(function (b) {
       b.remove();
@@ -235,6 +292,7 @@ function syncDiscussionHeroBar(forceRebuild) {
   }
   var hero = document.querySelector('.DiscussionHero');
   if (!hero) {
+    syncThreadActionDock(null);
     syncHeroPostBodyObserver(null);
     return;
   }
@@ -419,6 +477,7 @@ function syncDiscussionHeroBar(forceRebuild) {
         if (bang) bang.remove();
         bar.dataset.fpHeroSig = '';
         applyOpOnlyFilterClasses(document.querySelector('.PostStream'), nextActive, opName);
+        syncThreadActionDock(bar);
       });
       return opBtn;
     },
@@ -500,6 +559,7 @@ function syncDiscussionHeroBar(forceRebuild) {
     }
   });
   bar.hidden = bar.childNodes.length === 0;
+  syncThreadActionDock(bar);
 }
 
 syncHeroBarHook = syncDiscussionHeroBar;

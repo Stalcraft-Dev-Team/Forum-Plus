@@ -157,6 +157,35 @@
 .fp-hero-bar[hidden] {
   display: none;
 }
+.fp-thread-action-dock {
+  position: fixed;
+  inset-inline: 8px;
+  bottom: max(12px, env(safe-area-inset-bottom));
+  z-index: 20;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 5px;
+  width: fit-content;
+  max-width: calc(100% - 16px);
+  margin-inline: auto;
+  padding: 5px;
+  border: 1px solid var(--exbo-qr-theme-border, var(--control-bg));
+  border-radius: 14px;
+  background: var(--exbo-qr-theme-surface, var(--body-bg, #1b2232));
+  box-shadow: 0 4px 16px rgb(0 0 0 / 24%);
+}
+.fp-thread-action-dock[hidden],
+body:has(.Composer:is(.normal, .fullScreen)) .fp-thread-action-dock {
+  display: none;
+}
+.fp-thread-action-dock button {
+  padding-inline: 8px;
+}
+.fp-thread-action-dock button:focus-visible {
+  outline: 2px solid var(--exbo-qr-theme-accent, var(--primary-color, currentColor));
+  outline-offset: 2px;
+}
 html.exbo-qr-themed:not(.exbo-qr-sandbox) .DiscussionHero > .fp-hero-bar {
   --fp-hero-background: var(--exbo-qr-theme-shaded, var(--fp-hero-neutral));
   --fp-hero-neutral: var(--exbo-qr-theme-surface, var(--body-bg, #1b2232));
