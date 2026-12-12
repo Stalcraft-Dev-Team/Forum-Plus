@@ -1523,6 +1523,88 @@ test('forum search uses server relevance and filters author posts by an inclusiv
   assert.equal(byAuthor.next, null);
 });
 
+test('forum date search skips empty batches and stops when cancelled', async () => {
+  const source = fs.readFileSync(new URL('../src/modules/extension/content/forum-search-and-live-thread.ts', import.meta.url), 'utf8');
+  const ctx = vm.createContext({ document: new EventTarget() });
+  vm.runInContext(source, ctx);
+  const offsets = [];
+  const progress = [];
+  ctx.requestForumRead = async (_action, { offset }) => {
+    offsets.push(offset);
+    return offset === 240
+      ? { ok: true, rows: [{ path: '/d/32/5' }], next: null }
+      : { ok: true, rows: [], next: (offset || 0) + 120 };
+  };
+  const query = { author: 'user', until: Date.parse('2026-10-12') };
+  const results = await ctx.findForumSearchPage(query, null, () => true, (offset) => progress.push(offset));
+  assert.deepEqual(offsets, [null, 120, 240]);
+  assert.deepEqual(progress, [120, 240]);
+  assert.equal(results.rows[0].path, '/d/32/5');
+  assert.equal(results.next, null);
+
+  offsets.length = 0;
+  let release;
+  let current = true;
+  ctx.requestForumRead = (_action, { offset }) => {
+    offsets.push(offset);
+    return new Promise((resolve) => { release = resolve; });
+  };
+  const pending = ctx.findForumSearchPage(query, null, () => current, () => assert.fail('stale progress'));
+  current = false;
+  release({ ok: true, rows: [], next: 120 });
+  assert.equal(await pending, null);
+  assert.deepEqual(offsets, [null]);
+});
+
+test('thread post pages are scoped to the current topic and can jump to an unloaded post', async () => {
+  const document = new EventTarget();
+  const location = new URL('https://forum.exbo.net/d/32-topic/311');
+  const calls = [];
+  const jumps = [];
+  const app = {
+    forum: { attribute: () => '/api' },
+    current: { get: () => ({
+      discussion: { id: () => '32' },
+      goToNumber: async (number) => jumps.push(number),
+    }) },
+    request: async ({ params }) => {
+      calls.push(params);
+      const end = params.page.offset > 0;
+      const post = (number, isHidden) => ({
+        type: 'posts', id: String(100 + number),
+        attributes: { number, contentHtml: '<img src="/image.png">', isHidden },
+        relationships: { user: { data: { id: '18' } } },
+      });
+      return {
+        data: end ? [post(300)] : [post(2), post(3, true)],
+        included: [{ type: 'users', id: '18', attributes: { username: 'Author' } }],
+        links: end ? {} : { next: 'next-page' },
+      };
+    },
+  };
+  vm.runInNewContext(bundleSource('src/page-bridge.js'), {
+    document, location, URL, CustomEvent, window: { app, history: {}, addEventListener() {} },
+  });
+  const request = (action, payload) => new Promise((resolve) => {
+    document.addEventListener('fpp-qr:response', ({ detail }) => resolve(JSON.parse(detail).result), { once: true });
+    document.dispatchEvent(new CustomEvent('fpp-qr:request', {
+      detail: JSON.stringify({ requestId: 'thread', action, payload }),
+    }));
+  });
+  const first = await request('thread-post-page', { id: '32', offset: 0 });
+  assert.equal(calls[0].filter.discussion, '32');
+  assert.equal(calls[0].sort, 'number');
+  assert.equal(first.next, 2);
+  assert.deepEqual(first.rows.map((row) => [row.number, row.author]), [[2, 'Author']]);
+  const last = await request('thread-post-page', { id: '32', offset: first.next });
+  assert.equal(last.next, null);
+  assert.equal(last.rows[0].number, 300);
+  assert.equal((await request('thread-post-page', { id: '99', offset: 0 })).ok, false);
+  assert.equal(calls.length, 2);
+  assert.equal((await request('thread-post-jump', { id: '32', number: 2 })).ok, true);
+  assert.deepEqual(jumps, [2]);
+});
+
 test('live refresh appends posts and refreshes the reply list on originals already in the stream', async () => {
   const document = new EventTarget();
   document.querySelectorAll = () => [{ getAttribute: () => '8' }];

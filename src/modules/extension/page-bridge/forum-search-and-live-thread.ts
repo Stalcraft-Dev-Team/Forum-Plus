@@ -42,7 +42,7 @@ async function handleForumSearch(payload) {
   var words = query.toLowerCase().split(/\s+/).filter(Boolean);
   var rows = [];
   var more = false;
-  for (var page = 0; page < (author ? 4 : 1); page++) {
+  for (var page = 0; page < (author && !from && !until ? 4 : 1); page++) {
     var response = await forumRead(app, author ? 'posts' : 'discussions', author ? {
       filter: { author: author, type: 'comment' }, sort: '-createdAt',
       page: { offset: offset, limit: limit }, include: 'discussion,user'
@@ -87,6 +87,49 @@ async function handleForumSearch(payload) {
     if (!more || rows.length >= 20) break;
   }
   return { ok: true, rows: rows, next: more ? offset : null };
+}
+
+async function handleThreadPostPage(payload) {
+  var app = window.app;
+  var id = String(payload?.id || '');
+  var offset = payload?.offset;
+  var activeId = /^\/d\/(\d+)(?:[-/]|$)/.exec(location.pathname)?.[1];
+  if (!activeId || activeId !== id || !Number.isSafeInteger(offset) || offset < 0 ||
+      !app?.forum || typeof app.request !== 'function') return { ok: false };
+
+  var response = await forumRead(app, 'posts', {
+    filter: { discussion: id, type: 'comment' }, sort: 'number',
+    page: { offset: offset, limit: 50 }, include: 'user'
+  });
+  if (!Array.isArray(response?.data)) return { ok: false };
+  var authors = new Map((response.included || []).filter(function (resource) {
+    return resource.type === 'users';
+  }).map(function (resource) { return [resource.id, resource.attributes?.username || '']; }));
+  var rows = response.data.filter(function (post) {
+    return post.type === 'posts' && !post.attributes?.isHidden && /^\d+$/.test(post.id) &&
+      Number.isSafeInteger(post.attributes?.number) && post.attributes.number > 0;
+  }).map(function (post) {
+    return {
+      id: post.id, number: post.attributes.number,
+      author: authors.get(post.relationships?.user?.data?.id) || '',
+      html: post.attributes.contentHtml || ''
+    };
+  });
+  return {
+    ok: true, rows: rows, scanned: offset + response.data.length,
+    lastNumber: Number(response.data.at(-1)?.attributes?.number) || 0,
+    next: response.data.length && response.links?.next ? offset + response.data.length : null
+  };
+}
+
+async function handleThreadPostJump(payload) {
+  var id = /^\/d\/(\d+)(?:[-/]|$)/.exec(location.pathname)?.[1];
+  var number = payload?.number;
+  var stream = window.app?.current?.get?.('stream');
+  if (!id || id !== payload?.id || id !== String(stream?.discussion?.id?.()) ||
+      !Number.isSafeInteger(number) || number < 1 || typeof stream.goToNumber !== 'function') return { ok: false };
+  await stream.goToNumber(number);
+  return { ok: true };
 }
 
 function handlePinnedDiscussionDetails(payload) {

@@ -120,7 +120,7 @@ galleryModal.innerHTML = [
   '  <div class="fp-fc-head">',
   '    <div>',
   '      <h3 class="fp-fc-title">Галерея вложений темы</h3>',
-  '      <div class="fp-fc-sub" data-gal-sub>Изображения текущей страницы обсуждения</div>',
+  '      <div class="fp-fc-sub" data-gal-sub role="status">Изображения темы</div>',
   '    </div>',
   '    <button type="button" class="fp-fc-close" data-gal-close aria-label="Закрыть галерею">✕</button>',
   '  </div>',

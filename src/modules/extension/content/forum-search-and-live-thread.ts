@@ -25,6 +25,24 @@ function requestForumRead(action, payload) {
 var closeForumSearch = null;
 var activeForumSearchInput = null;
 
+async function findForumSearchPage(query, offset, isCurrent, onProgress) {
+  while (isCurrent()) {
+    var response = await requestForumRead('forum-search', Object.assign({}, query, { offset: offset }));
+    if (!isCurrent()) return null;
+    if (!response.ok) return response;
+    var rows = (response.rows || []).filter(function (row) { return /^\/d\/\d+(?:\/\d+)?$/.test(row.path); });
+    if (response.next != null && (!Number.isSafeInteger(response.next) || response.next <= (offset || 0))) {
+      return { ok: false };
+    }
+    if (rows.length || response.next == null || (!query.from && !query.until)) {
+      return { ok: true, rows: rows, next: response.next };
+    }
+    offset = response.next;
+    onProgress(offset);
+  }
+  return null;
+}
+
 function openForumSearch(input) {
   if (!isForumPlusActive() || activeForumSearchInput === input) return;
   var root = input.closest('.Search');
@@ -40,7 +58,7 @@ function openForumSearch(input) {
     '<form aria-label="Фильтры поиска"><label>Ник автора<input name="author" type="text" maxlength="80" placeholder="@username"></label>' +
     '<div class="fp-search-period"><label>С<input name="from" type="date"></label><label>По<input name="until" type="date"></label></div>' +
     '<button type="submit" aria-label="Применить фильтры">Применить</button><button type="reset" aria-label="Сбросить фильтры">Сбросить</button></form>' +
-    '<p data-search-status role="status"></p><ol data-search-results></ol>' +
+    '<p data-search-status role="status"></p><button type="button" data-search-cancel hidden>Отменить поиск</button><ol data-search-results></ol>' +
     '<nav class="fp-search-pages" aria-label="Страницы результатов" hidden><button type="button" data-search-back>Назад</button>' +
     '<button type="button" data-search-more>Дальше</button></nav>';
   var form = tools.querySelector('form');
@@ -49,6 +67,7 @@ function openForumSearch(input) {
   var pager = tools.querySelector('.fp-search-pages');
   var back = tools.querySelector('[data-search-back]');
   var more = tools.querySelector('[data-search-more]');
+  var cancel = tools.querySelector('[data-search-cancel]');
   var pageSize = 3;
   var pageIndex = 0;
   var pageStarts = [0];
@@ -72,6 +91,7 @@ function openForumSearch(input) {
     nextOffset = null;
     activeQuery = null;
     loading = false;
+    cancel.hidden = true;
     status.textContent = '';
     pager.hidden = true;
     list.replaceChildren();
@@ -133,15 +153,23 @@ function openForumSearch(input) {
     more.setAttribute('aria-disabled', 'true');
     back.setAttribute('aria-disabled', 'true');
     status.textContent = 'Ищем…';
-    var response = await requestForumRead('forum-search', Object.assign({}, activeQuery, { offset: nextOffset }));
-    if (request !== revision || closed) return;
+    cancel.hidden = !(activeQuery.from || activeQuery.until);
+    var response = await findForumSearchPage(activeQuery, nextOffset, function () {
+      return request === revision && !closed;
+    }, function (checked) {
+      nextOffset = checked;
+      status.textContent = 'Ищем по датам… Проверено сообщений автора: ' + checked;
+    });
+    if (!response) return;
     loading = false;
+    if (document.activeElement === cancel) input.focus();
+    cancel.hidden = true;
     if (!response.ok) {
       renderResults();
       status.textContent = 'Поиск недоступен. Попробуйте ещё раз.';
       return;
     }
-    results.push(...(response.rows || []).filter(function (row) { return /^\/d\/\d+(?:\/\d+)?$/.test(row.path); }));
+    results.push(...response.rows);
     if (nextPage && endBeforeRequest > pageStarts[pageIndex] && endBeforeRequest < results.length) {
       pageStarts.push(endBeforeRequest);
       pageIndex++;
@@ -154,6 +182,14 @@ function openForumSearch(input) {
   }
 
   form.addEventListener('submit', function (event) { event.preventDefault(); runSearch(false); });
+  cancel.addEventListener('click', function () {
+    revision++;
+    loading = false;
+    input.focus();
+    cancel.hidden = true;
+    renderResults();
+    status.textContent = 'Поиск остановлен.';
+  });
   form.addEventListener('reset', function () {
     filtersApplied = false;
     clearResults();

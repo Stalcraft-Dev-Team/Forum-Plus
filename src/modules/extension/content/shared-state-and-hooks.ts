@@ -84,7 +84,6 @@ var syncPanelUiAfterSyncHook = null;
 var isRestoringProfileCardStyles = false;
 var PROFILE_DRAFT_KEY = 'forumPlusProfileDraft';
 var lastRecordedHistoryKey = '';
-var jumpMatchIndex = -1;
 var WRITE_META_KEY = 'forumPlusWriteMeta';
 var TAB_WRITE_TOKEN = 'fpp_' + Math.random().toString(36).slice(2, 10) + '_' + Date.now().toString(36);
 var writeSeqCounter = 0;

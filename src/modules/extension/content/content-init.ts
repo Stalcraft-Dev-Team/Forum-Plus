@@ -79,7 +79,7 @@ safeStorageGet([SETTINGS_KEY, GRADIENT_KEY, PRESET_KEY, ONBOARDING_KEY, THREADS_
     'fp-author-badge', 'fp-expand-post-btn', 'fp-expand-quote-btn', 'fp-user-note-badge', 'fp-user-note-btn',
     'fp-post-header-actions', 'fp-post-bookmark-btn', 'fp-post-shot-btn', 'fp-editor-tools',
     'fp-composer-layout-btn', 'fp-composer-side-launch-btn', 'fp-composer-side', 'fp-topic-preview-above',
-    'fp-new-bang', 'fp-inline-new-bang', 'fp-tab-bang', 'fp-hero-bar', 'fp-hero-btn', 'fp-hero-chip',
+    'fp-new-bang', 'fp-inline-new-bang', 'fp-tab-bang', 'fp-thread-action-list', 'fp-hero-btn', 'fp-hero-chip',
     'fp-feed-toolbar', 'fp-feed-pinned-btn', 'fp-feed-toolbar-btn', 'fp-hot-flame',
     'fp-thread-age', 'fp-kw-hit', 'fp-profile-edit-btn', 'fp-profile-bg-layer',
     'fp-profile-banner', 'fp-profile-avatar-frame', 'fp-profile-status-row', 'fp-profile-status-pill',

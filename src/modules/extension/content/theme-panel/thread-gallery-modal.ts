@@ -16,36 +16,28 @@ var galJumpBtn = galleryModal.querySelector('[data-gal-jump]');
 var galOrigLink = galleryModal.querySelector('[data-gal-orig]');
 var galleryItemsList = [];
 var galleryActiveIdx = -1;
+var galleryThreadIndex = null;
 
 function jumpToGalleryPost(item) {
   if (!item) return;
   closeThreadGalleryModal();
-  var esc = function (v) {
-    var s = String(v);
-    return typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(s) : s;
-  };
-  var pid = item.postId != null ? String(item.postId).trim() : '';
-  var pnum = item.postNumber != null ? String(item.postNumber).trim() : '';
-  var target = /^\d+$/.test(pid)
-    ? document.querySelector('.PostStream-item[data-id="' + esc(pid) + '"]')
-    : (/^\d+$/.test(pnum) ? document.querySelector('.PostStream-item[data-number="' + esc(pnum) + '"]') : null);
-  if (target && typeof target.scrollIntoView === 'function') {
-    target.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    target.classList.remove('fp-jump-flash');
-    void target.offsetWidth;
-    target.classList.add('fp-jump-flash');
-    window.setTimeout(function () {
-      target.classList.remove('fp-jump-flash');
-    }, 1400);
+  var id = getCurrentThreadInfo()?.key;
+  if (id && opOnlyThreadKey === id && String(item.author || '').toLowerCase() !== detectOpUsername(id)) {
+    opOnlyThreadKey = '';
+    applyOpOnlyFilterClasses(document.querySelector('.PostStream'), false, '');
+    syncDiscussionHeroBar(false);
   }
+  jumpToIndexedThreadPost(id, item);
 }
 
 function renderThreadGalleryModal() {
   if (!galGridEl || !galStageEl) return;
   if (galSubEl) {
-    galSubEl.textContent = galleryItemsList.length
-      ? ('Найдено изображений: ' + galleryItemsList.length + ' · Кликните по картинке для увеличения')
-      : 'На этой странице обсуждения изображений не найдено';
+    var status = 'Найдено изображений: ' + galleryItemsList.length;
+    if (galleryThreadIndex?.error) status += ' · Загрузка прервалась. Откройте галерею снова, чтобы продолжить.';
+    else if (galleryThreadIndex && !galleryThreadIndex.done) status += ' · Проверено сообщений: ' + galleryThreadIndex.scanned;
+    else if (galleryItemsList.length) status += ' · Кликните по картинке для увеличения';
+    galSubEl.textContent = status;
   }
 
   if (galleryActiveIdx >= 0 && galleryItemsList[galleryActiveIdx]) {
@@ -82,7 +74,9 @@ function renderThreadGalleryModal() {
   if (!galleryItemsList.length) {
     var emptyGal = document.createElement('div');
     emptyGal.style.cssText = 'grid-column:1/-1;padding:28px;text-align:center;color:var(--fp-ext-muted);';
-    emptyGal.textContent = 'В сообщениях этой страницы пока нет картинок или скриншотов.';
+    emptyGal.textContent = galleryThreadIndex && !galleryThreadIndex.done
+      ? (galleryThreadIndex.error ? 'Доступные изображения пока не найдены.' : 'Ищем изображения по всей теме…')
+      : 'В теме нет изображений.';
     galGridEl.appendChild(emptyGal);
     return;
   }
@@ -155,21 +149,38 @@ function renderThreadGalleryModal() {
   });
 }
 
-function openThreadGalleryModal(items) {
+function openThreadGalleryModal(items, index) {
   applyExtensionThemeAttrs();
+  galleryThreadIndex = index || null;
   galleryItemsList = Array.isArray(items) ? items : [];
   galleryActiveIdx = -1;
   renderThreadGalleryModal();
   galleryModal.hidden = false;
 }
 
+function updateThreadGalleryIndex(index) {
+  if (galleryModal.hidden || galleryThreadIndex !== index) return;
+  var current = galleryItemsList[galleryActiveIdx];
+  galleryItemsList = threadGalleryImages(index);
+  if (current) {
+    galleryActiveIdx = galleryItemsList.findIndex(function (item) {
+      return item.postNumber === current.postNumber && item.src === current.src;
+    });
+  }
+  renderThreadGalleryModal();
+}
+
 function closeThreadGalleryModal() {
   galleryModal.hidden = true;
+  galleryThreadIndex = null;
   galleryActiveIdx = -1;
 }
 
 openThreadGalleryHook = openThreadGalleryModal;
 
+document.addEventListener('fpp-qr:route-change', function () {
+  if (galleryThreadIndex && !isThreadPostIndexCurrent(galleryThreadIndex)) closeThreadGalleryModal();
+});
 if (galCloseBtn) galCloseBtn.addEventListener('click', closeThreadGalleryModal);
 if (galBackBtn) {
   galBackBtn.addEventListener('click', function () {

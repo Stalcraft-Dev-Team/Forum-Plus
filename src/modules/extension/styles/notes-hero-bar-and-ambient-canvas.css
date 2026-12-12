@@ -142,58 +142,100 @@
 }
 
 /* Thread hero action & stats bar (#17 bookmarks, #23 jump to mine, #33 reading time) */
-.fp-hero-bar {
-  --fp-hero-neutral: var(--body-bg, #1b2232);
-  --fp-hero-background: var(--hero-bg, var(--fp-hero-neutral));
-  position: relative;
-  z-index: 3;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  padding: 0 clamp(12px, 2.5vw, 28px) clamp(12px, 1.5vw, 20px);
-}
-.fp-hero-bar[hidden] {
-  display: none;
-}
 .fp-thread-action-dock {
-  position: fixed;
-  inset-inline: 8px;
-  bottom: max(12px, env(safe-area-inset-bottom));
-  z-index: 20;
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 5px;
-  width: fit-content;
-  max-width: calc(100% - 16px);
-  margin-inline: auto;
-  padding: 5px;
-  border: 1px solid var(--exbo-qr-theme-border, var(--control-bg));
-  border-radius: 14px;
-  background: var(--exbo-qr-theme-surface, var(--body-bg, #1b2232));
-  box-shadow: 0 4px 16px rgb(0 0 0 / 24%);
+  --fp-dock-accent: var(--exbo-qr-theme-accent, var(--primary-color, #5188cf));
+  --fp-dock-ink: var(--exbo-qr-theme-text, var(--text-color, #edf2f7));
+  --fp-dock-surface: var(--exbo-qr-theme-header, var(--exbo-qr-theme-surface, var(--body-bg, #1b2232)));
+  --fp-dock-border: color-mix(in srgb, var(--fp-dock-ink) 18%, transparent);
+}
+.DiscussionPage-nav .fp-thread-action-slot {
+  margin-block: 8px;
 }
 .fp-thread-action-dock[hidden],
-body:has(.Composer:is(.normal, .fullScreen)) .fp-thread-action-dock {
+.fp-thread-action-slot:has(> .fp-thread-action-dock[hidden]),
+body:has(#exbo-qr-theme-panel.open, .Composer:is(.normal, .fullScreen)) :is(.fp-thread-action-slot, .fp-thread-action-dock) {
   display: none;
 }
-.fp-thread-action-dock button {
-  padding-inline: 8px;
+.fp-thread-action-list {
+  display: grid;
+  gap: 2px;
+  padding: 4px;
+  border: 1px solid var(--fp-dock-border);
+  border-radius: 12px;
+  background: var(--fp-dock-surface);
 }
-.fp-thread-action-dock button:focus-visible {
-  outline: 2px solid var(--exbo-qr-theme-accent, var(--primary-color, currentColor));
+.fp-thread-action-list > .fp-hero-chip {
+  justify-content: flex-start;
+  min-height: 34px;
+  padding-inline: 8px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--fp-dock-ink);
+  text-align: start;
+}
+.fp-thread-action-list > .fp-hero-chip:is(:hover:not(:disabled), .is-active) {
+  background: color-mix(in srgb, var(--fp-dock-accent) 24%, transparent);
+  box-shadow: none;
+}
+.fp-thread-action-list > .fp-hero-chip:disabled {
+  color: color-mix(in srgb, var(--fp-dock-ink) 60%, transparent);
+}
+.fp-thread-action-toggle {
+  display: none;
+}
+body > .fp-thread-action-dock {
+  position: fixed;
+  inset-inline-end: 10px;
+  top: calc(var(--header-height, 52px) + 8px);
+  z-index: 990;
+}
+body > .fp-thread-action-dock > .fp-thread-action-toggle {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 36px;
+  margin-inline-start: auto;
+  padding: 4px 10px;
+  border: 1px solid var(--fp-dock-border);
+  border-radius: 9px;
+  background: var(--fp-dock-surface);
+  color: var(--fp-dock-ink);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.fp-thread-action-toggle::after {
+  width: 5px;
+  height: 5px;
+  margin-block-start: -2px;
+  border: solid var(--fp-dock-accent);
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg);
+  content: '';
+}
+.fp-thread-action-toggle[aria-expanded="true"]::after {
+  margin-block-start: 2px;
+  transform: rotate(225deg);
+}
+.fp-thread-action-toggle:focus-visible {
+  outline: 2px solid var(--fp-dock-accent);
   outline-offset: 2px;
 }
-html.exbo-qr-themed:not(.exbo-qr-sandbox) .DiscussionHero > .fp-hero-bar {
-  --fp-hero-background: var(--exbo-qr-theme-shaded, var(--fp-hero-neutral));
-  --fp-hero-neutral: var(--exbo-qr-theme-surface, var(--body-bg, #1b2232));
+body > .fp-thread-action-dock > .fp-thread-action-list {
+  position: absolute;
+  inset-inline-end: 0;
+  top: calc(100% + 6px);
+  width: min(224px, calc(100vw - 20px));
+  box-shadow: 0 6px 20px rgb(0 0 0 / 25%);
 }
-html:not(.exbo-qr-sandbox):is(.fp-ambient-liquid-glass, .fp-ambient-aurora) .DiscussionHero > .fp-hero-bar {
-  --fp-hero-background: var(--exbo-qr-theme-surface, var(--fp-hero-neutral));
-  --fp-hero-neutral: var(--exbo-qr-theme-header, var(--body-bg, #1b2232));
+body > .fp-thread-action-dock > .fp-thread-action-toggle[aria-expanded="false"] + .fp-thread-action-list {
+  display: none;
 }
+body > .fp-thread-action-dock .fp-thread-action-list > .fp-hero-chip {
+  min-height: 44px;
+}
+
 .fp-hero-chip {
   --fp-hero-chip-bg: #263043;
   --fp-hero-chip-tint: 18%;

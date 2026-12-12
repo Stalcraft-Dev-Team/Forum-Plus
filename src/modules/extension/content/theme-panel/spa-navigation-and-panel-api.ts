@@ -9,13 +9,11 @@ if (!window.__FORUM_PLUS_SPA_HOOKED) {
   if (typeof origPushState === 'function') {
     window.history.pushState = function () {
       var res = origPushState.apply(this, arguments);
-      jumpMatchIndex = -1;
       schedulePostEnhancements(false);
       return res;
     };
   }
   window.addEventListener('popstate', function () {
-    jumpMatchIndex = -1;
     schedulePostEnhancements(false);
   });
 }
