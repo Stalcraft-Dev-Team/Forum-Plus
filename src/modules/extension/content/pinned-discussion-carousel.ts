@@ -55,15 +55,64 @@ function createPinnedDiscussionCarousel(feed) {
   track.className = 'fp-pinned-carousel-track';
   track.tabIndex = 0;
   track.setAttribute('aria-labelledby', heading.id);
+  var listeners = new AbortController();
+  function closeSnoozeMenu() {
+    track.querySelector('.fp-pinned-snooze-menu:popover-open')?.hidePopover();
+  }
+  if (typeof root.showPopover === 'function') {
+    window.addEventListener('scroll', closeSnoozeMenu, { capture: true, passive: true, signal: listeners.signal });
+    window.addEventListener('resize', closeSnoozeMenu, { signal: listeners.signal });
+  }
   root.append(heading, track);
   feed.before(root);
 
-  return { root: root, feed: feed, track: track, signature: '', links: new Map(), metadataQuery: '', metadata: {} };
+  return { root: root, feed: feed, track: track, listeners: listeners, signature: '', links: new Map(), metadataQuery: '', metadata: {} };
+}
+
+function addPinnedSnoozeMenu(row, card, track) {
+  var toggle = document.createElement('button');
+  if (!('popoverTargetElement' in toggle)) return;
+  toggle.type = 'button';
+  toggle.className = 'fp-pinned-snooze-toggle';
+  toggle.textContent = '⋮';
+  toggle.title = 'Действия темы';
+  toggle.setAttribute('aria-label', 'Действия темы «' + card.title + '»');
+
+  var menu = document.createElement('div');
+  menu.className = 'fp-pinned-snooze-menu';
+  menu.setAttribute('popover', 'auto');
+  menu.setAttribute('role', 'group');
+  menu.setAttribute('aria-label', 'Временное скрытие темы');
+  toggle.popoverTargetElement = menu;
+  menu.addEventListener('toggle', function (event) {
+    if (event.newState !== 'open') return;
+    var anchor = toggle.getBoundingClientRect();
+    var width = document.documentElement.clientWidth;
+    var height = document.documentElement.clientHeight;
+    var left = Math.max(8, Math.min(anchor.right - menu.offsetWidth, width - menu.offsetWidth - 8));
+    var below = anchor.bottom + 4;
+    var top = below + menu.offsetHeight <= height - 8 ? below : Math.max(8, anchor.top - menu.offsetHeight - 4);
+    menu.style.left = left + 'px';
+    menu.style.top = top + 'px';
+  });
+  threadSnoozeOptions.forEach(function (option) {
+    var action = document.createElement('button');
+    action.type = 'button';
+    action.textContent = option[1];
+    action.addEventListener('click', function () {
+      menu.hidePopover();
+      track.focus({ preventScroll: true });
+      snoozeDiscussion(card.snoozeKey, option[0]);
+    });
+    menu.appendChild(action);
+  });
+  row.append(toggle, menu);
 }
 
 function syncPinnedDiscussionCarousel(feed, entries) {
   if (pinnedDiscussionCarousel && (!entries.size || pinnedDiscussionCarousel.feed !== feed ||
       !pinnedDiscussionCarousel.root.isConnected)) {
+    pinnedDiscussionCarousel.listeners.abort();
     pinnedDiscussionCarousel.root.remove();
     pinnedDiscussionCarousel = null;
   }
@@ -86,7 +135,9 @@ function syncPinnedDiscussionCarousel(feed, entries) {
   var resources = (Array.isArray(doc?.data) ? doc.data : doc?.data ? [doc.data] : []).concat(doc?.included || []);
   var cards = Array.from(entries, function (pair) {
     var entry = pair[1];
-    return getPinnedDiscussionDetails(entry.meta, entry.item, resources, carousel.metadata[entry.meta.key]);
+    var card = getPinnedDiscussionDetails(entry.meta, entry.item, resources, carousel.metadata[entry.meta.key]);
+    card.snoozeKey = entry.snoozeKey;
+    return card;
   });
   var signature = JSON.stringify(cards);
   if (signature === carousel.signature) return;
@@ -129,6 +180,7 @@ function syncPinnedDiscussionCarousel(feed, entries) {
     }
     link.append(text);
     row.append(link);
+    if (card.snoozeKey) addPinnedSnoozeMenu(row, card, carousel.track);
     fragment.append(row);
   });
   carousel.track.replaceChildren(fragment);

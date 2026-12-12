@@ -65,7 +65,7 @@ function applyDiscussionFeedFilter() {
         !item.classList.contains('fp-stopword-hidden') &&
         item.querySelector('a.DiscussionListItem-main[href]');
       if (pinnedLink && pinnedLink.getAttribute('href') === meta.url && !pinnedEntries.has(meta.url)) {
-        pinnedEntries.set(meta.url, { meta: meta, item: item, link: pinnedLink });
+        pinnedEntries.set(meta.url, { meta: meta, item: item, link: pinnedLink, snoozeKey: snoozeEnabled ? snoozeKey : '' });
       }
       item.classList.toggle('fp-pinned-in-carousel', Boolean(
         isPinned && meta && row.parentElement === pinnedFeed && pinnedEntries.has(meta.url)

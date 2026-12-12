@@ -76,9 +76,71 @@
   text-decoration: none;
 }
 
-.fp-pinned-carousel :is(.fp-pinned-carousel-track, a):focus-visible {
+.fp-pinned-carousel :is(.fp-pinned-carousel-track, a, button):focus-visible {
   outline: 2px solid var(--exbo-qr-theme-accent, var(--primary-color, currentColor));
   outline-offset: 2px;
+}
+
+.fp-pinned-carousel .fp-pinned-carousel-card:has(> .fp-pinned-snooze-toggle) > .fp-pinned-carousel-link {
+  min-block-size: 74px;
+  padding-inline-end: 44px;
+}
+
+.fp-pinned-snooze-toggle {
+  position: absolute;
+  inset-block-start: 5px;
+  inset-inline-end: 7px;
+  display: grid;
+  place-items: center;
+  inline-size: 34px;
+  block-size: 34px;
+  padding: 0;
+  border: 1px solid var(--exbo-qr-theme-border, var(--control-bg));
+  border-radius: 9px;
+  background: var(--exbo-qr-theme-control, var(--control-bg));
+  color: var(--exbo-qr-theme-text, var(--text-color, inherit));
+  font: inherit;
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.fp-pinned-snooze-toggle:hover {
+  border-color: var(--exbo-qr-theme-accent, var(--primary-color));
+}
+
+.fp-pinned-snooze-menu {
+  position: fixed;
+  inset: auto;
+  box-sizing: border-box;
+  inline-size: max-content;
+  max-inline-size: calc(100vw - 16px);
+  margin: 0;
+  padding: 4px;
+  border: 1px solid var(--exbo-qr-theme-border, var(--control-bg));
+  border-radius: 10px;
+  background: var(--exbo-qr-theme-surface, var(--body-bg, Canvas));
+  color: var(--exbo-qr-theme-text, var(--text-color, CanvasText));
+  box-shadow: 0 6px 20px rgb(0 0 0 / 24%);
+}
+
+.fp-pinned-snooze-menu > button {
+  display: block;
+  inline-size: 100%;
+  min-block-size: 36px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.fp-pinned-snooze-menu > button:is(:hover, :focus-visible) {
+  background: var(--exbo-qr-theme-control, var(--control-bg));
+  outline-offset: -2px;
 }
 
 .fp-pinned-carousel-cover {

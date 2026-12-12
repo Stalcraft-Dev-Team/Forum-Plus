@@ -5,6 +5,13 @@
 var threadSnoozePrefix = 'forumPlusThreadSnooze:';
 var threadSnoozes = new Map();
 var threadSnoozeTimer;
+var threadSnoozeOptions = [[7, 'Скрыть тред на неделю'], [30, 'Скрыть тред на месяц']];
+
+function snoozeDiscussion(key, days) {
+  if (!key || !isForumPlusActive() || !settings.ui.threadSnoozeEnabled) return;
+  // A separate storage key per discussion keeps simultaneous hides in different tabs independent.
+  void saveThreadSnooze(threadSnoozePrefix + key, Date.now() + days * 86400000);
+}
 
 function saveThreadSnooze(storageKey, expiresAt) {
   function save() {
@@ -107,7 +114,7 @@ function syncThreadSnoozeMenu(item, enabled) {
   }
   if (actions.length) return;
 
-  [[7, 'Скрыть тред на неделю'], [30, 'Скрыть тред на месяц']].forEach(function (option) {
+  threadSnoozeOptions.forEach(function (option) {
     var action = document.createElement('li');
     action.className = 'fp-thread-snooze-action';
     var control = document.createElement('a');
@@ -128,13 +135,9 @@ function syncThreadSnoozeMenu(item, enabled) {
       event.preventDefault();
       var rowId = (item.closest('.DiscussionList-discussions > li') || item).getAttribute('data-id');
       var meta = rowId ? null : getFeedItemMeta(item);
-      var key = rowId || (meta && meta.key);
-      if (!key || !isForumPlusActive() || !settings.ui.threadSnoozeEnabled) return;
-      // A separate storage key per discussion keeps simultaneous hides in different tabs independent.
-      var expiresAt = Date.now() + option[0] * 86400000;
-      void saveThreadSnooze(threadSnoozePrefix + key, expiresAt);
+      snoozeDiscussion(rowId || (meta && meta.key), option[0]);
     });
     action.append(control);
-  menu.append(action);
+    menu.append(action);
   });
 }
