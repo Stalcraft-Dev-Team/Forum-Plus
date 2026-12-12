@@ -49,7 +49,7 @@ safeStorageGet([SETTINGS_KEY, GRADIENT_KEY, PRESET_KEY, ONBOARDING_KEY, THREADS_
     'fp-post-header-actions', 'fp-post-shot-btn', 'fp-post-bookmark-btn',
     'fp-author-meta-slot', 'fp-post-avatar-host', 'fp-dev-badges-host', 'fp-dev-badge-item'
   ];
-  var FP_STRUCTURAL_SELECTOR = '.PostStream-item, .CommentPost, .Post-body, .Post-header, .Post-actions, .PostUser, .PostStream, .DiscussionHero, .DiscussionHero-title, .DiscussionListItem, .DiscussionListItem-controls, .DiscussionListItem-controls > .Dropdown-menu, .IndexPage, .UserPage, .UserCard, .UserCard--popover, .PostUser-card, .UserBio, .UserCard-profile, .UserCard-controls, .DiscussionComposer, .Composer, .ComposerBody, .ComposerBody-editor, .TextEditor, textarea.TextEditor-editor, textarea.Composer-flexible, .SessionDropdown, details, .Spoiler, footer, .App-footer, .Footer';
+  var FP_STRUCTURAL_SELECTOR = '.PostStream-item, .CommentPost, .Post-body, .Post-header, .Post-actions, .PostUser, .PostStream, .PostPreview, .DiscussionHero, .DiscussionHero-title, .DiscussionListItem, .DiscussionListItem-controls, .DiscussionListItem-controls > .Dropdown-menu, .IndexPage, .UserPage, .UserCard, .UserCard--popover, .PostUser-card, .UserBio, .UserCard-profile, .UserCard-controls, .DiscussionComposer, .Composer, .ComposerBody, .ComposerBody-editor, .TextEditor, textarea.TextEditor-editor, textarea.Composer-flexible, .SessionDropdown, details, .Spoiler, footer, .App-footer, .Footer';
   var FP_PROFILE_SELECTOR = '.UserPage, .UserCard, .UserCard--popover, .PostUser-card, .UserBio, .UserCard-profile, .UserCard-controls';
 
   function isFpExtensionNode(node) {
@@ -107,13 +107,14 @@ safeStorageGet([SETTINGS_KEY, GRADIENT_KEY, PRESET_KEY, ONBOARDING_KEY, THREADS_
       var mutEl = mutTarget && (mutTarget.nodeType === 1 ? mutTarget : mutTarget.parentElement);
       var inStream = Boolean(mutEl && mutEl.closest && mutEl.closest('.PostStream'));
       var inProfileBox = Boolean(mutEl && mutEl.closest && mutEl.closest('.UserBio, .UserCard, .PostUser-card'));
+      var inPostPreview = Boolean(mutEl && mutEl.closest && mutEl.closest('.PostPreview'));
       var added = mut.addedNodes;
       var removed = mut.removedNodes;
 
       for (var j = 0; j < added.length; j++) {
         var node = added[j];
         if (!node || node.nodeType !== 1 || isFpExtensionNode(node)) continue;
-        if (inStream || inProfileBox) {
+        if (inStream || inProfileBox || inPostPreview) {
           needsPostSync = true;
           if (inProfileBox) needsProfileSync = true;
           break;
@@ -197,7 +198,7 @@ safeStorageGet([SETTINGS_KEY, GRADIENT_KEY, PRESET_KEY, ONBOARDING_KEY, THREADS_
       if (scrollSafetyTimer) clearTimeout(scrollSafetyTimer);
       scrollSafetyTimer = window.setTimeout(function () {
         scrollSafetyTimer = null;
-        if (!isForumPlusActive()) return;
+        if (!isForumPlusActive() || !postEnhancementsActiveBefore) return;
         var stream = document.querySelector('.PostStream');
         if (!stream) return;
         var layout = typeof core.normalizePanelLayout === 'function' ? core.normalizePanelLayout(settings.ui.panelLayout) : { postButtonsHidden: [] };
@@ -270,11 +271,14 @@ safeStorageGet([SETTINGS_KEY, GRADIENT_KEY, PRESET_KEY, ONBOARDING_KEY, THREADS_
       }, delayMs);
     });
   }
-  if (localData && localData[ONBOARDING_KEY] === true && typeof startOnboardingGuideHook === 'function') {
-    startOnboardingGuideHook();
-  }
   if (extensionStorageUnavailable) {
     showStorageUnavailable();
+  }
+
+  function showStarterSettings(restoredSettings) {
+    if (localData && typeof syncStarterSettingsChoiceHook === 'function') {
+      syncStarterSettingsChoiceHook(localData[ONBOARDING_KEY], hasLocal || restoredSettings === true);
+    }
   }
 
   // A fresh device may restore settings from an opted-in browser profile.
@@ -314,8 +318,11 @@ safeStorageGet([SETTINGS_KEY, GRADIENT_KEY, PRESET_KEY, ONBOARDING_KEY, THREADS_
           [GRADIENT_KEY]: gradient,
           [PRESET_KEY]: presets
         }, 'local');
+        return true;
       }
-    }).catch(function () {});
+    }).then(showStarterSettings, function () { showStarterSettings(false); });
+  } else {
+    showStarterSettings(false);
   }
 }).catch(function (error) {
   if (bootSettingsLoaded) {

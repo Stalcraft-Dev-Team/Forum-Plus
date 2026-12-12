@@ -111,7 +111,6 @@ export const THREAD_PREVIEW_REACTIONS_CSS = `
   transform: scale(1.06);
 }
 .fp-tp-pick-btn img { width: 18px; height: 18px; object-fit: contain; }
-.fp-tp-credit { font-size: 10.5px; color: var(--fp-tp-muted); white-space: nowrap; }
 .fp-tp-err { font-size: 11px; color: #f87171; padding: 0 14px 8px; }
 .fp-tp-panel {
   display: flex;

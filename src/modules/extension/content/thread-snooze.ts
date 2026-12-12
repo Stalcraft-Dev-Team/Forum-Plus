@@ -6,12 +6,36 @@ var threadSnoozePrefix = 'forumPlusThreadSnooze:';
 var threadSnoozes = new Map();
 var threadSnoozeTimer;
 
-function updateThreadSnooze(storageKey, expiresAt) {
+function saveThreadSnooze(storageKey, expiresAt) {
+  function save() {
+    return safeStorageSet({ [storageKey]: expiresAt }, 'local');
+  }
+  if (!navigator.locks) return save();
+  return navigator.locks.request(threadSnoozePrefix, save).catch(showStorageUnavailable);
+}
+
+function pruneExpiredThreadSnoozes(keys) {
+  if (!keys.length || !navigator.locks) return;
+  // Use the same lock as writes so another tab cannot renew a hide during cleanup.
+  return navigator.locks.request(threadSnoozePrefix, async function () {
+    var storage = getExtensionStorage('local');
+    if (!storage) return;
+    var saved = await storage.get(keys);
+    var now = Date.now();
+    var expired = keys.filter(function (key) {
+      return Number.isFinite(saved[key]) && saved[key] <= now;
+    });
+    if (expired.length) await storage.remove(expired);
+  }).catch(showStorageUnavailable);
+}
+
+function updateThreadSnooze(storageKey, expiresAt, expiredKeys) {
   var previous = threadSnoozes.get(storageKey);
   if (Number.isFinite(expiresAt) && expiresAt > Date.now()) {
     threadSnoozes.set(storageKey, expiresAt);
     return previous !== expiresAt;
   }
+  if (Number.isFinite(expiresAt)) expiredKeys.push(storageKey);
   return threadSnoozes.delete(storageKey);
 }
 
@@ -19,10 +43,16 @@ function refreshThreadSnoozes() {
   clearTimeout(threadSnoozeTimer);
   var now = Date.now();
   var nextExpiry = Infinity;
+  var expiredKeys = [];
   threadSnoozes.forEach(function (expiresAt, storageKey) {
-    if (expiresAt <= now) threadSnoozes.delete(storageKey);
-    else nextExpiry = Math.min(nextExpiry, expiresAt);
+    if (expiresAt <= now) {
+      expiredKeys.push(storageKey);
+      threadSnoozes.delete(storageKey);
+    } else {
+      nextExpiry = Math.min(nextExpiry, expiresAt);
+    }
   });
+  void pruneExpiredThreadSnoozes(expiredKeys);
   if (Number.isFinite(nextExpiry)) {
     // A 30-day hide can exceed the browser's maximum timeout.
     threadSnoozeTimer = setTimeout(refreshThreadSnoozes, Math.min(nextExpiry - now, 2147483647));
@@ -35,11 +65,13 @@ async function initThreadSnoozes() {
   function onSnoozeChange(changes, area) {
     if (area !== 'local') return;
     var changed = false;
+    var expiredKeys = [];
     Object.keys(changes).forEach(function (storageKey) {
       if (!storageKey.startsWith(threadSnoozePrefix)) return;
       if (changedDuringLoad) changedDuringLoad.add(storageKey);
-      if (updateThreadSnooze(storageKey, changes[storageKey].newValue)) changed = true;
+      if (updateThreadSnooze(storageKey, changes[storageKey].newValue, expiredKeys)) changed = true;
     });
+    void pruneExpiredThreadSnoozes(expiredKeys);
     if (changed) refreshThreadSnoozes();
   }
   try {
@@ -50,12 +82,14 @@ async function initThreadSnoozes() {
       ? (await storage.getKeys()).filter(function (key) { return key.startsWith(threadSnoozePrefix); })
       : null;
     var saved = await safeStorageGet(keys, 'local');
+    var expiredKeys = [];
     Object.keys(saved || {}).forEach(function (key) {
       if (key.startsWith(threadSnoozePrefix) && !changedDuringLoad.has(key)) {
-        updateThreadSnooze(key, saved[key]);
+        updateThreadSnooze(key, saved[key], expiredKeys);
       }
     });
     if (threadSnoozes.size) refreshThreadSnoozes();
+    await pruneExpiredThreadSnoozes(expiredKeys);
   } catch (_error) {
     showStorageUnavailable();
   } finally {
@@ -98,7 +132,7 @@ function syncThreadSnoozeMenu(item, enabled) {
       if (!key || !isForumPlusActive() || !settings.ui.threadSnoozeEnabled) return;
       // A separate storage key per discussion keeps simultaneous hides in different tabs independent.
       var expiresAt = Date.now() + option[0] * 86400000;
-      void safeStorageSet({ [threadSnoozePrefix + key]: expiresAt }, 'local');
+      void saveThreadSnooze(threadSnoozePrefix + key, expiresAt);
     });
     action.append(control);
   menu.append(action);

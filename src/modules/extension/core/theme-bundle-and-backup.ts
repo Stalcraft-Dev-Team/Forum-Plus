@@ -17,7 +17,9 @@ function exportThemeBundle(settingsObj, gradientObj) {
       cardOpacity: s.ui.cardOpacity,
       cardBlur: s.ui.cardBlur,
       postFontSize: s.ui.postFontSize,
+      customPostFontSizeEnabled: s.ui.customPostFontSizeEnabled,
       postFontFamily: s.ui.postFontFamily,
+      customPostLineHeightEnabled: s.ui.customPostLineHeightEnabled,
       postLineHeight: s.ui.postLineHeight,
       compactHeader: s.ui.compactHeader,
       hoverHighlight: s.ui.hoverHighlight,
@@ -72,9 +74,18 @@ function parseImportedThemeBundle(rawText) {
     if (has('cardRadius')) partial.cardRadius = clampNumber(rawUi.cardRadius, 0, 24, DEFAULT_UI_CONFIG.cardRadius);
     if (has('cardOpacity')) partial.cardOpacity = clampNumber(rawUi.cardOpacity, 20, 100, DEFAULT_UI_CONFIG.cardOpacity);
     if (has('cardBlur')) partial.cardBlur = clampNumber(rawUi.cardBlur, 0, 24, DEFAULT_UI_CONFIG.cardBlur);
-    if (has('postFontSize')) partial.postFontSize = clampNumber(rawUi.postFontSize, 12, 18, DEFAULT_UI_CONFIG.postFontSize);
+    if (has('postFontSize')) {
+      partial.postFontSize = clampNumber(rawUi.postFontSize, 12, 18, DEFAULT_UI_CONFIG.postFontSize);
+      partial.customPostFontSizeEnabled = normalizeCustomPostFontSizeEnabled(rawUi.customPostFontSizeEnabled, partial.postFontSize);
+    } else if (typeof rawUi.customPostFontSizeEnabled === 'boolean') {
+      partial.customPostFontSizeEnabled = rawUi.customPostFontSizeEnabled;
+    }
     if (has('postFontFamily') && VALID_FONT_FAMILIES.has(rawUi.postFontFamily)) partial.postFontFamily = rawUi.postFontFamily;
-    if (has('postLineHeight')) partial.postLineHeight = clampNumber(rawUi.postLineHeight, 120, 200, DEFAULT_UI_CONFIG.postLineHeight);
+    if (has('postLineHeight')) {
+      partial.postLineHeight = clampNumber(rawUi.postLineHeight, 120, 200, DEFAULT_UI_CONFIG.postLineHeight);
+      partial.customPostLineHeightEnabled = DEFAULT_UI_CONFIG.customPostLineHeightEnabled;
+    }
+    if (typeof rawUi.customPostLineHeightEnabled === 'boolean') partial.customPostLineHeightEnabled = rawUi.customPostLineHeightEnabled;
     if (has('compactHeader') && typeof rawUi.compactHeader === 'boolean') partial.compactHeader = rawUi.compactHeader;
     if (has('hoverHighlight') && typeof rawUi.hoverHighlight === 'boolean') partial.hoverHighlight = rawUi.hoverHighlight;
     if (has('bgImageEnabled') && typeof rawUi.bgImageEnabled === 'boolean') partial.bgImageEnabled = rawUi.bgImageEnabled;

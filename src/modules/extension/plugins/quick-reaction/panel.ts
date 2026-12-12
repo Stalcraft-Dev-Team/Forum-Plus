@@ -245,7 +245,6 @@ export function createQrPanelRenderer(callbacks: QrPanelCallbacks): {
     }));
 
     main.appendChild(buildToggleCard('Показывать счётчик реакций', settings.showCounter, (v) => save({ showCounter: v })));
-    main.appendChild(buildToggleCard('Подсвечивать сообщение под курсором', settings.highlightHoveredPost !== false, (v) => save({ highlightHoveredPost: v })));
 
     const { card: gridCard, searchInput, gridEl } = createReactionGridCard({
       settings,

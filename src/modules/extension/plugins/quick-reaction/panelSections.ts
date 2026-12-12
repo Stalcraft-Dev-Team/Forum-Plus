@@ -146,14 +146,22 @@ export function buildQuickReplyCard(opts: {
   cb.addEventListener('change', () => opts.onToggle(cb.checked));
   row.append(txt, cb);
 
+  const form = document.createElement('form');
   const input = document.createElement('input');
   input.type = 'text';
   input.className = 'qr-search-input qr-reply-input';
+  input.setAttribute('aria-label', 'Текст быстрого ответа');
   input.placeholder = DEFAULT_QUICK_REPLY_TEXT;
   input.value = opts.settings.quickReplyText;
 
   const actions = document.createElement('div');
   actions.className = 'qr-reply-actions';
+  const saveBtn = document.createElement('button');
+  saveBtn.type = 'submit';
+  saveBtn.className = 'qr-btn-secondary qr-btn-compact';
+  saveBtn.textContent = 'Сохранить текст';
+  saveBtn.disabled = true;
+
   const resetBtn = document.createElement('button');
   resetBtn.type = 'button';
   resetBtn.className = 'qr-btn-secondary qr-btn-compact';
@@ -161,17 +169,22 @@ export function buildQuickReplyCard(opts: {
   resetBtn.disabled = opts.settings.quickReplyText === DEFAULT_QUICK_REPLY_TEXT;
 
   input.addEventListener('input', () => {
-    resetBtn.disabled = input.value === DEFAULT_QUICK_REPLY_TEXT;
-    if (input.value.trim() !== '') opts.onTextInput(input.value);
+    saveBtn.disabled = input.value.trim() === '' || input.value === opts.settings.quickReplyText;
+    resetBtn.disabled = input.value === DEFAULT_QUICK_REPLY_TEXT
+      && opts.settings.quickReplyText === DEFAULT_QUICK_REPLY_TEXT;
   });
-  input.addEventListener('change', () => opts.onTextInput(input.value));
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    if (!saveBtn.disabled) opts.onTextInput(input.value);
+  });
   resetBtn.addEventListener('click', (e) => {
     e.stopPropagation();
     opts.onResetText();
   });
 
-  actions.appendChild(resetBtn);
-  card.append(row, input, actions);
+  actions.append(saveBtn, resetBtn);
+  form.append(input, actions);
+  card.append(row, form);
   return card;
 }
 

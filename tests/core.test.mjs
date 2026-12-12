@@ -17,13 +17,138 @@ sandbox.globalThis = sandbox;
 vm.runInNewContext(coreSource, sandbox);
 const core = sandbox.EXBO_QR_CORE;
 
+test('extension update opens the changelog without reloading open forum tabs', () => {
+  let onInstalled;
+  const openedTabs = [];
+  const chrome = {
+    runtime: {
+      getURL: (file) => 'chrome-extension://forum-plus/' + file,
+      onInstalled: { addListener(listener) { onInstalled = listener; } },
+      onMessage: { addListener() {} }
+    },
+    tabs: {
+      query(_options, callback) { callback([{ id: 1 }]); },
+      reload() { assert.fail('an extension update must leave open forum tabs intact'); },
+      create({ url }, callback) { openedTabs.push(url); callback(); }
+    }
+  };
+  vm.runInNewContext(fs.readFileSync(path.resolve(__dirname, '../src/background.js'), 'utf8'), { chrome });
+  onInstalled({ reason: 'update' });
+  assert.deepEqual(openedTabs, ['chrome-extension://forum-plus/whats-new.html']);
+});
+
+test('starter selection can retry a failed write and competing tabs apply only one preset', async () => {
+  const qrKey = 'fpp_mod_exbo-quick-reaction_settings';
+  const stored = { forumPlusOnboardingPending: true, [qrKey]: { favorite: 'saved' } };
+  let handler;
+  let writes = 0;
+  const chrome = {
+    runtime: {
+      id: 'forum-plus',
+      onInstalled: { addListener() {} },
+      onMessage: { addListener(listener) { handler = listener; } }
+    },
+    storage: { local: {
+      async get() { return { ...stored }; },
+      async set(values) {
+        if (++writes === 1) throw new Error('Storage unavailable');
+        Object.assign(stored, values);
+      }
+    } }
+  };
+  vm.runInNewContext(fs.readFileSync(path.resolve(__dirname, '../src/background.js'), 'utf8'), { chrome });
+  const send = (values, includesQol) => new Promise(resolve => {
+    assert.equal(handler(
+      { type: 'FP_SAVE_STARTER_SELECTION', stage: 'guide-pending', values, includesQol, writeMeta: {} },
+      { id: 'forum-plus', url: 'https://forum.exbo.net/' },
+      resolve
+    ), true);
+  });
+  const values = {
+    exboQrSettings: core.buildStarterForumSettings({}, 'qol'),
+    forumPlusThemeGradient: { enabled: false },
+    fpp_global_enabled: true,
+    fpp_enabled_modules: { 'exbo-quick-reaction': true }
+  };
+  assert.equal(await send(values, true), null);
+  assert.equal(stored.forumPlusOnboardingPending, true);
+  const results = await Promise.all([send(values, true), send(null, false)]);
+  assert.deepEqual(results.map(result => result.stage), ['guide-pending', 'guide-pending']);
+  assert.deepEqual(results.map(result => result.applied), [true, false]);
+  assert.equal(writes, 2);
+  assert.equal(stored.exboQrSettings.ui.postBookmarksEnabled, true);
+  assert.deepEqual({ ...stored[qrKey] }, { favorite: 'saved', enabled: true, showQuickReplyButton: false });
+
+  stored.forumPlusOnboardingPending = 'reset-pending';
+  const disabled = core.buildStarterForumSettings({}, 'off');
+  const afterReset = await send({ ...values, exboQrSettings: disabled }, false);
+  assert.equal(afterReset.applied, true);
+  assert.equal(stored.exboQrSettings.ui.postBookmarksEnabled, false);
+});
+
+test('disabling forum enhancements preserves saved data and allows individual opt-in', () => {
+  const existing = core.normalizeSettings({
+    forumTheme: 'custom',
+    customTheme: { bg: '#654321' },
+    ui: {
+      hoverHighlight: true,
+      launcherVisible: false,
+      cloudSyncEnabled: true,
+      bgImageUrl: 'https://example.com/background.png',
+      bgImageEnabled: true,
+      vipUsers: ['Player'],
+      postFontFamily: 'verdana'
+    }
+  });
+  const disabled = core.disableForumEnhancements(existing);
+  assert.equal(existing.forumTheme, 'custom');
+  assert.equal(disabled.forumTheme, 'default');
+  assert.deepEqual(disabled.customTheme, existing.customTheme);
+  assert.equal(disabled.highlightHoveredPost, false);
+  assert.equal(disabled.ui.launcherVisible, false);
+  assert.equal(disabled.ui.cloudSyncEnabled, true);
+  assert.deepEqual(disabled.ui.vipUsers, existing.ui.vipUsers);
+  assert.equal(disabled.ui.bgImageUrl, existing.ui.bgImageUrl);
+  assert.equal(disabled.ui.postFontFamily, 'system');
+  assert.equal(disabled.ui.bgImageEnabled, false);
+  assert.equal(disabled.ui.mediaLightboxEnabled, false);
+  assert.equal(disabled.ui.postBookmarksEnabled, false);
+  assert.equal(disabled.ui.customPostLineHeightEnabled, false);
+  assert.equal(disabled.ui.profileThemesEnabled, false);
+  const selected = core.normalizeSettings({ ...disabled, ui: { ...disabled.ui, mediaLightboxEnabled: true } });
+  assert.equal(selected.ui.mediaLightboxEnabled, true);
+  assert.equal(selected.ui.postBookmarksEnabled, false);
+});
+
+test('starter settings enable exactly the features shown in each preset', () => {
+  const saved = { forumTheme: 'custom', ui: { threadCustomAvatarsEnabled: true, postFontFamily: 'verdana' } };
+  const off = core.buildStarterForumSettings(saved, 'off');
+  const qol = core.buildStarterForumSettings(saved, 'qol');
+  const visual = core.buildStarterForumSettings(saved, 'qol-visual');
+  const enabledDiff = (settings) => Object.keys(off.ui).filter((key) => off.ui[key] === false && settings.ui[key] === true).sort();
+  assert.deepEqual(enabledDiff(qol), Object.keys(core.STARTER_QOL_FEATURES).sort());
+  assert.deepEqual(enabledDiff(visual), Object.keys({ ...core.STARTER_QOL_FEATURES, ...core.STARTER_VISUAL_FEATURES }).sort());
+  assert.equal(visual.highlightHoveredPost, true);
+  assert.equal(qol.highlightHoveredPost, false);
+  assert.equal(qol.ui.threadCustomAvatarsEnabled, false);
+  assert.equal(qol.forumTheme, 'default');
+});
+
 test('normalizeSettings applies 8-color defaults and clamps extended UI config cleanly', () => {
   const def = structuredClone(core.normalizeSettings(null));
   assert.equal(def.enabled, true);
   assert.equal(def.forumTheme, 'default');
-  assert.equal(def.highlightHoveredPost, true);
+  assert.equal(def.highlightHoveredPost, false);
+  assert.equal(def.ui.hoverHighlight, false);
+  assert.equal(core.normalizeSettings({ highlightHoveredPost: true }).ui.hoverHighlight, true);
+  assert.equal(core.normalizeSettings({ ui: { hoverHighlight: true } }).ui.hoverHighlight, true);
   assert.deepEqual(def.customTheme, structuredClone(core.DEFAULT_CUSTOM_THEME));
   assert.deepEqual(def.ui, structuredClone(core.DEFAULT_UI_CONFIG));
+  assert.equal(def.ui.customPostFontSizeEnabled, false);
+  assert.equal(core.normalizeUiConfig({ postFontSize: 15 }).customPostFontSizeEnabled, false);
+  assert.equal(core.normalizeUiConfig({ postFontSize: 17 }).customPostFontSizeEnabled, true);
+  assert.equal(core.normalizeUiConfig({ postFontSize: 15, customPostFontSizeEnabled: true }).customPostFontSizeEnabled, true);
+  assert.equal(core.normalizeUiConfig({ postFontSize: 17, customPostFontSizeEnabled: false }).customPostFontSizeEnabled, false);
 
   const clamped = structuredClone(core.normalizeSettings({
     enabled: false,
@@ -123,7 +248,9 @@ test('normalizeSettings applies 8-color defaults and clamps extended UI config c
     cardOpacity: 20,
     cardBlur: 0,
     postFontSize: 18,
+    customPostFontSizeEnabled: true,
     postFontFamily: 'jetbrains',
+    customPostLineHeightEnabled: true,
     postLineHeight: 200,
     feedWidthEnabled: true,
     feedMaxWidth: 1400,
@@ -141,6 +268,7 @@ test('normalizeSettings applies 8-color defaults and clamps extended UI config c
     threadCustomAvatarsEnabled: false,
     gifAvatarFreezeOnHover: false,
     highlightOp: false,
+    vipHighlightEnabled: true,
     vipUsers: ['artimns', 'arti_mnstr'],
     showUserNotes: false,
     userNotes: { arti_mnstr: 'Проверенный автор' },
@@ -149,6 +277,8 @@ test('normalizeSettings applies 8-color defaults and clamps extended UI config c
     jumpToMyPostsEnabled: false,
     safeLinksEnabled: false,
     threadHistoryEnabled: false,
+    threadStatsEnabled: true,
+    forumShortcutsEnabled: true,
     composerPreviewEnabled: false,
     composerLayoutFixEnabled: false,
     postBookmarksEnabled: false,
@@ -158,6 +288,9 @@ test('normalizeSettings applies 8-color defaults and clamps extended UI config c
     threadGalleryEnabled: false,
     mediaLightboxEnabled: false,
     inlineBadgesEnabled: false,
+    showDevBadges: true,
+    profileThemesEnabled: true,
+    profileEditButtonVisible: true,
     compactFeedEnabled: true,
     highlightKeywordsEnabled: false,
     highlightKeywords: ['Патч', 'баг', '[c++]'],
@@ -282,6 +415,9 @@ test('exportThemeBundle, parseImportedThemeBundle, and full backup export/import
   assert.equal(imported.bundle.customTheme.bg, '#111827');
   assert.equal(imported.bundle.ui.cardRadius, 16);
   assert.equal(imported.bundle.ui.postFontFamily, 'inter');
+  assert.equal(imported.bundle.ui.customPostFontSizeEnabled, false);
+  const legacyTheme = core.parseImportedThemeBundle(JSON.stringify({ customTheme: settings.customTheme, ui: { postFontSize: 17 } }));
+  assert.equal(legacyTheme.bundle.ui.customPostFontSizeEnabled, true);
 
   const backupJson = core.exportFullBackup(settings, gradient, [
     { name: 'Мой пресет', theme: settings.customTheme, gradient }
@@ -382,6 +518,11 @@ test('share codes (FP1:...), user notes, thread records, link inspection, and re
   assert.equal(decoded.bundle.gradient.angle, 120);
   assert.equal(decoded.bundle.ui.ambientEffect, 'liquid-glass');
   assert.equal(decoded.bundle.ui.ambientIntensity, 75);
+  assert.equal(decoded.bundle.ui.customPostFontSizeEnabled, false);
+  const sizeCode = core.encodeShareCode({ ...s, ui: { ...s.ui, postFontSize: 15, customPostFontSizeEnabled: true } }, g);
+  const decodedSizeCode = core.decodeShareCode(sizeCode);
+  assert.equal(decodedSizeCode.bundle.ui.postFontSize, 15);
+  assert.equal(decodedSizeCode.bundle.ui.customPostFontSizeEnabled, true);
   assert.equal(core.decodeShareCode('bad!code').ok, false);
 
   const sakuraShare = core.encodeShareCode(
@@ -971,8 +1112,8 @@ test('encodeProfileCode, buildProfileShareLink, decodeProfileCode, and extractPr
   assert.equal(remoteFromHref.remoteToken, 'd:xW9aB');
 });
 
-test('version is 1.0.2 and composer gradient supports RGB, >2 stops, Flarum #p mentions, quotes, spoilers, and Markdown', () => {
-  assert.equal(core.EXTENSION_VERSION, '1.0.2');
+test('version is 1.0.3 and composer gradient supports RGB, >2 stops, Flarum #p mentions, quotes, spoilers, and Markdown', () => {
+  assert.equal(core.EXTENSION_VERSION, '1.0.3');
 
   // RGB & HEX parsing + multi-stop (>2 colors) normalization and interpolation
   assert.equal(core.parseColorInputToHex('rgb(255, 0, 128)', ''), '#ff0080');
@@ -2050,4 +2191,57 @@ test('missing numbers fall back to defaults, code keeps $ signs, thread age neve
   const nowMs = Date.UTC(2026, 11, 8, 12, 0, 0);
   const age = core.formatThreadAge(new Date(nowMs - (365 + 362) * 86400000).toISOString(), nowMs);
   assert.equal(age.label, '1 г. 11 мес.');
+});
+
+test('post hover highlight has one switch: Forum+ "Вид", not Quick Reaction', () => {
+  const contentSource = bundleSource('src/content.js');
+  const stylesSource = bundleSource('src/styles.css');
+  assert.ok(!contentSource.includes('exbo-qr-plugin-hover'), 'Quick Reaction must not draw its own hover highlight');
+  assert.ok(!contentSource.includes('Подсвечивать сообщение под курсором'), 'Quick Reaction panel must not offer a second highlight switch');
+  assert.ok(stylesSource.includes('html.exbo-qr-hover-enabled .PostStream-item[data-type="comment"]:hover > .CommentPost'));
+  assert.ok(stylesSource.includes('html.exbo-qr-hover-enabled .PostsUserPage-list > li:hover > .CommentPost'));
+});
+
+test('dev badges and the profile edit button can be hidden; both are shown by default', () => {
+  const def = core.normalizeUiConfig({});
+  assert.equal(def.showDevBadges, true);
+  assert.equal(def.profileEditButtonVisible, true);
+  const off = core.normalizeUiConfig({ showDevBadges: false, profileEditButtonVisible: false });
+  assert.equal(off.showDevBadges, false);
+  assert.equal(off.profileEditButtonVisible, false);
+  assert.equal(core.normalizeUiConfig({ showDevBadges: 'no' }).showDevBadges, true);
+
+  const markup = fs.readFileSync(path.resolve(__dirname, '../src/modules/extension/content/theme-panel/launcher-and-panel-markup.ts'), 'utf8');
+  assert.ok(markup.includes('data-ui-toggle="showDevBadges"'));
+  assert.ok(markup.includes('data-ui-toggle="profileEditButtonVisible"'));
+  assert.ok(markup.includes('data-ui-toggle="showUserNotes"'), 'notes must keep their on/off switch');
+});
+
+test('Quick Reaction quick reply defaults to the ZIV mention and replaces the old default', async () => {
+  const { buildSync } = await import('esbuild');
+  const out = buildSync({
+    entryPoints: [path.resolve(__dirname, '../src/modules/extension/plugins/quick-reaction/coreLogic.ts')],
+    bundle: true, write: false, format: 'cjs', platform: 'neutral', logLevel: 'silent',
+  }).outputFiles[0].text;
+  const mod = { exports: {} };
+  vm.runInNewContext(out, { module: mod, exports: mod.exports, document: undefined, window: undefined });
+  const { normalizeSettings, DEFAULT_QUICK_REPLY_TEXT } = mod.exports;
+  assert.equal(DEFAULT_QUICK_REPLY_TEXT, '@"ZIV"#4 при-и-и-и-вет!!!');
+  assert.equal(normalizeSettings({}).quickReplyText, DEFAULT_QUICK_REPLY_TEXT);
+  assert.equal(normalizeSettings({ quickReplyText: '@ZIV при-и-и-и-вет!!!' }).quickReplyText, DEFAULT_QUICK_REPLY_TEXT);
+  assert.equal(normalizeSettings({ quickReplyText: 'Свой текст' }).quickReplyText, 'Свой текст');
+  assert.ok(bundleSource('src/page-bridge.js').includes('@"ZIV"#4 при-и-и-и-вет!!!'));
+});
+
+test('Forum+ avatars reach reply previews, profile post lists and the header; the anonymizer covers previews', () => {
+  // esbuild rewrites quotes, so the built code is compared with quotes normalised.
+  const contentSource = bundleSource('src/content.js').replace(/"/g, "'");
+  const stylesSource = bundleSource('src/styles.css');
+  assert.ok(contentSource.includes("document.querySelectorAll('.PostStream-item, .PostsUserPage-list > li')"), 'profile post list must get thread avatars');
+  assert.ok(contentSource.includes("document.querySelectorAll('.PostPreview')"), 'reply previews must get avatars');
+  assert.ok(contentSource.includes('.SessionDropdown .Button--user'), 'header account button must get the avatar');
+  assert.ok(contentSource.includes("mention.closest('.PostPreview')"), 'anonymizer must replace preview avatars');
+  assert.ok(contentSource.includes("comment.classList.contains('LoadingPost')"), 'loading placeholders get no post buttons');
+  assert.ok(stylesSource.includes('.IndexPage-toolbar:has(.fp-feed-toolbar)'), 'phone toolbar must contain its float');
+  assert.ok(stylesSource.includes('#app-navigation .Button'), 'phone top bar buttons stay unfilled');
 });

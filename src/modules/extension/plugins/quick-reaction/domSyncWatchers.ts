@@ -37,35 +37,6 @@ export function isExtensionNode(node: Node | null): boolean {
   return Boolean(el.closest && el.closest('.item-exbo-qr, .item-exbo-qr-reply, .exbo-qr-toast, [data-fpp-plugin-node]'));
 }
 
-export function createHoverHighlighter(getSettings: () => QrSettings, isDestroyed: () => boolean) {
-  let highlightedItemEl: HTMLElement | null = null;
-  const clear = () => {
-    if (highlightedItemEl) {
-      highlightedItemEl.classList.remove('exbo-qr-plugin-hovered-post');
-      highlightedItemEl = null;
-    }
-  };
-  return {
-    clear,
-    syncRootClass() {
-      const s = getSettings();
-      const active = !isDestroyed() && Boolean(s.enabled && s.highlightHoveredPost);
-      document.documentElement?.classList.toggle('exbo-qr-plugin-hover-enabled', active);
-      if (!active) clear();
-    },
-    update(itemEl: HTMLElement | null) {
-      const s = getSettings();
-      if (!s.enabled || !s.highlightHoveredPost) { clear(); return; }
-      if (highlightedItemEl === itemEl) return;
-      clear();
-      if (itemEl && document.contains(itemEl)) {
-        itemEl.classList.add('exbo-qr-plugin-hovered-post');
-        highlightedItemEl = itemEl;
-      }
-    },
-  };
-}
-
 function isQrMissingFromTarget(target: Node, removedNode: Node): boolean {
   const el = target && target.nodeType === 1 ? (target as HTMLElement) : target?.parentElement;
   if (!el || !el.isConnected || !(removedNode instanceof HTMLElement)) return false;
@@ -128,6 +99,10 @@ export function withQrSettingsLock<T>(storage: PluginStorageApi, key: string, wr
   return navigator.locks?.request ? (navigator.locks.request(storage.prefix + key, write) as unknown as Promise<T>) : write();
 }
 
+export function hasSavedQrFavorites(settings: unknown): boolean {
+  return Boolean(settings && typeof settings === 'object' && 'favoriteReactionIds' in settings && Array.isArray(settings.favoriteReactionIds));
+}
+
 export async function initializeRandomQrFavorites(
   catalog: Array<{ id?: string; enabled?: boolean }>,
   baseSettings: QrSettings,
@@ -141,14 +116,16 @@ export async function initializeRandomQrFavorites(
   await withQrSettingsLock(storage, settingsKey, async () => {
     const latest = await storage.get(settingsKey);
     if (isDestroyed()) return;
-    if (latest[settingsKey] != null) { initialized = true; return; }
+    const savedSettings = latest[settingsKey];
+    if (hasSavedQrFavorites(savedSettings)) { initialized = true; return; }
     const defaultIndex = candidates.indexOf(DEFAULT_REACTION_ID);
     const favoriteReactionIds = defaultIndex >= 0 ? candidates.splice(defaultIndex, 1) : [];
     while (candidates.length > 0 && favoriteReactionIds.length < 4) {
       const index = Math.floor(Math.random() * candidates.length);
       favoriteReactionIds.push(candidates.splice(index, 1)[0]);
     }
-    if (await storage.set({ [settingsKey]: { ...baseSettings, favoriteReactionIds } })) initialized = true;
+    const settings = savedSettings && typeof savedSettings === 'object' ? normalizeSettings(savedSettings) : baseSettings;
+    if (await storage.set({ [settingsKey]: { ...settings, favoriteReactionIds } })) initialized = true;
   });
   return initialized;
 }
@@ -197,9 +174,8 @@ export function buildInitialQrSettings(raw: unknown): QrSettings {
 
 export function syncQrStateOnSettingsChange(
   settings: QrSettings,
-  controller: { syncHoverHighlightRootClass: () => void; closeFavMenu: () => void; scheduleSync: () => void },
+  controller: { closeFavMenu: () => void; scheduleSync: () => void },
 ): void {
-  controller.syncHoverHighlightRootClass();
   if (!settings.enabled) {
     controller.closeFavMenu();
     removeAllExtensionNodesFromRoot(document);

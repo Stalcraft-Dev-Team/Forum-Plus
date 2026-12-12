@@ -72,6 +72,7 @@ function applyParsedProfileToCard(ctx, extracted, forceReapply) {
       var avClip = document.createElement('span');
       avClip.className = 'fp-av-clip';
       var customAv = document.createElement('img');
+      customAv.className = 'fp-profile-custom-avatar';
       customAv.src = prof.avatarUrl;
       customAv.alt = ctx.username;
       customAv.referrerPolicy = 'no-referrer';
@@ -87,13 +88,11 @@ function applyParsedProfileToCard(ctx, extracted, forceReapply) {
         avClip.style.maxWidth = avW;
         avClip.style.maxHeight = avH;
         avClip.style.borderRadius = avCs.borderRadius || '9999px';
-        customAv.className = (origAv.className ? origAv.className + ' ' : 'Avatar ') + 'fp-profile-custom-avatar';
         origAv.style.display = 'none';
       } else {
         avClip.style.width = '96px';
         avClip.style.height = '96px';
         avClip.style.borderRadius = '9999px';
-        customAv.className = 'Avatar fp-profile-custom-avatar';
       }
       customAv.addEventListener('error', function () {
         avClip.remove();

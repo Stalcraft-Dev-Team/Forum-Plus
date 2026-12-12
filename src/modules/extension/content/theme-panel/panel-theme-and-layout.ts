@@ -83,7 +83,7 @@ function applyCustomPanelLayout() {
     }
   }
 
-  tabOrder = ['modules'].concat(visiblePrimary, ['profiles'], visibleQuick);
+  tabOrder = ['modules'].concat(visiblePrimary, visibleQuick, ['profiles']);
 
   var fastBarEl = panel.querySelector('.fp-fast-bar');
   var hiddenFast = new Set(layout.fastButtonsHidden || []);
@@ -105,16 +105,15 @@ function applyCustomPanelLayout() {
     }
   }
 
-  var sectionsWrap = panel.querySelector('[data-features-sections]');
   var hiddenSections = new Set(layout.featureSectionsHidden || []);
-  if (sectionsWrap) {
+  panel.querySelectorAll('[data-layout-sections]').forEach(function (sectionsWrap) {
     (layout.featureSectionsOrder || []).forEach(function (secId) {
       var sec = sectionsWrap.querySelector('[data-feature-section="' + secId + '"]');
       if (!sec) return;
       sectionsWrap.appendChild(sec);
       sec.hidden = hiddenSections.has(secId);
     });
-  }
+  });
 
   var postFeatWrap = panel.querySelector('[data-feature-list="posts"]');
   var hiddenPostFeats = new Set(layout.postFeaturesHidden || []);
@@ -122,8 +121,11 @@ function applyCustomPanelLayout() {
     (layout.postFeaturesOrder || []).forEach(function (featId) {
       var item = postFeatWrap.querySelector('[data-feature-item="' + featId + '"]');
       if (!item) return;
-      postFeatWrap.appendChild(item);
+      item.parentElement.appendChild(item);
       item.hidden = hiddenPostFeats.has(featId);
+    });
+    postFeatWrap.querySelectorAll('[data-post-feature-group]').forEach(function (group) {
+      group.hidden = !group.querySelector('[data-feature-item]:not([hidden])');
     });
   }
 
@@ -198,8 +200,8 @@ function syncUiControls() {
     cardRadius: function (v) { return v + ' px'; },
     cardOpacity: function (v) { return v + '%'; },
     cardBlur: function (v) { return v + ' px'; },
-    postFontSize: function (v) { return v + ' px'; },
-    postLineHeight: function (v) { return (v / 100).toFixed(2); },
+    postFontSize: function (v) { return ui.customPostFontSizeEnabled ? v + ' px' : 'Как на форуме'; },
+    postLineHeight: function (v) { return ui.customPostLineHeightEnabled ? (v / 100).toFixed(2) : 'Как на форуме'; },
     feedMaxWidth: function (v) { return v + ' px'; },
     longPostMaxHeight: function (v) { return v + ' px'; },
     panelWidth: function (v) { return v + ' px'; },
@@ -226,6 +228,8 @@ function syncUiControls() {
 
   panel.querySelectorAll('[data-ui-range]').forEach(function (range) {
     var key = range.dataset.uiRange;
+    if (key === 'postFontSize') range.disabled = !ui.customPostFontSizeEnabled;
+    if (key === 'postLineHeight') range.disabled = !ui.customPostLineHeightEnabled;
     if (key && Object.prototype.hasOwnProperty.call(ui, key)) {
       if (document.activeElement !== range) {
         range.value = String(ui[key]);

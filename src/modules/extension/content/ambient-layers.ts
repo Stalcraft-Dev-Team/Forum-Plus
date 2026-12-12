@@ -2,7 +2,13 @@
 // Слои эффектов окружения: Liquid Glass, Aurora и canvas частиц (`ensureAmbientCanvas`).
 // Часть общей области видимости content-скрипта: имена из других файлов видны без import, порядок файлов задаёт bundles.json.
 
+var ambientPoolWidth = 0;
+var ambientPoolHeight = 0;
+var ambientPoolResizeTimer = null;
+
 function stopAmbientAnimation() {
+  clearTimeout(ambientPoolResizeTimer);
+  ambientPoolResizeTimer = null;
   if (ambientRaf) {
     window.cancelAnimationFrame(ambientRaf);
     ambientRaf = 0;
@@ -113,13 +119,19 @@ function syncAmbientPoolsForCanvas(w, h, forceRebuild) {
   var mult = Math.max(0.28, intensity / 100);
   if (forceRebuild || activeAmbientModesKey !== modesKey || activeAmbientIntensity !== intensity) {
     var nextPools = {};
+    var reusedPool = false;
     for (var i = 0; i < modes.length; i++) {
       var m = modes[i];
       if (!forceRebuild && activeAmbientIntensity === intensity && ambientPools[m]) {
         nextPools[m] = ambientPools[m];
+        reusedPool = true;
       } else if (typeof createAmbientEffectPool === 'function') {
         nextPools[m] = createAmbientEffectPool(m, w, h, mult, sandbox);
       }
+    }
+    if (!reusedPool) {
+      ambientPoolWidth = w;
+      ambientPoolHeight = h;
     }
     ambientPools = nextPools;
     activeAmbientModesKey = modesKey;
@@ -140,7 +152,20 @@ function resizeAmbientCanvas() {
     ambientCanvas.height = h;
     ambientGlassRectsTs = 0;
   }
-  syncAmbientPoolsForCanvas(w, h, sizeChanged);
+  syncAmbientPoolsForCanvas(w, h, false);
+
+  // Keep drawing during a resize and rebuild the pools once the dimensions settle.
+  var needsPoolResize = activeAmbientModesKey && (ambientPoolWidth !== w || ambientPoolHeight !== h);
+  if (ambientPoolResizeTimer !== null && (sizeChanged || !needsPoolResize)) {
+    clearTimeout(ambientPoolResizeTimer);
+    ambientPoolResizeTimer = null;
+  }
+  if (needsPoolResize && ambientPoolResizeTimer === null) {
+    ambientPoolResizeTimer = setTimeout(function () {
+      ambientPoolResizeTimer = null;
+      syncAmbientPoolsForCanvas(w, h, true);
+    }, 120);
+  }
 }
 
 function ensureAmbientCanvas() {

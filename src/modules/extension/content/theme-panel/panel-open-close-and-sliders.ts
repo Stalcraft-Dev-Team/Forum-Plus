@@ -11,6 +11,10 @@ function switchTab(tab) {
   if (tab !== 'look' && typeof closeFontPopover === 'function') {
     closeFontPopover();
   }
+  if (activeTab !== tab) {
+    var scroller = panel.querySelector('.fp-scroll');
+    if (scroller) scroller.scrollTop = 0;
+  }
   activeTab = tab;
   var idx = primaryTabOrder.indexOf(tab);
   var pill = panel.querySelector('[data-tab-pill]');
@@ -22,8 +26,10 @@ function switchTab(tab) {
       pill.classList.add('is-hidden');
     }
   }
-  panel.querySelectorAll('[data-tab]').forEach(function (b) {
+  var focusableTab = tabOrder.includes(tab) ? tab : tabOrder[0];
+  panel.querySelectorAll('[data-panel-tablist] [data-tab]').forEach(function (b) {
     b.setAttribute('aria-selected', String(b.dataset.tab === tab));
+    b.tabIndex = b.dataset.tab === focusableTab ? 0 : -1;
   });
   panel.querySelectorAll('[data-view]').forEach(function (v) {
     v.hidden = v.dataset.view !== tab;
@@ -42,12 +48,183 @@ function switchTab(tab) {
   }
 }
 
+var panelTablist = panel.querySelector('[data-panel-tablist]');
+if (panelTablist) {
+  panelTablist.querySelectorAll('[data-tab]').forEach(function (button) {
+    var tab = button.dataset.tab;
+    var view = panel.querySelector('[data-view="' + tab + '"]');
+    if (!view) return;
+    button.id = 'fp-panel-tab-' + tab;
+    view.id = 'fp-panel-view-' + tab;
+    button.setAttribute('aria-controls', view.id);
+    view.setAttribute('role', 'tabpanel');
+    view.setAttribute('aria-labelledby', button.id);
+  });
+  panelTablist.addEventListener('keydown', function (event) {
+    var button = event.target.closest('[data-tab]');
+    if (!button || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    var index = tabOrder.indexOf(button.dataset.tab);
+    if (index < 0) return;
+    if (event.key === 'ArrowRight') index = (index + 1) % tabOrder.length;
+    else if (event.key === 'ArrowLeft') index = (index + tabOrder.length - 1) % tabOrder.length;
+    else if (event.key === 'Home') index = 0;
+    else if (event.key === 'End') index = tabOrder.length - 1;
+    else return;
+    event.preventDefault();
+    var tab = tabOrder[index];
+    switchTab(tab);
+    panelTablist.querySelector('[data-tab="' + tab + '"]').focus({ preventScroll: true });
+  });
+}
+
+function bindPanelSettingsSearch() {
+  var search = panel.querySelector('[data-settings-search]');
+  var results = panel.querySelector('[data-settings-results]');
+  var status = panel.querySelector('[data-settings-search-status]');
+  if (!search || !results || !status) return;
+
+  function normalize(value) {
+    return value.toLocaleLowerCase('ru').replaceAll('ё', 'е').trim();
+  }
+
+  function renderResults() {
+    var query = normalize(search.value);
+    results.replaceChildren();
+    results.hidden = true;
+    status.hidden = true;
+    status.textContent = '';
+    if (!query) return;
+
+    var terms = query.split(/\s+/);
+    var found = 0;
+    var views = panel.querySelectorAll('[data-view="colors"], [data-view="presets"], [data-view="look"], [data-view="features"], [data-view="settings"], [data-view="profiles"]');
+    for (const view of views) {
+      const tab = view.dataset.view;
+      if (!tabOrder.includes(tab)) continue;
+      const tabButton = panel.querySelector('[data-tab="' + tab + '"]');
+      var tabLabel = tabButton?.firstChild?.textContent?.trim() || tab;
+      var controls = view.querySelectorAll('input:not([type="hidden"]), select, textarea, [data-ui-seg], ' +
+        '[data-builtins-toggle], [data-font-picker-trigger], [data-open-font-catalog], .qr-actions button, button.qr-primary');
+      for (const control of controls) {
+        var hidden = control.closest('[hidden]');
+        if (hidden && hidden !== view) continue;
+        var labelEl = control.labels?.[0];
+        var rangeLabel = control.matches('[data-ui-range]') && control.previousElementSibling?.matches('.qr-range-label')
+          ? control.previousElementSibling.firstElementChild?.textContent : '';
+        var label = rangeLabel || labelEl?.firstChild?.textContent?.trim() || control.getAttribute('aria-label')
+          || control.getAttribute('title') || control.getAttribute('placeholder') || control.textContent;
+        label = label.trim();
+        if (control.matches('[data-open-font-catalog]')) label = 'Каталог шрифтов';
+        var sectionLabel = control.closest('.qr-section')?.querySelector('.qr-section-title > span')?.textContent.trim().replace(/!$/, '');
+        var path = sectionLabel ? tabLabel + ' → ' + sectionLabel : tabLabel;
+        var searchable = normalize([label, labelEl?.textContent, control.getAttribute('aria-label'), path].join(' '));
+        if (!label || !terms.every(function (term) { return searchable.includes(term); })) continue;
+        found++;
+        if (found > 12) continue;
+        var result = document.createElement('button');
+        result.type = 'button';
+        result.textContent = label + ' · ' + path;
+        result.addEventListener('click', function () {
+          search.value = '';
+          renderResults();
+          var nowHidden = control.closest('[hidden]');
+          if (!tabOrder.includes(tab) || (nowHidden && nowHidden !== view)) return;
+          switchTab(tab);
+          control.scrollIntoView({ block: 'nearest' });
+          var focusTarget = control.disabled ? tabButton : control.querySelector('[data-seg-val][aria-pressed="true"]') || control.querySelector('[data-seg-val]') || control;
+          focusTarget?.focus({ preventScroll: true });
+        });
+        results.appendChild(result);
+      }
+    }
+    results.hidden = found === 0;
+    status.hidden = false;
+    status.textContent = found === 0 ? 'Ничего не найдено' : 'Найдено: ' + found + (found > 12 ? ' (первые 12)' : '');
+  }
+
+  search.addEventListener('input', renderResults);
+  search.addEventListener('keydown', function (event) {
+    if (event.key === 'Enter' && results.firstElementChild) {
+      event.preventDefault();
+      results.firstElementChild.click();
+    } else if (event.key === 'Escape' && search.value) {
+      event.stopPropagation();
+      search.value = '';
+      renderResults();
+    }
+  });
+}
+
+bindPanelSettingsSearch();
+
+var panelOpeningAnimation = null;
+
+function stopPanelOpening() {
+  if (!panelOpeningAnimation) return;
+  panelOpeningAnimation.cancel();
+  panelOpeningAnimation = null;
+  panel.classList.remove('fp-panel-opening');
+}
+
+function panelOpeningFrame(source, destination, progress) {
+  var anchor = Math.max(0, Math.min(1, (source.top + source.height / 2 - destination.top) / destination.height));
+  var bend = Math.sin(Math.PI * progress);
+  var rise = progress + bend * 0.15;
+  var top = source.top + (destination.top - source.top) * rise;
+  var height = source.height + (destination.height - source.height) * rise;
+  var rows = Array.from({ length: 9 }, function (_, index) {
+    var y = index / 8;
+    var distance = Math.min(1, Math.abs(y - anchor) * 2);
+    // The part next to the button stays narrow while the far side opens first.
+    var spread = progress + bend * 0.5 * (distance - 0.5);
+    return {
+      y: y,
+      left: source.left + (destination.left - source.left) * spread,
+      right: source.right + (destination.right - source.right) * spread
+    };
+  });
+  var left = Math.min(...rows.map(function (row) { return row.left; }));
+  var width = Math.max(...rows.map(function (row) { return row.right; })) - left;
+  var points = rows.map(function (row) { return [(row.left - left) / width, row.y]; });
+  points.push(...rows.slice().reverse().map(function (row) { return [(row.right - left) / width, row.y]; }));
+  return {
+    transformOrigin: '0 0',
+    transform: 'translate(' + (left - destination.left) + 'px, ' + (top - destination.top) + 'px) scale(' + width / destination.width + ', ' + height / destination.height + ')',
+    clipPath: 'polygon(' + points.map(function (point) { return (point[0] * 100).toFixed(3) + '% ' + (point[1] * 100) + '%'; }).join(', ') + ')',
+    opacity: Math.min(1, 0.35 + progress * 1.8)
+  };
+}
+
+function animatePanelOpening(source) {
+  var destination = panel.getBoundingClientRect();
+  if (!destination.width || !destination.height) {
+    panel.classList.remove('fp-panel-opening');
+    return;
+  }
+  var frames = Array.from({ length: 9 }, function (_, index) {
+    return panelOpeningFrame(source, destination, index / 8);
+  });
+  var animation = panel.animate(frames, { duration: 460, easing: 'cubic-bezier(.22,.62,.27,1)' });
+  panelOpeningAnimation = animation;
+  animation.onfinish = function () {
+    if (panelOpeningAnimation === animation) stopPanelOpening();
+  };
+}
+
 function openPanel() {
+  var source = null;
+  if (!panel.classList.contains('open') && launch.isConnected && !launch.classList.contains('is-hidden-launcher')
+    && typeof panel.animate === 'function' && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    source = launch.getBoundingClientRect();
+    if (source.width && source.height) panel.classList.add('fp-panel-opening');
+    else source = null;
+  }
   panel.classList.add('open');
   panel.setAttribute('aria-hidden', 'false');
   launch.setAttribute('aria-expanded', 'true');
   launch.classList.add('is-panel-open');
   switchTab('modules');
+  if (source) animatePanelOpening(source);
 }
 
 function closePanel() {
@@ -64,6 +241,7 @@ function closePanel() {
     hideFontPreviewPopup();
   }
   panel.classList.remove('open');
+  stopPanelOpening();
   panel.setAttribute('aria-hidden', 'true');
   launch.setAttribute('aria-expanded', 'false');
   launch.classList.remove('is-panel-open');
@@ -125,6 +303,10 @@ document.addEventListener('keydown', function (e) {
     }
     if (layoutEditorModal && !layoutEditorModal.hidden && typeof closeLayoutEditorModal === 'function') {
       closeLayoutEditorModal();
+      return;
+    }
+    if (handleStarterSettingsEscape()) {
+      e.preventDefault();
       return;
     }
     if (((onboardingOverlay && !onboardingOverlay.hidden) || (tourCard && !tourCard.hidden)) && typeof finishOnboardingHook === 'function') {

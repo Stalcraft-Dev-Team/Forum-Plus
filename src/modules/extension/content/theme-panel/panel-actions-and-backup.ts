@@ -7,6 +7,70 @@ function onPanelClick(sel, fn) {
   if (el) el.addEventListener('click', fn);
 }
 
+async function applyForumSettingsSelection(nextSettings, nextGradient, moduleIds, persistSelection) {
+  var pluginApi = window.__FPP_PLUGIN_SYSTEM__;
+  if (!pluginApi || typeof pluginApi.setModuleSelection !== 'function') return false;
+  var saved = await pluginApi.setModuleSelection(moduleIds, function (enabledModules) {
+    clearTimeout(saveTimer);
+    var values = {
+      [SETTINGS_KEY]: nextSettings,
+      [GRADIENT_KEY]: nextGradient,
+      [GLOBAL_ENABLED_KEY]: true,
+      [pluginApi.STORAGE_KEY]: enabledModules
+    };
+    return persistSelection ? persistSelection(values) : safeStorageSet(values, 'local');
+  });
+  if (!saved) return false;
+  settings = nextSettings;
+  gradient = nextGradient;
+  if (getComposerAutoGradState().enabled) saveComposerAutoGradState({ enabled: false });
+  if (!settings.ui.showUserNotes) closeNotePopover();
+  setGlobalEnabled(true, false, false);
+  syncUiControls();
+  syncGradientControls();
+  renderColorControls();
+  renderModulesTab();
+  if (settings.ui.cloudSyncEnabled) saveStorage();
+  return true;
+}
+
+var disableEnhancementsButton = panel.querySelector('[data-disable-enhancements]');
+var disableEnhancementsConfirm = panel.querySelector('[data-disable-enhancements-confirm]');
+function showDisableEnhancementsConfirm(show) {
+  disableEnhancementsConfirm.hidden = !show;
+  disableEnhancementsButton.setAttribute('aria-expanded', String(show));
+  (show ? disableEnhancementsConfirm.querySelector('[data-disable-enhancements-cancel]') : disableEnhancementsButton).focus();
+}
+onPanelClick('[data-disable-enhancements]', function () {
+  showDisableEnhancementsConfirm(disableEnhancementsConfirm.hidden);
+});
+onPanelClick('[data-disable-enhancements-cancel]', function () {
+  showDisableEnhancementsConfirm(false);
+});
+onPanelClick('[data-disable-enhancements-apply]', async function (event) {
+  var button = event.currentTarget;
+  button.disabled = true;
+  try {
+    var saved = await applyForumSettingsSelection(
+      core.disableForumEnhancements(settings),
+      Object.assign({}, gradient, { enabled: false }),
+      []
+    );
+    if (saved) showDisableEnhancementsConfirm(false);
+    setStatus(saved ? 'Функции и модули выключены. Включите нужные в панели Forum+.' : 'Не удалось сохранить настройки');
+  } catch (_error) {
+    setStatus('Не удалось сохранить настройки');
+  } finally {
+    button.disabled = false;
+  }
+});
+
+onPanelClick('[data-builtins-toggle]', function (event) {
+  var grid = panel.querySelector('[data-builtins]');
+  grid.hidden = !grid.hidden;
+  event.currentTarget.setAttribute('aria-expanded', String(!grid.hidden));
+});
+
 var resetArmed = false;
 onPanelClick('[data-reset]', function () {
   var button = panel.querySelector('[data-reset]');

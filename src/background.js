@@ -3,14 +3,47 @@
 var FORUM_HOME_URL = 'https://forum.exbo.net/';
 var FORUM_URL_PATTERN = 'https://forum.exbo.net/*';
 var ONBOARDING_KEY = 'forumPlusOnboardingPending';
+var starterSelectionQueue = Promise.resolve();
 
-function reloadOpenForumTabs(activateFirst) {
+function handleStarterSelection(msg, sender, sendResponse) {
+  if (sender.id !== chrome.runtime.id || !sender.url?.startsWith(FORUM_HOME_URL) ||
+      (msg.stage !== 'complete' && msg.stage !== 'guide-pending')) {
+    sendResponse(null);
+    return false;
+  }
+  // Очередь общая для вкладок и не зависит от Web Locks в content-скриптах (Firefox Bug 1873028).
+  starterSelectionQueue = starterSelectionQueue.then(async function () {
+    var qrKey = 'fpp_mod_exbo-quick-reaction_settings';
+    var local = await chrome.storage.local.get(msg.includesQol ? [ONBOARDING_KEY, qrKey] : [ONBOARDING_KEY]);
+    var stage = local[ONBOARDING_KEY];
+    if (stage === 'complete' || stage === 'guide-pending') {
+      sendResponse({ stage: stage, applied: false });
+      return;
+    }
+    var values = { [ONBOARDING_KEY]: msg.stage, forumPlusWriteMeta: msg.writeMeta };
+    if (msg.values) {
+      for (var key of ['exboQrSettings', 'forumPlusThemeGradient', 'fpp_global_enabled', 'fpp_enabled_modules']) {
+        values[key] = msg.values[key];
+      }
+      if (msg.includesQol) {
+        values[qrKey] = Object.assign({}, local[qrKey], { enabled: true, showQuickReplyButton: false });
+      }
+    }
+    await chrome.storage.local.set(values);
+    sendResponse({ stage: msg.stage, applied: true });
+  }).catch(function () {
+    sendResponse(null);
+  });
+  return true;
+}
+
+function openForumForOnboarding() {
   chrome.tabs.query({ url: FORUM_URL_PATTERN }, function (tabs) {
     if (chrome.runtime.lastError || !Array.isArray(tabs)) {
       return;
     }
 
-    if (activateFirst && tabs.length === 0) {
+    if (tabs.length === 0) {
       chrome.tabs.create({ url: FORUM_HOME_URL }, function () {
         void chrome.runtime.lastError;
       });
@@ -22,7 +55,7 @@ function reloadOpenForumTabs(activateFirst) {
         return;
       }
 
-      if (activateFirst && index === 0) {
+      if (index === 0) {
         chrome.tabs.update(tab.id, { active: true }, function () {
           void chrome.runtime.lastError;
         });
@@ -43,18 +76,21 @@ chrome.runtime.onInstalled.addListener(function (details) {
   if (details.reason === 'install') {
     chrome.storage.local.set({ [ONBOARDING_KEY]: true }, function () {
       void chrome.runtime.lastError;
-      reloadOpenForumTabs(true);
+      openForumForOnboarding();
     });
     return;
   }
 
   if (details.reason === 'update') {
-    reloadOpenForumTabs(false);
+    // У форума может быть открыт редактор с несохранённым текстом.
     chrome.tabs.create({ url: chrome.runtime.getURL('whats-new.html') }, function () {
       void chrome.runtime.lastError;
     });
   }
 });
+
+var PROFILE_REQUEST_TIMEOUT_MS = 8000;
+var IMAGE_REQUEST_TIMEOUT_MS = 20000;
 
 function arrayBufferToBase64(buffer) {
   var bytes = new Uint8Array(buffer);
@@ -107,16 +143,22 @@ var SHORT_PUB_KEY = 'fpShortPublishCache';
 var SHORT_RES_KEY = 'fpShortResolveCache';
 var shortPubMem = {};
 var shortResMem = {};
+var shortCacheWriteQueue = Promise.resolve();
 
 function cacheShortMapping(payload, token) {
-  if (!payload || !token) return;
-  shortPubMem[payload] = token;
+  if (!payload || !token) return Promise.resolve();
+  if (token.indexOf('d:') === 0 || !shortPubMem[payload]?.startsWith('d:')) {
+    shortPubMem[payload] = token;
+  }
   shortResMem[token] = payload;
-  chrome.storage.local.get([SHORT_PUB_KEY, SHORT_RES_KEY], function (data) {
-    if (chrome.runtime.lastError) return;
+  // Read and write both maps together, in the order the requests complete.
+  shortCacheWriteQueue = shortCacheWriteQueue.then(async function () {
+    var data = await chrome.storage.local.get([SHORT_PUB_KEY, SHORT_RES_KEY]);
     var pubMap = data && data[SHORT_PUB_KEY] && typeof data[SHORT_PUB_KEY] === 'object' ? data[SHORT_PUB_KEY] : {};
     var resMap = data && data[SHORT_RES_KEY] && typeof data[SHORT_RES_KEY] === 'object' ? data[SHORT_RES_KEY] : {};
-    pubMap[payload] = token;
+    if (token.indexOf('d:') === 0 || !String(pubMap[payload] || '').startsWith('d:')) {
+      pubMap[payload] = token;
+    }
     resMap[token] = payload;
     var pubKeys = Object.keys(pubMap);
     while (pubKeys.length > 60) {
@@ -126,10 +168,9 @@ function cacheShortMapping(payload, token) {
     while (resKeys.length > 100) {
       delete resMap[resKeys.shift()];
     }
-    chrome.storage.local.set({ [SHORT_PUB_KEY]: pubMap, [SHORT_RES_KEY]: resMap }, function () {
-      void chrome.runtime.lastError;
-    });
-  });
+    await chrome.storage.local.set({ [SHORT_PUB_KEY]: pubMap, [SHORT_RES_KEY]: resMap });
+  }).catch(function () {});
+  return shortCacheWriteQueue;
 }
 
 function ensureDpasteDnrRule() {
@@ -155,8 +196,9 @@ function ensureDpasteDnrRule() {
             ]
           },
           condition: {
-            urlFilter: '||dpaste.org/api/',
-            resourceTypes: ['xmlhttprequest']
+            regexFilter: '^https://dpaste\\.org/(api/|[A-Za-z0-9_-]{3,24}/raw/?)$',
+            resourceTypes: ['xmlhttprequest', 'other'],
+            requestMethods: ['get', 'post']
           }
         }
       ]
@@ -171,18 +213,20 @@ ensureDpasteDnrRule();
 function publishToDpasteOrg(payload) {
   var body = new URLSearchParams({
     content: payload,
-    syntax: 'text',
-    expiry_days: '365',
+    lexer: '_text',
+    expires: '31536000',
     format: 'json'
   });
   return ensureDpasteDnrRule().then(function () {
-    return fetch('https://dpaste.org/api/v2/', {
+    return fetch('https://dpaste.org/api/', {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
-      body: body.toString()
+      body: body.toString(),
+      signal: AbortSignal.timeout(PROFILE_REQUEST_TIMEOUT_MS)
     });
   }).then(function (resp) {
     if (!resp || !resp.ok) throw new Error('dpaste HTTP ' + (resp ? resp.status : 0));
+    // dpaste can serve a JSON body with a text/html content type.
     return resp.json();
   }).then(function (json) {
     var m = json && typeof json.url === 'string' && json.url.match(/^https:\/\/dpaste\.org\/([A-Za-z0-9_-]{3,24})\/?$/);
@@ -198,7 +242,8 @@ function publishToBpaSt(payload) {
     body: JSON.stringify({
       expiry: '1month',
       files: [{ name: 'fpp.txt', lexer: 'text', content: payload }]
-    })
+    }),
+    signal: AbortSignal.timeout(PROFILE_REQUEST_TIMEOUT_MS)
   }).then(function (resp) {
     if (!resp || !resp.ok) throw new Error('bpast HTTP ' + (resp ? resp.status : 0));
     return resp.json();
@@ -215,27 +260,31 @@ function handlePublishShortProfile(msg, sendResponse) {
     sendResponse({ ok: false, error: 'Некорректный формат кода профиля.' });
     return false;
   }
-  if (shortPubMem[payload]) {
-    var memTok = shortPubMem[payload];
+  var memTok = shortPubMem[payload];
+  if (memTok && memTok.indexOf('d:') === 0) {
     sendResponse({ ok: true, token: memTok, code: 'FPP2:' + memTok });
     return false;
   }
 
   chrome.storage.local.get([SHORT_PUB_KEY], function (data) {
+    var fallbackTok = memTok;
     if (!chrome.runtime.lastError && data && data[SHORT_PUB_KEY] && typeof data[SHORT_PUB_KEY][payload] === 'string') {
       var cachedTok = data[SHORT_PUB_KEY][payload];
       if (/^[dbr]:[A-Za-z0-9_-]{3,24}$/.test(cachedTok)) {
         shortPubMem[payload] = cachedTok;
         shortResMem[cachedTok] = payload;
-        sendResponse({ ok: true, token: cachedTok, code: 'FPP2:' + cachedTok });
-        return;
+        if (cachedTok.indexOf('d:') === 0) {
+          sendResponse({ ok: true, token: cachedTok, code: 'FPP2:' + cachedTok });
+          return;
+        }
+        fallbackTok = cachedTok;
       }
     }
 
     publishToDpasteOrg(payload).catch(function () {
-      return publishToBpaSt(payload);
-    }).then(function (token) {
-      cacheShortMapping(payload, token);
+      return fallbackTok || publishToBpaSt(payload);
+    }).then(async function (token) {
+      await cacheShortMapping(payload, token);
       sendResponse({ ok: true, token: token, code: 'FPP2:' + token });
     }).catch(function () {
       sendResponse({ ok: false, error: 'Не удалось создать короткий код онлайн — проверьте соединение.' });
@@ -280,17 +329,25 @@ function handleResolveShortProfile(msg, sendResponse) {
       sendResponse({ ok: false });
       return;
     }
-    fetch(targetUrl, { credentials: 'omit', cache: 'default', redirect: 'follow' })
+    var ready = m[1] === 'd' ? ensureDpasteDnrRule() : Promise.resolve();
+    ready.then(function () {
+      return fetch(targetUrl, {
+        credentials: 'omit',
+        cache: 'default',
+        redirect: 'follow',
+        signal: AbortSignal.timeout(PROFILE_REQUEST_TIMEOUT_MS)
+      });
+    })
       .then(function (resp) {
         if (!resp || !resp.ok) throw new Error('HTTP ' + (resp ? resp.status : 0));
         return resp.text();
       })
-      .then(function (text) {
+      .then(async function (text) {
         var clean = String(text || '').trim();
         if (!/^FPP1:[A-Za-z0-9_-]{4,32768}$/.test(clean)) {
           throw new Error('Invalid profile payload');
         }
-        cacheShortMapping(clean, token);
+        await cacheShortMapping(clean, token);
         sendResponse({ ok: true, payload: clean });
       })
       .catch(function () {
@@ -298,6 +355,40 @@ function handleResolveShortProfile(msg, sendResponse) {
       });
   });
   return true;
+}
+
+async function readImageWithinLimit(resp, maxBytes) {
+  var body = resp.body;
+  if (!body) throw new Error('Empty image');
+  if (Number(resp.headers.get('content-length')) > maxBytes) {
+    await body.cancel();
+    throw new Error('Image too large');
+  }
+  var reader = body.getReader();
+  var chunks = [];
+  var length = 0;
+  try {
+    while (true) {
+      var part = await reader.read();
+      if (part.done) break;
+      length += part.value.byteLength;
+      if (length > maxBytes) {
+        await reader.cancel();
+        throw new Error('Image too large');
+      }
+      chunks.push(part.value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  if (!length) throw new Error('Empty image');
+  var bytes = new Uint8Array(length);
+  var offset = 0;
+  chunks.forEach(function (chunk) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  });
+  return bytes.buffer;
 }
 
 function handleImageFetchMessage(msg, sendResponse) {
@@ -313,16 +404,14 @@ function handleImageFetchMessage(msg, sendResponse) {
   fetch(rawUrl, {
     credentials: isForumHost ? 'include' : 'omit',
     cache: 'default',
-    redirect: 'follow'
+    redirect: 'follow',
+    signal: AbortSignal.timeout(IMAGE_REQUEST_TIMEOUT_MS)
   }).then(function (resp) {
     if (!resp || !resp.ok) {
       throw new Error('HTTP ' + (resp ? resp.status : 0));
     }
     var headerMime = (resp.headers && resp.headers.get('content-type')) || '';
-    return resp.arrayBuffer().then(function (buf) {
-      if (!buf || buf.byteLength === 0 || buf.byteLength > maxBytes) {
-        throw new Error('Image too large or empty');
-      }
+    return readImageWithinLimit(resp, maxBytes).then(function (buf) {
       var bytes = new Uint8Array(buf);
       var mime = detectImageMime(bytes, rawUrl, headerMime);
       if (!mime) {
@@ -469,9 +558,12 @@ function handleHostAccessRequest(msg, sendResponse) {
   return true;
 }
 
-chrome.runtime.onMessage.addListener(function (msg, _sender, sendResponse) {
+chrome.runtime.onMessage.addListener(function (msg, sender, sendResponse) {
   if (!msg || typeof msg.type !== 'string') {
     return false;
+  }
+  if (msg.type === 'FP_SAVE_STARTER_SELECTION') {
+    return handleStarterSelection(msg, sender, sendResponse);
   }
   if (msg.type === 'FP_OPEN_HELP') {
     try {

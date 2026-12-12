@@ -233,3 +233,11 @@ html.fp-ambient-liquid-glass.exbo-qr-sandbox:not(.exbo-qr-themed) .exbo-forum-ca
   50% { transform: translate3d(5%, 3%, 0) skewX(5deg) scaleY(1.12); }
   100% { transform: translate3d(-2%, 1%, 0) skewX(-3deg) scaleY(0.96); }
 }
+
+/* Floating menus need a solid surface over text and images. The scrubber has its own setting. */
+html:is(.exbo-qr-themed, .fp-ambient-liquid-glass):not(.fp-global-disabled, .exbo-qr-sandbox)
+  :is(.Dropdown-menu, .MentionsDropdown):not(.PostStreamScrubber *) {
+  background: var(--exbo-qr-theme-surface, var(--body-bg, Canvas)) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}

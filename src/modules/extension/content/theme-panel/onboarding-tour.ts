@@ -21,7 +21,7 @@ onboardingOverlay.setAttribute('role', 'dialog');
 onboardingOverlay.setAttribute('aria-modal', 'true');
 onboardingOverlay.setAttribute('aria-label', 'Знакомство с Forum+');
 onboardingOverlay.innerHTML = [
-  '<div class="fp-ob-card">',
+  '<div class="fp-ob-card" data-onboarding-welcome>',
   '  <div class="fp-ob-top">',
   '    <span class="fp-ob-logo">' + buildFPlusLogoSvg(24) + '</span>',
   '    <div>',
@@ -120,7 +120,7 @@ var tourSteps = [
   },
   {
     title: 'Что реально помогает в темах и ленте',
-    body: 'Во вкладке «Функции» живут фишки для повседневного чтения: подсветка автора темы (OP) и нужных слов, скрытие тем по стоп-словам, точное время сообщений, авто-раскрытие спойлеров и закладки. Под самими постами появляются кнопки — например, 📷 PNG сохранит пост красивой картинкой вместе с вложениями.',
+    body: 'Во вкладке «Функции» настройки собраны по назначению. В «Ленте тем» можно скрыть закрепы, в «Чтении тем и постов» — включить точное время и раскрытие спойлеров, а в «Авторах и фильтрах» — настроить стоп-слова. Кнопка PNG в группе «Медиа и сохранение» добавляет возможность сохранить пост картинкой.',
     tip: 'Открыта вкладка «Функции» — включайте только то, чем реально пользуетесь.',
     action: function () {
       openPanel();
@@ -144,14 +144,14 @@ var tourSteps = [
   },
   {
     title: 'Быстрые переключатели и бэкап настроек',
-    body: 'Под вкладками закреплена полоса быстрых кнопок — удобно одним нажатием отключать фон-фото или скрывать закрепы в ленте. В «Настройках» меняется оформление самой панели, а во вкладке «Функции» есть Chrome Sync и выгрузка бэкапа (.json), чтобы не потерять настройки после переустановки.',
+    body: 'Под вкладками есть быстрые кнопки для фоновой картинки, закрепов и других частых действий. Во вкладке «Настройки» можно изменить положение и оформление панели, включить синхронизацию браузера и сохранить резервную копию настроек в JSON.',
     tip: 'Сверху подсвечена быстрая лента — её состав и порядок тоже меняются в «⚙ Настройка».',
     action: function () {
       openPanel();
       switchTab('settings');
       var sc = panel.querySelector('.fp-scroll');
       if (sc) sc.scrollTop = 0;
-      highlightTourTargets(['.fp-fast-bar', '[data-ext-themes]']);
+      highlightTourTargets(['.fp-fast-bar', '[data-feature-section="syncSection"]']);
     }
   }
 ];
@@ -161,7 +161,7 @@ function finishOnboarding() {
   onboardingOverlay.hidden = true;
   tourCard.hidden = true;
   clearTourHighlights();
-  safeStorageSet({ [ONBOARDING_KEY]: false }, 'local');
+  safeStorageSet({ [ONBOARDING_KEY]: 'complete' }, 'local');
 }
 
 function renderTourStep(idx) {
@@ -228,7 +228,12 @@ function startOnboardingGuide() {
   if (tourCard) tourCard.hidden = true;
   clearTourHighlights();
   setActiveOnboardingTile('novice');
-  if (onboardingOverlay) onboardingOverlay.hidden = false;
+  var starter = onboardingOverlay.querySelector('[data-starter-settings]');
+  if (starter) starter.hidden = true;
+  onboardingOverlay.querySelector('[data-onboarding-welcome]').hidden = false;
+  onboardingOverlay.setAttribute('aria-label', 'Знакомство с Forum+');
+  onboardingOverlay.hidden = false;
+  onboardingOverlay.querySelector('[data-ob-choice="novice"]')?.focus();
 }
 
 startOnboardingGuideHook = startOnboardingGuide;

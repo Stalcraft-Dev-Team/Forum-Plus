@@ -76,6 +76,7 @@ export function sanitizePostHtmlForPreview(rawHtml: string): {
       if (isEmojiNode(el)) {
         const em = outDoc.createElement('img');
         em.className = 'fp-tp-emoji';
+        em.referrerPolicy = 'no-referrer';
         em.src = safeSrc;
         em.alt = String(el.getAttribute('alt') || '');
         em.loading = 'lazy';

@@ -54,7 +54,7 @@ function handleQuickReply(payload) {
   var postId = payload && payload.postId != null ? String(payload.postId) : '';
   var text = payload && typeof payload.text === 'string' && payload.text.trim() !== ''
     ? payload.text
-    : '@ZIV при-и-и-и-вет!!!';
+    : '@"ZIV"#4 при-и-и-и-вет!!!';
 
   if (!window.app || !window.app.session || !window.app.session.user) {
     return Promise.resolve({

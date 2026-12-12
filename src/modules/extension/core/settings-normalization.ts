@@ -57,9 +57,15 @@ function normalizeAmbientEffectsList(rawList, legacySingle) {
   return out;
 }
 
+function normalizeCustomPostFontSizeEnabled(value, postFontSize) {
+  // Older settings saved 15 px even when the size slider was never used.
+  return typeof value === 'boolean' ? value : postFontSize !== DEFAULT_UI_CONFIG.postFontSize;
+}
+
 function normalizeUiConfig(raw, legacyHighlight) {
   var input = raw && typeof raw === 'object' ? raw : {};
   var normalizedAmbientEffects = normalizeAmbientEffectsList(input.ambientEffects, input.ambientEffect);
+  var postFontSize = clampNumber(input.postFontSize, 12, 18, DEFAULT_UI_CONFIG.postFontSize);
   var fallbackHover = typeof legacyHighlight === 'boolean'
     ? legacyHighlight
     : DEFAULT_UI_CONFIG.hoverHighlight;
@@ -71,10 +77,14 @@ function normalizeUiConfig(raw, legacyHighlight) {
     cardRadius: clampNumber(input.cardRadius, 0, 24, DEFAULT_UI_CONFIG.cardRadius),
     cardOpacity: clampNumber(input.cardOpacity, 20, 100, DEFAULT_UI_CONFIG.cardOpacity),
     cardBlur: clampNumber(input.cardBlur, 0, 24, DEFAULT_UI_CONFIG.cardBlur),
-    postFontSize: clampNumber(input.postFontSize, 12, 18, DEFAULT_UI_CONFIG.postFontSize),
+    postFontSize: postFontSize,
+    customPostFontSizeEnabled: normalizeCustomPostFontSizeEnabled(input.customPostFontSizeEnabled, postFontSize),
     postFontFamily: VALID_FONT_FAMILIES.has(input.postFontFamily)
       ? input.postFontFamily
       : DEFAULT_UI_CONFIG.postFontFamily,
+    customPostLineHeightEnabled: typeof input.customPostLineHeightEnabled === 'boolean'
+      ? input.customPostLineHeightEnabled
+      : DEFAULT_UI_CONFIG.customPostLineHeightEnabled,
     postLineHeight: clampNumber(
       input.postLineHeight == null ? DEFAULT_UI_CONFIG.postLineHeight : input.postLineHeight,
       120,
@@ -133,9 +143,21 @@ function normalizeUiConfig(raw, legacyHighlight) {
     inlineBadgesEnabled: typeof input.inlineBadgesEnabled === 'boolean'
       ? input.inlineBadgesEnabled
       : DEFAULT_UI_CONFIG.inlineBadgesEnabled,
+    showDevBadges: typeof input.showDevBadges === 'boolean'
+      ? input.showDevBadges
+      : DEFAULT_UI_CONFIG.showDevBadges,
+    profileThemesEnabled: typeof input.profileThemesEnabled === 'boolean'
+      ? input.profileThemesEnabled
+      : DEFAULT_UI_CONFIG.profileThemesEnabled,
+    profileEditButtonVisible: typeof input.profileEditButtonVisible === 'boolean'
+      ? input.profileEditButtonVisible
+      : DEFAULT_UI_CONFIG.profileEditButtonVisible,
     highlightOp: typeof input.highlightOp === 'boolean'
       ? input.highlightOp
       : DEFAULT_UI_CONFIG.highlightOp,
+    vipHighlightEnabled: typeof input.vipHighlightEnabled === 'boolean'
+      ? input.vipHighlightEnabled
+      : DEFAULT_UI_CONFIG.vipHighlightEnabled,
     vipUsers: normalizeUserList(input.vipUsers, 30),
     showUserNotes: typeof input.showUserNotes === 'boolean'
       ? input.showUserNotes
@@ -154,6 +176,12 @@ function normalizeUiConfig(raw, legacyHighlight) {
     threadHistoryEnabled: typeof input.threadHistoryEnabled === 'boolean'
       ? input.threadHistoryEnabled
       : DEFAULT_UI_CONFIG.threadHistoryEnabled,
+    threadStatsEnabled: typeof input.threadStatsEnabled === 'boolean'
+      ? input.threadStatsEnabled
+      : DEFAULT_UI_CONFIG.threadStatsEnabled,
+    forumShortcutsEnabled: typeof input.forumShortcutsEnabled === 'boolean'
+      ? input.forumShortcutsEnabled
+      : DEFAULT_UI_CONFIG.forumShortcutsEnabled,
     composerPreviewEnabled: typeof input.composerPreviewEnabled === 'boolean'
       ? input.composerPreviewEnabled
       : DEFAULT_UI_CONFIG.composerPreviewEnabled,
@@ -276,4 +304,52 @@ function normalizeSettings(raw) {
     customTheme: customTheme,
     ui: ui
   };
+}
+
+function disableForumEnhancements(raw) {
+  var current = normalizeSettings(raw);
+  var ui = current.ui;
+  // Keep the panel, sync opt-in and saved options for currently inactive effects.
+  var retainedSwitches = new Set(['launcherVisible', 'cloudSyncEnabled', 'newYearSnow', 'newYearGarland', 'newYearGlow', 'newYearAutoStopJan11']);
+  Object.keys(ui).forEach(function (key) {
+    if (typeof ui[key] === 'boolean' && !retainedSwitches.has(key)) ui[key] = false;
+  });
+  ui.postFontFamily = 'system';
+  ui.cardBlur = 0;
+  ui.ambientEffect = 'none';
+  ui.ambientEffects = [];
+  current.enabled = true;
+  current.forumTheme = 'default';
+  current.highlightHoveredPost = false;
+  return current;
+}
+
+var STARTER_QOL_FEATURES = {
+  postScreenshotEnabled: 'Скриншот поста карточкой (PNG)',
+  mediaLightboxEnabled: 'Просмотр медиа как в мессенджере',
+  inlineBadgesEnabled: 'Значки за ником',
+  safeLinksEnabled: 'Проверка замаскированных ссылок',
+  threadSnoozeEnabled: 'Временное скрытие тем',
+  postBookmarksEnabled: 'Закладки на любые сообщения',
+  threadHistoryEnabled: 'История посещённых тем'
+};
+
+var STARTER_VISUAL_FEATURES = {
+  composerPreviewEnabled: 'Боковая студия редактора и предпросмотр',
+  dimReadThreadsEnabled: 'Приглушать прочитанные темы',
+  hotThreadIndicatorEnabled: 'Огонёк «Горячей темы»',
+  highlightOp: 'Выделять автора темы (OP)',
+  smoothAnimations: 'Плавные анимации',
+  hoverHighlight: 'Подсветка поста под курсором',
+  scrubberTransparent: 'Прозрачный скроллер справа',
+  showDevBadges: 'Значки «forum+ dev»'
+};
+
+function buildStarterForumSettings(raw, preset) {
+  var current = disableForumEnhancements(raw);
+  var enabled = preset === 'qol-visual' ? Object.assign({}, STARTER_QOL_FEATURES, STARTER_VISUAL_FEATURES)
+    : preset === 'qol' ? STARTER_QOL_FEATURES : {};
+  Object.keys(enabled).forEach(function (feature) { current.ui[feature] = true; });
+  current.highlightHoveredPost = current.ui.hoverHighlight;
+  return current;
 }

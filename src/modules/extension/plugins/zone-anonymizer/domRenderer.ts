@@ -1,4 +1,5 @@
 import { getGearIconUrl } from './catalog';
+import { hashZoneIdentity } from './callsigns';
 import type { ZaPersona } from './types';
 
 export const ATTR_NODE = 'data-fpp-plugin-node';
@@ -37,7 +38,7 @@ export function applyTextEl(el: HTMLElement, original: string, rendered: string)
     maskedZaText.set(node, { original, rendered });
     node.nodeValue = rendered;
   }
-  if (el.getAttribute('data-fp-za-orig') !== original) el.setAttribute('data-fp-za-orig', original);
+  if (!el.hasAttribute('data-fp-za-orig')) el.setAttribute('data-fp-za-orig', '');
 }
 
 export function getZaAttribute(el: Element, name: string): string | null {
@@ -94,7 +95,7 @@ export function applyAvatarWrap(
   origAv: HTMLElement,
   persona: ZaPersona,
 ): void {
-  const sig = persona.origKey;
+  const sig = String(hashZoneIdentity(persona.origKey));
   const existing = postUserScope.querySelector('.fp-za-avatar-wrap') as HTMLElement | null;
   if (existing && postUserScope.getAttribute('data-fp-za-av-nonce') === sig) {
     if (!postUserScope.classList.contains('fp-za-has-avatar')) {

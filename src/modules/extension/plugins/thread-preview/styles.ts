@@ -23,6 +23,10 @@ html.fp-compact-feed .DiscussionListItem-content > .fp-tp-feed-btn { bottom: 7px
 .exbo-row:hover .fp-tp-feed-btn,
 .exbo-row:focus-within .fp-tp-feed-btn,
 .fp-tp-feed-btn.is-active { opacity: 1; pointer-events: auto; }
+/* Touch screens have no hover: the button is always shown (its row space is reserved anyway). */
+@media (hover: none) {
+  .DiscussionListItem-content > .fp-tp-feed-btn { opacity: 1; pointer-events: auto; }
+}
 .fp-tp-feed-btn:hover,
 .fp-tp-feed-btn.is-active {
   color: var(--exbo-qr-theme-accent, var(--fp-ext-accent, #38bdf8));

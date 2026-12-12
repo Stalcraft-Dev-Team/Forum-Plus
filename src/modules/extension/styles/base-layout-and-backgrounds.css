@@ -1,5 +1,6 @@
 /* Hover post highlight (real forum + local sandbox, O(1) class selectors) */
 html.exbo-qr-hover-enabled .PostStream-item[data-type="comment"]:hover > .CommentPost,
+html.exbo-qr-hover-enabled .PostsUserPage-list > li:hover > .CommentPost,
 .PostStream-item.exbo-qr-hovered-post > .CommentPost {
   border-radius: var(--exbo-qr-card-radius, 12px) !important;
   box-shadow:
@@ -28,15 +29,17 @@ html.fp-global-disabled #forumplus-aurora {
 }
 
 /* Custom typography, feed width, and card radius overrides */
-html:not(.fp-global-disabled) .Post-body {
-  font-size: var(--exbo-qr-post-font-size, 15px) !important;
+html.fp-custom-post-line-height .Post-body {
   line-height: var(--exbo-qr-post-line-height, 1.5) !important;
 }
-html:not(.fp-global-disabled) .Post-body p,
-html:not(.fp-global-disabled) .Post-body li,
-html:not(.fp-global-disabled) .Post-body blockquote {
-  font-size: inherit !important;
+html.fp-custom-post-line-height .Post-body :is(p, li, blockquote) {
   line-height: inherit !important;
+}
+html.fp-custom-post-font-size:not(.fp-global-disabled) .Post-body {
+  font-size: var(--exbo-qr-post-font-size) !important;
+}
+html.fp-custom-post-font-size:not(.fp-global-disabled) .Post-body :is(p, li, blockquote) {
+  font-size: inherit !important;
 }
 
 html.exbo-qr-custom-font:not(.exbo-qr-sandbox) body,
@@ -47,11 +50,16 @@ html.exbo-qr-custom-font:not(.exbo-qr-sandbox) .Post-body *:not(code):not(pre):n
 html.exbo-qr-custom-font:not(.exbo-qr-sandbox) .DiscussionHero-title,
 html.exbo-qr-custom-font:not(.exbo-qr-sandbox) .DiscussionListItem-title,
 html.exbo-qr-custom-font:not(.exbo-qr-sandbox) .Post-header .username,
-html.exbo-qr-custom-font:not(.exbo-qr-sandbox) .Button:not(.Button--icon),
-html.exbo-qr-custom-font:not(.exbo-qr-sandbox) .Dropdown-menu,
-html.exbo-qr-custom-font:not(.exbo-qr-sandbox) .FormControl,
+html.exbo-qr-custom-font:not(.exbo-qr-sandbox) .Button:not(.Button--icon):where(:not(.App-header *)),
+html.exbo-qr-custom-font:not(.exbo-qr-sandbox) .Dropdown-menu:where(:not(.App-header *)),
+html.exbo-qr-custom-font:not(.exbo-qr-sandbox) .FormControl:where(:not(.App-header *)),
 html.exbo-qr-custom-font:not(.exbo-qr-sandbox) .ComposerBody-editor {
   font-family: var(--exbo-qr-post-font-family) !important;
+}
+
+/* Keep the forum's navigation metrics when a wider font is selected. */
+html.exbo-qr-custom-font:not(.exbo-qr-sandbox) .App-header {
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Ubuntu, Cantarell, Oxygen, Roboto, Helvetica, Arial, sans-serif;
 }
 
 html.exbo-qr-custom-font.exbo-qr-sandbox .exbo-forum-canvas,

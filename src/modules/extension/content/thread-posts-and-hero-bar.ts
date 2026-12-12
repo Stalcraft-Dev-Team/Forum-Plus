@@ -2,6 +2,36 @@
 // Мои посты и ответы, картинки галереи темы, метрики и панель действий над темой (`syncDiscussionHeroBar`).
 // Часть общей области видимости content-скрипта: имена из других файлов видны без import, порядок файлов задаёт bundles.json.
 
+var heroPostMatchObserver = null;
+var heroPostMatchStream = null;
+var heroPostBodyMatches = new WeakMap();
+
+function invalidateHeroPostBodyMatches(records) {
+  for (var i = 0; i < records.length; i++) {
+    var target = records[i].target;
+    var node = target.nodeType === 1 ? target : target.parentElement;
+    var body = node && node.closest('.Post-body');
+    if (body) {
+      heroPostBodyMatches.delete(body);
+      heroMetricsCache.ts = 0;
+    }
+  }
+}
+
+function syncHeroPostBodyObserver(stream) {
+  if (heroPostMatchStream !== stream) {
+    if (heroPostMatchObserver) heroPostMatchObserver.disconnect();
+    heroPostMatchObserver = null;
+    heroPostMatchStream = stream;
+    heroPostBodyMatches = new WeakMap();
+    if (stream && typeof MutationObserver === 'function') {
+      heroPostMatchObserver = new MutationObserver(invalidateHeroPostBodyMatches);
+      heroPostMatchObserver.observe(stream, { childList: true, subtree: true, characterData: true });
+    }
+  }
+  if (heroPostMatchObserver) invalidateHeroPostBodyMatches(heroPostMatchObserver.takeRecords());
+}
+
 function isPostItemMatchedByMe(item, comment, me) {
   if (!comment || !me || item.querySelector('.ReplyPlaceholder')) return false;
   var userEl = comment.querySelector('.Post-header .username');
@@ -15,11 +45,12 @@ function isPostItemMatchedByMe(item, comment, me) {
     }
   }
   var bodyEl = comment.querySelector('.Post-body');
-  var bodyText = bodyEl ? (bodyEl.textContent || '') : '';
-  if (bodyText.toLowerCase().indexOf('@' + me) !== -1) {
-    return true;
-  }
-  return false;
+  if (!bodyEl) return false;
+  var cached = heroPostMatchObserver ? heroPostBodyMatches.get(bodyEl) : null;
+  if (cached && cached.me === me) return cached.matches;
+  var matches = (bodyEl.textContent || '').toLowerCase().indexOf('@' + me) !== -1;
+  if (heroPostMatchObserver) heroPostBodyMatches.set(bodyEl, { me: me, matches: matches });
+  return matches;
 }
 
 function getMyAndReplyPostItems() {
@@ -31,6 +62,7 @@ function getMyAndReplyPostItems() {
   if (!stream) {
     return [];
   }
+  syncHeroPostBodyObserver(stream);
   var out = [];
   var items = stream.querySelectorAll('.PostStream-item');
   for (var i = 0; i < items.length; i++) {
@@ -121,17 +153,21 @@ function collectThreadGalleryImages() {
   return out;
 }
 
-var heroMetricsCache = { key: '', ts: 0, data: null };
+var heroMetricsCache = { stream: null, key: '', ts: 0, data: null };
 
 function collectHeroStreamMetrics(me, opName, wantGallery) {
   var metrics = { myCount: 0, opCount: 0, galCount: 0 };
-  if (!me && !opName && !wantGallery) return metrics;
+  if (!me && !opName && !wantGallery) {
+    syncHeroPostBodyObserver(null);
+    return metrics;
+  }
   var stream = document.querySelector('.PostStream');
+  syncHeroPostBodyObserver(me ? stream : null);
   if (!stream) return metrics;
   var items = stream.querySelectorAll('.PostStream-item');
   var cacheKey = items.length + '|' + me + '|' + opName + '|' + (wantGallery ? 1 : 0);
   var now = Date.now();
-  if (items.length > 40 && heroMetricsCache.data && heroMetricsCache.key === cacheKey && (now - heroMetricsCache.ts) < 400) {
+  if (items.length > 40 && heroMetricsCache.data && heroMetricsCache.stream === stream && heroMetricsCache.key === cacheKey && (now - heroMetricsCache.ts) < 400) {
     return heroMetricsCache.data;
   }
   var seenGal = wantGallery ? new Set() : null;
@@ -164,7 +200,7 @@ function collectHeroStreamMetrics(me, opName, wantGallery) {
       }
     }
   }
-  heroMetricsCache = { key: cacheKey, ts: now, data: metrics };
+  heroMetricsCache = { stream: stream, key: cacheKey, ts: now, data: metrics };
   return metrics;
 }
 
@@ -191,6 +227,7 @@ function applyOpOnlyFilterClasses(stream, opFilterOn, opName) {
 
 function syncDiscussionHeroBar(forceRebuild) {
   if (!isForumPlusActive()) {
+    syncHeroPostBodyObserver(null);
     document.querySelectorAll('.DiscussionHero .fp-hero-bar, .fp-hero-bar').forEach(function (b) {
       b.remove();
     });
@@ -198,6 +235,7 @@ function syncDiscussionHeroBar(forceRebuild) {
   }
   var hero = document.querySelector('.DiscussionHero');
   if (!hero) {
+    syncHeroPostBodyObserver(null);
     return;
   }
   var info = getCurrentThreadInfo();
@@ -238,6 +276,7 @@ function syncDiscussionHeroBar(forceRebuild) {
 
   var heroSig = [
     curThreadKey,
+    ui.forumShortcutsEnabled ? '1' : '0',
     isBookmarked ? '1' : '0',
     ui.jumpToMyPostsEnabled ? ('j' + metrics.myCount + ':' + me) : 'j-',
     ui.opOnlyFilterEnabled ? ('o' + opName + ':' + metrics.opCount + ':' + (isOpFilterActive ? '1' : '0')) : 'o-',
@@ -290,7 +329,7 @@ function syncDiscussionHeroBar(forceRebuild) {
 
   var heroFactories = {
     bookmark: function () {
-      if (!info) return null;
+      if (!info || !ui.forumShortcutsEnabled) return null;
       var bmBtn = document.createElement('button');
       bmBtn.type = 'button';
       bmBtn.dataset.heroId = 'bookmark';

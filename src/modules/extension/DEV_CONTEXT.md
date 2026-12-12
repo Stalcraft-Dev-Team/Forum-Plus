@@ -17,38 +17,40 @@
 
 ## 2. Форматы пресетов и профилей
 - **`FPP1:<b64url>`** (`core/profile-code-encoding.ts`): Base64URL-кодированный компактный JSON/key-value пакет кастомизации профиля (`a`, `c`, `bc`, `bg`, `bx`, `by`, `bz`, `ax`, `ay`, `az`, `af`, `op`, `bl`, `r`, `fs`, `badge`, `bio`, `links` с `[label, url]` и `[label, text, 1]`, `ver`) для вставки в био Flarum или локального импорта.
-- **`FPP2:d:<id>`** (`core/profile-short-links.ts`, `src/background.js`): короткий облачный указатель на `https://dpaste.org/<id>/raw` со сроком хранения **365 дней** (выдаётся API `dpaste.org/api/v2/` при отсутствии браузерного `Origin`/`Referer`). Основной формат публикации профиля, помещается в короткое био Flarum.
+- **`FPP2:d:<id>`** (`core/profile-short-links.ts`, `src/background.js`): короткий облачный указатель на `https://dpaste.org/<id>/raw`. Для публикации используется `POST https://dpaste.org/api/` с `lexer=_text`, `expires=31536000` (365 дней) и `format=json`. Основной формат публикации профиля, помещается в короткое био Flarum.
 - **`FPP2:b:<id>`** (`core/profile-short-links.ts`, `src/background.js`): резервный короткий указатель на `https://bpa.st` / `bytebin` (fallback при недоступности `dpaste.org`).
-- **`FP1:<b64url>`** (`core/share-codes.ts`, `content/theme-panel/panel-actions-and-backup.ts`): компактный код шеринга темы оформления (палитра + базовые UI-флаги, `rainFps`, `liquidGlassMode`).
+- **`FP1:<b64url>`** (`core/share-codes.ts`, `content/theme-panel/panel-actions-and-backup.ts`): компактный код шеринга темы оформления (палитра + базовые UI-флаги, `rainFps`, `liquidGlassMode`). В конце массива `u` отдельно хранится флаг своего межстрочного интервала. В старых кодах интервал считается включённым.
 - **Полный бэкап (JSON)** (`core/theme-bundle-and-backup.ts`): содержит настройки (`v1.0.0`, `threadSnoozeEnabled`, `rainFps`, `liquidGlassMode`), пресеты, градиент, закладки, историю, заметки и прочитанные бейджи.
 
 ## 3. Ключи `chrome.storage` и `localStorage`
 ### `chrome.storage.local` / `chrome.storage.sync` (`content/core-api-and-storage-keys.ts`, `content/storage-access.ts`, `src/background.js`)
 - `exboQrSettings` — основной объект настроек темы, UI-переключателей (в т.ч. `gifAvatarFreezeOnHover: false`), списков VIP, стоп-слов, ключевых слов и пользовательских заметок.
+- «Выключить все функции и модули» сохраняет настройки форума, градиент и карту включённых модулей одной записью в `chrome.storage.local`. Значения для выключенных функций, например список VIP или URL фонового изображения, остаются в `exboQrSettings`. Автоцвет композера выключается в своём ключе `forumplus_composer_grad_v1`.
 - `forumPlusThemePresets` — массив сохранённых пользовательских пресетов тем.
 - `forumPlusThemeGradient` — активная конфигурация линейного градиента фона.
-- `forumPlusOnboardingPending` — флаг показа интерактивного онбординга (взводится в `onInstalled` при `install`).
+- `forumPlusOnboardingPending` — состояние выбора стартового набора. `true` означает новую установку с выбором набора и последующим туром, `false` или отсутствующий ключ — существующую установку с возможностью сохранить настройки, `'reset-pending'` — сброс вида и функций выполнен, окно выбора должно открыться без тура, `'guide-pending'` — набор выбран и тур ещё доступен, `'complete'` — выбор завершён.
 - `forumPlusThreadsData` — закладки тем, закладки отдельных постов, история посещений, личные пины и статистика открытий.
 - `forumPlusSeenBadges` — просмотренные идентификаторы бейджей новинок «!».
 - `fpp_global_enabled` — глобальный мастер-тумблер включения/выключения Forum+ (при `false` снимает классы `exbo-qr-*` и эффекты).
 - `fpShortPublishCache` — кэш `FPP1:...` -> `d:<id>`/`b:<id>` в `background.js` для дедупликации повторных публикаций.
 - `fpShortResolveCache` — кэш разрешённых коротких токенов `FPP2` -> `FPP1:...` в `background.js`.
 - `forumPlusUserProfileCache` — локальный кэш профиля (`avatarUrl`/`frameUrl`/`frameStyle`/`accentColor`/`avatarFreezeFrame`, TTL **15 мин**, лимит **250** записей).
+- `forumPlusComposerSignature` — локальный текст подписи Студии длиной до 500 символов. Читается при открытии формы, записывается по кнопке сохранения, в Chrome Sync не включается (`content/theme-panel/composer-extra-inline-forms.ts`).
 - `forumPlusThreadSnooze:<key>` — ключи `chrome.storage.local` со сроком скрытия треда на 7 или 30 дней (`content/thread-snooze.ts`).
 - `fpp_mod_zone-anonymizer_threadSeeds` — детерминированные сиды для `zone-anonymizer` внутри треда (`plugins/zone-anonymizer/`).
 
-### `window.localStorage`
-- `forumplus_profile_draft_v1` — локальный черновик редактора профиля (`content/shared-state-and-hooks.ts`, `content/theme-panel/profile-draft-and-short-codes.ts`).
-- `forumplus_composer_grad_v1` — состояние постоянного авто-цвета/градиента (`enabled: false`, `mode: 'gradient' | 'solid'`, `solidColor`, `colors[]` 2–8 HEX/RGB остановок, `content/theme-panel/composer-auto-color-and-gradient.ts`, `composer-gradient-form.ts`, `44b-content.js`).
-- `exbo-qr-sandbox-*` — зеркальные ключи настроек для локальной веб-песочницы при отсутствии `chrome.storage`.
+### `window.localStorage` (хранилище страницы `forum.exbo.net`)
+- `forumPlusProfileDraft` — локальный черновик редактора профиля, строка `FPP1:…` (константа `PROFILE_DRAFT_KEY` в `content/shared-state-and-hooks.ts`, чтение и запись — `content/theme-panel/profile-draft-and-short-codes.ts`). Ключ не переименовывать: миграции нет, у пользователей пропадут черновики.
+- `forumplus_composer_grad_v1` — состояние постоянного авто-цвета/градиента (`enabled: false`, `mode: 'gradient' | 'solid'`, `solidColor`, `colors[]` 2–8 HEX/RGB остановок). Константа `COMPOSER_AUTO_GRAD_STORAGE_KEY` в `content/theme-panel/composer-auto-color-and-gradient.ts`; состояние читают `composer-gradient-form.ts` и `composer-studio-inline-forms.ts` (через `getComposerAutoGradState()`).
+- `exboSandboxProfileBios` — биографии пользователей для локальной веб-песочницы ArtiMns (`content/theme-panel/avatar-fetch-queue.ts`). Читается, только если на странице есть `.exbo-forum-canvas`; на настоящем форуме не используется, самой песочницы в репозитории нет.
 
 ## 4. Фоновые правила `declarativeNetRequest` (`src/background.js`)
 - Требует разрешения `"declarativeNetRequest"` в `manifests/base.json`.
 - Динамическое правило `id: 9001` (`installDpasteRequestRules`, вызывается при `onInstalled`, `onStartup` и перед публикацией):
-  - Условие: `urlFilter: '||dpaste.org/api/'`, `resourceTypes: ['xmlhttprequest']`.
+  - Условие: только HTTPS-запросы `GET` и `POST` к `dpaste.org/api/` и `dpaste.org/<id>/raw`, типы `xmlhttprequest` и `other`.
   - Действие: `modifyHeaders` — `operation: 'remove'` для `Origin` и `Referer`.
   - Причина: без удаления браузерных заголовков расширения API `dpaste.org` сокращает TTL ссылки с 365 дней (`FPP2:d:...`) или отклоняет/урезает публикацию.
-- `chrome.runtime.onInstalled`: при `reason === 'install'` ставит `forumPlusOnboardingPending` и активирует/перезагружает вкладку `forum.exbo.net`; при `reason === 'update'` перезагружает все открытые вкладки `forum.exbo.net/*` (логика `reloadOpenForumTabs` — не менять).
+- `chrome.runtime.onInstalled`: при `reason === 'install'` ставит `forumPlusOnboardingPending` и открывает или перезагружает вкладки форума для первого запуска. При `reason === 'update'` открывает патчноут, оставляя открытые страницы форума в памяти, чтобы сохранить несохранённый текст в редакторе. Новые content-скрипты подхватываются при следующей загрузке страницы.
 
 ## 5. Flarum DOM, стекинг и `MutationObserver`
 - **Стекинг (`styles/stacking-and-transparency-guards.css`)**: при включённой теме/фоне `.Modal-backdrop` (`1040`) строго ниже `#modal`/`.ModalManager` (`1050`), `.Modal`/`.ReactionsModal` (`1055`) и `.Modal-content` (`1056`); у `#app` в `exbo-qr-bg-image` отключён собственный `z-index` (`z-index: auto`), чтобы не запирать модалки Flarum (реакции) под оверлеем.
@@ -66,7 +68,7 @@
   - Стили модуля помечаются `<style data-fpp-plugin="<id>">` и автоматически удаляются при выключении; общий `MutationObserver` игнорирует `#forumplus-plugin-side-panel` и `[data-fpp-plugin-node]`.
   - Все вызовы `init`, `destroy`, `render` и `observeDom` обёрнуты в `try/catch` (`[Forum+ Isolated Plugin Error]`) чтобы падение модуля не ломало Forum+. Если `destroy` отсутствует, UI выводит «Обновите страницу для применения».
 - **Вкладка «Модули» и боковая панель (`content/theme-panel/launcher-and-panel-markup.ts`, `content/theme-panel/modules-tab.ts`, `plugins/pluginSidePanel.ts`)**:
-  - Кнопка `🧩 Модули` открывается по умолчанию первой строкой над вкладками (`switchTab('modules')`). Клик по активному модулю стыкует `#forumplus-plugin-side-panel` вплотную к `#exbo-qr-theme-panel`. Плагины: `exbo-quick-reaction` (`artimnstr`, v1.1.0), `thread-preview` (`tплюсТет`), `true-ignore` (`Nikita Bezrukov · Stalcraft Lab`, v1.0.0), `zone-anonymizer` (`Med0nt · Forum+`, v1.0.0).
+  - Кнопка `🧩 Модули` открывается по умолчанию первой строкой над вкладками (`switchTab('modules')`). Клик по активному модулю стыкует `#forumplus-plugin-side-panel` вплотную к `#exbo-qr-theme-panel`. Плагины: `exbo-quick-reaction` (`artimnstr`, версия = `EXTENSION_VERSION`), `thread-preview` (`tплюсТет`, v1.1.0), `true-ignore` (`Nikita Bezrukov · Stalcraft Lab`, v1.0.0), `zone-anonymizer` (`Med0nt · Forum+`, v1.0.0).
 - **Двойные атмосферные эффекты (`core/settings-normalization.ts`, `content/ambient-*.ts`, `content/water-droplets.ts`)**:
   - Поле `ui.ambientEffects` хранит до 2 эффектов одновременно (`rainFps`: `'60' | 'display'`, `liquidGlassMode`: `'light' | 'full'`). При сочетании `liquid-glass` + `rain` капли дождя и брызги взаимодействуют с карточками Liquid Glass.
 - **Градиенты и медиа (`core/composer-gradient-text.ts`, `core/composer-markup-preview.ts`, `content/theme-panel/media-lightbox-*.ts`)**:
@@ -78,3 +80,13 @@
   - Упоминания (`.UserMention`, `.PostMention`, `.GroupMention`) на форуме — плашки со своим фоном, а цвет их текста рассчитан именно на этот фон. Поэтому фрагмент текста в PNG хранит `bg` (цвет фона плашки), а `drawCanvasRichLines` рисует плашку; цвет текста заменяется на белый или тёмный, если на фоне плашки он не читается (`pickReadablePngChipText`).
 - **Quick Reaction сохранение (`page-bridge/react-execution.ts`, `plugins/quick-reaction/controller.ts`, `sandboxBridge.ts`)**:
   - Ошибки перерисовки `m.redraw()` и обновления счётчиков изолированы от результата `post.save`, а при отклонении запроса выполняется сверка фактического состояния `post.userReaction()` через store, исключая ложные ошибки.
+
+## 7. Концепция оформления «Сообщения из Зоны»
+
+Пост читается как короткая полевая сводка. В шапке остаются позывной, аватар и название фракции. Фракцию обозначают подписью и акцентной полосой. Сам текст сообщения сохраняет привычный размер и отступы. Снаряжение и короткая цитата остаются в существующей подписи под постом.
+
+Шапка начинается со строки **Позывной Ворон · Заря**. Под ней идут время, текст сообщения и стандартные действия форума. В узком превью достаточно аватара и позывного, чтобы цитата и кнопка ответа оставались видны.
+
+- Оформление включается вместе с модулем анонимизации. Для шапок, подсказок и черновика ответа используется один позывной. Упоминания сохраняют идентификаторы целей.
+- Цвет фракции служит дополнительным обозначением. Название различимо без цвета, обычный текст имеет контраст не ниже 4,5:1 в светлой и тёмной темах.
+- При следующей реализации разметку шапки и подписи стоит держать в `plugins/zone-anonymizer/domRenderer.ts`, оформление в `plugins/zone-anonymizer/styles.ts`. Проверки проводят на длинных позывных, в узком контейнере и во вложенных превью ответов.

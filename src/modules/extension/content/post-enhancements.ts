@@ -41,7 +41,7 @@ function applyPostEnhancements(forceAll) {
       ui.exactPostTimeEnabled ||
       ui.localTimeAndAgeEnabled ||
       kwActive ||
-      ui.vipUsers.length > 0 ||
+      (ui.vipHighlightEnabled && ui.vipUsers.length > 0) ||
       ui.showUserNotes ||
       ui.postBookmarksEnabled ||
       ui.postScreenshotEnabled ||
@@ -62,7 +62,7 @@ function applyPostEnhancements(forceAll) {
     if (!anyFeatureActive && !postEnhancementsActiveBefore) return;
     postEnhancementsActiveBefore = anyFeatureActive;
 
-    var vipSet = fpActive ? new Set(ui.vipUsers.map(function (u) { return u.toLowerCase(); })) : new Set();
+    var vipSet = fpActive && ui.vipHighlightEnabled ? new Set(ui.vipUsers.map(function (u) { return u.toLowerCase(); })) : new Set();
     var notesMap = (fpActive && ui.userNotes && typeof ui.userNotes === 'object') ? ui.userNotes : {};
     var kwRegex = kwActive && typeof core.buildKeywordHighlightRegex === 'function'
       ? core.buildKeywordHighlightRegex(ui.highlightKeywords)
@@ -90,7 +90,9 @@ function applyPostEnhancements(forceAll) {
     applyOpOnlyFilterClasses(stream, opFilterOn, opUsername);
     applyExactTimestamps(stream);
 
-    var notesSig = (fpActive && ui.showUserNotes) ? JSON.stringify(notesMap) : 'off';
+    // Notes are about other people: your own posts get no note button or badge.
+    var myUsername = (fpActive && ui.showUserNotes) ? getCurrentSessionUsername() : '';
+    var notesSig = (fpActive && ui.showUserNotes) ? (myUsername + ':' + JSON.stringify(notesMap)) : 'off';
     var kwSig = kwActive ? ui.highlightKeywords.join(',') : 'off';
     var postBmSig = (fpActive && ui.postBookmarksEnabled)
       ? (threadsData.postBookmarks || []).map(function (b) { return b.key; }).join(',')
@@ -105,7 +107,7 @@ function applyPostEnhancements(forceAll) {
       (fpActive && ui.collapseOverquotesEnabled) ? '1' : '0',
       (fpActive && ui.autoOpenSpoilers) ? '1' : '0',
       (fpActive && ui.highlightOp) ? opUsername : '',
-      fpActive ? ui.vipUsers.join(',') : '',
+      Array.from(vipSet).join(','),
       notesSig,
       postBmSig,
       (fpActive && ui.postScreenshotEnabled) ? '1' : '0',
@@ -114,7 +116,7 @@ function applyPostEnhancements(forceAll) {
       kwSig,
       (fpActive && ui.localTimeAndAgeEnabled) ? '1' : '0',
       (fpActive && ui.mediaLightboxEnabled !== false) ? '1' : '0',
-      fpActive ? ui.postFontSize : '',
+      fpActive && ui.customPostFontSizeEnabled ? ui.postFontSize : '',
       fpActive ? ui.postFontFamily : '',
       fpActive ? ui.postLineHeight : ''
     ].join('|');
@@ -125,7 +127,8 @@ function applyPostEnhancements(forceAll) {
     for (var idx = 0; idx < postItems.length; idx++) {
       var item = postItems[idx];
       var comment = item.querySelector('.CommentPost');
-      if (!comment || !comment.isConnected) continue;
+      // A post that is still loading is a grey placeholder: it gets its buttons once it loads.
+      if (!comment || !comment.isConnected || comment.classList.contains('LoadingPost')) continue;
       var itemHeader = comment.querySelector('.Post-header');
       var itemBody = comment.querySelector('.Post-body');
       var itemUserEl = itemHeader ? itemHeader.querySelector('.username') : null;
@@ -133,7 +136,7 @@ function applyPostEnhancements(forceAll) {
       var itemLowerUser = itemRawUser.toLowerCase();
       var expOp = Boolean(fpActive && ui.highlightOp && opUsername && itemLowerUser && itemLowerUser === opUsername);
       var expVip = Boolean(fpActive && itemLowerUser && vipSet.has(itemLowerUser));
-      var expNoteBtn = Boolean(fpActive && ui.showUserNotes && itemRawUser);
+      var expNoteBtn = Boolean(fpActive && ui.showUserNotes && itemRawUser && itemLowerUser !== myUsername);
       var expNoteBadge = Boolean(expNoteBtn && readUserNoteText(notesMap, itemLowerUser));
       var missingHeaderActions = Boolean(
         itemHeader && (
@@ -192,6 +195,7 @@ function applyPostEnhancements(forceAll) {
       opFilterOn: opFilterOn,
       vipSet: vipSet,
       notesMap: notesMap,
+      myUsername: myUsername,
       kwRegex: kwRegex,
       kwSig: kwSig,
       configSig: configSig,
@@ -261,7 +265,8 @@ function enhanceSingleStalePost(entry, ctx, toMeasure, quotesToMeasure) {
     if (slot !== metaSlot) slot.remove();
   });
 
-  var hasAuthorMeta = Boolean(fpActive && badgeContainer && (isOp || isVip || (ui.showUserNotes && rawUsername)));
+  var canNote = Boolean(ui.showUserNotes && rawUsername && lowerUsername !== ctx.myUsername);
+  var hasAuthorMeta = Boolean(fpActive && badgeContainer && (isOp || isVip || canNote));
   if (!hasAuthorMeta) {
     if (metaSlot) metaSlot.remove();
   } else if (badgeContainer.parentElement && badgeContainer.isConnected) {
@@ -284,7 +289,7 @@ function enhanceSingleStalePost(entry, ctx, toMeasure, quotesToMeasure) {
       vipBadge.textContent = 'Важный';
       metaSlot.appendChild(vipBadge);
     }
-    if (ui.showUserNotes && rawUsername) {
+    if (canNote) {
       var noteText = readUserNoteText(ctx.notesMap, lowerUsername);
       if (noteText) {
         var noteBadge = document.createElement('span');

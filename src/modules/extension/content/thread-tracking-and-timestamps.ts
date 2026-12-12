@@ -65,13 +65,14 @@ function persistThreadsData() {
 }
 
 function recordCurrentThreadVisit() {
+  if (!isForumPlusActive()) return;
   var info = getCurrentThreadInfo();
   if (!info) {
     return;
   }
   var changed = false;
 
-  if (info.key && lastCountedOpenKey !== info.key) {
+  if (settings.ui.threadStatsEnabled && info.key && lastCountedOpenKey !== info.key) {
     lastCountedOpenKey = info.key;
     var curOpens = threadsData.stats && typeof threadsData.stats.totalOpens === 'number'
       ? threadsData.stats.totalOpens
@@ -80,7 +81,7 @@ function recordCurrentThreadVisit() {
     changed = true;
   }
 
-  if (info.key && lastRecordedReadKey !== info.key) {
+  if ((settings.ui.threadStatsEnabled || settings.ui.dimReadThreadsEnabled) && info.key && lastRecordedReadKey !== info.key) {
     lastRecordedReadKey = info.key;
     var curRead = Array.isArray(threadsData.readKeys) ? threadsData.readKeys : [];
     if (curRead[0] !== info.key) {

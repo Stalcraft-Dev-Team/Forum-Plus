@@ -8,6 +8,8 @@ import {
 import type { ReactionInfo, ThreadPreviewData } from './types';
 
 const CACHE_TTL_MS = 60_000;
+const CACHE_MAX_ENTRIES = 100;
+const PREVIEW_TIMEOUT_MS = 8_000;
 const previewCache = new Map<string, { ts: number; data: ThreadPreviewData }>();
 const inflightRequests = new Map<string, Promise<ThreadPreviewData | null>>();
 const DEFAULT_BY_IDENT = new Map(DEFAULT_REACTIONS.map((r) => [r.identifier, r]));
@@ -43,6 +45,22 @@ export function invalidatePreviewCache(discussionId?: string): void {
   else previewCache.clear();
 }
 
+function pruneExpiredPreviews(): void {
+  const now = Date.now();
+  for (const [id, entry] of previewCache) {
+    if (now - entry.ts >= CACHE_TTL_MS) previewCache.delete(id);
+  }
+}
+
+function cachePreview(id: string, data: ThreadPreviewData): void {
+  previewCache.delete(id);
+  previewCache.set(id, { ts: Date.now(), data });
+  if (previewCache.size > CACHE_MAX_ENTRIES) {
+    const oldestId = previewCache.keys().next().value;
+    if (oldestId !== undefined) previewCache.delete(oldestId);
+  }
+}
+
 function mergeCatalogEntries(items: ReactionInfo[]): ReactionInfo[] {
   return items.map((r) => {
     const def = DEFAULT_BY_IDENT.get(r.identifier);
@@ -55,7 +73,10 @@ function mergeCatalogEntries(items: ReactionInfo[]): ReactionInfo[] {
   });
 }
 
-export async function refreshReactionCatalog(force = false): Promise<ReactionInfo[]> {
+export async function refreshReactionCatalog(
+  force = false,
+  signal = AbortSignal.timeout(PREVIEW_TIMEOUT_MS)
+): Promise<ReactionInfo[]> {
   if (catalogFetched && !force && cachedCatalog.length > 0) return cachedCatalog;
   try {
     const origin = window.location.origin;
@@ -63,6 +84,7 @@ export async function refreshReactionCatalog(force = false): Promise<ReactionInf
       method: 'GET',
       credentials: 'same-origin',
       headers: { Accept: 'application/vnd.api+json' },
+      signal,
     });
     captureCsrf(resp);
     if (resp.ok) {
@@ -88,6 +110,8 @@ export async function refreshReactionCatalog(force = false): Promise<ReactionInf
   } catch {
     // Fallback to MAIN-world bridge below
   }
+
+  if (signal.aborted) return cachedCatalog;
 
   try {
     const res = await callBridge('get-context', { postIds: [] }, 2500);
@@ -154,21 +178,23 @@ export async function fetchThreadPreview(
   const id = String(discussionId || '').trim();
   if (!id) return null;
 
+  pruneExpiredPreviews();
   if (!forceRefresh) {
     const hit = previewCache.get(id);
-    if (hit && Date.now() - hit.ts < CACHE_TTL_MS) return hit.data;
+    if (hit) return hit.data;
   }
 
   const inflight = inflightRequests.get(id);
   if (inflight) return inflight;
 
+  const signal = AbortSignal.timeout(PREVIEW_TIMEOUT_MS);
   const task = (async (): Promise<ThreadPreviewData | null> => {
-    const catalogPromise = refreshReactionCatalog();
+    const catalogPromise = refreshReactionCatalog(false, signal);
 
     const sandboxData = readFromSandboxStore(id, fallbackTitle, fallbackUrl);
     if (sandboxData) {
       await catalogPromise;
-      previewCache.set(id, { ts: Date.now(), data: sandboxData });
+      cachePreview(id, sandboxData);
       return sandboxData;
     }
 
@@ -177,6 +203,7 @@ export async function fetchThreadPreview(
       method: 'GET',
       credentials: 'same-origin',
       headers: { Accept: 'application/vnd.api+json' },
+      signal,
     });
     captureCsrf(discResp);
     if (!discResp.ok) throw new Error(`HTTP ${discResp.status}`);
@@ -192,18 +219,23 @@ export async function fetchThreadPreview(
         method: 'GET',
         credentials: 'same-origin',
         headers: { Accept: 'application/vnd.api+json' },
+        signal,
       });
       captureCsrf(postResp);
       if (postResp.ok) postJson = await postResp.json();
-    } catch {
+    } catch (error) {
+      if (signal.aborted) throw error;
       // Continue with discJson included data if separate /api/posts fetch fails
     }
 
     const catalog = await catalogPromise;
     const parsed = parseFlarumDiscussionJsonApi(discJson, postJson, origin, fallbackTitle, fallbackUrl, catalog);
-    if (parsed) previewCache.set(id, { ts: Date.now(), data: parsed });
+    if (parsed) cachePreview(id, parsed);
     return parsed;
-  })().finally(() => {
+  })().catch((error: unknown) => {
+    if (signal.aborted) return null;
+    throw error;
+  }).finally(() => {
     inflightRequests.delete(id);
   });
 

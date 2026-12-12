@@ -26,6 +26,10 @@ try {
   if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.onChanged &&
       typeof chrome.storage.onChanged.addListener === 'function') {
     chrome.storage.onChanged.addListener(function (changes, area) {
+      var pluginApi = window.__FPP_PLUGIN_SYSTEM__;
+      if (area === 'local' && pluginApi && changes[pluginApi.STORAGE_KEY] && typeof syncModulesUiHook === 'function') {
+        queueMicrotask(syncModulesUiHook);
+      }
       if (area === 'local' && changes[GLOBAL_ENABLED_KEY] && !isSelfStorageWrite(area, GLOBAL_ENABLED_KEY, changes)) {
         globalEnabled = changes[GLOBAL_ENABLED_KEY].newValue !== false;
         if (!globalEnabled) {
@@ -40,9 +44,8 @@ try {
           syncProfileEnhancementsHook(true);
         }
       }
-      if (area === 'local' && changes[ONBOARDING_KEY] && !isSelfStorageWrite(area, ONBOARDING_KEY, changes) &&
-          changes[ONBOARDING_KEY].newValue === true) {
-        startOnboardingGuide();
+      if (area === 'local' && changes[ONBOARDING_KEY] && !isSelfStorageWrite(area, ONBOARDING_KEY, changes)) {
+        syncStarterSettingsChoice(changes[ONBOARDING_KEY].newValue, false, true);
       }
       if (area === 'local' && changes[SEEN_BADGES_KEY] && !isSelfStorageWrite(area, SEEN_BADGES_KEY, changes)) {
         seenFeaturesSet = new Set(core.normalizeSeenFeatures(changes[SEEN_BADGES_KEY].newValue));

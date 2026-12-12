@@ -259,23 +259,71 @@ function ensurePostAvatarObserver() {
   return postAvatarObserver;
 }
 
+function needsAuthorProfileFetch(desc, now) {
+  var cacheHit = userProfileCache[desc.key] || (desc.slugKey ? userProfileCache[desc.slugKey] : null);
+  var fresh = typeof core.shouldSkipUserProfileFetch === 'function'
+    ? core.shouldSkipUserProfileFetch(cacheHit, now, USER_CACHE_TTL_MS)
+    : false;
+  return !fresh && !avatarQueuedSet.has(desc.key) && !avatarInflightSet.has(desc.key);
+}
+
+// Descriptor for an avatar that has only a nickname next to it (reply previews, the header).
+// A nickname replaced by the stalker anonymizer is skipped: it is not a real user.
+function buildMiniAvatarDescriptor(unameEl, fallbackName) {
+  if (unameEl && unameEl.hasAttribute('data-fp-za-orig')) return null;
+  var raw = String((unameEl && unameEl.textContent) || fallbackName || '').replace(/^@+/, '').trim();
+  if (!raw) return null;
+  var key = typeof core.normalizeProfileCacheUsername === 'function'
+    ? core.normalizeProfileCacheUsername(raw)
+    : raw.toLowerCase();
+  if (!key) return null;
+  return { key: key, slugKey: '', username: raw, slug: raw, header: null };
+}
+
+// Reply previews: the hover card of a post mention, the "ответили на это сообщение" list and the
+// list of replies in its modal.
+function syncPreviewAvatars(active, now) {
+  document.querySelectorAll('.PostPreview').forEach(function (previewEl) {
+    var origAv = Array.from(previewEl.querySelectorAll('.PostPreview-content .Avatar')).find(function (avatar) {
+      return avatar.closest('.PostPreview') === previewEl && !avatar.closest('.fp-post-avatar-host, .fp-za-avatar-wrap');
+    });
+    var username = Array.from(previewEl.querySelectorAll('.username')).find(function (label) {
+      return label.closest('.PostPreview') === previewEl;
+    });
+    var desc = buildMiniAvatarDescriptor(username);
+    if (!origAv || !desc) return;
+    applyCustomAvatarHost(previewEl, origAv, desc, true);
+    if (active && needsAuthorProfileFetch(desc, now)) enqueueAuthorIfNeeded(desc);
+  });
+}
+
+// Your own avatar on the account button in the forum header.
+function syncSessionAvatar(active, now) {
+  var button = document.querySelector('.SessionDropdown .Button--user');
+  if (!button) return;
+  var origAv = button.querySelector(':scope > .Avatar:not(.fp-post-avatar-host)');
+  var desc = buildMiniAvatarDescriptor(button.querySelector('.username'), getCurrentSessionUsername());
+  if (!origAv || !desc) return;
+  applyCustomAvatarHost(button, origAv, desc, true);
+  if (active && needsAuthorProfileFetch(desc, now)) enqueueAuthorIfNeeded(desc);
+}
+
 function syncThreadAvatars() {
   var active = isForumPlusActive() && Boolean(settings.ui && settings.ui.threadCustomAvatarsEnabled !== false);
-  var postItems = document.querySelectorAll('.PostStream-item[data-type="comment"], .PostStream-item');
+  var now = Date.now();
+  syncSessionAvatar(active, now);
+  syncPreviewAvatars(active, now);
+  // Posts of a thread and the post list on a profile page share the same post markup.
+  var postItems = document.querySelectorAll('.PostStream-item, .PostsUserPage-list > li');
   if (!postItems.length) return;
   var obs = active ? ensurePostAvatarObserver() : null;
-  var now = Date.now();
   for (var i = 0; i < postItems.length; i++) {
     var itemEl = postItems[i];
     var desc = getPostAuthorDescriptor(itemEl);
     if (!desc) continue;
     applyAvatarToPostItem(itemEl, desc);
     if (!active) continue;
-    var cacheHit = userProfileCache[desc.key] || (desc.slugKey ? userProfileCache[desc.slugKey] : null);
-    var fresh = typeof core.shouldSkipUserProfileFetch === 'function'
-      ? core.shouldSkipUserProfileFetch(cacheHit, now, USER_CACHE_TTL_MS)
-      : false;
-    if (!fresh && !avatarQueuedSet.has(desc.key) && !avatarInflightSet.has(desc.key)) {
+    if (needsAuthorProfileFetch(desc, now)) {
       if (obs) {
         obs.observe(itemEl);
       } else {

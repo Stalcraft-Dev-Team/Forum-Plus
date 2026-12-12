@@ -2,7 +2,10 @@ import type { ReactionCatalogItem } from './catalog';
 import { findPostItemElementById, syncProfilePostRefState } from './profilePosts';
 
 export const EXTENSION_VERSION = '1.1.0';
-export const DEFAULT_QUICK_REPLY_TEXT = '@ZIV при-и-и-и-вет!!!';
+export const DEFAULT_QUICK_REPLY_TEXT = '@"ZIV"#4 при-и-и-и-вет!!!';
+// Former default texts. Settings store the whole object, so a user who never edited the text has
+// the old default saved: it is replaced by the current default instead of being kept forever.
+const LEGACY_QUICK_REPLY_TEXTS = new Set(['@ZIV при-и-и-и-вет!!!', '@"kravv285"#1459207 дроноеб']);
 export const DEFAULT_REACTION_ID = '35';
 export const DEFAULT_FAVORITE_IDS = [DEFAULT_REACTION_ID, '89', '33', '34'];
 
@@ -14,7 +17,6 @@ export interface QrSettings {
   favoriteReactionIds: string[];
   activationMode: ActivationMode;
   showCounter: boolean;
-  highlightHoveredPost: boolean;
   hotkey: string;
   showQuickReplyButton: boolean;
   quickReplyText: string;
@@ -46,7 +48,6 @@ export const DEFAULT_SETTINGS: QrSettings = {
   favoriteReactionIds: DEFAULT_FAVORITE_IDS.slice(),
   activationMode: 'both',
   showCounter: true,
-  highlightHoveredPost: true,
   hotkey: '',
   showQuickReplyButton: true,
   quickReplyText: DEFAULT_QUICK_REPLY_TEXT,
@@ -114,9 +115,6 @@ export function normalizeSettings(raw: unknown): QrSettings {
       ? (input.activationMode as ActivationMode)
       : DEFAULT_SETTINGS.activationMode,
     showCounter: typeof input.showCounter === 'boolean' ? input.showCounter : DEFAULT_SETTINGS.showCounter,
-    highlightHoveredPost: typeof input.highlightHoveredPost === 'boolean'
-      ? input.highlightHoveredPost
-      : DEFAULT_SETTINGS.highlightHoveredPost,
     hotkey: normalizeHotkeyString(input.hotkey),
     showQuickReplyButton: typeof input.showQuickReplyButton === 'boolean'
       ? input.showQuickReplyButton
@@ -124,7 +122,7 @@ export function normalizeSettings(raw: unknown): QrSettings {
     quickReplyText:
       typeof input.quickReplyText === 'string' &&
       input.quickReplyText.trim() !== '' &&
-      input.quickReplyText !== '@"kravv285"#1459207 дроноеб'
+      !LEGACY_QUICK_REPLY_TEXTS.has(input.quickReplyText)
         ? input.quickReplyText
         : DEFAULT_SETTINGS.quickReplyText,
   };

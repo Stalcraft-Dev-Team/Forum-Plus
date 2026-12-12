@@ -10,10 +10,9 @@ import {
 } from './postRenderer';
 import { callBridge, ensureInPageBridgeIfAppPresent } from './sandboxBridge';
 import {
-  applyResolvedProfilePosts, closestPostItemContainer,
+  applyResolvedProfilePosts,
   collectUnresolvedProfileRefs, findPostItemElementById,
 } from './profilePosts';
-import { createHoverHighlighter } from './domSyncWatchers';
 import { SNOWMAN_REACTION_ID } from './snowmanLogic';
 
 export interface QrControllerHost {
@@ -38,7 +37,6 @@ export function createQrController(host: QrControllerHost) {
   let syncPendingAfter = false;
   let appReadyOnce = false;
   let lastHoveredItemEl: HTMLElement | null = null;
-  const hoverHighlighter = createHoverHighlighter(host.getSettings, host.isDestroyed);
 
   const getDeps = () => ({
     settings: host.getSettings(),
@@ -47,10 +45,6 @@ export function createQrController(host: QrControllerHost) {
     postStatusMap,
     openFavPostId,
   });
-
-  const clearHoveredPostHighlight = hoverHighlighter.clear;
-  const syncHoverHighlightRootClass = hoverHighlighter.syncRootClass;
-  const updateHoveredPostHighlight = hoverHighlighter.update;
 
   const setPostStatus = (postId: string, kind: string | null, text = '', ttlMs = 0) => {
     const prev = postStatusMap.get(postId);
@@ -200,8 +194,6 @@ export function createQrController(host: QrControllerHost) {
   };
 
   return {
-    syncHoverHighlightRootClass,
-    clearHoveredPostHighlight,
     scheduleSync,
     isAppReadyOnce: () => appReadyOnce,
     closeFavMenu: () => { openFavPostId = null; },
@@ -212,13 +204,10 @@ export function createQrController(host: QrControllerHost) {
       postStatusMap.clear();
     },
     onPointerOver: (event: PointerEvent) => {
+      // The post under the cursor is the target of the hotkey. Highlighting it is Forum+'s own
+      // "Подсветка поста под курсором" setting, not this module's.
       const itemEl = resolveHoveredPostItem(event.target);
-      if (itemEl) {
-        lastHoveredItemEl = itemEl;
-        updateHoveredPostHighlight(itemEl);
-      } else if (!closestPostItemContainer(event.target)) {
-        clearHoveredPostHighlight();
-      }
+      if (itemEl) lastHoveredItemEl = itemEl;
     },
     onDocClick: (event: MouseEvent) => {
       const s = host.getSettings();

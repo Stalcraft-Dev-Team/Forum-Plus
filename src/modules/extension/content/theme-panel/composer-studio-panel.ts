@@ -14,6 +14,31 @@ function syncComposerSideTabs(sideEl) {
   if (toolsWrap) toolsWrap.hidden = composerSideTab !== 'tools';
 }
 
+var composerPreviewContentCache = new WeakMap();
+
+function getComposerPreviewContent(composer, rawBody) {
+  var autoFormat = isForumPlusActive() ? getComposerAutoGradState() : null;
+  var preview = composerPreviewContentCache.get(composer);
+  if (preview && preview.rawBody === rawBody && preview.autoFormat === autoFormat) return preview;
+
+  var statsText = null;
+  if (typeof core.countComposerStats === 'function') {
+    var st = core.countComposerStats(rawBody);
+    var sec = Math.max(1, Math.round(st.words / 3.2));
+    statsText = st.chars + ' симв. · ' + st.words + ' сл. · ~' + sec + 'с';
+  }
+  preview = {
+    rawBody: rawBody,
+    autoFormat: autoFormat,
+    statsText: statsText,
+    html: typeof core.renderComposerMarkupPreview === 'function'
+      ? core.renderComposerMarkupPreview(formatComposerBodyForPreview(rawBody))
+      : null
+  };
+  composerPreviewContentCache.set(composer, preview);
+  return preview;
+}
+
 function updateComposerPreview(panel, active) {
   var statsEl = panel.querySelector('[data-fp-composer-stats]');
   var tagsEl = panel.querySelector('[data-fp-composer-tags]');
@@ -36,13 +61,11 @@ function updateComposerPreview(panel, active) {
   titleEl.textContent = rawTitle || 'Заголовок новой темы...';
   titleEl.classList.toggle('is-placeholder', !rawTitle);
 
-  if (typeof core.countComposerStats === 'function') {
-    var st = core.countComposerStats(rawBody);
-    var sec = Math.max(1, Math.round(st.words / 3.2));
-    statsEl.textContent = st.chars + ' симв. · ' + st.words + ' сл. · ~' + sec + 'с';
-  }
-  if (typeof core.renderComposerMarkupPreview === 'function') {
-    bodyEl.innerHTML = core.renderComposerMarkupPreview(formatComposerBodyForPreview(rawBody));
+  var preview = getComposerPreviewContent(active.composer, rawBody);
+  if (bodyEl._fpComposerPreviewContent !== preview) {
+    if (preview.statsText !== null) statsEl.textContent = preview.statsText;
+    if (preview.html !== null) bodyEl.innerHTML = preview.html;
+    bodyEl._fpComposerPreviewContent = preview;
   }
 }
 
@@ -97,7 +120,7 @@ function ensureComposerSidePanel() {
           <button type="button" class="fp-cs-fmt-btn" data-cs-fmt="strike" title="Зачёркнутый (~~текст~~)"><s>S</s></button>
           <button type="button" class="fp-cs-fmt-btn" data-cs-fmt="color" title="Цвет текста ([color=#...]) и постоянный цвет">Цвет</button>
           <button type="button" class="fp-cs-fmt-btn" data-cs-fmt="gradient" title="Градиентный перелив цвета текста">Градиент</button>
-          <button type="button" class="fp-cs-fmt-btn" data-cs-fmt="size" title="Размер шрифта ([size=...])">Размер</button>
+          <button type="button" class="fp-cs-fmt-btn" data-cs-fmt="size" title="Размер текста ([size=...])">Размер текста</button>
           <button type="button" class="fp-cs-fmt-btn" data-cs-more aria-controls="forumplus-composer-more" aria-expanded="false">Ещё</button>
         </div>
         <div class="fp-cs-toolbar" id="forumplus-composer-more" role="group" aria-label="Дополнительное форматирование" hidden>
@@ -120,6 +143,7 @@ function ensureComposerSidePanel() {
           <button type="button" class="fp-cs-fmt-btn" data-cs-fmt="cleanup" title="Убрать лишние пробелы и пустые строки">Очистить пробелы</button>
           <button type="button" class="fp-cs-fmt-btn" data-cs-fmt="strip" title="Снять теги форматирования ([color], [b], [size]...)">Снять оформление</button>
           <button type="button" class="fp-cs-fmt-btn" data-cs-fmt="layout" title="Исправить раскладку En⇄Ru">Исправить раскладку</button>
+          <button type="button" class="fp-cs-fmt-btn" data-cs-fmt="signature">Подпись</button>
         </div>
         <div class="fp-cs-inline-form" data-cs-inline-form hidden></div>
         <div class="fp-cs-body">
@@ -141,7 +165,7 @@ function ensureComposerSidePanel() {
     setComposerMoreOpen(sideEl, moreBtn.getAttribute('aria-expanded') === 'false');
   });
 
-  var INLINE_FORM_KINDS = { color: 1, gradient: 1, size: 1, table: 1, heading: 1, quote: 1, spoiler: 1, code: 1, link: 1, image: 1 };
+  var INLINE_FORM_KINDS = { color: 1, gradient: 1, size: 1, table: 1, heading: 1, quote: 1, spoiler: 1, code: 1, link: 1, image: 1, signature: 1 };
 
   sideEl.querySelectorAll('[data-cs-fmt]').forEach(function (btn) {
     btn.addEventListener('click', function (event) {
@@ -154,7 +178,7 @@ function ensureComposerSidePanel() {
       if (INLINE_FORM_KINDS[kind]) {
         openComposerInlineForm(sideEl, kind);
         if (event.detail === 0) {
-          var formControl = sideEl.querySelector('[data-cs-inline-form]:not([hidden]) :is(input, select, button)');
+          var formControl = sideEl.querySelector('[data-cs-inline-form]:not([hidden]) :is(input, select, textarea, button)');
           (formControl || (fromMore ? moreBtn : btn)).focus();
         }
         return;

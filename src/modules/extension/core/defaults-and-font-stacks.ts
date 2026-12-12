@@ -2,7 +2,7 @@
 // Версия, тема и градиент по умолчанию, стеки шрифтов (`EXTENSION_VERSION`, `DEFAULT_CUSTOM_THEME`).
 // Часть общей области видимости core-скрипта: имена из других файлов видны без import, порядок файлов задаёт bundles.json.
 
-var EXTENSION_VERSION = '1.0.2';
+var EXTENSION_VERSION = '1.0.3';
 
 var DEFAULT_CUSTOM_THEME = {
   bg: '#131722',

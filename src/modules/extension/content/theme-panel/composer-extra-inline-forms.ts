@@ -2,13 +2,83 @@
 // Инлайн-формы студии: заголовки, цитаты, спойлеры, код, ссылки, изображения (`openComposerExtraInlineForm`).
 // Часть общей области видимости content-скрипта: имена из других файлов видны без import, порядок файлов задаёт bundles.json.
 
+var COMPOSER_SIGNATURE_STORAGE_KEY = 'forumPlusComposerSignature';
+
+function renderComposerSignatureForm(formEl) {
+  var signatureField = document.createElement('textarea');
+  signatureField.className = 'fp-cs-input';
+  signatureField.rows = 3;
+  signatureField.maxLength = 500;
+  signatureField.placeholder = 'Текст подписи';
+  signatureField.setAttribute('aria-label', 'Текст подписи к сообщению');
+
+  var actions = document.createElement('div');
+  actions.className = 'fp-cs-find-row';
+  var saveButton = document.createElement('button');
+  saveButton.type = 'button';
+  saveButton.className = 'fp-composer-toggle';
+  saveButton.textContent = 'Сохранить подпись';
+  var insertButton = document.createElement('button');
+  insertButton.type = 'button';
+  insertButton.className = 'fp-composer-toggle';
+  insertButton.textContent = 'Вставить в конец';
+  insertButton.disabled = true;
+  var status = document.createElement('div');
+  status.setAttribute('role', 'status');
+
+  saveButton.disabled = true;
+  signatureField.readOnly = true;
+  safeStorageGet([COMPOSER_SIGNATURE_STORAGE_KEY], 'local').then(function (saved) {
+    var value = saved && saved[COMPOSER_SIGNATURE_STORAGE_KEY];
+    signatureField.value = typeof value === 'string' ? value.slice(0, 500) : '';
+    insertButton.disabled = !signatureField.value.trim();
+    saveButton.disabled = false;
+    signatureField.readOnly = false;
+  });
+
+  signatureField.addEventListener('input', function () {
+    insertButton.disabled = !signatureField.value.trim();
+    status.textContent = '';
+  });
+  saveButton.addEventListener('click', function () {
+    var signature = signatureField.value.trim().slice(0, 500);
+    saveButton.disabled = true;
+    safeStorageSet({ [COMPOSER_SIGNATURE_STORAGE_KEY]: signature }, 'local').then(function (saved) {
+      saveButton.disabled = false;
+      status.textContent = saved ? (signature ? 'Подпись сохранена' : 'Подпись удалена') : 'Не удалось сохранить подпись';
+    });
+  });
+  insertButton.addEventListener('click', function () {
+    var active = findActiveAnyComposer();
+    var field = active && active.textarea;
+    var signature = signatureField.value.trim().slice(0, 500);
+    if (!field || !signature) return;
+    if (field.value.trim() === signature || field.value.trimEnd().endsWith('\n---\n\n' + signature)) {
+      status.textContent = 'Подпись уже есть в сообщении';
+      return;
+    }
+    var gap = field.value.endsWith('\n\n') ? '' : field.value.endsWith('\n') ? '\n' : '\n\n';
+    var next = field.value.trim() ? field.value + gap + '---\n\n' + signature : signature;
+    setNativeFieldValue(field, next);
+    field.focus();
+    field.setSelectionRange(field.value.length, field.value.length);
+    syncComposerHelpers();
+    status.textContent = 'Подпись добавлена в черновик';
+  });
+
+  actions.append(saveButton, insertButton);
+  formEl.append(signatureField, actions, status);
+}
+
 function openComposerExtraInlineForm(formEl, _sideEl, mode) {
   var closeInline = function () {
     formEl.hidden = true;
     composerSideFormMode = '';
   };
 
-  if (mode === 'heading') {
+  if (mode === 'signature') {
+    renderComposerSignatureForm(formEl);
+  } else if (mode === 'heading') {
     [
       { pfx: '# ', lbl: 'H1 Крупный' },
       { pfx: '## ', lbl: 'H2 Средний' },

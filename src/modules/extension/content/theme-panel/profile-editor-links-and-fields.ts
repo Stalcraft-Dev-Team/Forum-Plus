@@ -173,6 +173,10 @@ profileEditorModal.querySelectorAll('[data-pe-preset]').forEach(function (pBtn) 
   });
 });
 
+profileEditorModal.querySelector('[data-pe-go-to-publish]')?.addEventListener('click', function () {
+  profileEditorModal.querySelector('[data-pe-copy="link"]')?.focus();
+});
+
 profileEditorModal.querySelectorAll('[data-pe-add-link]').forEach(function (addBtn) {
   addBtn.addEventListener('click', function () {
     if (!Array.isArray(profileDraft.links)) profileDraft.links = [];

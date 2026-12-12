@@ -19,10 +19,25 @@ var labels = {
 var undoStack = [];
 var saveTimer = null;
 var primaryTabOrder = ['colors', 'presets', 'look', 'features', 'settings'];
-var tabOrder = ['modules', 'colors', 'presets', 'look', 'features', 'settings', 'profiles', 'bookmarks', 'history', 'notes', 'stats'];
+var tabOrder = ['modules', 'colors', 'presets', 'look', 'features', 'settings', 'bookmarks', 'history', 'notes', 'stats', 'profiles'];
 var activeTab = 'modules';
 
 var builtins = [
+  {
+    name: 'Лавандовое утро',
+    theme: { bg: '#eee9fa', surface: '#faf7ff', text: '#272034', accent: '#613a96', header: '#f2ebff', control: '#e8def6', border: '#cbbce0', muted: '#5d506f' },
+    gradient: { enabled: true, color: '#dac9f4', angle: 150, intensity: 65 }
+  },
+  {
+    name: 'Мятный туман',
+    theme: { bg: '#e7f4ee', surface: '#f6fdf9', text: '#142d25', accent: '#14654d', header: '#eaf8f0', control: '#d9eee3', border: '#afcdbd', muted: '#426354' },
+    gradient: { enabled: true, color: '#cae9dd', angle: 135, intensity: 62 }
+  },
+  {
+    name: 'Персиковый крем',
+    theme: { bg: '#f9ece4', surface: '#fff8f2', text: '#38231e', accent: '#8c412d', header: '#fff1e8', control: '#f3dfd1', border: '#dfbaa6', muted: '#724e43' },
+    gradient: { enabled: true, color: '#f3cdb9', angle: 155, intensity: 60 }
+  },
   {
     name: 'Полуночный индиго',
     theme: { bg: '#131722', surface: '#1b2232', text: '#e2e8f0', accent: '#818cf8', header: '#10131d', control: '#252d40', border: '#30394b', muted: '#94a3b8' },
@@ -52,6 +67,21 @@ var builtins = [
     name: 'Светлый день',
     theme: { bg: '#eef2f7', surface: '#ffffff', text: '#171c26', accent: '#2563eb', header: '#f8fafc', control: '#e2e8f0', border: '#cbd5e1', muted: '#64748b' },
     gradient: { enabled: true, color: '#dbeafe', angle: 150, intensity: 55 }
+  },
+  {
+    name: 'Кобальтовый импульс',
+    theme: { bg: '#101736', surface: '#192756', text: '#f1f5ff', accent: '#88b8ff', header: '#14204b', control: '#23366b', border: '#3e5593', muted: '#b6c7f0' },
+    gradient: { enabled: true, color: '#263568', angle: 140, intensity: 72 }
+  },
+  {
+    name: 'Малиновая вспышка',
+    theme: { bg: '#240f24', surface: '#371633', text: '#fff0fb', accent: '#ff85c6', header: '#2d112b', control: '#4d1e44', border: '#783264', muted: '#e1aacb' },
+    gradient: { enabled: true, color: '#5d1b51', angle: 125, intensity: 70 }
+  },
+  {
+    name: 'Кислотный лайм',
+    theme: { bg: '#142011', surface: '#202d13', text: '#f4fbde', accent: '#c5f545', header: '#182312', control: '#2c3a17', border: '#52662a', muted: '#bdd29e' },
+    gradient: { enabled: true, color: '#364914', angle: 140, intensity: 66 }
   }
 ];
 

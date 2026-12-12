@@ -72,6 +72,28 @@ function positionComposerPanel(panel, layout) {
 
 var COMPOSER_COLOR_SWATCHES = ['#ff5c5c', '#f59e0b', '#fbbf24', '#34d399', '#2dd4bf', '#38bdf8', '#818cf8', '#a78bfa', '#f472b6', '#e2e8f0'];
 
+function getComposerSwatchBackground() {
+  var rootStyle = window.getComputedStyle(document.documentElement);
+  return core.parseColorInputToHex(rootStyle.getPropertyValue('--exbo-qr-theme-surface'), '')
+    || core.parseColorInputToHex(rootStyle.getPropertyValue('--body-bg'), '')
+    || (rootStyle.colorScheme === 'dark' ? '#182030' : '#ffffff');
+}
+
+function getReadableComposerSwatch(hex, background) {
+  var targetRatio = 4.55;
+  if (core.getContrastRatio(hex, background) >= targetRatio) return hex;
+  var endpoint = core.getContrastRatio('#000000', background) >= core.getContrastRatio('#ffffff', background)
+    ? '#000000' : '#ffffff';
+  var low = 0;
+  var high = 1;
+  for (var i = 0; i < 8; i++) {
+    var weight = (low + high) / 2;
+    if (core.getContrastRatio(core.mixHexColors(hex, endpoint, weight), background) >= targetRatio) high = weight;
+    else low = weight;
+  }
+  return core.mixHexColors(hex, endpoint, high);
+}
+
 function openComposerInlineForm(sideEl, mode) {
   var formEl = sideEl.querySelector('[data-cs-inline-form]');
   if (!formEl) return;
@@ -126,7 +148,9 @@ function openComposerInlineForm(sideEl, mode) {
       }
     };
 
-    COMPOSER_COLOR_SWATCHES.forEach(function (hex) {
+    var swatchBackground = getComposerSwatchBackground();
+    COMPOSER_COLOR_SWATCHES.forEach(function (color) {
+      var hex = getReadableComposerSwatch(color, swatchBackground);
       var sw = document.createElement('button');
       sw.type = 'button';
       sw.className = 'fp-cs-swatch';

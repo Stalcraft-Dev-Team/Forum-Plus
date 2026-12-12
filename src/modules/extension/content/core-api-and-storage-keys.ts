@@ -8,6 +8,7 @@ var SETTINGS_KEY = 'exboQrSettings';
 var PRESET_KEY = 'forumPlusThemePresets';
 var GRADIENT_KEY = 'forumPlusThemeGradient';
 var ONBOARDING_KEY = 'forumPlusOnboardingPending';
+var STARTER_RESET_PENDING = 'reset-pending';
 var THREADS_DATA_KEY = 'forumPlusThreadsData';
 var SEEN_BADGES_KEY = 'forumPlusSeenBadges';
 var GLOBAL_ENABLED_KEY = 'fpp_global_enabled';

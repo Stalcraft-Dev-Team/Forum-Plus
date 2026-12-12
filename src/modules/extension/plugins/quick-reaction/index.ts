@@ -18,6 +18,7 @@ import { removeAllExtensionNodesFromRoot } from './postRenderer';
 import {
   applyQrStorageChanges,
   attachQrScrollSafetyNet,
+  hasSavedQrFavorites,
   initializeRandomQrFavorites,
   persistQrCounterIncrement,
   persistQrSnowmanTrigger,
@@ -89,7 +90,6 @@ export const quickReactionPlugin: ForumPlusPlugin = {
       bootTimers.forEach((t) => window.clearTimeout(t));
       bootTimers.clear();
       stopSnowmanFireworks();
-      document.documentElement?.classList.remove('exbo-qr-plugin-hover-enabled');
       removeAllExtensionNodesFromRoot(document);
     });
 
@@ -166,7 +166,6 @@ export const quickReactionPlugin: ForumPlusPlugin = {
       }),
     });
     disposables.push(() => {
-      controller.clearHoveredPostHighlight();
       controller.cleanupStatuses();
     });
 
@@ -196,8 +195,6 @@ export const quickReactionPlugin: ForumPlusPlugin = {
     });
     disposables.push(() => panelRenderer.cleanup());
 
-    const onPointerLeave = () => controller.clearHoveredPostHighlight();
-    const onWindowBlur = () => controller.clearHoveredPostHighlight();
     const onRouteChange = () => {
       if (destroyed) return;
       controller.closeFavMenu();
@@ -212,8 +209,6 @@ export const quickReactionPlugin: ForumPlusPlugin = {
     });
 
     addListener(document, 'pointerover', controller.onPointerOver, true);
-    addListener(document, 'pointerleave', onPointerLeave);
-    addListener(window, 'blur', onWindowBlur);
     addListener(document, 'click', controller.onDocClick, true);
     addListener(document, 'dblclick', controller.onDocDblClick, true);
     addListener(document, 'keydown', controller.onDocKeyDown, true);
@@ -233,7 +228,7 @@ export const quickReactionPlugin: ForumPlusPlugin = {
         { settings: KEY_SETTINGS, counter: KEY_COUNTER, daily: KEY_DAILY, stats: KEY_STATS, misses: KEY_MISSES, catalog: KEY_CATALOG },
         {
           applySettings: (saved) => {
-            favoritesInitialized = saved != null;
+            favoritesInitialized = hasSavedQrFavorites(saved);
             settings = normalizeSettings(saved);
             syncQrStateOnSettingsChange(settings, controller);
           },
@@ -255,7 +250,7 @@ export const quickReactionPlugin: ForumPlusPlugin = {
       if (destroyed) return;
       if (!favoritesInitialized) {
         settings = normalizeSettings(stored[KEY_SETTINGS]);
-        favoritesInitialized = stored[KEY_SETTINGS] != null;
+        favoritesInitialized = hasSavedQrFavorites(stored[KEY_SETTINGS]);
       }
       settingsLoaded = true;
       const rawCount = stored[KEY_COUNTER] ?? legacy.exboQrCounter;
@@ -269,7 +264,6 @@ export const quickReactionPlugin: ForumPlusPlugin = {
         reactions = savedCat as ReactionCatalogItem[];
         seedCatalogMap(reactions);
       }
-      controller.syncHoverHighlightRootClass();
       if (settings.enabled) {
         controller.scheduleSync();
         [250, 800, 1800, 3500].forEach((ms) => {

@@ -125,7 +125,7 @@ function syncFeedToolbar(pinnedCount) {
   var host = document.querySelector('.IndexPage-toolbar-view') ||
     document.querySelector('.IndexPage-toolbar') ||
     document.querySelector('.fp-sandbox-thread-bar > div:first-child');
-  if (!isForumPlusActive() || !host) {
+  if (!isForumPlusActive() || !settings.ui.forumShortcutsEnabled || !host) {
     toolbar?.remove();
     return;
   }

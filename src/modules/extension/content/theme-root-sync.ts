@@ -13,23 +13,25 @@ function syncUiClassesAndVars() {
   root.classList.toggle('exbo-qr-sandbox', detectSandboxEnv());
   root.classList.toggle('fp-global-disabled', !globalEnabled);
   root.style.setProperty('--fp-panel-width', ui.panelWidth + 'px');
+  var customPostFontSize = active && ui.customPostFontSizeEnabled;
+  root.classList.toggle('fp-custom-post-font-size', Boolean(customPostFontSize));
+  root.style.setProperty('--exbo-qr-post-font-size', customPostFontSize ? ui.postFontSize + 'px' : '');
+  var customPostLineHeight = active && ui.customPostLineHeightEnabled;
+  root.classList.toggle('fp-custom-post-line-height', Boolean(customPostLineHeight));
+  root.style.setProperty('--exbo-qr-post-line-height', customPostLineHeight ? (ui.postLineHeight / 100).toFixed(2) : '');
 
   if (active) {
     syncInstalledCatalogFonts();
     root.style.setProperty('--exbo-qr-card-radius', ui.cardRadius + 'px');
     root.style.setProperty('--exbo-qr-card-blur', ui.cardBlur + 'px');
-    root.style.setProperty('--exbo-qr-post-font-size', ui.postFontSize + 'px');
     root.style.setProperty('--exbo-qr-post-font-family', core.getFontFamilyStack(ui.postFontFamily));
-    root.style.setProperty('--exbo-qr-post-line-height', String((ui.postLineHeight / 100).toFixed(2)));
     root.style.setProperty('--exbo-qr-feed-max-width', ui.feedMaxWidth + 'px');
     root.style.setProperty('--fp-long-post-max', ui.longPostMaxHeight + 'px');
   } else {
     [
       '--exbo-qr-card-radius',
       '--exbo-qr-card-blur',
-      '--exbo-qr-post-font-size',
       '--exbo-qr-post-font-family',
-      '--exbo-qr-post-line-height',
       '--exbo-qr-feed-max-width',
       '--fp-long-post-max'
     ].forEach(function (prop) {
@@ -81,7 +83,7 @@ function syncForumThemeRoot() {
     for (var i = 0; i < THEME_STYLE_PROPS.length; i++) {
       root.style.removeProperty(THEME_STYLE_PROPS[i]);
     }
-    syncFooterWaveCleanup();
+    syncFooterWaveCleanup(true);
     return;
   }
 
@@ -115,7 +117,7 @@ function syncForumThemeRoot() {
     gradient.enabled ? 'linear-gradient(' + gradient.angle + 'deg, ' + palette.bg + ', ' + secondColor + ')' : 'none'
   );
   root.classList.toggle('exbo-qr-gradient-enabled', Boolean(gradient.enabled));
-  syncFooterWaveCleanup();
+  syncFooterWaveCleanup(true);
 }
 
 function clearFooterWaveArtifacts() {
@@ -174,7 +176,11 @@ function isDecorativeWaveElement(el) {
   return hasBg || hasMask || hasWideSvg;
 }
 
-function syncFooterWaveCleanup() {
+var FOOTER_WAVE_SCAN_INTERVAL = 600;
+var footerWaveLastScan = 0;
+var footerWaveScanTimer = null;
+
+function syncFooterWaveCleanup(force) {
   if (detectSandboxEnv()) return;
   var shouldHideWave = Boolean(
     isForumPlusActive() && (
@@ -182,16 +188,33 @@ function syncFooterWaveCleanup() {
       (settings.ui && settings.ui.bgImageEnabled && settings.ui.bgImageUrl)
     )
   );
-  if (!shouldHideWave) {
-    clearFooterWaveArtifacts();
+  var now = Date.now();
+  var wait = FOOTER_WAVE_SCAN_INTERVAL - (now - footerWaveLastScan);
+  if (shouldHideWave && !force && footerWaveLastScan && wait > 0) {
+    if (footerWaveScanTimer === null) {
+      footerWaveScanTimer = setTimeout(function () {
+        footerWaveScanTimer = null;
+        syncFooterWaveCleanup();
+      }, wait);
+    }
     return;
   }
+  if (footerWaveScanTimer !== null) {
+    clearTimeout(footerWaveScanTimer);
+    footerWaveScanTimer = null;
+  }
+  if (!shouldHideWave) {
+    if (force || footerWaveLastScan) clearFooterWaveArtifacts();
+    footerWaveLastScan = 0;
+    return;
+  }
+  footerWaveLastScan = now;
 
   var pseudoTargets = document.querySelectorAll('.App-footer, .Footer, footer, .App-content, .IndexPage, .DiscussionPage');
   for (var i = 0; i < pseudoTargets.length; i++) {
     var target = pseudoTargets[i];
     if (!target || !window.getComputedStyle) continue;
-    var beforeCs = window.getComputedStyle(target, '::before');
+    var beforeCs = target.classList.contains('fp-clear-before') ? null : window.getComputedStyle(target, '::before');
     if (beforeCs && beforeCs.content && beforeCs.content !== 'none') {
       var bH = parseFloat(beforeCs.height) || 0;
       var bW = parseFloat(beforeCs.width) || 0;
@@ -204,7 +227,7 @@ function syncFooterWaveCleanup() {
         ));
       if (bHasWave) target.classList.add('fp-clear-before');
     }
-    var afterCs = window.getComputedStyle(target, '::after');
+    var afterCs = target.classList.contains('fp-clear-after') ? null : window.getComputedStyle(target, '::after');
     if (afterCs && afterCs.content && afterCs.content !== 'none') {
       var aH = parseFloat(afterCs.height) || 0;
       var aW = parseFloat(afterCs.width) || 0;

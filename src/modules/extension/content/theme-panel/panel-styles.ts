@@ -168,6 +168,7 @@ style.textContent = [
   '#exbo-qr-theme-panel[data-ext-theme="zone"],#exbo-qr-theme-panel[data-ext-theme="cyberpunk"]{background-size:18px 18px;}',
   '#exbo-qr-theme-panel[data-side="left"]{right:auto;left:14px;transform:translate3d(-28px,0,0) scale(0.965);}',
   '#exbo-qr-theme-panel.open{opacity:1;visibility:visible;pointer-events:auto;transform:translate3d(0,0,0) scale(1);}',
+  '#exbo-qr-theme-panel.fp-panel-opening{transition:none;}',
   '#exbo-qr-theme-panel *{box-sizing:border-box;}',
 
   /* Snowdrift cap + miniature twinkling garland on the panel for New Year extension theme */
@@ -221,6 +222,11 @@ style.textContent = [
   '#exbo-qr-theme-panel .fp-stats-row span:first-child{color:var(--fp-ext-muted);}',
   '#exbo-qr-theme-panel .fp-stats-row strong{color:var(--fp-ext-title);font-variant-numeric:tabular-nums;}',
 
+  '#exbo-qr-theme-panel .fp-settings-search{flex-shrink:0;padding:8px 14px 0;}',
+  '#exbo-qr-theme-panel [data-settings-results]{margin-top:4px;max-height:min(26vh,180px);overflow-y:auto;border-radius:8px;border:1px solid var(--fp-ext-border);}',
+  '#exbo-qr-theme-panel [data-settings-results] button{display:block;width:100%;padding:6px 8px;text-align:start;border:0;background:var(--fp-ext-input);color:var(--fp-ext-text);font-size:12px;}',
+  '#exbo-qr-theme-panel [data-settings-results] button:is(:hover,:focus-visible){background:var(--fp-ext-btn-hover);color:var(--fp-ext-title);}',
+  '#exbo-qr-theme-panel [data-settings-search-status]{padding:4px 0;color:var(--fp-ext-muted);font-size:11px;}',
   '#exbo-qr-theme-panel .fp-scroll{flex:1;overflow-y:auto;overscroll-behavior:contain;padding:10px 14px 12px;}',
   '#exbo-qr-theme-panel .fp-scroll::-webkit-scrollbar{width:6px;}',
   '#exbo-qr-theme-panel .fp-scroll::-webkit-scrollbar-thumb{background:rgba(148,163,184,0.28);border-radius:999px;}',
@@ -313,6 +319,11 @@ style.textContent = [
 
   '#exbo-qr-theme-panel .qr-actions{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;}',
   '#exbo-qr-theme-panel .qr-actions button{flex:1;min-width:96px;}',
+  '#exbo-qr-theme-panel .fp-builtins-toggle{display:flex;width:100%;align-items:center;justify-content:space-between;gap:8px;text-align:left;}',
+  '#exbo-qr-theme-panel .fp-builtins-toggle::after{content:"";width:6px;height:6px;margin-right:2px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(45deg);}',
+  '#exbo-qr-theme-panel .fp-builtins-toggle[aria-expanded="true"]::after{transform:rotate(225deg);}',
+  '#exbo-qr-theme-panel [data-builtins]{margin-top:8px;}',
+  '#exbo-qr-theme-panel [data-builtins] .qr-template-name{white-space:normal;overflow-wrap:anywhere;}',
   '#exbo-qr-theme-panel .qr-preset-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;}',
   '#exbo-qr-theme-panel .qr-preset{display:flex;align-items:center;gap:7px;text-align:left;padding:7px!important;}',
   '#exbo-qr-theme-panel .qr-preset[aria-pressed="true"]{border-color:var(--fp-ext-accent);background:var(--fp-ext-btn-hover);}',
@@ -346,6 +357,15 @@ style.textContent = [
   /* Onboarding 2-tile modal + Novice 5-step tour */
   '#forumplus-onboarding-overlay{position:fixed;inset:0;z-index:2147483010;display:flex;align-items:center;justify-content:center;padding:18px;background:rgba(7,9,16,0.78);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);font:13px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI","Inter",system-ui,sans-serif;animation:fp-tab-in .32s cubic-bezier(.16,1,.3,1);}',
   '#forumplus-onboarding-overlay[hidden],#forumplus-tour-card[hidden],#forumplus-font-catalog-modal[hidden]{display:none!important;}',
+  '#forumplus-onboarding-overlay .fp-starter-card[hidden],#forumplus-onboarding-overlay .fp-starter-card [hidden]{display:none!important;}',
+  '#forumplus-onboarding-overlay .fp-starter-card{width:min(490px,100%);max-height:calc(100dvh - 36px);overflow:auto;}',
+  '#forumplus-onboarding-overlay .fp-starter-choices{display:grid;gap:8px;margin-top:16px;}',
+  '#forumplus-onboarding-overlay .fp-starter-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;margin-top:16px;}',
+  '#forumplus-onboarding-overlay .fp-starter-card button{color:inherit;background:#262947;border:1px solid #474d75;border-radius:10px;padding:10px 12px;font:inherit;cursor:pointer;}',
+  '#forumplus-onboarding-overlay .fp-starter-choices button{text-align:left;}',
+  '#forumplus-onboarding-overlay .fp-starter-card button:focus-visible{outline:2px solid #9db8ff;outline-offset:2px;}',
+  '#forumplus-onboarding-overlay .fp-starter-card button:disabled{opacity:.6;cursor:default;}',
+  '#forumplus-onboarding-overlay .fp-starter-card [data-starter-error]{color:#fecaca;}',
   '#forumplus-onboarding-overlay *{box-sizing:border-box;}',
   '#forumplus-onboarding-overlay .fp-ob-card{width:min(700px,100%);border-radius:22px;padding:24px;background:rgba(18,20,33,0.97);border:1.5px solid rgba(56,189,248,0.34);box-shadow:0 28px 84px rgba(0,0,0,0.74),0 0 42px rgba(99,102,241,0.2),inset 0 1px 0 rgba(255,255,255,0.16);color:#f4f0fa;}',
   '#forumplus-onboarding-overlay .fp-ob-top{display:flex;align-items:center;gap:12px;margin-bottom:18px;}',

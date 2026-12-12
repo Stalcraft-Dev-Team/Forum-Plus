@@ -60,6 +60,8 @@ window.addEventListener('resize', scheduleNotePopoverPosition, { passive: true }
 function openNotePopover(rawUsername, anchorEl) {
   var cleanKey = String(rawUsername || '').trim().replace(/^@+/, '').toLowerCase().slice(0, 48);
   if (!cleanKey || !anchorEl?.isConnected) return;
+  // Notes are about other people, never about yourself.
+  if (cleanKey === getCurrentSessionUsername()) return;
   npActiveKey = cleanKey;
   npAnchor = anchorEl;
   applyExtensionThemeAttrs();
@@ -82,6 +84,10 @@ function saveUserNote(key, text) {
   if (!cleanKey) return;
   var nextNotes = Object.assign({}, settings.ui.userNotes || {});
   var trimmed = String(text || '').trim().replace(/\s+/g, ' ').slice(0, 80);
+  if (trimmed && cleanKey === getCurrentSessionUsername()) {
+    setStatus('Заметку о себе оставить нельзя');
+    return;
+  }
   if (trimmed) {
     nextNotes[cleanKey] = trimmed;
   } else {
