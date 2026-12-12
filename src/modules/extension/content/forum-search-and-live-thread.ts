@@ -381,9 +381,13 @@ function activateForumSearch(event) {
   if (input) openForumSearch(input);
 }
 
-document.addEventListener('focusin', activateForumSearch);
-document.addEventListener('click', activateForumSearch);
-document.addEventListener('fpp-qr:route-change', function () { closeForumSearch?.(); });
+// В опубликованной сборке поиск Forum+ выключен до доработки лимитов запросов.
+var forumSearchEnabled = false;
+if (forumSearchEnabled) {
+  document.addEventListener('focusin', activateForumSearch);
+  document.addEventListener('click', activateForumSearch);
+  document.addEventListener('fpp-qr:route-change', function () { closeForumSearch?.(); });
+}
 
 function syncForumSearch() {
   if (!isForumPlusActive()) closeForumSearch?.();
