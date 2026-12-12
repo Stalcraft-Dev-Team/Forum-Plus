@@ -99,16 +99,35 @@ panel.querySelectorAll('[data-ui-seg]').forEach(function (group) {
 
 var resetUiBtn = panel.querySelector('[data-reset-ui]');
 if (resetUiBtn) {
-  resetUiBtn.addEventListener('click', function () {
-    settings = core.normalizeSettings(Object.assign({}, settings, {
+  resetUiBtn.addEventListener('click', async function () {
+    if (resetUiBtn.disabled) return;
+    resetUiBtn.disabled = true;
+    var nextSettings = core.normalizeSettings(Object.assign({}, settings, {
       highlightHoveredPost: core.DEFAULT_UI_CONFIG.hoverHighlight,
       ui: clone(core.DEFAULT_UI_CONFIG)
     }));
-    syncForumThemeRoot();
-    syncUiControls();
-    applyPostEnhancements();
-    saveStorage();
-    setStatus('Вид и функции сброшены к стандарту');
+    clearTimeout(saveTimer);
+    try {
+      var saved = await safeStorageSet({
+        [SETTINGS_KEY]: nextSettings,
+        [GRADIENT_KEY]: gradient,
+        [PRESET_KEY]: presets.slice(0, 5),
+        [ONBOARDING_KEY]: STARTER_RESET_PENDING
+      }, 'local');
+      if (!saved) {
+        setStatus('Не удалось сбросить вид и функции');
+        return;
+      }
+      settings = nextSettings;
+      syncForumThemeRoot();
+      syncUiControls();
+      applyPostEnhancements();
+      setStatus('Вид и функции сброшены к стандарту');
+      closePanel();
+      syncStarterSettingsChoice(STARTER_RESET_PENDING, true);
+    } finally {
+      resetUiBtn.disabled = false;
+    }
   });
 }
 

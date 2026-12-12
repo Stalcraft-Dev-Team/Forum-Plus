@@ -58,6 +58,12 @@ test('starter selection can retry a failed write and competing tabs apply only o
   assert.equal(writes, 2);
   assert.equal(stored.exboQrSettings.ui.postBookmarksEnabled, true);
   assert.deepEqual({ ...stored[qrKey] }, { favorite: 'saved', enabled: true, showQuickReplyButton: false });
+
+  stored.forumPlusOnboardingPending = 'reset-pending';
+  const disabled = core.buildStarterForumSettings({}, 'off');
+  const afterReset = await send({ ...values, exboQrSettings: disabled }, false);
+  assert.equal(afterReset.applied, true);
+  assert.equal(stored.exboQrSettings.ui.postBookmarksEnabled, false);
 });
 
 test('disabling forum enhancements preserves saved data and allows individual opt-in', () => {

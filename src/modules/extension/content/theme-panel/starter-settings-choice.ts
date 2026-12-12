@@ -58,7 +58,7 @@ function syncStarterSettingsChoice(stage, hasExistingSettings, external) {
     if (stage === 'guide-pending' && !external) startOnboardingGuide();
     return;
   }
-  if (external && stage !== true) return;
+  if (external && stage !== true && stage !== STARTER_RESET_PENDING) return;
   starterGuidePending = stage === true;
   starterChoiceScreen.querySelector('[data-starter-preset="keep"]').hidden = starterGuidePending && !hasExistingSettings;
   onboardingOverlay.querySelector('[data-onboarding-welcome]').hidden = true;
