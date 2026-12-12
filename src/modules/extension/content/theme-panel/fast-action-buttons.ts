@@ -22,6 +22,7 @@ panel.querySelectorAll('[data-fast-toggle]').forEach(function (btn) {
     if (key === 'highlightKeywordsEnabled' && nextVal && (!settings.ui.highlightKeywords || !settings.ui.highlightKeywords.length)) {
       switchTab('features');
       var kwInp = panel.querySelector('[data-user-list="highlightKeywords"]');
+      revealPanelSection(kwInp);
       if (kwInp) kwInp.focus();
       setStatus('Подсветка включена — введите ключевые слова через запятую');
       return;
@@ -50,8 +51,9 @@ var fastBgBtn = panel.querySelector('[data-fast-bg-toggle]');
 if (fastBgBtn) {
   fastBgBtn.addEventListener('click', function () {
     if (!settings.ui.bgImageUrl) {
-      switchTab('look');
+      switchTab('appearance');
       var bgInp = panel.querySelector('[data-bg-url]');
+      revealPanelSection(bgInp);
       if (bgInp) bgInp.focus();
       setStatus('Укажите ссылку или выберите файл для фоновой картинки');
       return;
@@ -72,8 +74,9 @@ if (fastExtractBgBtn) {
     if (settings.ui.bgImageUrl) {
       extractPaletteFromImageUrl(settings.ui.bgImageUrl, true);
     } else {
-      switchTab('look');
+      switchTab('appearance');
       var inp = panel.querySelector('[data-bg-url]');
+      revealPanelSection(inp);
       if (inp) inp.focus();
       setStatus('Укажите ссылку или выберите фон, чтобы подобрать палитру');
     }

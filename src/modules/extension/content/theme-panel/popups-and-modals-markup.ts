@@ -166,7 +166,7 @@ layoutEditorModal.innerHTML = [
   '      <button type="button" role="tab" class="fp-le-tab-btn" data-le-tab="buttons" aria-selected="true">Кнопки и вкладки</button>',
   '      <button type="button" role="tab" class="fp-le-tab-btn" data-le-tab="features" aria-selected="false">Функции</button>',
   '    </div>',
-  '    <span class="fp-le-hint">Кнопка «⚙ Настройка» в шапке всегда остаётся видимой</span>',
+  '    <span class="fp-le-hint">Открыть раскладку можно из шапки панели</span>',
   '  </div>',
   '  <div class="fp-le-note" data-le-note hidden></div>',
   '  <div class="fp-le-body" data-le-body></div>',

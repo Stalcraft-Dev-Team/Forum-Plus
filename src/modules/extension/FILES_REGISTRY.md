@@ -134,7 +134,7 @@
 - `content/theme-panel/global-toggle-and-profile-style-guard.ts` — Глобальный выключатель Forum+ и защита стилей карточки профиля (`setGlobalEnabled`).
 - `content/theme-panel/badge-auto-seen-and-hover-card.ts` — Авто-прочтение бейджей и карточка антифишинга при наведении на ссылки (`hideHoverCard`).
 - `content/theme-panel/panel-ui-settings-controls.ts` — Тумблеры настроек панели, сброс и случайная тема.
-- `content/theme-panel/modules-tab.ts` — Вкладка «Модули»: карточки и тумблеры (`renderModulesTab`).
+- `content/theme-panel/modules-tab.ts` — Карточки модулей в тематических разделах и в настройках (`renderModulesTab`).
 - `content/theme-panel/panel-actions-and-backup.ts` — Сохранение, переименование и удаление тем, код темы, экспорт и импорт JSON.
 - `content/theme-panel/panel-initial-render.ts` — Первичная отрисовка панели и закрытие по клику вне панели.
 - `content/theme-panel/onboarding-tour.ts` — Интерактивный онбординг (`startOnboardingGuide`, `finishOnboarding`).

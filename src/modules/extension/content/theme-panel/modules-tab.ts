@@ -1,12 +1,12 @@
 // @ts-nocheck
-// Вкладка «Модули»: карточки и тумблеры (`renderModulesTab`).
+// Карточки модулей в тематических разделах и в настройках (`renderModulesTab`).
 // Часть общей области видимости content-скрипта: имена из других файлов видны без import, порядок файлов задаёт bundles.json.
 
 var modulesStyle = document.createElement('style');
 modulesStyle.id = 'forumplus-modules-style';
 modulesStyle.textContent = [
-  '#exbo-qr-theme-panel .fp-mod-lead{font-size:11.5px;color:var(--fp-ext-muted);line-height:1.42;margin:0 0 8px;}',
   '#exbo-qr-theme-panel .fp-mod-list{display:flex;flex-direction:column;gap:8px;}',
+  '#exbo-qr-theme-panel [data-modules-section]:not(:empty){margin-bottom:10px;}',
   '#exbo-qr-theme-panel .fp-mod-card{display:flex;flex-direction:column;gap:7px;padding:10px 11px;border-radius:var(--fp-ext-card-radius);border:1px solid var(--fp-ext-border-soft);background:var(--fp-ext-card-inner);transition:border-color .22s ease,background .22s ease;}',
   '#exbo-qr-theme-panel .fp-mod-card.is-clickable{cursor:pointer;}',
   '#exbo-qr-theme-panel .fp-mod-card.is-clickable:hover{border-color:var(--fp-ext-border);background:var(--fp-ext-card);}',
@@ -103,154 +103,159 @@ modulesStyle.textContent = [
 document.documentElement.appendChild(modulesStyle);
 var pendingModuleToggles = Object.create(null);
 
-function renderModulesTab() {
-  var listEl = panel.querySelector('[data-modules-list]');
-  var countEl = panel.querySelector('[data-modules-count]');
-  var tabCountEl = panel.querySelector('[data-modules-tab-count]');
-  if (!listEl) return;
+var modulePanelSections = {
+  'thread-preview': { group: 'feed', terms: 'предпросмотр тем' },
+  'exbo-quick-reaction': { group: 'editor', terms: 'быстрые реакции быстрый ответ' },
+  'true-ignore': { group: 'authors', terms: 'игнор чс чёрный список' },
+  'zone-anonymizer': { group: 'authors', terms: 'анонимизация скрыть ники позывные' }
+};
 
+function renderModulesTab() {
+  var lists = panel.querySelectorAll('[data-modules-list], [data-modules-section]');
   var api = window.__FPP_PLUGIN_SYSTEM__;
-  if (!api || typeof api.getSnapshots !== 'function') {
-    listEl.innerHTML = '';
-    var empty = document.createElement('div');
-    empty.style.cssText = 'font-size:11.5px;color:var(--fp-ext-muted);padding:8px 2px;';
-    empty.textContent = 'Система модулей инициализируется...';
-    listEl.appendChild(empty);
-    return;
-  }
+  if (!api || typeof api.getSnapshots !== 'function') return;
 
   var items = api.getSnapshots();
-  var openId = typeof api.getOpenPanelPluginId === 'function' ? api.getOpenPanelPluginId() : '';
-  var activeCount = items.filter(function (m) { return m.status !== 'soon' && m.enabled; }).length;
-  if (countEl) {
-    countEl.textContent = activeCount + ' / ' + items.length + ' вкл.';
-  }
-  if (tabCountEl) {
-    tabCountEl.textContent = String(activeCount);
-  }
+  var openId = api.getOpenPanelPluginId?.();
+  lists.forEach(function (list) {
+    var group = list.dataset.modulesSection;
+    var cards = items.filter(function (mod) {
+      return !group || modulePanelSections[mod.id]?.group === group;
+    }).map(function (mod) {
+      return buildModuleCard(mod, api, openId, !group);
+    });
+    var focusedCard = list.contains(document.activeElement) && document.activeElement.closest('[data-module-id]');
+    var focusSelector = document.activeElement?.matches('.fp-mod-open-btn') ? '.fp-mod-open-btn' : '.fp-switch';
+    list.replaceChildren(...cards);
+    if (focusedCard) {
+      var replacement = cards.find(function (card) { return card.dataset.moduleId === focusedCard.dataset.moduleId; });
+      (replacement?.querySelector(focusSelector) || replacement)?.focus({ preventScroll: true });
+    }
+  });
+  syncPanelSectionCounts();
+}
 
-  listEl.innerHTML = '';
-  items.forEach(function (mod) {
-    var isSoon = mod.status === 'soon';
-    var isPending = Boolean(pendingModuleToggles[mod.id]);
-    var canOpen = !isSoon && mod.enabled && mod.hasPanel;
-    var isOpen = Boolean(openId && openId === mod.id);
+function buildModuleCard(mod, api, openId, showDetails) {
+  var isSoon = mod.status === 'soon';
+  var isPending = Boolean(pendingModuleToggles[mod.id]);
+  var canOpen = !isSoon && mod.enabled && mod.hasPanel;
+  var isOpen = Boolean(openId && openId === mod.id);
 
-    var card = document.createElement('div');
-    card.className = 'fp-mod-card' +
-      (isSoon ? ' is-soon' : '') +
-      (canOpen ? ' is-clickable' : '') +
-      (isOpen ? ' is-open' : '');
-    card.setAttribute('data-module-id', mod.id);
+  var card = document.createElement('div');
+  card.className = 'fp-mod-card' +
+    (isSoon ? ' is-soon' : '') +
+    (canOpen ? ' is-clickable' : '') +
+    (isOpen ? ' is-open' : '');
+  card.dataset.moduleId = mod.id;
+  card.dataset.searchTerms = modulePanelSections[mod.id]?.terms || '';
+  card.tabIndex = -1;
 
-    var head = document.createElement('div');
-    head.className = 'fp-mod-head';
+  var head = document.createElement('div');
+  head.className = 'fp-mod-head';
 
-    var titleWrap = document.createElement('div');
-    var title = document.createElement('div');
-    title.className = 'fp-mod-title';
-    title.textContent = mod.name;
-    var meta = document.createElement('div');
-    meta.className = 'fp-mod-meta';
-    meta.textContent = 'v' + mod.version + ' · ' + mod.author;
-    titleWrap.append(title, meta);
+  var titleWrap = document.createElement('div');
+  var title = document.createElement('div');
+  title.className = 'fp-mod-title';
+  title.textContent = mod.name;
+  var meta = document.createElement('div');
+  meta.className = 'fp-mod-meta';
+  meta.textContent = 'v' + mod.version + ' · ' + mod.author;
+  titleWrap.appendChild(title);
+  if (showDetails) titleWrap.appendChild(meta);
 
-    var badge = document.createElement('span');
-    badge.className = 'fp-mod-badge ' + (
-      isSoon ? 'is-soon' : mod.hasError ? 'is-err' : mod.enabled ? 'is-on' : 'is-off'
-    );
-    badge.textContent = isSoon
-      ? 'Скоро / Пустой слот'
-      : mod.hasError
-        ? 'Ошибка'
-        : mod.enabled
-          ? 'Активен'
-          : 'Выключен';
+  var badge = document.createElement('span');
+  badge.className = 'fp-mod-badge ' + (
+    isSoon ? 'is-soon' : mod.hasError ? 'is-err' : mod.enabled ? 'is-on' : 'is-off'
+  );
+  badge.textContent = isSoon
+    ? 'Скоро / Пустой слот'
+    : mod.hasError
+      ? 'Ошибка'
+      : mod.enabled
+        ? 'Активен'
+        : 'Выключен';
 
-    head.append(titleWrap, badge);
+  head.append(titleWrap, badge);
 
-    var desc = document.createElement('div');
-    desc.className = 'fp-mod-desc';
-    desc.textContent = mod.description;
+  var desc = document.createElement('div');
+  desc.className = 'fp-mod-desc';
+  desc.textContent = mod.description;
 
-    var foot = document.createElement('div');
-    foot.className = 'fp-mod-foot';
+  var foot = document.createElement('div');
+  foot.className = 'fp-mod-foot';
 
-    if (!isSoon) {
-      var openBtn = null;
-      if (canOpen) {
-        openBtn = document.createElement('button');
-        openBtn.type = 'button';
-        openBtn.className = 'fp-mod-open-btn';
-        openBtn.disabled = isPending;
-        openBtn.textContent = isOpen ? 'Скрыть панель' : 'Открыть панель →';
-        openBtn.addEventListener('click', function (ev) {
-          ev.stopPropagation();
-          if (pendingModuleToggles[mod.id]) return;
-          api.openModulePanel(mod.id);
-          renderModulesTab();
-        });
-        foot.appendChild(openBtn);
-      }
-
-      var switchLbl = document.createElement('label');
-      switchLbl.className = 'fp-mod-switch-wrap';
-      switchLbl.addEventListener('click', function (ev) { ev.stopPropagation(); });
-
-      var switchTxt = document.createElement('span');
-      switchTxt.textContent = mod.enabled ? 'Вкл' : 'Выкл';
-
-      var sw = document.createElement('input');
-      sw.type = 'checkbox';
-      sw.className = 'fp-switch';
-      sw.checked = Boolean(mod.enabled);
-      sw.disabled = isPending;
-      sw.setAttribute('aria-label', 'Включить модуль ' + mod.name);
-      sw.addEventListener('change', function () {
-        if (pendingModuleToggles[mod.id]) {
-          sw.checked = Boolean(mod.enabled);
-          sw.disabled = true;
-          return;
-        }
-        var nextOn = sw.checked;
-        pendingModuleToggles[mod.id] = true;
-        sw.disabled = true;
-        if (openBtn) openBtn.disabled = true;
-        api.setModuleEnabled(mod.id, nextOn).then(function (res) {
-          if (res && res.ok === false) {
-            setStatus('Ошибка запуска модуля «' + mod.name + '»');
-          } else if (res && res.needsReload) {
-            setStatus('Обновите страницу для применения');
-          } else {
-            setStatus('Модуль «' + mod.name + '» ' + (nextOn ? 'включён' : 'выключен'));
-          }
-        }).catch(function () {
-          setStatus('Не удалось переключить модуль «' + mod.name + '»');
-        }).then(function () {
-          delete pendingModuleToggles[mod.id];
-          renderModulesTab();
-          sw.disabled = false;
-        });
-      });
-
-      switchLbl.append(switchTxt, sw);
-      foot.appendChild(switchLbl);
-
-      card.addEventListener('click', function () {
-        if (pendingModuleToggles[mod.id] || !mod.enabled || !mod.hasPanel) return;
+  if (!isSoon) {
+    var openBtn = null;
+    if (canOpen) {
+      openBtn = document.createElement('button');
+      openBtn.type = 'button';
+      openBtn.className = 'fp-mod-open-btn';
+      openBtn.disabled = isPending;
+      openBtn.textContent = isOpen ? 'Закрыть настройки' : 'Настроить';
+      openBtn.addEventListener('click', function (ev) {
+        ev.stopPropagation();
+        if (pendingModuleToggles[mod.id]) return;
         api.openModulePanel(mod.id);
         renderModulesTab();
       });
-    } else {
-      var soonHint = document.createElement('span');
-      soonHint.style.cssText = 'font-size:10.5px;color:var(--fp-ext-muted);';
-      soonHint.textContent = 'Изолированный слот готов к подключению';
-      foot.appendChild(soonHint);
+      foot.appendChild(openBtn);
     }
 
-    card.append(head, desc, foot);
-    listEl.appendChild(card);
-  });
+    var switchLbl = document.createElement('label');
+    switchLbl.className = 'fp-mod-switch-wrap';
+    switchLbl.addEventListener('click', function (ev) { ev.stopPropagation(); });
+
+    var switchTxt = document.createElement('span');
+    switchTxt.textContent = mod.enabled ? 'Вкл' : 'Выкл';
+
+    var sw = document.createElement('input');
+    sw.type = 'checkbox';
+    sw.className = 'fp-switch';
+    sw.checked = Boolean(mod.enabled);
+    sw.disabled = isPending;
+    sw.setAttribute('aria-label', 'Включить модуль ' + mod.name);
+    sw.addEventListener('change', async function () {
+      if (pendingModuleToggles[mod.id]) return;
+      var nextOn = sw.checked;
+      pendingModuleToggles[mod.id] = true;
+      // Оба переключателя отображают один сохранённый результат операции.
+      panel.querySelectorAll('[data-module-id="' + CSS.escape(mod.id) + '"] input, [data-module-id="' + CSS.escape(mod.id) + '"] button').forEach(function (control) {
+        control.disabled = true;
+      });
+      try {
+        var result = await api.setModuleEnabled(mod.id, nextOn);
+        if (result?.ok === false) {
+          setStatus('Ошибка запуска модуля «' + mod.name + '»');
+        } else if (result?.needsReload) {
+          setStatus('Обновите страницу для применения');
+        } else {
+          setStatus('Модуль «' + mod.name + '» ' + (nextOn ? 'включён' : 'выключен'));
+        }
+      } catch (_err) {
+        setStatus('Не удалось переключить модуль «' + mod.name + '»');
+      } finally {
+        delete pendingModuleToggles[mod.id];
+        renderModulesTab();
+      }
+    });
+
+    switchLbl.append(switchTxt, sw);
+    foot.appendChild(switchLbl);
+
+    card.addEventListener('click', function () {
+      if (pendingModuleToggles[mod.id] || !mod.enabled || !mod.hasPanel) return;
+      api.openModulePanel(mod.id);
+      renderModulesTab();
+    });
+  } else {
+    var soonHint = document.createElement('span');
+    soonHint.style.cssText = 'font-size:10.5px;color:var(--fp-ext-muted);';
+    soonHint.textContent = 'Изолированный слот готов к подключению';
+    foot.appendChild(soonHint);
+  }
+
+  card.append(head, desc, foot);
+  return card;
 }
 
 syncModulesUiHook = renderModulesTab;

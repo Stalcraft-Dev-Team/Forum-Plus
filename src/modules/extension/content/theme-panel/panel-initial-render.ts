@@ -7,7 +7,7 @@ renderBuiltins();
 refreshPresets();
 syncUiControls();
 syncGradientControls();
-switchTab('modules');
+switchTab(tabOrder[0]);
 
 // Hover highlight tracking
 document.addEventListener('pointerover', function (e) {

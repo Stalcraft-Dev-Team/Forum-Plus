@@ -83,11 +83,11 @@ var DEFAULT_UI_CONFIG = {
 };
 
 var NEW_FEATURE_BADGES = {
-  'f-share-code': { tab: 'presets', label: 'Короткий код темы' },
-  'f-bg-autopalette': { tab: 'look', label: 'Автоподбор палитры из фона' },
-  'f-ambient': { tab: 'look', label: 'Атмосферные эффекты' },
-  'f-region-badges': { tab: 'look', label: 'Скрывать значки региона' },
-  'f-local-fonts': { tab: 'look', label: 'Загрузить свой шрифт' },
+  'f-share-code': { tab: 'appearance', label: 'Короткий код темы' },
+  'f-bg-autopalette': { tab: 'appearance', label: 'Автоподбор палитры из фона' },
+  'f-ambient': { tab: 'appearance', label: 'Атмосферные эффекты' },
+  'f-region-badges': { tab: 'appearance', label: 'Скрывать значки региона' },
+  'f-local-fonts': { tab: 'appearance', label: 'Загрузить свой шрифт' },
   'f-collapse-overquotes': { tab: 'features', label: 'Свёртывание длинных цитат (оверквотов)' },
   'f-composer-preview': { tab: 'features', label: 'Боковая студия редактора и предпросмотра' },
   'f-composer-layout': { tab: 'features', label: 'Исправление раскладки в редакторе (En⇄Ru)' },

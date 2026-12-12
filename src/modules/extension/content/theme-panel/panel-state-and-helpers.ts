@@ -18,9 +18,8 @@ var labels = {
 
 var undoStack = [];
 var saveTimer = null;
-var primaryTabOrder = ['colors', 'presets', 'look', 'features', 'settings'];
-var tabOrder = ['modules', 'colors', 'presets', 'look', 'features', 'settings', 'bookmarks', 'history', 'notes', 'stats', 'profiles'];
-var activeTab = 'modules';
+var tabOrder = ['appearance', 'features', 'settings', 'profiles', 'bookmarks', 'history', 'notes', 'stats'];
+var activeTab = 'appearance';
 
 var builtins = [
   {
