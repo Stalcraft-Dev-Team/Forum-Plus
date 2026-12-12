@@ -52,6 +52,7 @@
 - `content/new-year-snow-and-garland.ts` — Новогодний режим: снегопад, гирлянда, морозное свечение (`syncNewYearEffects`).
 - `content/ambient-layers.ts` — Слои эффектов окружения: Liquid Glass, Aurora и canvas частиц (`ensureAmbientCanvas`).
 - `content/liquid-glass-refraction.ts` — SVG-преломление фона на видимых стеклянных поверхностях (`syncLiquidRefraction`).
+- `content/liquid-glass-navigation.ts` — Общие подложки блоков и движущийся блик боковой навигации.
 - `content/ambient-rain.ts` — Эффект дождя: капли, мокрые следы и взаимодействие с Liquid Glass (`createRainPool`).
 - `content/ambient-effect-pools.ts` — Пулы частиц: снег, сакура, светлячки, искры, звёзды, листья, пузырьки (`createAmbientEffectPool`).
 - `content/ambient-effect-renderer.ts` — Отрисовка пулов частиц, лепестки в 3D, метеоры (`renderAmbientEffectPool`).

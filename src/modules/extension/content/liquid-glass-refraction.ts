@@ -2,11 +2,24 @@
 // Преломление живого фона по скруглённому краю стеклянных поверхностей.
 // Часть общей области видимости content-скрипта: имена из других файлов видны без import, порядок файлов задаёт bundles.json.
 
-var liquidControlSelector = '.Button, .sideNav .Dropdown-menu > li > a, .fp-feed-toolbar-btn, .fp-feed-pinned-btn, .fp-tp-feed-btn, #exbo-qr-theme-launch, #exbo-qr-theme-panel button:not(.fp-swatch-btn, [data-cp-swatch], .fp-cs-swatch), #exbo-qr-theme-panel .fp-switch, .PostStreamScrubber .Scrubber-bar';
-var liquidRefractionSelector = '.CommentPost, .Post:not(.EventPost), .DiscussionListItem, .ReplyPlaceholder, .App-header, .DiscussionHero, .TagHero, .Hero, .UserCard, .Composer, .Modal-content, ' + liquidControlSelector;
+var liquidControlSelector = '.Button:not(.Reactions--react *, .Button-emoji-parent, .App-header :is(.ButtonGroup, .Dropdown):has(> .Button:not(.Dropdown-toggle) ~ .Button.Dropdown-toggle) > .Button), .sideNav .Dropdown-menu > li > a, .fp-feed-toolbar-btn, .fp-feed-pinned-btn, .fp-tp-feed-btn, #exbo-qr-theme-launch, #exbo-qr-theme-panel button:not(.fp-swatch-btn, [data-cp-swatch], .fp-cs-swatch), #exbo-qr-theme-panel .fp-switch, .PostStreamScrubber .Scrubber-bar';
+var liquidRefractionSelector = '.CommentPost, .Post:not(.EventPost), .DiscussionListItem, .ReplyPlaceholder, .DiscussionHero, .TagHero, .Hero, .UserCard, .Composer, .Modal-content, .fp-liquid-nav-block, ' + liquidControlSelector;
 var liquidRefractionNamespace = 'http://www.w3.org/2000/svg';
 var liquidRefractionState = null;
 var liquidRefractionId = 0;
+var liquidSheenFrame = 0;
+
+window.addEventListener('scroll', function () {
+  var root = document.documentElement;
+  if (liquidSheenFrame || !root.classList.contains('fp-ambient-liquid-glass') ||
+      root.classList.contains('fp-ambient-liquid-glass-light') ||
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  liquidSheenFrame = window.requestAnimationFrame(function () {
+    liquidSheenFrame = 0;
+    var shift = Math.round(44 + Math.sin(window.scrollY / 420) * 13);
+    root.style.setProperty('--fp-lg-sheen-motion', shift + '%');
+  });
+}, { passive: true });
 
 function makeLiquidRefractionSvgNode(name, attributes) {
   var element = document.createElementNS(liquidRefractionNamespace, name);
@@ -59,7 +72,7 @@ function getLiquidRefractionFilter(state, width, height, radius, compact) {
     id: id, filterUnits: 'userSpaceOnUse', x: '0', y: '0', width: width, height: height,
     'color-interpolation-filters': 'sRGB'
   });
-  var frost = makeLiquidRefractionSvgNode('feGaussianBlur', { in: 'SourceGraphic', stdDeviation: compact ? '0.5' : '1.2', edgeMode: 'duplicate', result: 'frost' });
+  var frost = makeLiquidRefractionSvgNode('feGaussianBlur', { in: 'SourceGraphic', stdDeviation: compact ? '0.4' : '0.7', edgeMode: 'duplicate', result: 'frost' });
   var image = makeLiquidRefractionSvgNode('feImage', { href: map, width: width, height: height, preserveAspectRatio: 'none', result: 'rim' });
   var scaleRatio = compact ? Math.min(0.42, Math.min(width, height) / 42) : 1;
   var bend = makeLiquidRefractionSvgNode('feDisplacementMap', {
@@ -91,6 +104,10 @@ function applyLiquidRefraction(state, element, entry) {
 
 function refreshLiquidRefractionSurface(state, element) {
   if (state !== liquidRefractionState || !state.visible.has(element) || !element.isConnected) return;
+  if (element.matches('[data-fp-liquid-nav] > li > :is(a, button)')) {
+    applyLiquidRefraction(state, element, null);
+    return;
+  }
   var width = element.offsetWidth;
   var height = element.offsetHeight;
   var compact = element.matches(liquidControlSelector);

@@ -67,6 +67,7 @@
       "content/new-year-snow-and-garland.ts",
       "content/ambient-layers.ts",
       "content/liquid-glass-refraction.ts",
+      "content/liquid-glass-navigation.ts",
       "content/ambient-rain.ts",
       "content/ambient-effect-pools.ts",
       "content/ambient-effect-renderer.ts",
