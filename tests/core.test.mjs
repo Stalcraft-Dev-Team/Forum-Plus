@@ -17,6 +17,26 @@ sandbox.globalThis = sandbox;
 vm.runInNewContext(coreSource, sandbox);
 const core = sandbox.EXBO_QR_CORE;
 
+test('extension update opens the changelog without reloading open forum tabs', () => {
+  let onInstalled;
+  const openedTabs = [];
+  const chrome = {
+    runtime: {
+      getURL: (file) => 'chrome-extension://forum-plus/' + file,
+      onInstalled: { addListener(listener) { onInstalled = listener; } },
+      onMessage: { addListener() {} }
+    },
+    tabs: {
+      query(_options, callback) { callback([{ id: 1 }]); },
+      reload() { assert.fail('an extension update must leave open forum tabs intact'); },
+      create({ url }, callback) { openedTabs.push(url); callback(); }
+    }
+  };
+  vm.runInNewContext(fs.readFileSync(path.resolve(__dirname, '../src/background.js'), 'utf8'), { chrome });
+  onInstalled({ reason: 'update' });
+  assert.deepEqual(openedTabs, ['chrome-extension://forum-plus/whats-new.html']);
+});
+
 test('starter selection can retry a failed write and competing tabs apply only one preset', async () => {
   const qrKey = 'fpp_mod_exbo-quick-reaction_settings';
   const stored = { forumPlusOnboardingPending: true, [qrKey]: { favorite: 'saved' } };
@@ -1092,8 +1112,8 @@ test('encodeProfileCode, buildProfileShareLink, decodeProfileCode, and extractPr
   assert.equal(remoteFromHref.remoteToken, 'd:xW9aB');
 });
 
-test('version is 1.0.2 and composer gradient supports RGB, >2 stops, Flarum #p mentions, quotes, spoilers, and Markdown', () => {
-  assert.equal(core.EXTENSION_VERSION, '1.0.2');
+test('version is 1.0.3 and composer gradient supports RGB, >2 stops, Flarum #p mentions, quotes, spoilers, and Markdown', () => {
+  assert.equal(core.EXTENSION_VERSION, '1.0.3');
 
   // RGB & HEX parsing + multi-stop (>2 colors) normalization and interpolation
   assert.equal(core.parseColorInputToHex('rgb(255, 0, 128)', ''), '#ff0080');

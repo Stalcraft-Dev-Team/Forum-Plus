@@ -37,13 +37,13 @@ function handleStarterSelection(msg, sender, sendResponse) {
   return true;
 }
 
-function reloadOpenForumTabs(activateFirst) {
+function openForumForOnboarding() {
   chrome.tabs.query({ url: FORUM_URL_PATTERN }, function (tabs) {
     if (chrome.runtime.lastError || !Array.isArray(tabs)) {
       return;
     }
 
-    if (activateFirst && tabs.length === 0) {
+    if (tabs.length === 0) {
       chrome.tabs.create({ url: FORUM_HOME_URL }, function () {
         void chrome.runtime.lastError;
       });
@@ -55,7 +55,7 @@ function reloadOpenForumTabs(activateFirst) {
         return;
       }
 
-      if (activateFirst && index === 0) {
+      if (index === 0) {
         chrome.tabs.update(tab.id, { active: true }, function () {
           void chrome.runtime.lastError;
         });
@@ -76,13 +76,13 @@ chrome.runtime.onInstalled.addListener(function (details) {
   if (details.reason === 'install') {
     chrome.storage.local.set({ [ONBOARDING_KEY]: true }, function () {
       void chrome.runtime.lastError;
-      reloadOpenForumTabs(true);
+      openForumForOnboarding();
     });
     return;
   }
 
   if (details.reason === 'update') {
-    reloadOpenForumTabs(false);
+    // У форума может быть открыт редактор с несохранённым текстом.
     chrome.tabs.create({ url: chrome.runtime.getURL('whats-new.html') }, function () {
       void chrome.runtime.lastError;
     });

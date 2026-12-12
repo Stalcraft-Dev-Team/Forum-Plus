@@ -50,7 +50,7 @@
   - Условие: только HTTPS-запросы `GET` и `POST` к `dpaste.org/api/` и `dpaste.org/<id>/raw`, типы `xmlhttprequest` и `other`.
   - Действие: `modifyHeaders` — `operation: 'remove'` для `Origin` и `Referer`.
   - Причина: без удаления браузерных заголовков расширения API `dpaste.org` сокращает TTL ссылки с 365 дней (`FPP2:d:...`) или отклоняет/урезает публикацию.
-- `chrome.runtime.onInstalled`: при `reason === 'install'` ставит `forumPlusOnboardingPending` и активирует/перезагружает вкладку `forum.exbo.net`; при `reason === 'update'` перезагружает все открытые вкладки `forum.exbo.net/*` (логика `reloadOpenForumTabs` — не менять).
+- `chrome.runtime.onInstalled`: при `reason === 'install'` ставит `forumPlusOnboardingPending` и открывает или перезагружает вкладки форума для первого запуска. При `reason === 'update'` открывает патчноут, оставляя открытые страницы форума в памяти, чтобы сохранить несохранённый текст в редакторе. Новые content-скрипты подхватываются при следующей загрузке страницы.
 
 ## 5. Flarum DOM, стекинг и `MutationObserver`
 - **Стекинг (`styles/stacking-and-transparency-guards.css`)**: при включённой теме/фоне `.Modal-backdrop` (`1040`) строго ниже `#modal`/`.ModalManager` (`1050`), `.Modal`/`.ReactionsModal` (`1055`) и `.Modal-content` (`1056`); у `#app` в `exbo-qr-bg-image` отключён собственный `z-index` (`z-index: auto`), чтобы не запирать модалки Flarum (реакции) под оверлеем.
