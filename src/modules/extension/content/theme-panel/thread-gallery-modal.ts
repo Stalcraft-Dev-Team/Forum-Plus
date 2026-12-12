@@ -52,7 +52,8 @@ function jumpToGalleryPost(item) {
 function renderThreadGalleryModal() {
   if (!galGridEl || !galStageEl) return;
   var index = galleryThreadIndex;
-  var loading = Boolean(index?.pending);
+  var waiting = index?.retryAt > Date.now();
+  var loading = Boolean(index?.pending || waiting);
   var knownTotal = index?.total > index?.scanned;
   galProgressEl.hidden = !loading;
   if (loading && knownTotal) {
@@ -66,7 +67,10 @@ function renderThreadGalleryModal() {
   galRetryBtn.hidden = !index?.error || loading;
   if (galSubEl) {
     var status = 'Найдено изображений: ' + galleryItemsList.length;
-    if (index?.error) status += ' · Загрузка прервалась.';
+    if (waiting) status += index.rateLimited
+      ? ' · Форум ограничил запросы. Загрузка продолжится автоматически.'
+      : ' · Восстанавливаем загрузку…';
+    else if (index?.error) status += ' · Загрузка прервалась.';
     else if (loading && index.done) status += ' · Ищем новые изображения…';
     else if (loading) status += ' · Проверено сообщений: ' + index.scanned + (knownTotal ? ' из ' + index.total : '');
     else if (galleryItemsList.length) status += ' · Кликните по картинке для увеличения';
@@ -212,11 +216,12 @@ async function refreshOpenThreadGallery(index) {
   if (galleryThreadIndex !== index || !isThreadPostIndexCurrent(index)) return;
   window.clearTimeout(galleryRefreshTimer);
   if (document.hidden) return;
-  if (index.pending) updateThreadGalleryIndex(index);
+  if (index.pending || index.retryAt > Date.now()) updateThreadGalleryIndex(index);
   await loadThreadPostIndex(index, true);
-  if (galleryThreadIndex === index && !document.hidden) {
+  if (galleryThreadIndex === index && !document.hidden && (!index.error || index.retryAt)) {
     window.clearTimeout(galleryRefreshTimer);
-    galleryRefreshTimer = window.setTimeout(function () { refreshOpenThreadGallery(index); }, 30000);
+    var delay = index.retryAt ? Math.max(0, index.retryAt - Date.now()) : 30000;
+    galleryRefreshTimer = window.setTimeout(function () { refreshOpenThreadGallery(index); }, Math.min(delay, 2147483647));
   }
 }
 
@@ -243,6 +248,7 @@ document.addEventListener('visibilitychange', function () {
 galRetryBtn.addEventListener('click', function () {
   if (galleryThreadIndex) {
     galCloseBtn.focus();
+    galleryThreadIndex.interruptions = 0;
     refreshOpenThreadGallery(galleryThreadIndex);
   }
 });

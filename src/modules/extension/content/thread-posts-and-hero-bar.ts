@@ -135,8 +135,10 @@ function isThreadPostIndexCurrent(index) {
 }
 
 function loadThreadPostIndex(index, checkForNew) {
-  if (index.pending || (index.done && !checkForNew)) return index.pending;
+  if (index.pending || index.retryAt > Date.now() || (index.done && !checkForNew)) return index.pending;
   index.error = false;
+  index.retryAt = 0;
+  index.rateLimited = false;
   index.pending = (async function () {
     var template = document.createElement('template');
     while (isThreadPostIndexCurrent(index)) {
@@ -144,8 +146,16 @@ function loadThreadPostIndex(index, checkForNew) {
       if (!isThreadPostIndexCurrent(index)) return;
       if (!page.ok || (page.next != null && page.next <= index.offset)) {
         index.error = true;
+        if (page.retryAt > Date.now()) {
+          index.retryAt = page.retryAt;
+          index.rateLimited = true;
+        } else if (page.busy || (!page.ok && page.temporary !== false)) {
+          index.interruptions = (index.interruptions || 0) + 1;
+          if (index.interruptions <= 2) index.retryAt = Date.now() + 1500 * index.interruptions;
+        }
         return;
       }
+      index.interruptions = 0;
       for (var row of page.rows) {
         template.innerHTML = row.html;
         var author = row.author.toLowerCase();

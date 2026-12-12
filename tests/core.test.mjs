@@ -1608,7 +1608,7 @@ test('thread post pages are scoped to the current topic and can jump to an unloa
     },
   };
   vm.runInNewContext(bundleSource('src/page-bridge.js'), {
-    document, location, URL, CustomEvent, window: { app, history: {}, addEventListener() {} },
+    document, location, URL, CustomEvent, window: { app, history: {}, addEventListener() {}, setTimeout: (callback) => callback() },
   });
   const request = (action, payload) => new Promise((resolve) => {
     document.addEventListener('fpp-qr:response', ({ detail }) => resolve(JSON.parse(detail).result), { once: true });
@@ -1660,8 +1660,10 @@ test('thread gallery shows progress and adds new pages while the same modal stay
   const requests = [];
   const timers = new Map();
   let nextTimer = 0;
+  let now = Date.now();
   const ctx = vm.createContext({
     document, galleryModal: modal, knownOpByThread: {},
+    Date: class extends Date { static now() { return now; } },
     mediaLightbox: { hidden: true },
     applyExtensionThemeAttrs() {},
     window: {
@@ -1697,27 +1699,35 @@ test('thread gallery shows progress and adds new pages while the same modal stay
   assert.equal(requests[1].payload.offset, 50);
   assert.equal(progress.getAttribute('aria-valuenow'), '16');
   assert.equal(grid.children.length, 1);
-  requests[1].resolve(page(311, 311, null));
+  requests[1].resolve({ ok: false, retryAt: now + 30000 });
   await flush();
+  assert.equal(grid.children.length, 1);
+  assert.equal(progress.hidden, false);
+  assert.equal(progress.getAttribute('aria-valuenow'), '16');
+  assert.match(elements.get('[data-gal-sub]').textContent, /продолжится автоматически/);
+  now += 30000;
+  Array.from(timers.values())[0]();
+  assert.equal(requests[2].payload.offset, 50);
+  requests[2].resolve(page(311, 311, null));
+  await flush();
+  assert.equal(modal.hidden, false);
   assert.equal(progress.hidden, true);
   assert.equal(grid.children.length, 2);
 
   Array.from(timers.values())[0]();
-  assert.equal(requests[2].payload.offset, 311);
-  requests[2].resolve(page(312, 312, null));
+  assert.equal(requests[3].payload.offset, 311);
+  requests[3].resolve(page(312, 312, null));
   await flush();
-  assert.equal(modal.hidden, false);
   assert.equal(grid.children.length, 3);
 
   Array.from(timers.values())[0]();
-  requests[3].resolve({ ok: false });
+  requests[4].resolve({ ok: false, temporary: false });
   await flush();
-  assert.equal(grid.children.length, 3);
   const retry = elements.get('[data-gal-retry]');
   assert.equal(retry.hidden, false);
   retry.dispatchEvent(new Event('click'));
-  assert.equal(requests[4].payload.offset, 312);
-  requests[4].resolve(page(313, 313, null));
+  assert.equal(requests[5].payload.offset, 312);
+  requests[5].resolve(page(313, 313, null));
   await flush();
   assert.equal(retry.hidden, true);
   assert.equal(grid.children.length, 4);

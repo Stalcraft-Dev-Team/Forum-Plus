@@ -10,35 +10,36 @@ function forumRead(app, endpoint, params, options) {
   }, options));
 }
 
-var forumSearchPending = false;
-var forumSearchLastRequest = 0;
-var forumSearchRetryAt = 0;
+var forumPageReadPending = false;
+var forumPageLastRequest = 0;
+var forumPageRetryAt = 0;
 
-async function readForumSearch(app, endpoint, params) {
-  if (forumSearchRetryAt > Date.now()) return { ok: false, retryAt: forumSearchRetryAt };
-  if (forumSearchPending) return { ok: false, busy: true };
-  forumSearchPending = true;
+async function readPacedForumPage(app, endpoint, params) {
+  if (forumPageRetryAt > Date.now()) return { ok: false, retryAt: forumPageRetryAt };
+  if (forumPageReadPending) return { ok: false, busy: true };
+  forumPageReadPending = true;
   var xhr;
   try {
-    var delay = forumSearchLastRequest + 650 - Date.now();
+    var delay = forumPageLastRequest + 650 - Date.now();
     if (delay > 0) await new Promise(function (resolve) { window.setTimeout(resolve, delay); });
-    forumSearchLastRequest = Date.now();
+    forumPageLastRequest = Date.now();
     return { ok: true, data: await forumRead(app, endpoint, params, {
       errorHandler: function () {},
       config: function (request) { xhr = request; return request; }
     }) };
   } catch (error) {
-    if (Number(error?.status || error?.code || xhr?.status) === 429) {
+    var status = Number(error?.status || error?.code || xhr?.status) || 0;
+    if (status === 429) {
       var now = Date.now();
       var header = xhr?.getResponseHeader?.('Retry-After');
       var seconds = /^\d+$/.test(header || '') ? Number(header) : NaN;
       var retryAt = Number.isFinite(seconds) ? now + seconds * 1000 : Date.parse(header || '');
-      forumSearchRetryAt = Math.max(now + 1000, retryAt || now + 30000);
-      return { ok: false, retryAt: forumSearchRetryAt };
+      forumPageRetryAt = Math.max(now + 1000, retryAt || now + 30000);
+      return { ok: false, retryAt: forumPageRetryAt };
     }
-    return { ok: false };
+    return { ok: false, temporary: status === 0 || status >= 500 };
   } finally {
-    forumSearchPending = false;
+    forumPageReadPending = false;
   }
 }
 
@@ -74,7 +75,7 @@ async function handleForumSearch(payload) {
     return { ok: false, error: 'Уточните запрос, ник автора или даты.' };
   }
   if (author && until && input.probe === true) {
-    var probe = await readForumSearch(app, 'posts', {
+    var probe = await readPacedForumPage(app, 'posts', {
       filter: { author: author, type: 'comment' }, sort: '-createdAt',
       page: { offset: offset, limit: 1 }, include: 'user', fields: { posts: 'createdAt' }
     });
@@ -87,7 +88,7 @@ async function handleForumSearch(payload) {
   var limit = author ? 50 : 30;
   var words = query.toLowerCase().split(/\s+/).filter(Boolean);
   var rows = [];
-  var result = await readForumSearch(app, author ? 'posts' : 'discussions', author ? {
+  var result = await readPacedForumPage(app, author ? 'posts' : 'discussions', author ? {
     filter: { author: author, type: 'comment' }, sort: '-createdAt',
     page: { offset: offset, limit: limit }, include: 'discussion,user'
   } : {
@@ -143,10 +144,12 @@ async function handleThreadPostPage(payload) {
   if (!activeId || activeId !== id || !Number.isSafeInteger(offset) || offset < 0 ||
       !app?.forum || typeof app.request !== 'function') return { ok: false };
 
-  var response = await forumRead(app, 'posts', {
+  var result = await readPacedForumPage(app, 'posts', {
     filter: { discussion: id, type: 'comment' }, sort: 'number',
     page: { offset: offset, limit: 50 }, include: 'user'
   });
+  if (!result.ok) return result;
+  var response = result.data;
   if (!Array.isArray(response?.data)) return { ok: false };
   var authors = new Map((response.included || []).filter(function (resource) {
     return resource.type === 'users';
