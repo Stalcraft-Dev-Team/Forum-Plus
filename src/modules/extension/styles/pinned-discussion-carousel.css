@@ -9,75 +9,47 @@
   font-size: 15px;
 }
 
-.fp-pinned-carousel-slider {
-  --fp-pinned-slider-accent: var(--exbo-qr-theme-accent, var(--primary-color, #5188cf));
-  --fp-pinned-slider-thumb: var(--exbo-qr-theme-surface, var(--body-bg, #fff));
-  appearance: none;
-  display: block;
-  width: min(100% - 6px, 320px);
-  height: 24px;
-  margin: 0 auto;
-  padding: 0;
-  border: 0;
-  border-radius: 999px;
-  background: linear-gradient(to right,
-    var(--fp-pinned-slider-accent) 0 var(--fp-pinned-progress, 0%),
-    color-mix(in srgb, var(--fp-pinned-slider-accent) 24%, transparent) var(--fp-pinned-progress, 0%) 100%
-  ) center / 100% 4px no-repeat;
-  cursor: pointer;
-}
-
-.fp-pinned-carousel-slider[hidden] {
-  display: none;
-}
-
-.fp-pinned-carousel-slider::-webkit-slider-runnable-track {
-  height: 4px;
-}
-
-.fp-pinned-carousel-slider::-moz-range-track {
-  height: 4px;
-  background: transparent;
-}
-
-.fp-pinned-carousel-slider::-webkit-slider-thumb {
-  appearance: none;
-  box-sizing: border-box;
-  width: 16px;
-  height: 16px;
-  margin-top: -6px;
-  border: 2px solid var(--fp-pinned-slider-accent);
-  border-radius: 50%;
-  background: var(--fp-pinned-slider-thumb);
-}
-
-.fp-pinned-carousel-slider::-moz-range-thumb {
-  box-sizing: border-box;
-  width: 16px;
-  height: 16px;
-  border: 2px solid var(--fp-pinned-slider-accent);
-  border-radius: 50%;
-  background: var(--fp-pinned-slider-thumb);
-}
-
 .fp-pinned-carousel-track {
+  --fp-pinned-scroll-thumb: color-mix(in srgb, var(--exbo-qr-theme-accent, var(--primary-color, #5188cf)) 75%, var(--exbo-qr-theme-text, currentColor));
+  --fp-pinned-scroll-track: color-mix(in srgb, var(--fp-pinned-scroll-thumb) 22%, transparent);
   display: flex;
   gap: 12px;
   overflow-x: auto;
   overscroll-behavior-inline: contain;
-  scroll-snap-type: x mandatory;
-  scrollbar-width: none;
   margin: 0;
   padding: 3px 3px 8px;
   list-style: none;
+}
+
+.fp-pinned-carousel-track::-webkit-scrollbar {
+  height: 12px;
+}
+
+.fp-pinned-carousel-track::-webkit-scrollbar-track {
+  background: var(--fp-pinned-scroll-track);
+  border: 2px solid transparent;
+  border-radius: 999px;
+  background-clip: padding-box;
+}
+
+.fp-pinned-carousel-track::-webkit-scrollbar-thumb {
+  background: var(--fp-pinned-scroll-thumb);
+  border: 2px solid transparent;
+  border-radius: 999px;
+  background-clip: padding-box;
+}
+
+@supports not selector(::-webkit-scrollbar) {
+  .fp-pinned-carousel-track {
+    scrollbar-color: var(--fp-pinned-scroll-thumb) var(--fp-pinned-scroll-track);
+    scrollbar-width: thin;
+  }
 }
 
 .fp-pinned-carousel-card {
   display: flex;
   flex: 0 0 calc(100% - 32px);
   min-width: 0;
-  scroll-snap-align: start;
-  scroll-margin-inline-start: 3px;
 }
 
 .fp-pinned-carousel-card:only-child {
@@ -104,7 +76,7 @@
   text-decoration: none;
 }
 
-.fp-pinned-carousel :is(input, a):focus-visible {
+.fp-pinned-carousel :is(.fp-pinned-carousel-track, a):focus-visible {
   outline: 2px solid var(--exbo-qr-theme-accent, var(--primary-color, currentColor));
   outline-offset: 2px;
 }

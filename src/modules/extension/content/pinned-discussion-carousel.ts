@@ -53,50 +53,17 @@ function createPinnedDiscussionCarousel(feed) {
   heading.textContent = 'Закреплённые темы';
   var track = document.createElement('ul');
   track.className = 'fp-pinned-carousel-track';
-  var slider = document.createElement('input');
-  slider.type = 'range';
-  slider.className = 'fp-pinned-carousel-slider';
-  slider.min = '0';
-  slider.hidden = true;
-  slider.setAttribute('aria-label', 'Прокрутить закреплённые темы');
-  root.append(heading, track, slider);
+  track.tabIndex = 0;
+  track.setAttribute('aria-labelledby', heading.id);
+  root.append(heading, track);
   feed.before(root);
 
-  var cardStep = 1;
-  var end = 0;
-  var lastStep = 0;
-  function syncSliderPosition() {
-    if (!lastStep) return;
-    var position = track.scrollLeft;
-    var step = position >= end - 1 ? lastStep : Math.min(lastStep - 1, Math.max(0, Math.round(position / cardStep)));
-    slider.value = String(step);
-    slider.style.setProperty('--fp-pinned-progress', (step / lastStep * 100) + '%');
-  }
-
-  function syncControls() {
-    var card = track.firstElementChild;
-    cardStep = Math.max(1, (card?.getBoundingClientRect().width || 0) + (parseFloat(getComputedStyle(track).columnGap) || 0));
-    end = track.scrollWidth - track.clientWidth;
-    lastStep = Math.ceil(Math.max(0, end - 1) / cardStep);
-    slider.hidden = !lastStep;
-    slider.max = String(lastStep);
-    syncSliderPosition();
-  }
-  var observer = new ResizeObserver(syncControls);
-  observer.observe(track);
-  track.addEventListener('scroll', syncSliderPosition, { passive: true });
-  slider.addEventListener('input', function () {
-    var step = Number(slider.value);
-    track.scrollLeft = step === lastStep ? end : step * cardStep;
-  });
-
-  return { root: root, feed: feed, track: track, observer: observer, syncControls: syncControls, signature: '', links: new Map() };
+  return { root: root, feed: feed, track: track, signature: '', links: new Map() };
 }
 
 function syncPinnedDiscussionCarousel(feed, entries) {
   if (pinnedDiscussionCarousel && (!entries.size || pinnedDiscussionCarousel.feed !== feed ||
       !pinnedDiscussionCarousel.root.isConnected)) {
-    pinnedDiscussionCarousel.observer.disconnect();
     pinnedDiscussionCarousel.root.remove();
     pinnedDiscussionCarousel = null;
   }
@@ -155,5 +122,4 @@ function syncPinnedDiscussionCarousel(feed, entries) {
   });
   carousel.track.replaceChildren(fragment);
   carousel.signature = signature;
-  carousel.syncControls();
 }
