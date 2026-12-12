@@ -47,50 +47,48 @@ function createPinnedDiscussionCarousel(feed) {
   root.setAttribute('data-fpp-plugin-node', 'pinned-discussions');
   root.setAttribute('aria-labelledby', 'fp-pinned-carousel-title');
 
-  var header = document.createElement('div');
-  header.className = 'fp-pinned-carousel-header';
   var heading = document.createElement('h2');
   heading.className = 'fp-pinned-carousel-title';
   heading.id = 'fp-pinned-carousel-title';
   heading.textContent = 'Закреплённые темы';
-  var controls = document.createElement('div');
-  controls.className = 'fp-pinned-carousel-controls';
-  controls.hidden = true;
   var track = document.createElement('ul');
   track.className = 'fp-pinned-carousel-track';
-
-  function makeArrow(label, icon, direction) {
-    var button = document.createElement('button');
-    button.type = 'button';
-    button.className = 'Button Button--icon';
-    button.setAttribute('aria-label', label);
-    button.textContent = icon;
-    button.addEventListener('click', function () {
-      var card = track.firstElementChild;
-      if (!card) return;
-      var step = card.getBoundingClientRect().width + (parseFloat(getComputedStyle(track).columnGap) || 0);
-      var reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-      track.scrollBy({ left: direction * step, behavior: reducedMotion ? 'instant' : 'smooth' });
-    });
-    return button;
-  }
-
-  var prev = makeArrow('Предыдущая закреплённая тема', '‹', -1);
-  var next = makeArrow('Следующая закреплённая тема', '›', 1);
-  controls.append(prev, next);
-  header.append(heading, controls);
-  root.append(header, track);
+  var slider = document.createElement('input');
+  slider.type = 'range';
+  slider.className = 'fp-pinned-carousel-slider';
+  slider.min = '0';
+  slider.hidden = true;
+  slider.setAttribute('aria-label', 'Прокрутить закреплённые темы');
+  root.append(heading, track, slider);
   feed.before(root);
 
+  var cardStep = 1;
+  var end = 0;
+  var lastStep = 0;
+  function syncSliderPosition() {
+    if (!lastStep) return;
+    var position = track.scrollLeft;
+    var step = position >= end - 1 ? lastStep : Math.min(lastStep - 1, Math.max(0, Math.round(position / cardStep)));
+    slider.value = String(step);
+    slider.style.setProperty('--fp-pinned-progress', (step / lastStep * 100) + '%');
+  }
+
   function syncControls() {
-    var end = track.scrollWidth - track.clientWidth;
-    controls.hidden = end <= 1;
-    prev.disabled = track.scrollLeft <= 1;
-    next.disabled = track.scrollLeft >= end - 1;
+    var card = track.firstElementChild;
+    cardStep = Math.max(1, (card?.getBoundingClientRect().width || 0) + (parseFloat(getComputedStyle(track).columnGap) || 0));
+    end = track.scrollWidth - track.clientWidth;
+    lastStep = Math.ceil(Math.max(0, end - 1) / cardStep);
+    slider.hidden = !lastStep;
+    slider.max = String(lastStep);
+    syncSliderPosition();
   }
   var observer = new ResizeObserver(syncControls);
   observer.observe(track);
-  track.addEventListener('scroll', syncControls, { passive: true });
+  track.addEventListener('scroll', syncSliderPosition, { passive: true });
+  slider.addEventListener('input', function () {
+    var step = Number(slider.value);
+    track.scrollLeft = step === lastStep ? end : step * cardStep;
+  });
 
   return { root: root, feed: feed, track: track, observer: observer, syncControls: syncControls, signature: '', links: new Map() };
 }

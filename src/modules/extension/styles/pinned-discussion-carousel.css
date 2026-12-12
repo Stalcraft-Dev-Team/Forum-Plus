@@ -4,26 +4,60 @@
   margin-block: 0 16px;
 }
 
-.fp-pinned-carousel-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-block-end: 8px;
-}
-
 .fp-pinned-carousel-title {
-  margin: 0;
+  margin: 0 0 8px;
   font-size: 15px;
 }
 
-.fp-pinned-carousel-controls {
-  display: flex;
-  gap: 6px;
+.fp-pinned-carousel-slider {
+  --fp-pinned-slider-accent: var(--exbo-qr-theme-accent, var(--primary-color, #5188cf));
+  --fp-pinned-slider-thumb: var(--exbo-qr-theme-surface, var(--body-bg, #fff));
+  appearance: none;
+  display: block;
+  width: min(100% - 6px, 320px);
+  height: 24px;
+  margin: 0 auto;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: linear-gradient(to right,
+    var(--fp-pinned-slider-accent) 0 var(--fp-pinned-progress, 0%),
+    color-mix(in srgb, var(--fp-pinned-slider-accent) 24%, transparent) var(--fp-pinned-progress, 0%) 100%
+  ) center / 100% 4px no-repeat;
+  cursor: pointer;
 }
 
-.fp-pinned-carousel-controls[hidden] {
+.fp-pinned-carousel-slider[hidden] {
   display: none;
+}
+
+.fp-pinned-carousel-slider::-webkit-slider-runnable-track {
+  height: 4px;
+}
+
+.fp-pinned-carousel-slider::-moz-range-track {
+  height: 4px;
+  background: transparent;
+}
+
+.fp-pinned-carousel-slider::-webkit-slider-thumb {
+  appearance: none;
+  box-sizing: border-box;
+  width: 16px;
+  height: 16px;
+  margin-top: -6px;
+  border: 2px solid var(--fp-pinned-slider-accent);
+  border-radius: 50%;
+  background: var(--fp-pinned-slider-thumb);
+}
+
+.fp-pinned-carousel-slider::-moz-range-thumb {
+  box-sizing: border-box;
+  width: 16px;
+  height: 16px;
+  border: 2px solid var(--fp-pinned-slider-accent);
+  border-radius: 50%;
+  background: var(--fp-pinned-slider-thumb);
 }
 
 .fp-pinned-carousel-track {
@@ -32,7 +66,7 @@
   overflow-x: auto;
   overscroll-behavior-inline: contain;
   scroll-snap-type: x mandatory;
-  scrollbar-width: thin;
+  scrollbar-width: none;
   margin: 0;
   padding: 3px 3px 8px;
   list-style: none;
@@ -70,7 +104,7 @@
   text-decoration: none;
 }
 
-.fp-pinned-carousel :is(button, a):focus-visible {
+.fp-pinned-carousel :is(input, a):focus-visible {
   outline: 2px solid var(--exbo-qr-theme-accent, var(--primary-color, currentColor));
   outline-offset: 2px;
 }
