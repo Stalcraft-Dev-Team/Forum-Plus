@@ -45,6 +45,8 @@ function syncUiClassesAndVars() {
   root.classList.toggle('exbo-qr-smooth', Boolean(active && ui.smoothAnimations));
   root.classList.toggle('exbo-qr-hover-enabled', Boolean(active && ui.hoverHighlight));
   root.classList.toggle('exbo-qr-compact-header', Boolean(active && ui.compactHeader));
+  root.classList.toggle('fp-notification-count-standard', active && ui.notificationCountMode === 'standard');
+  root.classList.toggle('fp-notification-count-number', active && ui.notificationCountMode === 'number');
   root.classList.toggle('exbo-qr-scrubber-transparent', Boolean(active && ui.scrubberTransparent));
   root.classList.toggle('exbo-qr-custom-feed-width', Boolean(active && ui.feedWidthEnabled));
   root.classList.toggle('fp-dim-read-threads', Boolean(active && ui.dimReadThreadsEnabled));

@@ -103,6 +103,9 @@ function normalizeUiConfig(raw, legacyHighlight) {
     compactHeader: typeof input.compactHeader === 'boolean'
       ? input.compactHeader
       : DEFAULT_UI_CONFIG.compactHeader,
+    notificationCountMode: input.notificationCountMode === 'standard' || input.notificationCountMode === 'number'
+      ? input.notificationCountMode
+      : DEFAULT_UI_CONFIG.notificationCountMode,
     hoverHighlight: typeof input.hoverHighlight === 'boolean'
       ? input.hoverHighlight
       : fallbackHover,

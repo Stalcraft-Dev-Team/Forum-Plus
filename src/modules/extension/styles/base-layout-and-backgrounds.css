@@ -281,7 +281,23 @@ html:not(.fp-global-disabled) .Post-likedBy .Button--text {
 
 /* Notification counter: the forum anchors it by its left edge, so 100+ and 1000+ grew over the
    profile button. Anchor it by the right edge instead: wider counts grow to the left, over the bell. */
-html:not(.fp-global-disabled) .NotificationsDropdown-unread {
+html:not(.fp-global-disabled, .fp-notification-count-standard, .fp-notification-count-number) .NotificationsDropdown-unread {
   left: auto;
   right: -1px;
+}
+
+html.fp-notification-count-number .NotificationsDropdown .Dropdown-toggle:has(.NotificationsDropdown-unread:not(:empty)) {
+  min-inline-size: 4em;
+}
+
+html.fp-notification-count-number .NotificationsDropdown .Dropdown-toggle:has(.NotificationsDropdown-unread:not(:empty)) :is(.Button-icon, .fa-bell) {
+  visibility: hidden;
+}
+
+html.fp-notification-count-number .NotificationsDropdown .Dropdown-toggle .NotificationsDropdown-unread:not(:empty) {
+  top: 50%;
+  left: 50%;
+  right: auto;
+  transform: translate(-50%, -50%);
+  white-space: nowrap;
 }

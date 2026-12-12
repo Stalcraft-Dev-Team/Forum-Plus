@@ -15,6 +15,7 @@ var DEFAULT_UI_CONFIG = {
   feedWidthEnabled: false,
   feedMaxWidth: 960,
   compactHeader: false,
+  notificationCountMode: 'forum-plus',
   hoverHighlight: false,
   scrubberTransparent: true,
   panelSide: 'right',

@@ -346,6 +346,7 @@ test('normalizeSettings applies 8-color defaults and clamps extended UI config c
     feedWidthEnabled: true,
     feedMaxWidth: 1400,
     compactHeader: true,
+    notificationCountMode: 'forum-plus',
     hoverHighlight: false,
     scrubberTransparent: true,
     panelSide: 'left',
