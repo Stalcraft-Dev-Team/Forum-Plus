@@ -14,6 +14,7 @@
 - Пересборка: `npm run buildAll` собирает `build/` и `build-firefox/`. `node scripts/bundles.cjs <папка>` пишет только четыре скрипта, без webpack.
 - Регрессионные тесты чистой логики: `node --test tests/core.test.mjs`.
 - **Страницы расширения (`src/pages/help.html`/`help.js`, `permissions.html`/`permissions.js`)**: справка открывается по `?`/`FP_OPEN_HELP`, а `permissions.html` запрашивает `optional_host_permissions` (`chrome.permissions.request`) для картинок с других сайтов: палитра по фону, PNG-снимок поста, сохранение фото.
+- Карусель закреплённых тем строится из закреплений текущей ленты. Описания и обложки берутся из разметки и начальных данных Flarum. Запросов за текстами постов нет, для обложек используются только адреса форума и его CDN. Штатные ссылки остаются в DOM и используются для переходов.
 
 ## 2. Форматы пресетов и профилей
 - **`FPP1:<b64url>`** (`core/profile-code-encoding.ts`): Base64URL-кодированный компактный JSON/key-value пакет кастомизации профиля (`a`, `c`, `bc`, `bg`, `bx`, `by`, `bz`, `ax`, `ay`, `az`, `af`, `op`, `bl`, `r`, `fs`, `badge`, `bio`, `links` с `[label, url]` и `[label, text, 1]`, `ver`) для вставки в био Flarum или локального импорта.

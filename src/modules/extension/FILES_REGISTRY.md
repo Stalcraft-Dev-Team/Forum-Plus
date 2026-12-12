@@ -62,6 +62,7 @@
 - `content/flarum-session-and-payload.ts` — Чтение начальных данных Flarum и имени текущего пользователя (`getCurrentSessionUsername`).
 - `content/thread-tracking-and-timestamps.ts` — Текущая тема, история посещений и точные даты постов (`recordCurrentThreadVisit`, `applyExactTimestamps`).
 - `content/feed-highlights-and-toolbar.ts` — Подсветка ключевых слов, огонёк горячей темы, данные ленты и тулбар ленты (`syncFeedToolbar`).
+- `content/pinned-discussion-carousel.ts` — Карточки закреплённых тем над лентой, ссылки и управление прокруткой.
 - `content/thread-snooze.ts` — Временное скрытие тем на 7 и 30 дней (`initThreadSnoozes`).
 - `content/discussion-feed-filter.ts` — Фильтры ленты: стоп-слова, прочитанное, горячие темы; определение автора темы (`applyDiscussionFeedFilter`).
 - `content/thread-posts-and-hero-bar.ts` — Мои посты и ответы, картинки галереи темы, метрики и панель действий над темой (`syncDiscussionHeroBar`).
@@ -164,6 +165,7 @@
 - `styles/composer-studio.css` — Боковая студия композитора: вкладки, тулбар, формы, предпросмотр.
 - `styles/composer-gradient-builder.css` — Конструктор многоцветного градиента в студии.
 - `styles/feed-toolbar-timestamps-and-hot-flame.css` — Кнопки ленты, точные даты, огонёк горячей темы, начало стилей профиля.
+- `styles/pinned-discussion-carousel.css` — Адаптивные карточки закреплённых тем и горизонтальная прокрутка.
 - `styles/profile-card-styling.css` — Карточка профиля, рамки, ссылки, значки.
 - `styles/avatar-crop-and-profile-editor.css` — Обрезка аватара, стоп-кадр GIF, кнопки копирования, блок обрезки в редакторе.
 - `styles/media-lightbox.css` — Полноэкранный просмотрщик медиа: верхняя панель, сцена, кнопка на видео.

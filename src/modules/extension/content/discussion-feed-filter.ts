@@ -17,6 +17,8 @@ function applyDiscussionFeedFilter() {
   var curInfo = getCurrentThreadInfo();
   var currentThreadKey = curInfo ? curInfo.key : '';
   var pinnedCount = 0;
+  var pinnedFeed = fpActive && !hidePinned ? document.querySelector('.IndexPage .DiscussionList-discussions') : null;
+  var pinnedEntries = new Map();
 
   var items = document.querySelectorAll('.DiscussionListItem, .DiscussionList > li');
   if (items.length) {
@@ -58,6 +60,16 @@ function applyDiscussionFeedFilter() {
         pinnedCount++;
       }
       item.classList.toggle('fp-pinned-hidden', Boolean(hidePinned && isPinned));
+      var pinnedLink = isPinned && meta && pinnedFeed && row.parentElement === pinnedFeed &&
+        !row.classList.contains('fp-thread-snoozed') && row.style.display !== 'none' &&
+        !item.classList.contains('fp-stopword-hidden') &&
+        item.querySelector('a.DiscussionListItem-main[href]');
+      if (pinnedLink && pinnedLink.getAttribute('href') === meta.url && !pinnedEntries.has(meta.url)) {
+        pinnedEntries.set(meta.url, { meta: meta, item: item, link: pinnedLink });
+      }
+      item.classList.toggle('fp-pinned-in-carousel', Boolean(
+        isPinned && meta && row.parentElement === pinnedFeed && pinnedEntries.has(meta.url)
+      ));
 
       var isRead = false;
       if (dimEnabled) {
@@ -157,6 +169,7 @@ function applyDiscussionFeedFilter() {
     });
   }
 
+  syncPinnedDiscussionCarousel(pinnedFeed, pinnedEntries);
   syncFeedToolbar(pinnedCount);
   applyExactTimestamps(document);
 }
