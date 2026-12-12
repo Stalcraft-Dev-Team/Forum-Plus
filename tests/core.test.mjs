@@ -1219,8 +1219,8 @@ test('encodeProfileCode, buildProfileShareLink, decodeProfileCode, and extractPr
   assert.equal(remoteFromHref.remoteToken, 'd:xW9aB');
 });
 
-test('version is 1.0.3 and composer gradient supports RGB, >2 stops, Flarum #p mentions, quotes, spoilers, and Markdown', () => {
-  assert.equal(core.EXTENSION_VERSION, '1.0.3');
+test('version is 1.0.4 and composer gradient supports RGB, >2 stops, Flarum #p mentions, quotes, spoilers, and Markdown', () => {
+  assert.equal(core.EXTENSION_VERSION, '1.0.4');
 
   // RGB & HEX parsing + multi-stop (>2 colors) normalization and interpolation
   assert.equal(core.parseColorInputToHex('rgb(255, 0, 128)', ''), '#ff0080');
