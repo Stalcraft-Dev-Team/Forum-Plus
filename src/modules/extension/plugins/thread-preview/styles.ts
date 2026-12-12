@@ -23,6 +23,17 @@ html.fp-compact-feed .DiscussionListItem-content > .fp-tp-feed-btn { bottom: 7px
 .exbo-row:hover .fp-tp-feed-btn,
 .exbo-row:focus-within .fp-tp-feed-btn,
 .fp-tp-feed-btn.is-active { opacity: 1; pointer-events: auto; }
+.fp-pinned-carousel-card > .fp-tp-feed-btn {
+  position: absolute;
+  inset-inline-end: 7px;
+  inset-block-end: 7px;
+  margin: 0;
+  opacity: 1;
+  pointer-events: auto;
+}
+.fp-pinned-carousel-card:has(> .fp-tp-feed-btn) > .fp-pinned-carousel-link {
+  padding-inline-end: 38px;
+}
 /* Touch screens have no hover: the button is always shown (its row space is reserved anyway). */
 @media (hover: none) {
   .DiscussionListItem-content > .fp-tp-feed-btn { opacity: 1; pointer-events: auto; }

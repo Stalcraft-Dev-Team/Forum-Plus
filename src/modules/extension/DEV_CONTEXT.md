@@ -14,6 +14,7 @@
 - Пересборка: `npm run buildAll` собирает `build/` и `build-firefox/`. `node scripts/bundles.cjs <папка>` пишет только четыре скрипта, без webpack.
 - Регрессионные тесты чистой логики: `node --test tests/core.test.mjs`.
 - **Страницы расширения (`src/pages/help.html`/`help.js`, `permissions.html`/`permissions.js`)**: справка открывается по `?`/`FP_OPEN_HELP`, а `permissions.html` запрашивает `optional_host_permissions` (`chrome.permissions.request`) для картинок с других сайтов: палитра по фону, PNG-снимок поста, сохранение фото.
+- Карусель закреплённых тем строится из закреплений текущей ленты. Описания и обложки берутся из разметки, начальных данных и уже загруженных моделей Flarum через мост. Запросов за текстами постов для карусели нет, для обложек используются только адреса форума и его CDN. Штатные ссылки остаются в DOM и используются для переходов.
 
 ## 2. Форматы пресетов и профилей
 - **`FPP1:<b64url>`** (`core/profile-code-encoding.ts`): Base64URL-кодированный компактный JSON/key-value пакет кастомизации профиля (`a`, `c`, `bc`, `bg`, `bx`, `by`, `bz`, `ax`, `ay`, `az`, `af`, `op`, `bl`, `r`, `fs`, `badge`, `bio`, `links` с `[label, url]` и `[label, text, 1]`, `ver`) для вставки в био Flarum или локального импорта.
@@ -25,6 +26,7 @@
 ## 3. Ключи `chrome.storage` и `localStorage`
 ### `chrome.storage.local` / `chrome.storage.sync` (`content/core-api-and-storage-keys.ts`, `content/storage-access.ts`, `src/background.js`)
 - `exboQrSettings` — основной объект настроек темы, UI-переключателей (в т.ч. `gifAvatarFreezeOnHover: false`), списков VIP, стоп-слов, ключевых слов и пользовательских заметок.
+- `exboQrSettings.storageUpdatedAt` — время сохранения в миллисекундах. Локальная и облачная копии одной записи имеют одинаковую метку. При равных или отсутствующих метках приоритет у локальной копии. Старую облачную копию без метки можно восстановить на устройстве без локальных настроек.
 - «Выключить все функции и модули» сохраняет настройки форума, градиент и карту включённых модулей одной записью в `chrome.storage.local`. Значения для выключенных функций, например список VIP или URL фонового изображения, остаются в `exboQrSettings`. Автоцвет композера выключается в своём ключе `forumplus_composer_grad_v1`.
 - `forumPlusThemePresets` — массив сохранённых пользовательских пресетов тем.
 - `forumPlusThemeGradient` — активная конфигурация линейного градиента фона.
@@ -67,10 +69,14 @@
   - Storage каждого модуля строго префиксован `fpp_mod_<pluginId>_` (запись в ключи ядра заблокирована; `readLegacy()` только читает старые внешние ключи для миграции, например `exboQrSnowmanMisses` или ключи `true-ignore`).
   - Стили модуля помечаются `<style data-fpp-plugin="<id>">` и автоматически удаляются при выключении; общий `MutationObserver` игнорирует `#forumplus-plugin-side-panel` и `[data-fpp-plugin-node]`.
   - Все вызовы `init`, `destroy`, `render` и `observeDom` обёрнуты в `try/catch` (`[Forum+ Isolated Plugin Error]`) чтобы падение модуля не ломало Forum+. Если `destroy` отсутствует, UI выводит «Обновите страницу для применения».
-- **Вкладка «Модули» и боковая панель (`content/theme-panel/launcher-and-panel-markup.ts`, `content/theme-panel/modules-tab.ts`, `plugins/pluginSidePanel.ts`)**:
-  - Кнопка `🧩 Модули` открывается по умолчанию первой строкой над вкладками (`switchTab('modules')`). Клик по активному модулю стыкует `#forumplus-plugin-side-panel` вплотную к `#exbo-qr-theme-panel`. Плагины: `exbo-quick-reaction` (`artimnstr`, версия = `EXTENSION_VERSION`), `thread-preview` (`tплюсТет`, v1.1.0), `true-ignore` (`Nikita Bezrukov · Stalcraft Lab`, v1.0.0), `zone-anonymizer` (`Med0nt · Forum+`, v1.0.0).
+- **Панель настроек и модули (`content/theme-panel/launcher-and-panel-markup.ts`, `content/theme-panel/modules-tab.ts`, `plugins/pluginSidePanel.ts`)**:
+  - `colors`, `presets` и `look` в сохранённой раскладке управляют порядком и видимостью подразделов «Оформления». Идентификаторы хранилища нужны старым настройкам и резервным копиям. `features` открывает «Удобства форума».
+  - В `modulePanelSections` указан тематический раздел каждого модуля. Этот раздел и общий список «Настройки → Управление модулями» используют снимки одного реестра плагинов. Кнопка «Настроить» открывает `#forumplus-plugin-side-panel` рядом с `#exbo-qr-theme-panel` или поверх неё на узком экране.
 - **Двойные атмосферные эффекты (`core/settings-normalization.ts`, `content/ambient-*.ts`, `content/water-droplets.ts`)**:
   - Поле `ui.ambientEffects` хранит до 2 эффектов одновременно (`rainFps`: `'60' | 'display'`, `liquidGlassMode`: `'light' | 'full'`). При сочетании `liquid-glass` + `rain` капли дождя и брызги взаимодействуют с карточками Liquid Glass.
+  - В полном режиме Chromium видимые поверхности и кнопки получают SVG-фильтр `feDisplacementMap`, вычисленный для их размера и радиуса. Для малых элементов используется более узкая грань. Фоновый слой рисует мягкие блики, а ползунки настроек используют штатные элементы управления с CSS-оформлением и анимацией бегунка. Firefox использует CSS-размытие поверхностей.
+- **Локальные шрифты.** Файлы до 2 МБ проверяются и подключаются через `FontFace`. Каждый файл хранится в `chrome.storage.local` под отдельным ключом `fp-local-font-<первые 32 hex-символа SHA-256>`. В синхронизации, кодах тем и резервных копиях используется системный шрифт вместо локального.
+- **Поиск и обновление темы.** Мост читает `/api/discussions` для полнотекстового поиска тем и `/api/posts` с фильтром `author` для поиска сообщений пользователя. Даты и ключевые слова в режиме автора применяются к страницам результатов в браузере. Автообновление раз в 30 секунд проверяет номер последнего сообщения на видимой вкладке и подгружает изменения через штатный поток Flarum. Запросы идут только к текущему форуму.
 - **Градиенты и медиа (`core/composer-gradient-text.ts`, `core/composer-markup-preview.ts`, `content/theme-panel/media-lightbox-*.ts`)**:
   - `splitComposerGradientParts` используется и в `buildComposerGradientBbcode`, и в `applyAutoGradientToComposerText`, чтобы не ломать `[upl-image-preview ...]`, `[upl-...]`, `[media]`, `[img]`, `[url]`, `[code]`, Markdown-разметку (`>`, `>!...!<`, `#`, списки, таблицы, `**`, `*`), ссылки, URL и `@"Ник"#p12345` ответы.
   - В лайтбоксе `setPointerCapture` отложен до начала реального перетаскивания (`> 4px`), клик по `<img>` масштабирует изображение относительно курсора, а закрытие срабатывает только по фону вне медиа.

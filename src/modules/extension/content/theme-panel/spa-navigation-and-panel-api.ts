@@ -9,13 +9,11 @@ if (!window.__FORUM_PLUS_SPA_HOOKED) {
   if (typeof origPushState === 'function') {
     window.history.pushState = function () {
       var res = origPushState.apply(this, arguments);
-      jumpMatchIndex = -1;
       schedulePostEnhancements(false);
       return res;
     };
   }
   window.addEventListener('popstate', function () {
-    jumpMatchIndex = -1;
     schedulePostEnhancements(false);
   });
 }
@@ -26,6 +24,12 @@ try {
   if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.onChanged &&
       typeof chrome.storage.onChanged.addListener === 'function') {
     chrome.storage.onChanged.addListener(function (changes, area) {
+      if (area === 'sync' && settings.ui.cloudSyncEnabled &&
+          (changes[SETTINGS_KEY] || changes[GRADIENT_KEY] || changes[PRESET_KEY])) {
+        restoreCloudSettings(false).catch(function () {});
+      }
+      if (area !== 'local') return;
+      syncLocalFontStorageChanges(changes);
       var pluginApi = window.__FPP_PLUGIN_SYSTEM__;
       if (area === 'local' && pluginApi && changes[pluginApi.STORAGE_KEY] && typeof syncModulesUiHook === 'function') {
         queueMicrotask(syncModulesUiHook);
@@ -86,12 +90,11 @@ try {
           syncProfileCacheStatsHook();
         }
       }
-      if (area !== 'local' && !(area === 'sync' && settings.ui.cloudSyncEnabled)) {
-        return;
-      }
       var dirty = false;
       if (changes[SETTINGS_KEY] && !isSelfStorageWrite(area, SETTINGS_KEY, changes)) {
-        settings = core.normalizeSettings(changes[SETTINGS_KEY].newValue);
+        var storedSettings = changes[SETTINGS_KEY].newValue;
+        settingsStorageUpdatedAt = getSettingsStorageTimestamp(storedSettings);
+        settings = core.normalizeSettings(storedSettings);
         settings.enabled = true;
         dirty = true;
       }
@@ -108,7 +111,7 @@ try {
         syncUiControls();
         syncGradientControls();
         renderColorControls();
-        applyPostEnhancements(false);
+        applyPostEnhancements(true);
         if (typeof syncProfileEnhancementsHook === 'function') {
           syncProfileEnhancementsHook(true);
         }
@@ -120,7 +123,6 @@ try {
 }
 
 syncPanelUiAfterSyncHook = function () {
-  if (!panel || !panel.classList.contains('open')) return;
   syncUiControls();
   syncGradientControls();
   renderColorControls();

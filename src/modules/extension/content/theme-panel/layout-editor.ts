@@ -4,26 +4,30 @@
 
 var LE_GROUPS = {
   buttons: [
-    { title: 'Верхние вкладки панели', sub: 'Переключаются в шапке панели', orderKey: 'primaryTabsOrder', hiddenKey: 'primaryTabsHidden', dict: 'primaryTabs', isTabGroup: true },
-    { title: 'Быстрые разделы', sub: 'Второй ряд вкладок', orderKey: 'quickTabsOrder', hiddenKey: 'quickTabsHidden', dict: 'quickTabs', isTabGroup: true },
-    { title: 'Панель быстрых действий', sub: 'Мини-кнопки над списком настроек', orderKey: 'fastButtonsOrder', hiddenKey: 'fastButtonsHidden', dict: 'fastButtons' },
+    { title: 'Основные вкладки и оформление', sub: 'Порядок и видимость', orderKey: 'primaryTabsOrder', hiddenKey: 'primaryTabsHidden', items: ['colors', 'presets', 'look', 'features'], dict: 'primaryTabs', isTabGroup: true },
+    { title: 'Служебные вкладки', orderKey: null, hiddenKey: 'primaryTabsHidden', items: ['settings'], dict: 'primaryTabs', isTabGroup: true },
+    { title: 'Личные разделы', sub: 'Закладки, история, заметки и статистика', orderKey: 'quickTabsOrder', hiddenKey: 'quickTabsHidden', dict: 'quickTabs', isTabGroup: true },
+    { title: 'Быстрые действия в «Оформлении»', orderKey: 'fastButtonsOrder', hiddenKey: 'fastButtonsHidden', items: ['forumTheme', 'bgToggle', 'extractBg'], dict: 'fastButtons' },
+    { title: 'Быстрые действия в «Удобствах форума»', orderKey: 'fastButtonsOrder', hiddenKey: 'fastButtonsHidden', items: ['hidePinnedEnabled', 'exactPostTimeEnabled', 'highlightKeywordsEnabled', 'openFeed'], dict: 'fastButtons' },
     { title: 'Кнопки в шапке обсуждения', sub: 'Чипсы под заголовком открытой темы', orderKey: 'heroButtonsOrder', hiddenKey: 'heroButtonsHidden', dict: 'heroButtons' },
     { title: 'Кнопки в заголовке сообщения', sub: 'Действия справа у каждого поста', orderKey: 'postButtonsOrder', hiddenKey: 'postButtonsHidden', dict: 'postButtons' },
     { title: 'Нижняя часть панели', sub: 'Дополнительные кнопки подвала', orderKey: null, hiddenKey: 'panelExtraHidden', items: ['randomTheme'], dict: 'panelExtraButtons' }
   ],
   features: [
-    { title: 'Секции во вкладке «Функции»', sub: 'Порядок и видимость блоков', orderKey: 'featureSectionsOrder', hiddenKey: 'featureSectionsHidden', items: ['postsSection', 'authorsSection'], dict: 'featureSections' },
+    { title: 'Секции во вкладке «Удобства форума»', sub: 'Порядок и видимость блоков', orderKey: 'featureSectionsOrder', hiddenKey: 'featureSectionsHidden', items: ['postsSection', 'authorsSection'], dict: 'featureSections' },
     { title: 'Секции во вкладке «Настройки»', sub: 'Порядок и видимость блоков', orderKey: 'featureSectionsOrder', hiddenKey: 'featureSectionsHidden', items: ['panelSection', 'syncSection'], dict: 'featureSections' }
   ].concat(Array.from(panel.querySelectorAll('[data-post-feature-group]'), function (group) {
     return {
-      title: group.querySelector('.qr-section-title').textContent,
+      title: group.dataset.panelSection || group.querySelector('.qr-section-title').textContent,
       orderKey: 'postFeaturesOrder',
       hiddenKey: 'postFeaturesHidden',
-      items: Array.from(group.querySelectorAll('[data-feature-item]'), function (item) { return item.dataset.featureItem; }),
+      items: Array.from(group.querySelectorAll('[data-feature-item]:not([data-feature-item="feedStopWords"])'), function (item) { return item.dataset.featureItem; }),
       dict: 'postFeatures'
     };
   }), [
-    { title: 'Авторы и фильтры', orderKey: 'authorFeaturesOrder', hiddenKey: 'authorFeaturesHidden', dict: 'authorFeatures' }
+    { title: 'Лента тем — стоп-слова', orderKey: null, hiddenKey: 'authorFeaturesHidden', items: ['feedStopWords'], dict: 'authorFeatures' },
+    { title: 'Авторы и фильтры', orderKey: 'authorFeaturesOrder', hiddenKey: 'authorFeaturesHidden', dict: 'authorFeatures',
+      items: Array.from(panel.querySelectorAll('[data-feature-list="authors"] [data-feature-item]'), function (item) { return item.dataset.featureItem; }) }
   ])
 };
 

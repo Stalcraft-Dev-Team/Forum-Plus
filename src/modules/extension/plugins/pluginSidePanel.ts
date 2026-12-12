@@ -104,14 +104,6 @@ function ensureSidePanelEl(): HTMLElement {
   sideEl.querySelector('[data-plug-panel-close]')?.addEventListener('click', (e) => {
     e.stopPropagation();
     closeSidePanel();
-    const cardBtn = document.querySelector<HTMLElement>('#exbo-qr-theme-panel [data-view="modules"]');
-    if (cardBtn && !cardBtn.hidden) {
-      document.querySelectorAll('#exbo-qr-theme-panel .fp-mod-card.is-open').forEach((el) => {
-        el.classList.remove('is-open');
-        const btn = el.querySelector<HTMLElement>('.fp-mod-open-btn');
-        if (btn) btn.textContent = 'Открыть панель →';
-      });
-    }
   });
   (document.body || document.documentElement).appendChild(sideEl);
 
@@ -131,13 +123,23 @@ function ensureSidePanelEl(): HTMLElement {
 }
 
 export function closeSidePanel(): void {
-  openPanelPluginId = '';
   const sideEl = document.getElementById(SIDE_PANEL_ID);
+  const host = getHostPanel();
+  const focusBack = sideEl?.contains(document.activeElement)
+    ? host?.querySelector<HTMLElement>('.fp-view:not([hidden]) .fp-mod-card.is-open .fp-mod-open-btn')
+    : null;
+  openPanelPluginId = '';
   if (sideEl) {
     sideEl.hidden = true;
     sideEl.removeAttribute('data-plugin-id');
   }
-  clearHostDockState();
+  host?.querySelectorAll('.fp-mod-card.is-open').forEach((card) => {
+    card.classList.remove('is-open');
+    const button = card.querySelector('.fp-mod-open-btn');
+    if (button) button.textContent = 'Настроить';
+  });
+  clearHostDockState(host);
+  focusBack?.focus({ preventScroll: true });
 }
 
 export function syncSidePanelLayout(anchor?: HTMLElement | null): void {
@@ -172,5 +174,6 @@ export function renderSidePanelForPlugin(
   sideEl.hidden = false;
   positionSidePanel(sideEl);
   openPanelPluginId = pluginId;
+  sideEl.querySelector<HTMLElement>('[data-plug-panel-close]')?.focus({ preventScroll: true });
   return true;
 }

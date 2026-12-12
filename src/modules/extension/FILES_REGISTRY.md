@@ -47,8 +47,12 @@
 - `content/post-hover-highlight.ts` — Подсветка поста под курсором (`updateHoveredPostHighlight`).
 - `content/sandbox-detection.ts` — Определение локальной песочницы и её canvas (`detectSandboxEnv`).
 - `content/background-layer-and-fonts.ts` — Слой фоновой картинки и подгрузка шрифтов каталога (`syncBackgroundLayer`, `syncInstalledCatalogFonts`).
+- `content/forum-search-and-live-thread.ts` — Фильтры в штатном поиске форума и таймер обновления открытой темы.
+- `content/local-fonts.ts` — Загрузка, хранение и удаление файлов пользовательских шрифтов, подключение через `FontFace`.
 - `content/new-year-snow-and-garland.ts` — Новогодний режим: снегопад, гирлянда, морозное свечение (`syncNewYearEffects`).
 - `content/ambient-layers.ts` — Слои эффектов окружения: Liquid Glass, Aurora и canvas частиц (`ensureAmbientCanvas`).
+- `content/liquid-glass-refraction.ts` — SVG-преломление фона на видимых стеклянных поверхностях (`syncLiquidRefraction`).
+- `content/liquid-glass-navigation.ts` — Общие подложки блоков и движущийся блик боковой навигации.
 - `content/ambient-rain.ts` — Эффект дождя: капли, мокрые следы и взаимодействие с Liquid Glass (`createRainPool`).
 - `content/ambient-effect-pools.ts` — Пулы частиц: снег, сакура, светлячки, искры, звёзды, листья, пузырьки (`createAmbientEffectPool`).
 - `content/ambient-effect-renderer.ts` — Отрисовка пулов частиц, лепестки в 3D, метеоры (`renderAmbientEffectPool`).
@@ -58,6 +62,7 @@
 - `content/flarum-session-and-payload.ts` — Чтение начальных данных Flarum и имени текущего пользователя (`getCurrentSessionUsername`).
 - `content/thread-tracking-and-timestamps.ts` — Текущая тема, история посещений и точные даты постов (`recordCurrentThreadVisit`, `applyExactTimestamps`).
 - `content/feed-highlights-and-toolbar.ts` — Подсветка ключевых слов, огонёк горячей темы, данные ленты и тулбар ленты (`syncFeedToolbar`).
+- `content/pinned-discussion-carousel.ts` — Карточки закреплённых тем над лентой, ссылки и управление прокруткой.
 - `content/thread-snooze.ts` — Временное скрытие тем на 7 и 30 дней (`initThreadSnoozes`).
 - `content/discussion-feed-filter.ts` — Фильтры ленты: стоп-слова, прочитанное, горячие темы; определение автора темы (`applyDiscussionFeedFilter`).
 - `content/thread-posts-and-hero-bar.ts` — Мои посты и ответы, картинки галереи темы, метрики и панель действий над темой (`syncDiscussionHeroBar`).
@@ -129,7 +134,7 @@
 - `content/theme-panel/global-toggle-and-profile-style-guard.ts` — Глобальный выключатель Forum+ и защита стилей карточки профиля (`setGlobalEnabled`).
 - `content/theme-panel/badge-auto-seen-and-hover-card.ts` — Авто-прочтение бейджей и карточка антифишинга при наведении на ссылки (`hideHoverCard`).
 - `content/theme-panel/panel-ui-settings-controls.ts` — Тумблеры настроек панели, сброс и случайная тема.
-- `content/theme-panel/modules-tab.ts` — Вкладка «Модули»: карточки и тумблеры (`renderModulesTab`).
+- `content/theme-panel/modules-tab.ts` — Карточки модулей в тематических разделах и в настройках (`renderModulesTab`).
 - `content/theme-panel/panel-actions-and-backup.ts` — Сохранение, переименование и удаление тем, код темы, экспорт и импорт JSON.
 - `content/theme-panel/panel-initial-render.ts` — Первичная отрисовка панели и закрытие по клику вне панели.
 - `content/theme-panel/onboarding-tour.ts` — Интерактивный онбординг (`startOnboardingGuide`, `finishOnboarding`).
@@ -160,6 +165,7 @@
 - `styles/composer-studio.css` — Боковая студия композитора: вкладки, тулбар, формы, предпросмотр.
 - `styles/composer-gradient-builder.css` — Конструктор многоцветного градиента в студии.
 - `styles/feed-toolbar-timestamps-and-hot-flame.css` — Кнопки ленты, точные даты, огонёк горячей темы, начало стилей профиля.
+- `styles/pinned-discussion-carousel.css` — Адаптивные карточки закреплённых тем и горизонтальная прокрутка.
 - `styles/profile-card-styling.css` — Карточка профиля, рамки, ссылки, значки.
 - `styles/avatar-crop-and-profile-editor.css` — Обрезка аватара, стоп-кадр GIF, кнопки копирования, блок обрезки в редакторе.
 - `styles/media-lightbox.css` — Полноэкранный просмотрщик медиа: верхняя панель, сцена, кнопка на видео.
@@ -172,3 +178,4 @@
 - `plugins/quick-reaction/*` (`catalog`, `coreLogic`, `profilePosts`, `snowmanLogic`, `sandboxBridge`, `fireworks`, `popupCss`, `popupSubViewsCss`, `postCss`, `postToast`, `postRenderer`, `domSyncWatchers`, `panelGrid`, `panelSections`, `panelSubViews`, `panel`, `controller`, `index`) — Модуль быстрых реакций EXBO (`artimnstr`), в т.ч. в профилях `/u/*`.
 - `plugins/true-ignore/{constants,describe,matcher,styles,stylesPanel,ignoreFeedAndNotif,ignoreMessages,ignoreQuotes,ignoreProfile,ignoreRouter,panel,index}.ts` — Модуль `True Ignore` (`Nikita Bezrukov · Stalcraft Lab`, `v1.0.0`).
 - `plugins/zone-anonymizer/{types,catalog,callsigns,gearQuotes,namesAndFactions,styles,domRenderer,domEngine,panel,index}.ts` — Модуль `Сталкерская анонимизация` (`Med0nt · Forum+`, `v1.0.0`, детерминированные сиды тредов).
+- `page-bridge/forum-search-and-live-thread.ts` — Запросы к Flarum для поиска и обновление штатной ленты сообщений.

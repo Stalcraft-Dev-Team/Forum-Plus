@@ -8,7 +8,7 @@ function switchTab(tab) {
   if (tabOrder.indexOf(tab) === -1 && !viewExists) {
     return;
   }
-  if (tab !== 'look' && typeof closeFontPopover === 'function') {
+  if (tab !== 'appearance' && typeof closeFontPopover === 'function') {
     closeFontPopover();
   }
   if (activeTab !== tab) {
@@ -16,16 +16,6 @@ function switchTab(tab) {
     if (scroller) scroller.scrollTop = 0;
   }
   activeTab = tab;
-  var idx = primaryTabOrder.indexOf(tab);
-  var pill = panel.querySelector('[data-tab-pill]');
-  if (pill) {
-    if (idx >= 0) {
-      pill.classList.remove('is-hidden');
-      pill.style.transform = 'translateX(' + (idx * 100) + '%)';
-    } else {
-      pill.classList.add('is-hidden');
-    }
-  }
   var focusableTab = tabOrder.includes(tab) ? tab : tabOrder[0];
   panel.querySelectorAll('[data-panel-tablist] [data-tab]').forEach(function (b) {
     b.setAttribute('aria-selected', String(b.dataset.tab === tab));
@@ -34,9 +24,6 @@ function switchTab(tab) {
   panel.querySelectorAll('[data-view]').forEach(function (v) {
     v.hidden = v.dataset.view !== tab;
   });
-  if (tab === 'modules' && typeof syncModulesUiHook === 'function') {
-    syncModulesUiHook();
-  }
   if (tab === 'profiles' && typeof syncProfileCacheStatsHook === 'function') {
     syncProfileCacheStatsHook();
   }
@@ -46,6 +33,40 @@ function switchTab(tab) {
   if (typeof scheduleVisibleBadgeAutoSeen === 'function') {
     scheduleVisibleBadgeAutoSeen();
   }
+}
+
+function getVisiblePanelSection(node, view) {
+  var hidden = node.closest('[hidden]');
+  return !hidden || hidden === view;
+}
+
+function revealPanelSection(control) {
+  var section = control?.closest('details[data-panel-section]');
+  if (section) section.open = true;
+}
+
+var panelSectionPlural = new Intl.PluralRules('ru');
+
+function syncPanelSectionCounts() {
+  var cardSelector = '[data-feature-item], [data-module-id]';
+  var controlSelector = cardSelector + ', input:not([type="hidden"], [type="file"]), select, textarea, ' +
+    '[data-ui-seg], [data-color], [data-gradient-color], [data-ambient-effect]:not([data-ambient-effect="none"]), ' +
+    '[data-builtins-toggle], [data-font-picker-trigger], [data-open-font-catalog], [data-import-local-font]';
+  var enabledSelector = 'input[type="checkbox"]:checked, [data-ambient-effect][aria-pressed="true"]';
+  panel.querySelectorAll('details[data-panel-section]').forEach(function (section) {
+    var view = section.closest('[data-view]');
+    var items = Array.from(section.querySelectorAll(controlSelector)).filter(function (item) {
+      var card = item.closest(cardSelector);
+      return (!card || card === item) && getVisiblePanelSection(item, view);
+    });
+    var enabled = items.filter(function (item) {
+      return item.matches(enabledSelector) || (item.matches(cardSelector) && item.querySelector(enabledSelector));
+    }).length;
+    var word = { one: 'пункт', few: 'пункта', many: 'пунктов' }[panelSectionPlural.select(items.length)];
+    var label = items.length + ' ' + word + ' · ' + enabled + ' вкл.';
+    var count = section.querySelector('[data-panel-section-count]');
+    if (count.textContent !== label) count.textContent = label;
+  });
 }
 
 var panelTablist = panel.querySelector('[data-panel-tablist]');
@@ -73,7 +94,7 @@ if (panelTablist) {
     event.preventDefault();
     var tab = tabOrder[index];
     switchTab(tab);
-    panelTablist.querySelector('[data-tab="' + tab + '"]').focus({ preventScroll: true });
+    panelTablist.querySelector('[data-tab="' + tab + '"]').focus();
   });
 }
 
@@ -97,41 +118,51 @@ function bindPanelSettingsSearch() {
 
     var terms = query.split(/\s+/);
     var found = 0;
-    var views = panel.querySelectorAll('[data-view="colors"], [data-view="presets"], [data-view="look"], [data-view="features"], [data-view="settings"], [data-view="profiles"]');
+    var views = panel.querySelectorAll('[data-view="appearance"], [data-view="features"], [data-view="settings"], [data-view="profiles"]');
     for (const view of views) {
       const tab = view.dataset.view;
       if (!tabOrder.includes(tab)) continue;
       const tabButton = panel.querySelector('[data-tab="' + tab + '"]');
       var tabLabel = tabButton?.firstChild?.textContent?.trim() || tab;
-      var controls = view.querySelectorAll('input:not([type="hidden"]), select, textarea, [data-ui-seg], ' +
-        '[data-builtins-toggle], [data-font-picker-trigger], [data-open-font-catalog], .qr-actions button, button.qr-primary');
+      var controls = view.querySelectorAll('input:not([type="hidden"]), select, textarea, [data-ui-seg], [data-module-id], ' +
+        '[data-builtins-toggle], [data-font-picker-trigger], [data-open-font-catalog], [data-import-local-font], .qr-actions button, button.qr-primary');
       for (const control of controls) {
-        var hidden = control.closest('[hidden]');
-        if (hidden && hidden !== view) continue;
+        if (!getVisiblePanelSection(control, view)) continue;
+        const moduleCard = control.closest('[data-module-id]');
+        if (moduleCard && moduleCard !== control) continue;
+        if (moduleCard && tab === 'settings' && tabOrder.includes('features')) {
+          var thematicCard = panel.querySelector('[data-modules-section] [data-module-id="' + CSS.escape(moduleCard.dataset.moduleId) + '"]');
+          if (thematicCard && getVisiblePanelSection(thematicCard, thematicCard.closest('[data-view]'))) continue;
+        }
         var labelEl = control.labels?.[0];
         var rangeLabel = control.matches('[data-ui-range]') && control.previousElementSibling?.matches('.qr-range-label')
           ? control.previousElementSibling.firstElementChild?.textContent : '';
-        var label = rangeLabel || labelEl?.firstChild?.textContent?.trim() || control.getAttribute('aria-label')
+        var label = moduleCard?.querySelector('.fp-mod-title')?.textContent
+          || rangeLabel || labelEl?.firstChild?.textContent?.trim() || control.getAttribute('aria-label')
           || control.getAttribute('title') || control.getAttribute('placeholder') || control.textContent;
         label = label.trim();
         if (control.matches('[data-open-font-catalog]')) label = 'Каталог шрифтов';
-        var sectionLabel = control.closest('.qr-section')?.querySelector('.qr-section-title > span')?.textContent.trim().replace(/!$/, '');
+        var sectionLabel = control.closest('[data-panel-section]')?.dataset.panelSection
+          || control.closest('.qr-section')?.querySelector('.qr-section-title > span')?.textContent.trim().replace(/!$/, '');
         var path = sectionLabel ? tabLabel + ' → ' + sectionLabel : tabLabel;
-        var searchable = normalize([label, labelEl?.textContent, control.getAttribute('aria-label'), path].join(' '));
+        var searchable = normalize([label, labelEl?.textContent, control.getAttribute('aria-label'), moduleCard?.dataset.searchTerms, path].join(' '));
         if (!label || !terms.every(function (term) { return searchable.includes(term); })) continue;
         found++;
         if (found > 12) continue;
         var result = document.createElement('button');
         result.type = 'button';
-        result.textContent = label + ' · ' + path;
+        result.textContent = path + ' → ' + label;
         result.addEventListener('click', function () {
           search.value = '';
           renderResults();
-          var nowHidden = control.closest('[hidden]');
-          if (!tabOrder.includes(tab) || (nowHidden && nowHidden !== view)) return;
+          var target = moduleCard
+            ? view.querySelector('[data-module-id="' + CSS.escape(moduleCard.dataset.moduleId) + '"]') : control;
+          if (!target || !tabOrder.includes(tab) || !getVisiblePanelSection(target, view)) return;
           switchTab(tab);
-          control.scrollIntoView({ block: 'nearest' });
-          var focusTarget = control.disabled ? tabButton : control.querySelector('[data-seg-val][aria-pressed="true"]') || control.querySelector('[data-seg-val]') || control;
+          revealPanelSection(target);
+          var focusTarget = target.querySelector('[data-seg-val][aria-pressed="true"], input.fp-switch:not(:disabled)')
+            || target.querySelector('[data-seg-val]') || target;
+          (focusTarget.disabled ? target : focusTarget).scrollIntoView({ block: 'nearest' });
           focusTarget?.focus({ preventScroll: true });
         });
         results.appendChild(result);
@@ -157,16 +188,15 @@ function bindPanelSettingsSearch() {
 
 bindPanelSettingsSearch();
 
-var panelOpeningAnimation = null;
+var panelGenieAnimation = null;
 
-function stopPanelOpening() {
-  if (!panelOpeningAnimation) return;
-  panelOpeningAnimation.cancel();
-  panelOpeningAnimation = null;
-  panel.classList.remove('fp-panel-opening');
+function stopPanelGenie() {
+  if (panelGenieAnimation) panelGenieAnimation.cancel();
+  panelGenieAnimation = null;
+  panel.classList.remove('fp-panel-genie');
 }
 
-function panelOpeningFrame(source, destination, progress) {
+function panelGenieFrame(source, destination, progress) {
   var anchor = Math.max(0, Math.min(1, (source.top + source.height / 2 - destination.top) / destination.height));
   var bend = Math.sin(Math.PI * progress);
   var rise = progress + bend * 0.15;
@@ -195,36 +225,50 @@ function panelOpeningFrame(source, destination, progress) {
   };
 }
 
-function animatePanelOpening(source) {
+function getPanelGenieSource() {
+  if (!launch.isConnected || launch.classList.contains('is-hidden-launcher') ||
+      typeof panel.animate !== 'function' || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return null;
+  var source = launch.getBoundingClientRect();
+  return source.width && source.height ? source : null;
+}
+
+function animatePanelGenie(source, opening) {
+  if (!source) {
+    stopPanelGenie();
+    return;
+  }
+  if (panelGenieAnimation) {
+    panelGenieAnimation.reverse();
+    return;
+  }
+  panel.classList.add('fp-panel-genie');
   var destination = panel.getBoundingClientRect();
   if (!destination.width || !destination.height) {
-    panel.classList.remove('fp-panel-opening');
+    stopPanelGenie();
     return;
   }
   var frames = Array.from({ length: 9 }, function (_, index) {
-    return panelOpeningFrame(source, destination, index / 8);
+    return panelGenieFrame(source, destination, index / 8);
   });
-  var animation = panel.animate(frames, { duration: 460, easing: 'cubic-bezier(.22,.62,.27,1)' });
-  panelOpeningAnimation = animation;
+  var animation = panel.animate(frames, {
+    duration: 460, direction: opening ? 'normal' : 'reverse', fill: 'both', easing: 'cubic-bezier(.22,.62,.27,1)'
+  });
+  panelGenieAnimation = animation;
   animation.onfinish = function () {
-    if (panelOpeningAnimation === animation) stopPanelOpening();
+    if (panelGenieAnimation === animation && animation.playState === 'finished') stopPanelGenie();
   };
 }
 
 function openPanel() {
-  var source = null;
-  if (!panel.classList.contains('open') && launch.isConnected && !launch.classList.contains('is-hidden-launcher')
-    && typeof panel.animate === 'function' && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-    source = launch.getBoundingClientRect();
-    if (source.width && source.height) panel.classList.add('fp-panel-opening');
-    else source = null;
-  }
+  var wasOpen = panel.classList.contains('open');
+  var source = wasOpen ? null : getPanelGenieSource();
   panel.classList.add('open');
+  panel.inert = false;
   panel.setAttribute('aria-hidden', 'false');
   launch.setAttribute('aria-expanded', 'true');
   launch.classList.add('is-panel-open');
-  switchTab('modules');
-  if (source) animatePanelOpening(source);
+  switchTab(tabOrder[0]);
+  if (!wasOpen) animatePanelGenie(source, true);
 }
 
 function closePanel() {
@@ -240,11 +284,17 @@ function closePanel() {
   if (typeof hideFontPreviewPopup === 'function') {
     hideFontPreviewPopup();
   }
+  var wasOpen = panel.classList.contains('open');
+  var source = wasOpen ? getPanelGenieSource() : null;
+  if (panel.contains(document.activeElement) && !launch.classList.contains('is-hidden-launcher')) {
+    launch.focus({ preventScroll: true });
+  }
   panel.classList.remove('open');
-  stopPanelOpening();
+  panel.inert = true;
   panel.setAttribute('aria-hidden', 'true');
   launch.setAttribute('aria-expanded', 'false');
   launch.classList.remove('is-panel-open');
+  if (wasOpen) animatePanelGenie(source, false);
   if (window.__FPP_PLUGIN_SYSTEM__ && typeof window.__FPP_PLUGIN_SYSTEM__.closeModulePanel === 'function') {
     window.__FPP_PLUGIN_SYSTEM__.closeModulePanel();
   }
@@ -316,7 +366,6 @@ document.addEventListener('keydown', function (e) {
     var modSideEl = document.getElementById('forumplus-plugin-side-panel');
     if (modSideEl && !modSideEl.hidden && window.__FPP_PLUGIN_SYSTEM__ && typeof window.__FPP_PLUGIN_SYSTEM__.closeModulePanel === 'function') {
       window.__FPP_PLUGIN_SYSTEM__.closeModulePanel();
-      if (typeof syncModulesUiHook === 'function') syncModulesUiHook();
       return;
     }
     if (panel.classList.contains('open')) {

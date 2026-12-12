@@ -79,7 +79,7 @@ function normalizeUiConfig(raw, legacyHighlight) {
     cardBlur: clampNumber(input.cardBlur, 0, 24, DEFAULT_UI_CONFIG.cardBlur),
     postFontSize: postFontSize,
     customPostFontSizeEnabled: normalizeCustomPostFontSizeEnabled(input.customPostFontSizeEnabled, postFontSize),
-    postFontFamily: VALID_FONT_FAMILIES.has(input.postFontFamily)
+    postFontFamily: VALID_FONT_FAMILIES.has(input.postFontFamily) || isLocalFontId(input.postFontFamily)
       ? input.postFontFamily
       : DEFAULT_UI_CONFIG.postFontFamily,
     customPostLineHeightEnabled: typeof input.customPostLineHeightEnabled === 'boolean'
@@ -103,6 +103,9 @@ function normalizeUiConfig(raw, legacyHighlight) {
     compactHeader: typeof input.compactHeader === 'boolean'
       ? input.compactHeader
       : DEFAULT_UI_CONFIG.compactHeader,
+    notificationCountMode: input.notificationCountMode === 'standard' || input.notificationCountMode === 'number'
+      ? input.notificationCountMode
+      : DEFAULT_UI_CONFIG.notificationCountMode,
     hoverHighlight: typeof input.hoverHighlight === 'boolean'
       ? input.hoverHighlight
       : fallbackHover,
@@ -146,6 +149,7 @@ function normalizeUiConfig(raw, legacyHighlight) {
     showDevBadges: typeof input.showDevBadges === 'boolean'
       ? input.showDevBadges
       : DEFAULT_UI_CONFIG.showDevBadges,
+    hideRegionBadges: input.hideRegionBadges === true,
     profileThemesEnabled: typeof input.profileThemesEnabled === 'boolean'
       ? input.profileThemesEnabled
       : DEFAULT_UI_CONFIG.profileThemesEnabled,
@@ -216,6 +220,7 @@ function normalizeUiConfig(raw, legacyHighlight) {
     hidePinnedEnabled: typeof input.hidePinnedEnabled === 'boolean'
       ? input.hidePinnedEnabled
       : DEFAULT_UI_CONFIG.hidePinnedEnabled,
+    liveDiscussionEnabled: input.liveDiscussionEnabled === true,
     exactPostTimeEnabled: typeof input.exactPostTimeEnabled === 'boolean'
       ? input.exactPostTimeEnabled
       : DEFAULT_UI_CONFIG.exactPostTimeEnabled,

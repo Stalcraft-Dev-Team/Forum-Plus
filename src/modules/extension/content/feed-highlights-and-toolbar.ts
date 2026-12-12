@@ -141,7 +141,7 @@ function syncFeedToolbar(pinnedCount) {
     if (!btn) {
       btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = 'fp-feed-pinned-btn';
+      btn.className = 'Button fp-feed-pinned-btn';
       btn.addEventListener('click', function () {
         var nextUi = Object.assign({}, settings.ui, { hidePinnedEnabled: !settings.ui.hidePinnedEnabled });
         settings = core.normalizeSettings(Object.assign({}, settings, { ui: nextUi }));
@@ -174,7 +174,7 @@ function syncFeedToolbar(pinnedCount) {
   if (!compactBtn) {
     compactBtn = document.createElement('button');
     compactBtn.type = 'button';
-    compactBtn.className = 'fp-feed-toolbar-btn';
+    compactBtn.className = 'Button fp-feed-toolbar-btn';
     compactBtn.setAttribute('data-feed-compact-btn', '1');
     compactBtn.title = 'Переключить компактный режим ленты тем';
     compactBtn.addEventListener('click', function () {

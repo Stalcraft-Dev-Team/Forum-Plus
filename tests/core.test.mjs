@@ -17,6 +17,97 @@ sandbox.globalThis = sandbox;
 vm.runInNewContext(coreSource, sandbox);
 const core = sandbox.EXBO_QR_CORE;
 
+test('open forum tabs keep a local settings edit when cloud sync is behind', async () => {
+  const settingsKey = 'exboQrSettings';
+  const gradientKey = 'forumPlusThemeGradient';
+  const presetKey = 'forumPlusThemePresets';
+  const makeSettings = (compactFeedEnabled, storageUpdatedAt) => ({
+    ui: { compactFeedEnabled, cloudSyncEnabled: true },
+    storageUpdatedAt,
+  });
+  const local = { [settingsKey]: makeSettings(false, 10) };
+  const sync = structuredClone(local);
+  const listeners = [];
+  const timers = [];
+  const changes = () => new Promise(resolve => setImmediate(resolve));
+  const storageArea = (areaName, values) => ({
+    async get() { return structuredClone(values); },
+    async set(items) {
+      const event = {};
+      for (const [key, value] of Object.entries(structuredClone(items))) {
+        event[key] = { oldValue: values[key], newValue: value };
+        values[key] = value;
+      }
+      queueMicrotask(() => listeners.forEach(listener => listener(event, areaName)));
+    },
+  });
+  const chrome = {
+    runtime: { id: 'forum-plus' },
+    storage: {
+      local: storageArea('local', local),
+      sync: storageArea('sync', sync),
+      onChanged: { addListener: listener => listeners.push(listener) },
+    },
+  };
+  const readContent = file => fs.readFileSync(path.resolve(__dirname, '../src/modules/extension/content', file), 'utf8');
+  const init = readContent('content-init.ts').split('// Fast non-blocking boot')[0];
+  const save = readContent('theme-panel/panel-state-and-helpers.ts');
+  const saveFunction = save.slice(save.indexOf('function saveStorage()'), save.indexOf('function syncContrastIndicator()'));
+  const scripts = [
+    readContent('storage-self-write-tracking.ts'),
+    readContent('storage-access.ts'),
+    init,
+    saveFunction,
+    readContent('theme-panel/spa-navigation-and-panel-api.ts'),
+  ].join('\n');
+
+  function openTab(id) {
+    const root = { compactFeedEnabled: local[settingsKey]?.ui.compactFeedEnabled ?? false };
+    const tab = vm.createContext({
+      chrome, core, SETTINGS_KEY: settingsKey, GRADIENT_KEY: gradientKey, PRESET_KEY: presetKey,
+      GLOBAL_ENABLED_KEY: 'globalEnabled', ONBOARDING_KEY: 'onboarding', SEEN_BADGES_KEY: 'badges',
+      THREADS_DATA_KEY: 'threads', USER_PROFILE_CACHE_KEY: 'profileCache',
+      WRITE_META_KEY: 'forumPlusWriteMeta', TAB_WRITE_TOKEN: id, writeSeqCounter: 0,
+      pendingSelfWriteByKey: Object.create(null),
+      window: { history: {}, addEventListener() {} },
+      settings: core.normalizeSettings(local[settingsKey]),
+      settingsStorageUpdatedAt: local[settingsKey]?.storageUpdatedAt ?? 0,
+      gradient: core.normalizeGradient(null), presets: [], saveTimer: null,
+      clone: structuredClone,
+      clearTimeout(index) { delete timers[index]; },
+      setTimeout(run) { return timers.push(run) - 1; },
+      togglePanel() {}, syncLocalFontStorageChanges() {}, applyPostEnhancements() {},
+      syncUiControls() {}, syncGradientControls() {}, renderColorControls() {}, refreshPresets() {},
+    });
+    tab.syncForumThemeRoot = () => { root.compactFeedEnabled = tab.settings.ui.compactFeedEnabled; };
+    vm.runInContext(scripts, tab);
+    return { tab, root };
+  }
+
+  const first = openTab('first').tab;
+  const second = openTab('second');
+  first.settings.ui.compactFeedEnabled = true;
+  first.saveStorage();
+  await changes();
+  assert.equal(second.root.compactFeedEnabled, true);
+  assert.equal(sync[settingsKey].ui.compactFeedEnabled, false);
+
+  const reloaded = openTab('reloaded');
+  assert.equal(await reloaded.tab.restoreCloudSettings(false), false);
+  assert.equal(reloaded.root.compactFeedEnabled, true);
+  assert.equal(local[settingsKey].ui.compactFeedEnabled, true);
+
+  timers.forEach(run => run());
+  await changes();
+  assert.equal(sync[settingsKey].storageUpdatedAt, local[settingsKey].storageUpdatedAt);
+
+  await chrome.storage.sync.set({ [settingsKey]: makeSettings(false, local[settingsKey].storageUpdatedAt + 1) });
+  await changes();
+  assert.equal(first.settings.ui.compactFeedEnabled, false);
+  assert.equal(second.root.compactFeedEnabled, false);
+  assert.equal(local[settingsKey].ui.compactFeedEnabled, false);
+});
+
 test('extension update opens the changelog without reloading open forum tabs', () => {
   let onInstalled;
   const openedTabs = [];
@@ -255,6 +346,7 @@ test('normalizeSettings applies 8-color defaults and clamps extended UI config c
     feedWidthEnabled: true,
     feedMaxWidth: 1400,
     compactHeader: true,
+    notificationCountMode: 'forum-plus',
     hoverHighlight: false,
     scrubberTransparent: true,
     panelSide: 'left',
@@ -289,12 +381,14 @@ test('normalizeSettings applies 8-color defaults and clamps extended UI config c
     mediaLightboxEnabled: false,
     inlineBadgesEnabled: false,
     showDevBadges: true,
+    hideRegionBadges: false,
     profileThemesEnabled: true,
     profileEditButtonVisible: true,
     compactFeedEnabled: true,
     highlightKeywordsEnabled: false,
     highlightKeywords: ['Патч', 'баг', '[c++]'],
     hidePinnedEnabled: true,
+    liveDiscussionEnabled: false,
     exactPostTimeEnabled: true,
     localTimeAndAgeEnabled: false,
     threadSnoozeEnabled: false,
@@ -391,6 +485,20 @@ test('normalizeBackgroundUrl, normalizeGradient, and getFontFamilyStack sanitize
     angle: 360,
     intensity: 0
   });
+});
+
+test('local font selections stay on the device when themes are exported', () => {
+  const localId = 'fp-local-font-' + 'a'.repeat(32);
+  const settings = core.normalizeSettings({ ui: { postFontFamily: localId } });
+  assert.equal(settings.ui.postFontFamily, localId);
+  assert.match(core.getFontFamilyStack(localId), new RegExp('^"' + localId + '",'));
+  for (const invalid of [localId + '\n', localId + '"', 'fp-local-font-pretend']) {
+    assert.equal(core.normalizeUiConfig({ postFontFamily: invalid }).postFontFamily, 'system');
+  }
+  const gradient = core.normalizeGradient(null);
+  assert.equal(JSON.parse(core.exportThemeBundle(settings, gradient)).ui.postFontFamily, 'system');
+  assert.equal(JSON.parse(core.exportFullBackup(settings, gradient, [])).settings.ui.postFontFamily, 'system');
+  assert.equal(core.decodeShareCode(core.encodeShareCode(settings, gradient)).bundle.ui.postFontFamily, 'system');
 });
 
 test('exportThemeBundle, parseImportedThemeBundle, and full backup export/import validate cleanly', () => {
@@ -1112,8 +1220,8 @@ test('encodeProfileCode, buildProfileShareLink, decodeProfileCode, and extractPr
   assert.equal(remoteFromHref.remoteToken, 'd:xW9aB');
 });
 
-test('version is 1.0.3 and composer gradient supports RGB, >2 stops, Flarum #p mentions, quotes, spoilers, and Markdown', () => {
-  assert.equal(core.EXTENSION_VERSION, '1.0.3');
+test('version is 1.0.4 and composer gradient supports RGB, >2 stops, Flarum #p mentions, quotes, spoilers, and Markdown', () => {
+  assert.equal(core.EXTENSION_VERSION, '1.0.4');
 
   // RGB & HEX parsing + multi-stop (>2 colors) normalization and interpolation
   assert.equal(core.parseColorInputToHex('rgb(255, 0, 128)', ''), '#ff0080');
@@ -1369,6 +1477,316 @@ test('QR sandboxBridge ignores ISOLATED-world DOM #app element and page-bridge h
   assert.equal(reactRes.result.ok, true);
   assert.equal(reactRes.result.action, 'added');
   assert.equal(reactRes.result.nextReactionId, '89');
+});
+
+test('forum search uses server relevance and filters author posts by an inclusive date range', async () => {
+  const document = new EventTarget();
+  document.createElement = () => ({
+    content: { querySelectorAll: () => [], textContent: '' },
+    set innerHTML(value) { this.content.textContent = value; },
+  });
+  const location = new URL('https://forum.exbo.net/');
+  const discussion = { type: 'discussions', id: '32', attributes: { title: 'Тема' } };
+  const posts = ['2026-12-12', '2026-12-11', '2026-12-10'].map((day, i) => ({
+    type: 'posts', id: String(i + 100),
+    attributes: { createdAt: day + 'T00:00:00Z', number: 10 - i, contentHtml: 'Текст поиска' },
+    relationships: { discussion: { data: { id: '32' } } },
+  }));
+  const calls = [];
+  let throttled = false;
+  const app = {
+    forum: { attribute: () => 'https://forum.exbo.net/api' },
+    request: async (request) => {
+      calls.push(request);
+      if (throttled) {
+        request.config({ getResponseHeader: () => '15' });
+        throw { status: 429 };
+      }
+      return request.url.endsWith('/posts')
+        ? { data: posts, included: [discussion], links: { next: 'example' } }
+        : { data: [discussion], links: {} };
+    },
+  };
+  vm.runInNewContext(bundleSource('src/page-bridge.js'), {
+    document, location, URL, CustomEvent, window: { app, history: {}, addEventListener() {}, setTimeout: (callback) => callback() },
+  });
+  const request = (payload) => new Promise((resolve) => {
+    document.addEventListener('fpp-qr:response', ({ detail }) => resolve(JSON.parse(detail).result), { once: true });
+    document.dispatchEvent(new CustomEvent('fpp-qr:request', {
+      detail: JSON.stringify({ requestId: 'search', action: 'forum-search', payload }),
+    }));
+  });
+  const general = await request({ query: 'запрос' });
+  assert.equal(general.rows[0].path, '/d/32');
+  assert.equal(calls[0].params.filter.q, 'запрос');
+  const byAuthor = await request({
+    author: '@user', query: 'поиска', from: Date.parse('2026-12-11'), until: Date.parse('2026-12-12'),
+  });
+  assert.equal(calls[1].params.filter.author, 'user');
+  assert.equal(calls[1].params.sort, '-createdAt');
+  assert.deepEqual(byAuthor.rows.map((row) => row.path), ['/d/32/9']);
+  assert.equal(byAuthor.next, null);
+  const probe = await request({ author: 'user', until: Date.parse('2026-12-11'), offset: 75, probe: true });
+  assert.equal(calls[2].params.page.limit, 1);
+  assert.equal(calls[2].params.fields.posts, 'createdAt');
+  assert.equal(probe.date, Date.parse('2026-12-12'));
+
+  throttled = true;
+  const limited = await request({ author: 'user' });
+  assert.equal(limited.ok, false);
+  assert.ok(limited.retryAt > Date.now());
+  assert.equal(typeof calls[3].errorHandler, 'function');
+  assert.equal((await request({ author: 'user' })).retryAt, limited.retryAt);
+  assert.equal(calls.length, 4);
+});
+
+test('forum date search jumps over newer pages, resumes long searches and stops when cancelled', async () => {
+  const source = fs.readFileSync(new URL('../src/modules/extension/content/forum-search-and-live-thread.ts', import.meta.url), 'utf8');
+  const ctx = vm.createContext({ document: new EventTarget() });
+  vm.runInContext(source, ctx);
+  const query = { author: 'user', until: Date.parse('2026-10-12') };
+  const probes = [];
+  const pages = [];
+  ctx.requestForumRead = async (_action, { offset, probe }) => {
+    if (probe) {
+      probes.push(offset);
+      return { ok: true, date: offset < 6312 ? query.until + 1000 : query.until - 1000 };
+    }
+    pages.push(offset);
+    return offset === 6300
+      ? { ok: true, rows: [{ path: '/d/32/5' }], next: null }
+      : { ok: true, rows: [], next: offset + 50, newer: true };
+  };
+  const results = await ctx.findForumSearchPage(query, { offset: 0 }, () => true, () => {});
+  assert.deepEqual(pages, [0, 6300]);
+  assert.ok(probes.length <= 14);
+  assert.equal(results.rows[0].path, '/d/32/5');
+  assert.equal(results.next, null);
+
+  ctx.requestForumRead = async (_action, { offset }) => ({ ok: true, rows: [], next: offset + 50 });
+  const paused = await ctx.findForumSearchPage(query, { offset: 0 }, () => true, () => {});
+  assert.equal(paused.next.offset, 200);
+
+  const offsets = [];
+  let release;
+  let current = true;
+  ctx.requestForumRead = (_action, { offset }) => {
+    offsets.push(offset);
+    return new Promise((resolve) => { release = resolve; });
+  };
+  const pending = ctx.findForumSearchPage(query, { offset: 0 }, () => current, () => assert.fail('stale progress'));
+  current = false;
+  release({ ok: true, rows: [], next: 120 });
+  assert.equal(await pending, null);
+  assert.deepEqual(offsets, [0]);
+});
+
+test('thread post pages are scoped to the current topic and can jump to an unloaded post', async () => {
+  const document = new EventTarget();
+  const location = new URL('https://forum.exbo.net/d/32-topic/311');
+  const calls = [];
+  const jumps = [];
+  const app = {
+    forum: { attribute: () => '/api' },
+    current: { get: () => ({
+      discussion: { id: () => '32' },
+      goToNumber: async (number) => jumps.push(number),
+    }) },
+    request: async ({ params }) => {
+      calls.push(params);
+      const end = params.page.offset > 0;
+      const post = (number, isHidden) => ({
+        type: 'posts', id: String(100 + number),
+        attributes: { number, contentHtml: '<img src="/image.png">', isHidden },
+        relationships: { user: { data: { id: '18' } } },
+      });
+      return {
+        data: end ? [post(300)] : [post(2), post(3, true)],
+        included: [{ type: 'users', id: '18', attributes: { username: 'Author' } }],
+        links: end ? {} : { next: 'next-page' },
+      };
+    },
+  };
+  vm.runInNewContext(bundleSource('src/page-bridge.js'), {
+    document, location, URL, CustomEvent, window: { app, history: {}, addEventListener() {}, setTimeout: (callback) => callback() },
+  });
+  const request = (action, payload) => new Promise((resolve) => {
+    document.addEventListener('fpp-qr:response', ({ detail }) => resolve(JSON.parse(detail).result), { once: true });
+    document.dispatchEvent(new CustomEvent('fpp-qr:request', {
+      detail: JSON.stringify({ requestId: 'thread', action, payload }),
+    }));
+  });
+  const first = await request('thread-post-page', { id: '32', offset: 0 });
+  assert.equal(calls[0].filter.discussion, '32');
+  assert.equal(calls[0].sort, 'number');
+  assert.equal(first.next, 2);
+  assert.deepEqual(first.rows.map((row) => [row.number, row.author]), [[2, 'Author']]);
+  const last = await request('thread-post-page', { id: '32', offset: first.next });
+  assert.equal(last.next, null);
+  assert.equal(last.rows[0].number, 300);
+  assert.equal((await request('thread-post-page', { id: '99', offset: 0 })).ok, false);
+  assert.equal(calls.length, 2);
+  assert.equal((await request('thread-post-jump', { id: '32', number: 2 })).ok, true);
+  assert.deepEqual(jumps, [2]);
+});
+
+test('thread gallery shows progress and adds new pages while the same modal stays open', async () => {
+  const content = new URL('../src/modules/extension/content/', import.meta.url);
+  const read = (file) => fs.readFileSync(new URL(file, content), 'utf8');
+  class GalleryElement extends EventTarget {
+    hidden = true;
+    children = [];
+    attrs = new Map();
+    style = { setProperty() {}, removeProperty() {} };
+    set innerHTML(_value) { this.children = []; }
+    setAttribute(name, value) { this.attrs.set(name, value); }
+    getAttribute(name) { return this.attrs.get(name); }
+    removeAttribute(name) { this.attrs.delete(name); }
+    append(...children) { this.children.push(...children); }
+    appendChild(child) { this.append(child); }
+    focus() {}
+  }
+  const elements = new Map();
+  const modal = new GalleryElement();
+  modal.querySelector = (selector) => {
+    if (!elements.has(selector)) elements.set(selector, new GalleryElement());
+    return elements.get(selector);
+  };
+  const document = new EventTarget();
+  document.createElement = (tag) => tag === 'template' ? {
+    content: {},
+    set innerHTML(value) { this.content.src = value; },
+  } : new GalleryElement();
+  const requests = [];
+  const timers = new Map();
+  let nextTimer = 0;
+  let now = Date.now();
+  const ctx = vm.createContext({
+    document, galleryModal: modal, knownOpByThread: {},
+    Date: class extends Date { static now() { return now; } },
+    mediaLightbox: { hidden: true },
+    applyExtensionThemeAttrs() {},
+    window: {
+      location: { pathname: '/d/32/311' },
+      setTimeout(fn) { timers.set(++nextTimer, fn); return nextTimer; },
+      clearTimeout(timer) { timers.delete(timer); },
+    },
+    requestForumRead(action, payload) {
+      return new Promise((resolve) => requests.push({ action, payload, resolve }));
+    },
+  });
+  vm.runInContext(read('shared-state-and-hooks.ts').match(/var (?:openThreadGalleryHook|syncThreadGalleryHook) = null;/g).join('\n'), ctx);
+  vm.runInContext(read('thread-posts-and-hero-bar.ts'), ctx);
+  vm.runInContext('(function () {\n' + read('theme-panel/thread-gallery-modal.ts') + '\n})();', ctx);
+  ctx.collectThreadGalleryImages = () => [];
+  ctx.collectPostGalleryImages = (body, post) => [{ ...post, src: body.src }];
+  ctx.syncDiscussionHeroBar = () => {};
+  const index = vm.runInContext("threadPostIndex = { id: '32', me: '', offset: 0, scanned: 0, posts: new Map() };", ctx);
+  const progress = elements.get('[data-gal-progress]');
+  const grid = elements.get('[data-gal-grid]');
+  const flush = () => new Promise(setImmediate);
+  const page = (number, scanned, next) => ({
+    ok: true, rows: [{ id: String(number), number, author: 'user', html: '/image-' + number + '.png' }],
+    scanned, lastNumber: number, total: 311, next,
+  });
+
+  ctx.openThreadGalleryHook([], index);
+  assert.equal(modal.hidden, false);
+  assert.equal(progress.hidden, false);
+  assert.equal(progress.getAttribute('aria-valuenow'), undefined);
+  requests[0].resolve(page(2, 50, 50));
+  await flush();
+  assert.equal(requests[1].payload.offset, 50);
+  assert.equal(progress.getAttribute('aria-valuenow'), '16');
+  assert.equal(grid.children.length, 1);
+  requests[1].resolve({ ok: false, retryAt: now + 30000 });
+  await flush();
+  assert.equal(grid.children.length, 1);
+  assert.equal(progress.hidden, false);
+  assert.equal(progress.getAttribute('aria-valuenow'), '16');
+  assert.match(elements.get('[data-gal-sub]').textContent, /продолжится автоматически/);
+  now += 30000;
+  Array.from(timers.values())[0]();
+  assert.equal(requests[2].payload.offset, 50);
+  requests[2].resolve(page(311, 311, null));
+  await flush();
+  assert.equal(modal.hidden, false);
+  assert.equal(progress.hidden, true);
+  assert.equal(grid.children.length, 2);
+
+  Array.from(timers.values())[0]();
+  assert.equal(requests[3].payload.offset, 311);
+  requests[3].resolve(page(312, 312, null));
+  await flush();
+  assert.equal(grid.children.length, 3);
+
+  Array.from(timers.values())[0]();
+  requests[4].resolve({ ok: false, temporary: false });
+  await flush();
+  const retry = elements.get('[data-gal-retry]');
+  assert.equal(retry.hidden, false);
+  retry.dispatchEvent(new Event('click'));
+  assert.equal(requests[5].payload.offset, 312);
+  requests[5].resolve(page(313, 313, null));
+  await flush();
+  assert.equal(retry.hidden, true);
+  assert.equal(grid.children.length, 4);
+  elements.get('[data-gal-close]').dispatchEvent(new Event('click'));
+  assert.equal(timers.size, 0);
+});
+
+test('live refresh appends posts and refreshes the reply list on originals already in the stream', async () => {
+  const document = new EventTarget();
+  document.querySelectorAll = () => [{ getAttribute: () => '8' }];
+  const location = new URL('https://forum.exbo.net/d/32');
+  const history = { pushState() {}, replaceState() {} };
+  const loaded = [];
+  const refreshed = [];
+  let number = 12;
+  let streamCount = 12;
+  let redraws = 0;
+  const stream = {
+    discussion: { id: () => '32', lastPostNumber: () => number },
+    visibleEnd: 12, count: () => streamCount, viewingEnd: () => stream.visibleEnd === streamCount,
+    loadRange: async (from, to) => { loaded.push([from, to]); },
+  };
+  const app = {
+    current: { get: () => stream },
+    forum: { attribute: () => 'https://forum.exbo.net/api' },
+    request: async ({ url, params }) => {
+      if (url.endsWith('/posts')) {
+        assert.equal(params.filter.id, '8', 'only loaded original posts are refreshed');
+        assert.match(params.include, /mentionedBy\.user/);
+        return { data: [{ type: 'posts', id: '8' }] };
+      }
+      return {
+        data: { attributes: { lastPostNumber: 14 }, relationships: { posts: { data: [] } } },
+        included: [{
+          type: 'posts', id: '14', attributes: { number: 14 },
+          relationships: { mentionsPosts: { data: [{ id: '8' }, { id: '9' }] } }
+        }]
+      };
+    },
+    store: { pushPayload(payload) {
+      if (Array.isArray(payload.data)) refreshed.push(...payload.data.map(post => post.id));
+      else { number = 14; streamCount = 14; }
+    } },
+  };
+  vm.runInNewContext(bundleSource('src/page-bridge.js'), {
+    document, location, URL, CustomEvent,
+    window: { app, history, addEventListener() {}, m: { redraw() { redraws++; } } },
+  });
+  const result = await new Promise((resolve) => {
+    document.addEventListener('fpp-qr:response', ({ detail }) => resolve(JSON.parse(detail).result), { once: true });
+    document.dispatchEvent(new CustomEvent('fpp-qr:request', {
+      detail: JSON.stringify({ requestId: 'refresh', action: 'refresh-discussion', payload: { id: '32' } }),
+    }));
+  });
+  assert.equal(result.ok, true);
+  assert.deepEqual(loaded, [[12, 14]]);
+  assert.equal(stream.visibleEnd, 14);
+  assert.deepEqual(refreshed, ['8']);
+  assert.equal(redraws, 1);
 });
 
 test('content.js captures rich post as PNG (clipboard, download & toDataURL fallbacks, pop button)', async () => {
@@ -2202,17 +2620,21 @@ test('post hover highlight has one switch: Forum+ "Вид", not Quick Reaction',
   assert.ok(stylesSource.includes('html.exbo-qr-hover-enabled .PostsUserPage-list > li:hover > .CommentPost'));
 });
 
-test('dev badges and the profile edit button can be hidden; both are shown by default', () => {
+test('dev and region badges and the profile edit button can be hidden; all are shown by default', () => {
   const def = core.normalizeUiConfig({});
   assert.equal(def.showDevBadges, true);
+  assert.equal(def.hideRegionBadges, false);
   assert.equal(def.profileEditButtonVisible, true);
   const off = core.normalizeUiConfig({ showDevBadges: false, profileEditButtonVisible: false });
   assert.equal(off.showDevBadges, false);
   assert.equal(off.profileEditButtonVisible, false);
   assert.equal(core.normalizeUiConfig({ showDevBadges: 'no' }).showDevBadges, true);
+  assert.equal(core.normalizeUiConfig({ hideRegionBadges: true }).hideRegionBadges, true);
+  assert.equal(core.normalizeUiConfig({ hideRegionBadges: 'true' }).hideRegionBadges, false);
 
   const markup = fs.readFileSync(path.resolve(__dirname, '../src/modules/extension/content/theme-panel/launcher-and-panel-markup.ts'), 'utf8');
   assert.ok(markup.includes('data-ui-toggle="showDevBadges"'));
+  assert.ok(markup.includes('data-ui-toggle="hideRegionBadges"'));
   assert.ok(markup.includes('data-ui-toggle="profileEditButtonVisible"'));
   assert.ok(markup.includes('data-ui-toggle="showUserNotes"'), 'notes must keep their on/off switch');
 });

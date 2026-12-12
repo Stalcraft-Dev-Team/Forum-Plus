@@ -75,6 +75,7 @@ var api = {
   getCatalogFontById: getCatalogFontById,
   getCatalogFontUrl: getCatalogFontUrl,
   getFontFamilyStack: getFontFamilyStack,
+  isLocalFontId: isLocalFontId,
   getNewYearCountdown: getNewYearCountdown,
   normalizeCustomTheme: normalizeCustomTheme,
   normalizeGradient: normalizeGradient,

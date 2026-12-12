@@ -22,6 +22,7 @@ function syncUiClassesAndVars() {
 
   if (active) {
     syncInstalledCatalogFonts();
+    ensureLocalFontLoaded(ui.postFontFamily);
     root.style.setProperty('--exbo-qr-card-radius', ui.cardRadius + 'px');
     root.style.setProperty('--exbo-qr-card-blur', ui.cardBlur + 'px');
     root.style.setProperty('--exbo-qr-post-font-family', core.getFontFamilyStack(ui.postFontFamily));
@@ -44,16 +45,21 @@ function syncUiClassesAndVars() {
   root.classList.toggle('exbo-qr-smooth', Boolean(active && ui.smoothAnimations));
   root.classList.toggle('exbo-qr-hover-enabled', Boolean(active && ui.hoverHighlight));
   root.classList.toggle('exbo-qr-compact-header', Boolean(active && ui.compactHeader));
+  root.classList.toggle('fp-notification-count-standard', active && ui.notificationCountMode === 'standard');
+  root.classList.toggle('fp-notification-count-number', active && ui.notificationCountMode === 'number');
   root.classList.toggle('exbo-qr-scrubber-transparent', Boolean(active && ui.scrubberTransparent));
   root.classList.toggle('exbo-qr-custom-feed-width', Boolean(active && ui.feedWidthEnabled));
   root.classList.toggle('fp-dim-read-threads', Boolean(active && ui.dimReadThreadsEnabled));
   root.classList.toggle('fp-compact-feed', Boolean(active && ui.compactFeedEnabled));
   root.classList.toggle('fp-media-lightbox-on', Boolean(active && ui.mediaLightboxEnabled !== false));
   root.classList.toggle('fp-inline-badges', Boolean(active && ui.inlineBadgesEnabled !== false));
+  root.classList.toggle('fp-hide-region-badges', active && ui.hideRegionBadges);
 
   syncBackgroundLayer();
   syncNewYearEffects();
   syncAmbientEffects();
+  syncLiveDiscussion();
+  syncForumSearch();
   if (typeof syncExtThemeTargetsHook === 'function') {
     syncExtThemeTargetsHook();
   }

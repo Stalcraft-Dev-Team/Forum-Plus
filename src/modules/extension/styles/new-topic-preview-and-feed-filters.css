@@ -288,6 +288,8 @@ html.fp-compact-feed.exbo-qr-sandbox [data-sandbox-thread-id] {
 
 /* Hide pinned discussions (#83) */
 .fp-pinned-hidden,
+.fp-pinned-in-carousel,
+.DiscussionList-discussions > li:has(> .fp-pinned-in-carousel),
 .fp-thread-snoozed {
   display: none !important;
 }

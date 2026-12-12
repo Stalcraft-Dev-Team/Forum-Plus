@@ -5,3 +5,5 @@
 npm-debug.log*
 .idea
 /build-firefox/
+
+docs/

@@ -5,6 +5,7 @@
 var heroPostMatchObserver = null;
 var heroPostMatchStream = null;
 var heroPostBodyMatches = new WeakMap();
+var threadPostIndex = null;
 
 function invalidateHeroPostBodyMatches(records) {
   for (var i = 0; i < records.length; i++) {
@@ -37,42 +38,25 @@ function isPostItemMatchedByMe(item, comment, me) {
   var userEl = comment.querySelector('.Post-header .username');
   var author = userEl && userEl.textContent ? userEl.textContent.replace(/^@+/, '').trim().toLowerCase() : '';
   if (author === me) return true;
-  var mentions = comment.querySelectorAll('.Post-body a.PostMention, .Post-body .PostMention');
-  for (var m = 0; m < mentions.length; m++) {
-    var mText = (mentions[m].textContent || '').replace(/^[\s↩↪@]+/, '').trim().toLowerCase();
-    if (mText === me) {
-      return true;
-    }
-  }
   var bodyEl = comment.querySelector('.Post-body');
   if (!bodyEl) return false;
   var cached = heroPostMatchObserver ? heroPostBodyMatches.get(bodyEl) : null;
   if (cached && cached.me === me) return cached.matches;
-  var matches = (bodyEl.textContent || '').toLowerCase().indexOf('@' + me) !== -1;
+  var matches = postBodyMentionsUser(bodyEl, me);
   if (heroPostMatchObserver) heroPostBodyMatches.set(bodyEl, { me: me, matches: matches });
   return matches;
 }
 
-function getMyAndReplyPostItems() {
-  var me = getCurrentSessionUsername();
-  if (!me) {
-    return [];
+function postBodyMentionsUser(body, me) {
+  for (var mention of body.querySelectorAll('.PostMention, .UserMention')) {
+    if ((mention.textContent || '').replace(/^[\s↩↪@]+/, '').trim().toLowerCase() === me) return true;
   }
-  var stream = document.querySelector('.PostStream');
-  if (!stream) {
-    return [];
+  var name = '@' + me;
+  var bodyText = (body.textContent || '').toLowerCase();
+  for (var index = bodyText.indexOf(name); index !== -1; index = bodyText.indexOf(name, index + name.length)) {
+    if (!/[\p{L}\p{N}_-]/u.test(bodyText[index + name.length] || '')) return true;
   }
-  syncHeroPostBodyObserver(stream);
-  var out = [];
-  var items = stream.querySelectorAll('.PostStream-item');
-  for (var i = 0; i < items.length; i++) {
-    var item = items[i];
-    var comment = item.querySelector('.CommentPost');
-    if (isPostItemMatchedByMe(item, comment, me)) {
-      out.push(item);
-    }
-  }
-  return out;
+  return false;
 }
 
 function resolveGalleryImgCandidate(img) {
@@ -107,7 +91,6 @@ function resolveGalleryImgCandidate(img) {
 function collectThreadGalleryImages() {
   var stream = document.querySelector('.PostStream');
   if (!stream) return [];
-  var seenSrc = new Set();
   var out = [];
   var items = stream.querySelectorAll('.PostStream-item');
   for (var i = 0; i < items.length; i++) {
@@ -125,32 +108,121 @@ function collectThreadGalleryImages() {
     var uNode = comment.querySelector('.Post-header .username');
     var author = uNode && uNode.textContent ? uNode.textContent.trim() : 'Аноним';
 
-    var imgs = body.querySelectorAll('img');
-    for (var j = 0; j < imgs.length; j++) {
-      var img = imgs[j];
-      var safeSrc = resolveGalleryImgCandidate(img);
-      if (!safeSrc || seenSrc.has(safeSrc)) continue;
-      seenSrc.add(safeSrc);
-
-      var parentLink = img.closest('a[href]');
-      var linkHref = '';
-      if (parentLink) {
-        var candidateHref = parentLink.getAttribute('href') || '';
-        if (/^https?:\/\/[^\s"'<>]+$/i.test(candidateHref)) {
-          linkHref = candidateHref;
-        }
-      }
-      out.push({
-        src: safeSrc,
-        href: linkHref || (/^https?:\/\//i.test(safeSrc) ? safeSrc : ''),
-        postId: postId,
-        postNumber: postNumber,
-        author: author,
-        alt: String(img.getAttribute('alt') || '').trim().slice(0, 120)
-      });
-    }
+    out.push(...collectPostGalleryImages(body, { postId: postId, postNumber: postNumber, author: author }));
   }
   return out;
+}
+
+function collectPostGalleryImages(body, post) {
+  var seen = new Set();
+  var images = [];
+  for (var img of body.querySelectorAll('img')) {
+    var src = resolveGalleryImgCandidate(img);
+    if (!src || seen.has(src)) continue;
+    seen.add(src);
+    var link = img.closest('a[href]')?.getAttribute('href') || '';
+    images.push(Object.assign({}, post, {
+      src: src,
+      href: /^https?:\/\/[^\s"'<>]+$/i.test(link) ? link : (/^https?:\/\//i.test(src) ? src : ''),
+      alt: String(img.getAttribute('alt') || '').trim().slice(0, 120)
+    }));
+  }
+  return images;
+}
+
+function isThreadPostIndexCurrent(index) {
+  return threadPostIndex === index && /^\/d\/(\d+)(?:[-/]|$)/.exec(window.location.pathname)?.[1] === index.id;
+}
+
+function loadThreadPostIndex(index, checkForNew) {
+  if (index.pending || index.retryAt > Date.now() || (index.done && !checkForNew)) return index.pending;
+  index.error = false;
+  index.retryAt = 0;
+  index.rateLimited = false;
+  index.pending = (async function () {
+    var template = document.createElement('template');
+    while (isThreadPostIndexCurrent(index)) {
+      var page = await requestForumRead('thread-post-page', { id: index.id, offset: index.offset });
+      if (!isThreadPostIndexCurrent(index)) return;
+      if (!page.ok || (page.next != null && page.next <= index.offset)) {
+        index.error = true;
+        if (page.retryAt > Date.now()) {
+          index.retryAt = page.retryAt;
+          index.rateLimited = true;
+        } else if (page.busy || (!page.ok && page.temporary !== false)) {
+          index.interruptions = (index.interruptions || 0) + 1;
+          if (index.interruptions <= 2) index.retryAt = Date.now() + 1500 * index.interruptions;
+        }
+        return;
+      }
+      index.interruptions = 0;
+      for (var row of page.rows) {
+        template.innerHTML = row.html;
+        var author = row.author.toLowerCase();
+        if (row.number === 1 && author) knownOpByThread[index.id] = author;
+        index.posts.set(row.number, {
+          postId: row.id, postNumber: row.number, author: author,
+          mine: Boolean(index.me && (author === index.me || postBodyMentionsUser(template.content, index.me))),
+          images: collectPostGalleryImages(template.content, {
+            postId: row.id, postNumber: row.number, author: row.author || 'Аноним'
+          })
+        });
+      }
+      index.scanned = page.scanned;
+      index.total = page.total;
+      index.lastNumber = Math.max(index.lastNumber || 0, page.lastNumber);
+      index.done = page.next == null;
+      index.offset = page.next ?? page.scanned;
+      if (index.done) return;
+      syncThreadGalleryHook?.(index);
+    }
+  })().catch(function () {
+    index.error = true;
+  }).finally(function () {
+    index.pending = null;
+    if (!isThreadPostIndexCurrent(index)) return;
+    syncThreadGalleryHook?.(index);
+    syncDiscussionHeroBar(false);
+  });
+  syncThreadGalleryHook?.(index);
+  return index.pending;
+}
+
+function threadGalleryImages(index) {
+  var images = new Map();
+  var add = function (item) { images.set(item.postNumber + '|' + item.src, item); };
+  for (var post of index.posts.values()) post.images.forEach(add);
+  collectThreadGalleryImages().forEach(add);
+  return Array.from(images.values()).sort(function (a, b) { return a.postNumber - b.postNumber; });
+}
+
+async function jumpToIndexedThreadPost(id, post) {
+  if (!post) return;
+  var number = Number(post.postNumber);
+  if (!Number.isSafeInteger(number) || number < 1) return;
+  var target = document.querySelector('.PostStream-item[data-number="' + number + '"]:not(.fp-op-only-hidden)');
+  if (target?.querySelector('.CommentPost') && !target.querySelector('.ReplyPlaceholder')) {
+    target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    target.classList.remove('fp-jump-flash');
+    void target.offsetWidth;
+    target.classList.add('fp-jump-flash');
+    window.setTimeout(function () { target.classList.remove('fp-jump-flash'); }, 1400);
+    return;
+  }
+  if (!/^\d+$/.test(id)) return;
+  var response = await requestForumRead('thread-post-jump', { id: id, number: number });
+  if (!response.ok && /^\/d\/(\d+)(?:[-/]|$)/.exec(window.location.pathname)?.[1] === id) {
+    window.location.assign('/d/' + id + '/' + number);
+  }
+}
+
+function nextIndexedThreadPost(index, action, matches) {
+  var posts = Array.from(index.posts.values()).filter(matches).sort(function (a, b) {
+    return a.postNumber - b.postNumber;
+  });
+  var next = posts.find(function (post) { return post.postNumber > (index[action] || 0); }) || posts[0];
+  if (next) index[action] = next.postNumber;
+  return next;
 }
 
 var heroMetricsCache = { stream: null, key: '', ts: 0, data: null };
@@ -192,8 +264,9 @@ function collectHeroStreamMetrics(me, opName, wantGallery) {
         var imgs = body.querySelectorAll('img');
         for (var j = 0; j < imgs.length; j++) {
           var safeSrc = resolveGalleryImgCandidate(imgs[j]);
-          if (safeSrc && !seenGal.has(safeSrc)) {
-            seenGal.add(safeSrc);
+          var imageKey = (item.getAttribute('data-number') || i) + '|' + safeSrc;
+          if (safeSrc && !seenGal.has(imageKey)) {
+            seenGal.add(imageKey);
             metrics.galCount++;
           }
         }
@@ -225,26 +298,97 @@ function applyOpOnlyFilterClasses(stream, opFilterOn, opName) {
   }
 }
 
+var threadActionDock = null;
+
+function placeThreadActionDock(dock) {
+  var scrubber = dock.wideScreen.matches && document.querySelector('.DiscussionPage-nav .item-scrubber');
+  if (scrubber) {
+    if (dock.slot.nextElementSibling !== scrubber) scrubber.before(dock.slot);
+    if (dock.node.parentElement !== dock.slot) dock.slot.appendChild(dock.node);
+  } else {
+    if (dock.node.parentElement !== document.body) document.body.appendChild(dock.node);
+    dock.slot.remove();
+  }
+}
+
+function removeThreadActionDock() {
+  if (!threadActionDock) return;
+  var dock = threadActionDock;
+  dock.wideScreen.removeEventListener('change', dock.onResize);
+  document.removeEventListener('pointerdown', dock.onOutsidePress);
+  dock.slot.remove();
+  dock.node.remove();
+  threadActionDock = null;
+}
+
+function createThreadActionDock(hero) {
+  var node = document.createElement('div');
+  node.className = 'fp-thread-action-dock';
+  node.setAttribute('data-fpp-plugin-node', 'thread-actions');
+  node.hidden = true;
+
+  var toggle = document.createElement('button');
+  toggle.type = 'button';
+  toggle.className = 'fp-thread-action-toggle';
+  toggle.textContent = 'Действия';
+  toggle.setAttribute('aria-label', 'Действия темы');
+  toggle.setAttribute('aria-expanded', 'false');
+  toggle.setAttribute('aria-controls', 'fp-thread-action-list');
+
+  var bar = document.createElement('div');
+  bar.className = 'fp-thread-action-list';
+  bar.id = 'fp-thread-action-list';
+  bar.setAttribute('role', 'group');
+  bar.setAttribute('aria-label', 'Действия темы');
+  node.append(toggle, bar);
+
+  var slot = document.createElement('li');
+  slot.className = 'fp-thread-action-slot';
+  slot.setAttribute('data-fpp-plugin-node', 'thread-actions');
+  var wideScreen = window.matchMedia('(min-width: 992px)');
+
+  function setExpanded(expanded) {
+    toggle.setAttribute('aria-expanded', String(expanded));
+  }
+  var dock = {
+    hero: hero, node: node, bar: bar, slot: slot, wideScreen: wideScreen, setExpanded: setExpanded,
+    onResize: function () { setExpanded(false); placeThreadActionDock(dock); },
+    onOutsidePress: function (event) { if (!node.contains(event.target)) setExpanded(false); }
+  };
+  toggle.addEventListener('click', function () {
+    setExpanded(toggle.getAttribute('aria-expanded') !== 'true');
+  });
+  bar.addEventListener('click', function (event) {
+    if (event.target.closest('button[data-hero-id]')) setExpanded(false);
+  }, true);
+  node.addEventListener('keydown', function (event) {
+    if (event.key !== 'Escape' || toggle.getAttribute('aria-expanded') !== 'true') return;
+    event.preventDefault();
+    event.stopPropagation();
+    setExpanded(false);
+    toggle.focus();
+  });
+  wideScreen.addEventListener('change', dock.onResize);
+  document.addEventListener('pointerdown', dock.onOutsidePress);
+  return dock;
+}
+
 function syncDiscussionHeroBar(forceRebuild) {
-  if (!isForumPlusActive()) {
+  var hero = isForumPlusActive() ? document.querySelector('.DiscussionHero') : null;
+  if (!hero) {
+    threadPostIndex = null;
+    removeThreadActionDock();
     syncHeroPostBodyObserver(null);
-    document.querySelectorAll('.DiscussionHero .fp-hero-bar, .fp-hero-bar').forEach(function (b) {
-      b.remove();
-    });
     return;
   }
-  var hero = document.querySelector('.DiscussionHero');
-  if (!hero) {
-    syncHeroPostBodyObserver(null);
-    return;
+  if (threadActionDock?.hero !== hero) {
+    removeThreadActionDock();
+    threadActionDock = createThreadActionDock(hero);
   }
   var info = getCurrentThreadInfo();
-  var bar = hero.querySelector('.fp-hero-bar');
-  if (!bar) {
-    bar = document.createElement('div');
-    bar.className = 'fp-hero-bar';
-    hero.appendChild(bar);
-  }
+  var dock = threadActionDock;
+  var bar = dock.bar;
+  placeThreadActionDock(dock);
 
   var ui = settings.ui;
   var layoutCfg = typeof core.normalizePanelLayout === 'function'
@@ -253,9 +397,41 @@ function syncDiscussionHeroBar(forceRebuild) {
   var hiddenHeroSet = new Set(layoutCfg.heroButtonsHidden || []);
 
   var curThreadKey = info ? info.key : '__current__';
+  if (dock.threadKey !== curThreadKey) {
+    dock.threadKey = curThreadKey;
+    dock.setExpanded(false);
+  }
   var me = ui.jumpToMyPostsEnabled ? getCurrentSessionUsername() : '';
   var opName = ui.opOnlyFilterEnabled ? detectOpUsername(curThreadKey) : '';
-  var metrics = collectHeroStreamMetrics(me, opName, Boolean(ui.threadGalleryEnabled && !hiddenHeroSet.has('gallery')));
+  var index = null;
+  if (/^\d+$/.test(curThreadKey)) {
+    if (threadPostIndex?.id !== curThreadKey || threadPostIndex.me !== me) {
+      threadPostIndex = { id: curThreadKey, me: me, posts: new Map(), offset: 0, scanned: 0 };
+    }
+    index = threadPostIndex;
+    if (index.done) {
+      var rendered = document.querySelectorAll('.PostStream-item[data-type="comment"][data-number]');
+      var lastRendered = rendered[rendered.length - 1];
+      var lastRenderedNumber = Number(lastRendered?.dataset.number);
+      if (lastRenderedNumber > Math.max(index.lastNumber, index.lastRenderedNumber || 0)) {
+        index.lastRenderedNumber = lastRenderedNumber;
+        index.done = false;
+        if (opOnlyThreadKey === index.id) loadThreadPostIndex(index);
+        else syncThreadGalleryHook?.(index, true);
+      }
+    }
+  }
+  var metrics = index?.done
+    ? { myCount: 0, opCount: 0, galCount: 0 }
+    : collectHeroStreamMetrics(me, opName, Boolean(ui.threadGalleryEnabled && !hiddenHeroSet.has('gallery')));
+  if (index?.done) {
+    for (var post of index.posts.values()) {
+      if (post.mine) metrics.myCount++;
+      if (opName && post.author === opName) metrics.opCount++;
+      metrics.galCount += post.images.length;
+    }
+  }
+  var countLabel = function (count) { return index && !index.done ? (count ? count + '+' : '…') : count; };
   var isBookmarked = Boolean(info && (threadsData.bookmarks || []).some(function (b) { return b && b.key === info.key; }));
   var isOpFilterActive = Boolean(opOnlyThreadKey && opOnlyThreadKey === curThreadKey && opName);
   var exactActive = Boolean(isForumPlusActive() && ui.exactPostTimeEnabled);
@@ -278,6 +454,9 @@ function syncDiscussionHeroBar(forceRebuild) {
     curThreadKey,
     ui.forumShortcutsEnabled ? '1' : '0',
     isBookmarked ? '1' : '0',
+    index?.done ? 'complete' : (index?.error ? 'error' : 'partial'),
+    index?.jumpPending ? 'jumping' : '',
+    index?.opPending ? 'loading-op' : '',
     ui.jumpToMyPostsEnabled ? ('j' + metrics.myCount + ':' + me) : 'j-',
     ui.opOnlyFilterEnabled ? ('o' + opName + ':' + metrics.opCount + ':' + (isOpFilterActive ? '1' : '0')) : 'o-',
     ui.threadGalleryEnabled ? ('g' + metrics.galCount) : 'g-',
@@ -289,9 +468,7 @@ function syncDiscussionHeroBar(forceRebuild) {
     (layoutCfg.heroButtonsHidden || []).join(',')
   ].join('|');
 
-  if (!forceRebuild && bar.dataset.fpHeroSig === heroSig && bar.childElementCount > 0) {
-    return;
-  }
+  if (!forceRebuild && bar.dataset.fpHeroSig === heroSig && bar.childElementCount > 0) return;
   bar.dataset.fpHeroSig = heroSig;
   bar.innerHTML = '';
 
@@ -354,27 +531,25 @@ function syncDiscussionHeroBar(forceRebuild) {
       jumpBtn.type = 'button';
       jumpBtn.dataset.heroId = 'jumpMy';
       jumpBtn.className = 'fp-hero-chip fp-hero-btn';
-      jumpBtn.disabled = metrics.myCount === 0;
-      jumpBtn.title = metrics.myCount > 0
-        ? 'Перейти к следующему вашему сообщению или ответу вам'
-        : (me ? 'На этой странице пока нет ваших сообщений или ответов вам' : 'Войдите на форум, чтобы искать свои сообщения и ответы');
-      jumpBtn.textContent = metrics.myCount > 0
-        ? ('Мои и ответы (' + metrics.myCount + ') →')
-        : 'Мои и ответы (0)';
-      jumpBtn.addEventListener('click', function (e) {
+      jumpBtn.disabled = !me || !index || index.jumpPending === true || (index.done && !metrics.myCount);
+      jumpBtn.title = me ? 'Перейти к следующему вашему сообщению или ответу вам' : 'Войдите на форум, чтобы искать свои сообщения и ответы';
+      jumpBtn.textContent = index?.jumpPending ? 'Ищем ответы…' : 'Мои и ответы (' + countLabel(metrics.myCount) + ')';
+      jumpBtn.addEventListener('click', async function (e) {
         e.stopPropagation();
-        var list = getMyAndReplyPostItems();
-        if (!list.length) return;
-        jumpMatchIndex = (jumpMatchIndex + 1) % list.length;
-        var target = list[jumpMatchIndex];
-        if (target && typeof target.scrollIntoView === 'function') {
-          target.scrollIntoView({ behavior: 'smooth', block: 'center' });
-          target.classList.remove('fp-jump-flash');
-          void target.offsetWidth;
-          target.classList.add('fp-jump-flash');
-          window.setTimeout(function () {
-            target.classList.remove('fp-jump-flash');
-          }, 1400);
+        index.jumpPending = true;
+        syncDiscussionHeroBar(false);
+        try {
+          await loadThreadPostIndex(index);
+          if (!isThreadPostIndexCurrent(index)) return;
+          var next = nextIndexedThreadPost(index, 'myPosition', function (post) { return post.mine; });
+          if (next && opOnlyThreadKey === index.id && next.author !== detectOpUsername(index.id)) {
+            opOnlyThreadKey = '';
+            applyOpOnlyFilterClasses(document.querySelector('.PostStream'), false, '');
+          }
+          await jumpToIndexedThreadPost(index.id, next);
+        } finally {
+          index.jumpPending = false;
+          if (isThreadPostIndexCurrent(index)) syncDiscussionHeroBar(false);
         }
       });
       return jumpBtn;
@@ -386,14 +561,12 @@ function syncDiscussionHeroBar(forceRebuild) {
       opBtn.dataset.heroId = 'opOnly';
       opBtn.className = 'fp-hero-chip fp-hero-btn' + (isOpFilterActive ? ' is-active' : '');
       opBtn.setAttribute('aria-pressed', String(isOpFilterActive));
-      opBtn.disabled = !opName;
+      opBtn.disabled = index?.opPending === true || (!opName && (!index || index.done));
       opBtn.title = opName
         ? ('Показать только сообщения автора темы (@' + opName + ')')
-        : 'Автор темы не определён на этой странице';
+        : 'Найти сообщения автора темы';
       var opLbl = document.createElement('span');
-      opLbl.textContent = isOpFilterActive
-        ? ('Только OP · @' + opName + ' (' + metrics.opCount + ')')
-        : (opName ? ('Только OP (' + metrics.opCount + ')') : 'Только OP');
+      opLbl.textContent = index?.opPending ? 'Ищем автора…' : 'Только OP (' + countLabel(metrics.opCount) + ')';
       opBtn.appendChild(opLbl);
       if (!seenFeaturesSet.has('f-op-only')) {
         var opBang = document.createElement('span');
@@ -402,24 +575,63 @@ function syncDiscussionHeroBar(forceRebuild) {
         opBang.textContent = '!';
         opBtn.appendChild(opBang);
       }
-      opBtn.addEventListener('click', function (e) {
+      opBtn.addEventListener('click', async function (e) {
         e.stopPropagation();
-        if (!opName) return;
         if (typeof markFeatureSeenHook === 'function') {
           markFeatureSeenHook('f-op-only');
         }
         var nextActive = !(opOnlyThreadKey && opOnlyThreadKey === curThreadKey);
-        opOnlyThreadKey = nextActive ? curThreadKey : '';
-        opBtn.classList.toggle('is-active', nextActive);
-        opBtn.setAttribute('aria-pressed', String(nextActive));
-        opLbl.textContent = nextActive
-          ? ('Только OP · @' + opName + ' (' + metrics.opCount + ')')
-          : ('Только OP (' + metrics.opCount + ')');
-        var bang = opBtn.querySelector('.fp-inline-new-bang');
-        if (bang) bang.remove();
-        bar.dataset.fpHeroSig = '';
-        applyOpOnlyFilterClasses(document.querySelector('.PostStream'), nextActive, opName);
+        if (!nextActive) {
+          opOnlyThreadKey = '';
+          applyOpOnlyFilterClasses(document.querySelector('.PostStream'), false, '');
+          syncDiscussionHeroBar(false);
+          return;
+        }
+        if (!index) return;
+        index.opPending = true;
+        syncDiscussionHeroBar(false);
+        try {
+          await loadThreadPostIndex(index);
+          if (!isThreadPostIndexCurrent(index)) return;
+          var author = detectOpUsername(index.id);
+          if (!author) return;
+          opOnlyThreadKey = index.id;
+          index.opPosition = 0;
+          var stream = document.querySelector('.PostStream');
+          applyOpOnlyFilterClasses(stream, true, author);
+          if (!stream?.querySelector('.PostStream-item:not(.fp-op-only-hidden) .CommentPost')) {
+            await jumpToIndexedThreadPost(index.id, nextIndexedThreadPost(index, 'opPosition', function (post) {
+              return post.author === author;
+            }));
+          }
+        } finally {
+          index.opPending = false;
+          if (isThreadPostIndexCurrent(index)) syncDiscussionHeroBar(false);
+        }
       });
+      if (isOpFilterActive && index && metrics.opCount > 1) {
+        var nextOpBtn = document.createElement('button');
+        nextOpBtn.type = 'button';
+        nextOpBtn.className = 'fp-hero-chip fp-hero-btn';
+        nextOpBtn.textContent = 'След. пост OP';
+        nextOpBtn.setAttribute('aria-label', 'Следующее сообщение автора темы');
+        nextOpBtn.addEventListener('click', async function () {
+          nextOpBtn.disabled = true;
+          try {
+            await loadThreadPostIndex(index);
+            if (isThreadPostIndexCurrent(index) && opOnlyThreadKey === index.id) {
+              await jumpToIndexedThreadPost(index.id, nextIndexedThreadPost(index, 'opPosition', function (post) {
+                return post.author === opName;
+              }));
+            }
+          } finally {
+            nextOpBtn.disabled = false;
+          }
+        });
+        var opControls = document.createDocumentFragment();
+        opControls.append(opBtn, nextOpBtn);
+        return opControls;
+      }
       return opBtn;
     },
     gallery: function () {
@@ -428,12 +640,9 @@ function syncDiscussionHeroBar(forceRebuild) {
       galBtn.type = 'button';
       galBtn.dataset.heroId = 'gallery';
       galBtn.className = 'fp-hero-chip fp-hero-btn';
-      galBtn.disabled = metrics.galCount === 0;
-      galBtn.title = metrics.galCount > 0
-        ? ('Открыть галерею изображений темы (' + metrics.galCount + ')')
-        : 'На этой странице темы пока нет изображений';
+      galBtn.title = 'Открыть галерею всей темы';
       var galLbl = document.createElement('span');
-      galLbl.textContent = 'Галерея (' + metrics.galCount + ')';
+      galLbl.textContent = 'Галерея (' + countLabel(metrics.galCount) + ')';
       galBtn.appendChild(galLbl);
       if (!seenFeaturesSet.has('f-thread-gallery')) {
         var galBang = document.createElement('span');
@@ -450,7 +659,7 @@ function syncDiscussionHeroBar(forceRebuild) {
         var bang = galBtn.querySelector('.fp-inline-new-bang');
         if (bang) bang.remove();
         if (typeof openThreadGalleryHook === 'function') {
-          openThreadGalleryHook(collectThreadGalleryImages());
+          openThreadGalleryHook(index ? threadGalleryImages(index) : collectThreadGalleryImages(), index);
         }
       });
       return galBtn;
@@ -499,7 +708,7 @@ function syncDiscussionHeroBar(forceRebuild) {
       bar.appendChild(el);
     }
   });
-  bar.hidden = bar.childNodes.length === 0;
+  dock.node.hidden = bar.childElementCount === 0;
 }
 
 syncHeroBarHook = syncDiscussionHeroBar;

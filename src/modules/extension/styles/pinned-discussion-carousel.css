@@ -1,0 +1,188 @@
+.fp-pinned-carousel {
+  container-type: inline-size;
+  min-width: 0;
+  margin-block: 0 16px;
+}
+
+.fp-pinned-carousel-title {
+  margin: 0 0 8px;
+  font-size: 15px;
+}
+
+.fp-pinned-carousel-track {
+  --fp-pinned-scroll-thumb: color-mix(in srgb, var(--exbo-qr-theme-accent, var(--primary-color, #5188cf)) 75%, var(--exbo-qr-theme-text, currentColor));
+  --fp-pinned-scroll-track: color-mix(in srgb, var(--fp-pinned-scroll-thumb) 22%, transparent);
+  display: flex;
+  gap: 12px;
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+  margin: 0;
+  padding: 3px 3px 8px;
+  list-style: none;
+}
+
+.fp-pinned-carousel-track::-webkit-scrollbar {
+  height: 12px;
+}
+
+.fp-pinned-carousel-track::-webkit-scrollbar-track {
+  background: var(--fp-pinned-scroll-track);
+  border: 2px solid transparent;
+  border-radius: 999px;
+  background-clip: padding-box;
+}
+
+.fp-pinned-carousel-track::-webkit-scrollbar-thumb {
+  background: var(--fp-pinned-scroll-thumb);
+  border: 2px solid transparent;
+  border-radius: 999px;
+  background-clip: padding-box;
+}
+
+@supports not selector(::-webkit-scrollbar) {
+  .fp-pinned-carousel-track {
+    scrollbar-color: var(--fp-pinned-scroll-thumb) var(--fp-pinned-scroll-track);
+    scrollbar-width: thin;
+  }
+}
+
+.fp-pinned-carousel-card {
+  position: relative;
+  display: flex;
+  flex: 0 0 calc(100% - 32px);
+  min-width: 0;
+}
+
+.fp-pinned-carousel-card:only-child {
+  flex-basis: 100%;
+}
+
+.fp-pinned-carousel-link {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 8px;
+  color: var(--exbo-qr-theme-text, var(--text-color, inherit));
+  background: var(--exbo-qr-theme-surface, var(--control-bg));
+  border: 1px solid var(--exbo-qr-theme-border, var(--control-bg));
+  border-radius: 12px;
+  text-decoration: none;
+}
+
+.fp-pinned-carousel-link:hover {
+  border-color: var(--exbo-qr-theme-accent, var(--primary-color));
+  text-decoration: none;
+}
+
+.fp-pinned-carousel :is(.fp-pinned-carousel-track, a, button):focus-visible {
+  outline: 2px solid var(--exbo-qr-theme-accent, var(--primary-color, currentColor));
+  outline-offset: 2px;
+}
+
+.fp-pinned-carousel .fp-pinned-carousel-card:has(> .fp-pinned-snooze-toggle) > .fp-pinned-carousel-link {
+  min-block-size: 74px;
+  padding-inline-end: 44px;
+}
+
+.fp-pinned-snooze-toggle {
+  position: absolute;
+  inset-block-start: 5px;
+  inset-inline-end: 7px;
+  display: grid;
+  place-items: center;
+  inline-size: 34px;
+  block-size: 34px;
+  padding: 0;
+  border: 1px solid var(--exbo-qr-theme-border, var(--control-bg));
+  border-radius: 9px;
+  background: var(--exbo-qr-theme-control, var(--control-bg));
+  color: var(--exbo-qr-theme-text, var(--text-color, inherit));
+  font: inherit;
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.fp-pinned-snooze-toggle:hover {
+  border-color: var(--exbo-qr-theme-accent, var(--primary-color));
+}
+
+.fp-pinned-snooze-menu {
+  position: fixed;
+  inset: auto;
+  box-sizing: border-box;
+  inline-size: max-content;
+  max-inline-size: calc(100vw - 16px);
+  margin: 0;
+  padding: 4px;
+  border: 1px solid var(--exbo-qr-theme-border, var(--control-bg));
+  border-radius: 10px;
+  background: var(--exbo-qr-theme-surface, var(--body-bg, Canvas));
+  color: var(--exbo-qr-theme-text, var(--text-color, CanvasText));
+  box-shadow: 0 6px 20px rgb(0 0 0 / 24%);
+}
+
+.fp-pinned-snooze-menu > button {
+  display: block;
+  inline-size: 100%;
+  min-block-size: 36px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.fp-pinned-snooze-menu > button:is(:hover, :focus-visible) {
+  background: var(--exbo-qr-theme-control, var(--control-bg));
+  outline-offset: -2px;
+}
+
+.fp-pinned-carousel-cover {
+  width: 44px;
+  height: 44px;
+  flex: 0 0 44px;
+  object-fit: cover;
+  border-radius: 7px;
+}
+
+.fp-pinned-carousel-text {
+  min-width: 0;
+}
+
+.fp-pinned-carousel-name,
+.fp-pinned-carousel-description {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-height: 1.3;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+.fp-pinned-carousel-name {
+  -webkit-line-clamp: 1;
+}
+
+.fp-pinned-carousel-description {
+  margin-block-start: 3px;
+  color: var(--exbo-qr-theme-muted, var(--muted-color, inherit));
+  font-size: 12px;
+}
+
+@container (min-width: 540px) {
+  .fp-pinned-carousel-card {
+    flex-basis: calc((100% - 12px) / 2);
+  }
+}
+
+@container (min-width: 790px) {
+  .fp-pinned-carousel-card {
+    flex-basis: calc((100% - 24px) / 3);
+  }
+}

@@ -89,7 +89,7 @@ function encodeShareCode(settingsObj, gradientObj) {
       s.ui.cardRadius,
       s.ui.cardOpacity,
       s.ui.cardBlur,
-      s.ui.postFontFamily,
+      isLocalFontId(s.ui.postFontFamily) ? 'system' : s.ui.postFontFamily,
       s.ui.postFontSize,
       s.ui.postLineHeight,
       s.ui.ambientEffect,

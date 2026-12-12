@@ -204,6 +204,17 @@ html.exbo-qr-custom-feed-width:not(.exbo-qr-sandbox) .PostStream {
   background: rgba(var(--exbo-qr-theme-accent-rgb, 64, 198, 255), 0.14);
 }
 
+/* EXBO displays regions as Flarum group badges with a continent icon. */
+html.fp-hide-region-badges :is(
+  li:has(
+    > .Badge[class*="Badge--group--"]:is([aria-label="RU" i], [aria-label="EU" i], [aria-label="NA" i]),
+    > .Badge[class*="Badge--group--"] > .Badge-icon:is(.fa-globe-asia, .fa-globe-europe, .fa-globe-americas, .fa-globe-africa)
+  ),
+  .Badge[class*="Badge--group--"]:is([aria-label="RU" i], [aria-label="EU" i], [aria-label="NA" i], :has(> .Badge-icon:is(.fa-globe-asia, .fa-globe-europe, .fa-globe-americas, .fa-globe-africa)))
+) {
+  display: none !important;
+}
+
 /* Author OP / VIP / Mute badges and highlights */
 .fp-author-badge {
   display: inline-flex;
@@ -270,7 +281,23 @@ html:not(.fp-global-disabled) .Post-likedBy .Button--text {
 
 /* Notification counter: the forum anchors it by its left edge, so 100+ and 1000+ grew over the
    profile button. Anchor it by the right edge instead: wider counts grow to the left, over the bell. */
-html:not(.fp-global-disabled) .NotificationsDropdown-unread {
+html:not(.fp-global-disabled, .fp-notification-count-standard, .fp-notification-count-number) .NotificationsDropdown-unread {
   left: auto;
   right: -1px;
+}
+
+html.fp-notification-count-number .NotificationsDropdown .Dropdown-toggle:has(.NotificationsDropdown-unread:not(:empty)) {
+  min-inline-size: 4em;
+}
+
+html.fp-notification-count-number .NotificationsDropdown .Dropdown-toggle:has(.NotificationsDropdown-unread:not(:empty)) :is(.Button-icon, .fa-bell) {
+  visibility: hidden;
+}
+
+html.fp-notification-count-number .NotificationsDropdown .Dropdown-toggle .NotificationsDropdown-unread:not(:empty) {
+  top: 50%;
+  left: 50%;
+  right: auto;
+  transform: translate(-50%, -50%);
+  white-space: nowrap;
 }

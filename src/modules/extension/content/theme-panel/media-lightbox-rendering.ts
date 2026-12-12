@@ -69,6 +69,12 @@ function renderMlbStrip() {
   }
 }
 
+function syncMlbNavigation() {
+  if (mlbCounterEl) mlbCounterEl.textContent = (mlbIndex + 1) + ' / ' + mlbItems.length;
+  if (mlbPrevBtn) mlbPrevBtn.hidden = mlbItems.length <= 1;
+  if (mlbNextBtn) mlbNextBtn.hidden = mlbItems.length <= 1;
+}
+
 function renderMlbItem() {
   if (!mlbItems.length || mlbIndex < 0 || mlbIndex >= mlbItems.length) return;
   var item = mlbItems[mlbIndex];
@@ -85,7 +91,7 @@ function renderMlbItem() {
     mlbPostEl.hidden = !hasPost;
     mlbPostEl.textContent = '#' + item.postNumber;
   }
-  if (mlbCounterEl) mlbCounterEl.textContent = (mlbIndex + 1) + ' / ' + mlbItems.length;
+  syncMlbNavigation();
   if (mlbJumpBtn) {
     mlbJumpBtn.hidden = !hasPost;
     if (hasPost) mlbJumpBtn.textContent = 'К посту #' + item.postNumber;
@@ -104,8 +110,6 @@ function renderMlbItem() {
     mlbDownloadBtn.hidden = item.kind === 'youtube' || item.kind === 'embed';
     mlbDownloadBtn.textContent = 'Скачать';
   }
-  if (mlbPrevBtn) mlbPrevBtn.hidden = mlbItems.length <= 1;
-  if (mlbNextBtn) mlbNextBtn.hidden = mlbItems.length <= 1;
 
   if (item.kind === 'video') {
     var vid = document.createElement('video');

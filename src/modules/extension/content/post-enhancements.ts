@@ -52,6 +52,7 @@ function applyPostEnhancements(forceAll) {
   try {
     try { recordCurrentThreadVisit(); } catch (_e) {}
     try { applyDiscussionFeedFilter(); } catch (_e) {}
+    try { syncLiquidNavigation(); } catch (_e) {}
     try { syncDiscussionHeroBar(); } catch (_e) {}
     try { syncFooterWaveCleanup(); } catch (_e) {}
     try { if (typeof syncProfileEnhancementsHook === 'function') syncProfileEnhancementsHook(); } catch (_e) {}

@@ -56,9 +56,9 @@ function ensureLiquidGlassEl() {
     }
   } else {
     var bgInRoot = document.getElementById('forumplus-bg-layer');
-    var anchorNode = bgInRoot && bgInRoot.parentElement === document.documentElement ? bgInRoot.nextSibling : (document.body || null);
-    if (ambientLiquidEl.parentElement !== document.documentElement) {
-      document.documentElement.insertBefore(ambientLiquidEl, anchorNode);
+    var wallpaper = bgInRoot && bgInRoot.parentElement === parent ? bgInRoot : null;
+    if (ambientLiquidEl.parentElement !== parent || (wallpaper && ambientLiquidEl.previousElementSibling !== wallpaper)) {
+      parent.insertBefore(ambientLiquidEl, wallpaper ? wallpaper.nextSibling : document.body);
     }
   }
   return ambientLiquidEl;

@@ -152,7 +152,7 @@ if (bgUrlInput) {
   });
 
   panel.addEventListener('paste', function (e) {
-    if (e.defaultPrevented || activeTab !== 'look') {
+    if (e.defaultPrevented || activeTab !== 'appearance' || panel.querySelector('[data-appearance-group="colors"]').hidden) {
       return;
     }
     var pastedImg = extractPastedImageFile(e.clipboardData);

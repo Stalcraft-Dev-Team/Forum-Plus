@@ -4,6 +4,7 @@
 
 var globalEnabled = true;
 var settings = core.normalizeSettings(null);
+var settingsStorageUpdatedAt = 0;
 var gradient = core.normalizeGradient(null);
 var presets = [];
 var threadsData = { bookmarks: [], postBookmarks: [], personalPins: [], history: [], readKeys: [], stats: { totalOpens: 0 } };
@@ -58,6 +59,7 @@ var syncBookmarksFeedModalHook = null;
 var markFeatureSeenHook = null;
 var syncComposerHelpersHook = null;
 var openThreadGalleryHook = null;
+var syncThreadGalleryHook = null;
 var openMediaLightboxHook = null;
 var composerPreviewExpanded = true;
 var openNotePopoverHook = null;
@@ -83,7 +85,6 @@ var syncPanelUiAfterSyncHook = null;
 var isRestoringProfileCardStyles = false;
 var PROFILE_DRAFT_KEY = 'forumPlusProfileDraft';
 var lastRecordedHistoryKey = '';
-var jumpMatchIndex = -1;
 var WRITE_META_KEY = 'forumPlusWriteMeta';
 var TAB_WRITE_TOKEN = 'fpp_' + Math.random().toString(36).slice(2, 10) + '_' + Date.now().toString(36);
 var writeSeqCounter = 0;

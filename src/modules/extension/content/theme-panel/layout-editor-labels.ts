@@ -12,10 +12,10 @@ var leNoteTimer = null;
 
 var LE_LABELS = {
   primaryTabs: {
-    colors: 'Вкладка «Цвета»',
-    presets: 'Вкладка «Темы»',
-    look: 'Вкладка «Вид»',
-    features: 'Вкладка «Функции»',
+    colors: 'Оформление → Цвета и фон',
+    presets: 'Оформление → Темы',
+    look: 'Оформление → Шрифт и размеры, эффекты',
+    features: 'Вкладка «Удобства форума»',
     settings: 'Вкладка «Настройки»'
   },
   quickTabs: {

@@ -123,9 +123,10 @@ export const threadPreviewPlugin: ForumPlusPlugin = {
       }
     };
 
+    const previewRowSelector = '.DiscussionListItem, .exbo-row, .fp-pinned-carousel-card';
     const injectButtons = () => {
       if (destroyed || !settings.enabled) return;
-      const rows = document.querySelectorAll<HTMLElement>('.DiscussionListItem, .exbo-row');
+      const rows = document.querySelectorAll<HTMLElement>(previewRowSelector);
       rows.forEach((item) => {
         if (!item.classList.contains('DiscussionListItem') && item.querySelector('.DiscussionListItem')) return;
         if (item.querySelector('.fp-tp-feed-btn')) return;
@@ -136,7 +137,9 @@ export const threadPreviewPlugin: ForumPlusPlugin = {
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'fp-tp-feed-btn';
-        btn.textContent = '👁 Превью';
+        const carouselCard = item.classList.contains('fp-pinned-carousel-card');
+        btn.textContent = carouselCard ? '👁' : '👁 Превью';
+        btn.setAttribute('aria-label', 'Превью темы');
         btn.title = 'Превью темы и реакции (tплюсТет)';
         btn.setAttribute('data-fpp-plugin-node', 'thread-preview');
         btn.addEventListener('click', (e) => {
@@ -170,7 +173,7 @@ export const threadPreviewPlugin: ForumPlusPlugin = {
       cardCtrl.setHovered(false);
 
       const el = target as HTMLElement;
-      const row = el.closest?.('.DiscussionListItem, .exbo-row') as HTMLElement | null;
+      const row = el.closest?.(previewRowSelector) as HTMLElement | null;
       if (row !== hoveredRow) {
         hoveredRow = row;
         clearHoverTimer();
@@ -260,8 +263,10 @@ export const threadPreviewPlugin: ForumPlusPlugin = {
     addListener(document, 'click', onDocClick);
     addListener(document, 'keydown', onKeyDown);
     addListener(document, 'fpp-qr:route-change', onRouteChange);
+    addListener(document, 'fpp-pinned-cards-change', injectButtons);
     addListener(window, 'popstate', onRouteChange);
     disposables.push(ctx.observeDom(() => injectButtons()));
+    injectButtons();
     disposables.push(addChromeStorageChangeListener((changes, area) => {
       if (destroyed || area !== 'local') return;
       const fullKey = ctx.storage.prefix + KEY_SETTINGS;

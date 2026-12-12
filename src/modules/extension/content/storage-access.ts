@@ -46,7 +46,12 @@ function safeStorageGet(keys, areaName) {
   }
 }
 
-function safeStorageSet(values, areaName) {
+function getSettingsStorageTimestamp(storedSettings) {
+  var timestamp = storedSettings && storedSettings.storageUpdatedAt;
+  return Number.isSafeInteger(timestamp) && timestamp > 0 ? timestamp : 0;
+}
+
+function safeStorageSet(values, areaName, settingsTimestamp) {
   var storage = getExtensionStorage(areaName);
   if (!storage) {
     if (areaName !== 'sync') {
@@ -55,6 +60,11 @@ function safeStorageSet(values, areaName) {
     return Promise.resolve(false);
   }
   var payload = Object.assign({}, values);
+  if (payload[SETTINGS_KEY]) {
+    var timestamp = settingsTimestamp || Math.max(Date.now(), settingsStorageUpdatedAt + 1);
+    payload[SETTINGS_KEY] = Object.assign({}, payload[SETTINGS_KEY], { storageUpdatedAt: timestamp });
+    if (areaName !== 'sync') settingsStorageUpdatedAt = timestamp;
+  }
   var writeMeta = markSelfStorageWrite(payload, areaName);
   if (writeMeta) payload[WRITE_META_KEY] = writeMeta;
   try {
