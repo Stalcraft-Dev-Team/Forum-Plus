@@ -1,13 +1,45 @@
 // @ts-nocheck
 // Поиск и обновление темы через штатное API и поток сообщений Flarum.
 
-function forumRead(app, endpoint, params) {
+function forumRead(app, endpoint, params, options) {
   var api = new URL(app.forum.attribute('apiUrl') || '/api', location.origin);
   if (api.origin !== location.origin) throw new Error('API форума недоступно.');
-  return app.request({
+  return app.request(Object.assign({
     method: 'GET', url: api.href.replace(/\/$/, '') + '/' + endpoint,
     params: params, background: true
-  });
+  }, options));
+}
+
+var forumSearchPending = false;
+var forumSearchLastRequest = 0;
+var forumSearchRetryAt = 0;
+
+async function readForumSearch(app, endpoint, params) {
+  if (forumSearchRetryAt > Date.now()) return { ok: false, retryAt: forumSearchRetryAt };
+  if (forumSearchPending) return { ok: false, busy: true };
+  forumSearchPending = true;
+  var xhr;
+  try {
+    var delay = forumSearchLastRequest + 650 - Date.now();
+    if (delay > 0) await new Promise(function (resolve) { window.setTimeout(resolve, delay); });
+    forumSearchLastRequest = Date.now();
+    return { ok: true, data: await forumRead(app, endpoint, params, {
+      errorHandler: function () {},
+      config: function (request) { xhr = request; return request; }
+    }) };
+  } catch (error) {
+    if (Number(error?.status || error?.code || xhr?.status) === 429) {
+      var now = Date.now();
+      var header = xhr?.getResponseHeader?.('Retry-After');
+      var seconds = /^\d+$/.test(header || '') ? Number(header) : NaN;
+      var retryAt = Number.isFinite(seconds) ? now + seconds * 1000 : Date.parse(header || '');
+      forumSearchRetryAt = Math.max(now + 1000, retryAt || now + 30000);
+      return { ok: false, retryAt: forumSearchRetryAt };
+    }
+    return { ok: false };
+  } finally {
+    forumSearchPending = false;
+  }
 }
 
 function forumSearchText(html) {
@@ -19,7 +51,10 @@ function forumSearchText(html) {
 }
 
 function forumSearchSnippet(text, query) {
-  var index = query ? text.toLowerCase().indexOf(query.toLowerCase()) : -1;
+  var searchable = text.toLowerCase();
+  var terms = query.toLowerCase().split(/\s+/).filter(Boolean);
+  var first = terms.map(function (term) { return searchable.indexOf(term); }).filter(function (index) { return index >= 0; });
+  var index = first.length ? Math.min(...first) : -1;
   var start = Math.max(0, index - 60);
   var snippet = text.slice(start, start + 230);
   return (start ? '…' : '') + snippet + (start + snippet.length < text.length ? '…' : '');
@@ -38,55 +73,66 @@ async function handleForumSearch(payload) {
       (from && until && from >= until)) {
     return { ok: false, error: 'Уточните запрос, ник автора или даты.' };
   }
-  var limit = 30;
+  if (author && until && input.probe === true) {
+    var probe = await readForumSearch(app, 'posts', {
+      filter: { author: author, type: 'comment' }, sort: '-createdAt',
+      page: { offset: offset, limit: 1 }, include: 'user', fields: { posts: 'createdAt' }
+    });
+    if (!probe.ok) return probe;
+    if (!Array.isArray(probe.data?.data)) return { ok: false };
+    var entry = probe.data.data[0];
+    var date = Date.parse(entry?.attributes?.createdAt);
+    return { ok: true, empty: !entry, date: Number.isFinite(date) ? date : null };
+  }
+  var limit = author ? 50 : 30;
   var words = query.toLowerCase().split(/\s+/).filter(Boolean);
   var rows = [];
-  var more = false;
-  for (var page = 0; page < (author && !from && !until ? 4 : 1); page++) {
-    var response = await forumRead(app, author ? 'posts' : 'discussions', author ? {
-      filter: { author: author, type: 'comment' }, sort: '-createdAt',
-      page: { offset: offset, limit: limit }, include: 'discussion,user'
-    } : {
-      filter: { q: query }, page: { offset: offset, limit: limit }, include: 'mostRelevantPost'
-    });
-    if (!Array.isArray(response && response.data)) return { ok: false };
-    var included = new Map((response.included || []).map(function (item) { return [item.type + ':' + item.id, item]; }));
-    var olderThanPeriod = false;
-    for (var item of response.data) {
-      var relationships = item.relationships || {};
-      var postLink = relationships.mostRelevantPost && relationships.mostRelevantPost.data;
-      var discussionLink = relationships.discussion && relationships.discussion.data;
-      var discussion = author && discussionLink ? included.get('discussions:' + discussionLink.id) : item;
-      var post = author ? item : (postLink && included.get('posts:' + postLink.id));
-      var attributes = post && post.attributes || {};
-      var date = Date.parse(attributes.createdAt);
-      if (author && from && date < from) {
-        olderThanPeriod = true;
-        break;
-      }
-      if (author && (from || until) && (!Number.isFinite(date) || (until && date >= until))) continue;
-      if (!discussion || discussion.type !== 'discussions' || !/^\d+$/.test(discussion.id)) continue;
-      var userLink = relationships.user && relationships.user.data;
-      var user = userLink && included.get('users:' + userLink.id);
-      if (author && user && String(user.attributes && user.attributes.username || '').toLowerCase() !== author.toLowerCase()) continue;
-      var body = forumSearchText(attributes.contentHtml);
-      var searchable = body.toLowerCase();
-      if (author && !words.every(function (word) {
-        return searchable.includes(word);
-      })) continue;
-      var number = Number(attributes.number);
-      rows.push({
-        path: '/d/' + discussion.id + (Number.isSafeInteger(number) && number > 0 ? '/' + number : ''),
-        title: String(discussion.attributes && discussion.attributes.title || '').slice(0, 240),
-        snippet: forumSearchSnippet(body, query),
-        date: Number.isFinite(date) ? date : null
-      });
+  var result = await readForumSearch(app, author ? 'posts' : 'discussions', author ? {
+    filter: { author: author, type: 'comment' }, sort: '-createdAt',
+    page: { offset: offset, limit: limit }, include: 'discussion,user'
+  } : {
+    filter: { q: query }, page: { offset: offset, limit: limit }, include: 'mostRelevantPost'
+  });
+  if (!result.ok) return result;
+  var response = result.data;
+  if (!Array.isArray(response?.data)) return { ok: false };
+  var included = new Map((response.included || []).map(function (item) { return [item.type + ':' + item.id, item]; }));
+  var olderThanPeriod = false;
+  var newerThanPeriod = Boolean(until && response.data.length);
+  for (var item of response.data) {
+    var postLink = item.relationships?.mostRelevantPost?.data;
+    var discussionLink = item.relationships?.discussion?.data;
+    var discussion = author && discussionLink ? included.get('discussions:' + discussionLink.id) : item;
+    var post = author ? item : (postLink && included.get('posts:' + postLink.id));
+    var attributes = post?.attributes || {};
+    var date = Date.parse(attributes.createdAt);
+    if (!Number.isFinite(date) || date < until) newerThanPeriod = false;
+    if (author && from && date < from) {
+      olderThanPeriod = true;
+      break;
     }
-    offset += response.data.length;
-    more = !olderThanPeriod && Boolean(response.links && response.links.next) && response.data.length > 0;
-    if (!more || rows.length >= 20) break;
+    if (author && (from || until) && (!Number.isFinite(date) || (until && date >= until))) continue;
+    if (!discussion || discussion.type !== 'discussions' || !/^\d+$/.test(discussion.id)) continue;
+    var userLink = post?.relationships?.user?.data;
+    var user = userLink && included.get('users:' + userLink.id);
+    var username = String(user?.attributes?.username || author);
+    if (author && user && username.toLowerCase() !== author.toLowerCase()) continue;
+    var body = forumSearchText(attributes.contentHtml);
+    var searchable = body.toLowerCase();
+    if (author && !words.every(function (word) { return searchable.includes(word); })) continue;
+    var number = Number(attributes.number);
+    var hasNumber = Number.isSafeInteger(number) && number > 0;
+    rows.push({
+      path: '/d/' + discussion.id + (hasNumber ? '/' + number : ''),
+      title: String(discussion.attributes?.title || '').slice(0, 240),
+      snippet: forumSearchSnippet(body, query),
+      date: Number.isFinite(date) ? date : null,
+      author: username.slice(0, 80),
+      number: hasNumber ? number : null
+    });
   }
-  return { ok: true, rows: rows, next: more ? offset : null };
+  var more = !olderThanPeriod && Boolean(response.links?.next) && response.data.length > 0;
+  return { ok: true, rows: rows, newer: newerThanPeriod, next: more ? offset + response.data.length : null };
 }
 
 async function handleThreadPostPage(payload) {
@@ -117,6 +163,7 @@ async function handleThreadPostPage(payload) {
   });
   return {
     ok: true, rows: rows, scanned: offset + response.data.length,
+    total: Number(app.current?.get?.('stream')?.discussion?.commentCount?.()) || 0,
     lastNumber: Number(response.data.at(-1)?.attributes?.number) || 0,
     next: response.data.length && response.links?.next ? offset + response.data.length : null
   };

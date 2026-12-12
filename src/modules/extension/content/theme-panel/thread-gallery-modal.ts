@@ -4,6 +4,8 @@
 
 // #72 Thread Attachment Gallery Modal
 var galSubEl = galleryModal.querySelector('[data-gal-sub]');
+var galProgressEl = galleryModal.querySelector('[data-gal-progress]');
+var galRetryBtn = galleryModal.querySelector('[data-gal-retry]');
 var galCloseBtn = galleryModal.querySelector('[data-gal-close]');
 var galGridEl = galleryModal.querySelector('[data-gal-grid]');
 var galStageEl = galleryModal.querySelector('[data-gal-stage]');
@@ -17,6 +19,23 @@ var galOrigLink = galleryModal.querySelector('[data-gal-orig]');
 var galleryItemsList = [];
 var galleryActiveIdx = -1;
 var galleryThreadIndex = null;
+var galleryRefreshTimer = 0;
+var galleryRenderedItems = null;
+var galleryLightboxItems = null;
+
+function galleryImageKey(item) {
+  return item.postNumber + '|' + (item.thumbSrc || item.src);
+}
+
+function threadGalleryLightboxItems() {
+  return galleryItemsList.map(function (item) {
+    return Object.assign({}, item, {
+      kind: 'image',
+      src: item.href && core.isDirectImageUrl?.(item.href) ? item.href : item.src,
+      thumbSrc: item.src
+    });
+  });
+}
 
 function jumpToGalleryPost(item) {
   if (!item) return;
@@ -32,12 +51,26 @@ function jumpToGalleryPost(item) {
 
 function renderThreadGalleryModal() {
   if (!galGridEl || !galStageEl) return;
+  var index = galleryThreadIndex;
+  var loading = Boolean(index?.pending);
+  var knownTotal = index?.total > index?.scanned;
+  galProgressEl.hidden = !loading;
+  if (loading && knownTotal) {
+    var percent = Math.floor(index.scanned / index.total * 100);
+    galProgressEl.setAttribute('aria-valuenow', String(percent));
+    galProgressEl.style.setProperty('--fp-gal-loaded', percent + '%');
+  } else {
+    galProgressEl.removeAttribute('aria-valuenow');
+    galProgressEl.style.removeProperty('--fp-gal-loaded');
+  }
+  galRetryBtn.hidden = !index?.error || loading;
   if (galSubEl) {
     var status = 'Найдено изображений: ' + galleryItemsList.length;
-    if (galleryThreadIndex?.error) status += ' · Загрузка прервалась. Откройте галерею снова, чтобы продолжить.';
-    else if (galleryThreadIndex && !galleryThreadIndex.done) status += ' · Проверено сообщений: ' + galleryThreadIndex.scanned;
+    if (index?.error) status += ' · Загрузка прервалась.';
+    else if (loading && index.done) status += ' · Ищем новые изображения…';
+    else if (loading) status += ' · Проверено сообщений: ' + index.scanned + (knownTotal ? ' из ' + index.total : '');
     else if (galleryItemsList.length) status += ' · Кликните по картинке для увеличения';
-    galSubEl.textContent = status;
+    if (galSubEl.textContent !== status) galSubEl.textContent = status;
   }
 
   if (galleryActiveIdx >= 0 && galleryItemsList[galleryActiveIdx]) {
@@ -45,7 +78,7 @@ function renderThreadGalleryModal() {
     galGridEl.hidden = true;
     galStageEl.hidden = false;
     if (galStageImg) {
-      galStageImg.src = cur.src;
+      if (galStageImg.getAttribute('src') !== cur.src) galStageImg.src = cur.src;
       galStageImg.alt = cur.alt || ('Изображение #' + (galleryActiveIdx + 1));
     }
     if (galStageMeta) {
@@ -70,13 +103,14 @@ function renderThreadGalleryModal() {
 
   galStageEl.hidden = true;
   galGridEl.hidden = false;
+  if (galleryRenderedItems === galleryItemsList && galleryItemsList.length) return;
+  galleryRenderedItems = galleryItemsList;
   galGridEl.innerHTML = '';
   if (!galleryItemsList.length) {
     var emptyGal = document.createElement('div');
     emptyGal.style.cssText = 'grid-column:1/-1;padding:28px;text-align:center;color:var(--fp-ext-muted);';
-    emptyGal.textContent = galleryThreadIndex && !galleryThreadIndex.done
-      ? (galleryThreadIndex.error ? 'Доступные изображения пока не найдены.' : 'Ищем изображения по всей теме…')
-      : 'В теме нет изображений.';
+    emptyGal.textContent = loading ? 'Ищем изображения по теме…'
+      : (index?.error ? 'Доступные изображения пока не найдены.' : 'В теме нет изображений.');
     galGridEl.appendChild(emptyGal);
     return;
   }
@@ -98,19 +132,8 @@ function renderThreadGalleryModal() {
     thumbBtn.appendChild(img);
     thumbBtn.addEventListener('click', function () {
       if (settings.ui.mediaLightboxEnabled !== false && typeof openMediaLightboxHook === 'function') {
-        var lbList = galleryItemsList.map(function (it) {
-          return {
-            kind: 'image',
-            src: it.href && typeof core.isDirectImageUrl === 'function' && core.isDirectImageUrl(it.href) ? it.href : it.src,
-            thumbSrc: it.src,
-            href: it.href,
-            postId: it.postId,
-            postNumber: it.postNumber,
-            author: it.author,
-            alt: it.alt
-          };
-        });
-        openMediaLightboxHook(lbList, idx);
+        openMediaLightboxHook(threadGalleryLightboxItems(), idx);
+        galleryLightboxItems = mlbItems;
         return;
       }
       galleryActiveIdx = idx;
@@ -154,32 +177,74 @@ function openThreadGalleryModal(items, index) {
   galleryThreadIndex = index || null;
   galleryItemsList = Array.isArray(items) ? items : [];
   galleryActiveIdx = -1;
-  renderThreadGalleryModal();
   galleryModal.hidden = false;
+  if (index) refreshOpenThreadGallery(index);
+  else renderThreadGalleryModal();
 }
 
 function updateThreadGalleryIndex(index) {
   if (galleryModal.hidden || galleryThreadIndex !== index) return;
-  var current = galleryItemsList[galleryActiveIdx];
-  galleryItemsList = threadGalleryImages(index);
-  if (current) {
-    galleryActiveIdx = galleryItemsList.findIndex(function (item) {
-      return item.postNumber === current.postNumber && item.src === current.src;
-    });
+  var images = threadGalleryImages(index);
+  if (images.length !== galleryItemsList.length || images.some(function (item, i) {
+    return galleryImageKey(item) !== galleryImageKey(galleryItemsList[i]);
+  })) {
+    var current = galleryItemsList[galleryActiveIdx];
+    galleryItemsList = images;
+    if (current) {
+      galleryActiveIdx = images.findIndex(function (item) { return galleryImageKey(item) === galleryImageKey(current); });
+    }
+    var activeMedia = !mediaLightbox.hidden && galleryLightboxItems === mlbItems && mlbItems[mlbIndex];
+    if (activeMedia) {
+      var updated = threadGalleryLightboxItems();
+      var position = updated.findIndex(function (item) { return galleryImageKey(item) === galleryImageKey(activeMedia); });
+      if (position !== -1) {
+        mlbIndex = position;
+        mlbItems = galleryLightboxItems = updated;
+        syncMlbNavigation();
+        renderMlbStrip();
+      }
+    }
   }
   renderThreadGalleryModal();
+}
+
+async function refreshOpenThreadGallery(index) {
+  if (galleryThreadIndex !== index || !isThreadPostIndexCurrent(index)) return;
+  window.clearTimeout(galleryRefreshTimer);
+  if (document.hidden) return;
+  if (index.pending) updateThreadGalleryIndex(index);
+  await loadThreadPostIndex(index, true);
+  if (galleryThreadIndex === index && !document.hidden) {
+    window.clearTimeout(galleryRefreshTimer);
+    galleryRefreshTimer = window.setTimeout(function () { refreshOpenThreadGallery(index); }, 30000);
+  }
 }
 
 function closeThreadGalleryModal() {
   galleryModal.hidden = true;
   galleryThreadIndex = null;
+  galleryLightboxItems = null;
   galleryActiveIdx = -1;
+  window.clearTimeout(galleryRefreshTimer);
 }
 
 openThreadGalleryHook = openThreadGalleryModal;
+syncThreadGalleryHook = function (index, refresh) {
+  if (refresh) refreshOpenThreadGallery(index);
+  else updateThreadGalleryIndex(index);
+};
 
 document.addEventListener('fpp-qr:route-change', function () {
   if (galleryThreadIndex && !isThreadPostIndexCurrent(galleryThreadIndex)) closeThreadGalleryModal();
+});
+document.addEventListener('visibilitychange', function () {
+  if (galleryThreadIndex) refreshOpenThreadGallery(galleryThreadIndex);
+});
+galRetryBtn.addEventListener('click', function () {
+  if (galleryThreadIndex) {
+    galCloseBtn.focus();
+    refreshOpenThreadGallery(galleryThreadIndex);
+  }
 });
 if (galCloseBtn) galCloseBtn.addEventListener('click', closeThreadGalleryModal);
 if (galBackBtn) {

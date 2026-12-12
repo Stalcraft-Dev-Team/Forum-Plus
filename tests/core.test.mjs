@@ -1493,17 +1493,22 @@ test('forum search uses server relevance and filters author posts by an inclusiv
     relationships: { discussion: { data: { id: '32' } } },
   }));
   const calls = [];
+  let throttled = false;
   const app = {
     forum: { attribute: () => 'https://forum.exbo.net/api' },
     request: async (request) => {
       calls.push(request);
+      if (throttled) {
+        request.config({ getResponseHeader: () => '15' });
+        throw { status: 429 };
+      }
       return request.url.endsWith('/posts')
         ? { data: posts, included: [discussion], links: { next: 'example' } }
         : { data: [discussion], links: {} };
     },
   };
   vm.runInNewContext(bundleSource('src/page-bridge.js'), {
-    document, location, URL, CustomEvent, window: { app, history: {}, addEventListener() {} },
+    document, location, URL, CustomEvent, window: { app, history: {}, addEventListener() {}, setTimeout: (callback) => callback() },
   });
   const request = (payload) => new Promise((resolve) => {
     document.addEventListener('fpp-qr:response', ({ detail }) => resolve(JSON.parse(detail).result), { once: true });
@@ -1521,39 +1526,59 @@ test('forum search uses server relevance and filters author posts by an inclusiv
   assert.equal(calls[1].params.sort, '-createdAt');
   assert.deepEqual(byAuthor.rows.map((row) => row.path), ['/d/32/9']);
   assert.equal(byAuthor.next, null);
+  const probe = await request({ author: 'user', until: Date.parse('2026-12-11'), offset: 75, probe: true });
+  assert.equal(calls[2].params.page.limit, 1);
+  assert.equal(calls[2].params.fields.posts, 'createdAt');
+  assert.equal(probe.date, Date.parse('2026-12-12'));
+
+  throttled = true;
+  const limited = await request({ author: 'user' });
+  assert.equal(limited.ok, false);
+  assert.ok(limited.retryAt > Date.now());
+  assert.equal(typeof calls[3].errorHandler, 'function');
+  assert.equal((await request({ author: 'user' })).retryAt, limited.retryAt);
+  assert.equal(calls.length, 4);
 });
 
-test('forum date search skips empty batches and stops when cancelled', async () => {
+test('forum date search jumps over newer pages, resumes long searches and stops when cancelled', async () => {
   const source = fs.readFileSync(new URL('../src/modules/extension/content/forum-search-and-live-thread.ts', import.meta.url), 'utf8');
   const ctx = vm.createContext({ document: new EventTarget() });
   vm.runInContext(source, ctx);
-  const offsets = [];
-  const progress = [];
-  ctx.requestForumRead = async (_action, { offset }) => {
-    offsets.push(offset);
-    return offset === 240
-      ? { ok: true, rows: [{ path: '/d/32/5' }], next: null }
-      : { ok: true, rows: [], next: (offset || 0) + 120 };
-  };
   const query = { author: 'user', until: Date.parse('2026-10-12') };
-  const results = await ctx.findForumSearchPage(query, null, () => true, (offset) => progress.push(offset));
-  assert.deepEqual(offsets, [null, 120, 240]);
-  assert.deepEqual(progress, [120, 240]);
+  const probes = [];
+  const pages = [];
+  ctx.requestForumRead = async (_action, { offset, probe }) => {
+    if (probe) {
+      probes.push(offset);
+      return { ok: true, date: offset < 6312 ? query.until + 1000 : query.until - 1000 };
+    }
+    pages.push(offset);
+    return offset === 6300
+      ? { ok: true, rows: [{ path: '/d/32/5' }], next: null }
+      : { ok: true, rows: [], next: offset + 50, newer: true };
+  };
+  const results = await ctx.findForumSearchPage(query, { offset: 0 }, () => true, () => {});
+  assert.deepEqual(pages, [0, 6300]);
+  assert.ok(probes.length <= 14);
   assert.equal(results.rows[0].path, '/d/32/5');
   assert.equal(results.next, null);
 
-  offsets.length = 0;
+  ctx.requestForumRead = async (_action, { offset }) => ({ ok: true, rows: [], next: offset + 50 });
+  const paused = await ctx.findForumSearchPage(query, { offset: 0 }, () => true, () => {});
+  assert.equal(paused.next.offset, 200);
+
+  const offsets = [];
   let release;
   let current = true;
   ctx.requestForumRead = (_action, { offset }) => {
     offsets.push(offset);
     return new Promise((resolve) => { release = resolve; });
   };
-  const pending = ctx.findForumSearchPage(query, null, () => current, () => assert.fail('stale progress'));
+  const pending = ctx.findForumSearchPage(query, { offset: 0 }, () => current, () => assert.fail('stale progress'));
   current = false;
   release({ ok: true, rows: [], next: 120 });
   assert.equal(await pending, null);
-  assert.deepEqual(offsets, [null]);
+  assert.deepEqual(offsets, [0]);
 });
 
 test('thread post pages are scoped to the current topic and can jump to an unloaded post', async () => {
@@ -1603,6 +1628,101 @@ test('thread post pages are scoped to the current topic and can jump to an unloa
   assert.equal(calls.length, 2);
   assert.equal((await request('thread-post-jump', { id: '32', number: 2 })).ok, true);
   assert.deepEqual(jumps, [2]);
+});
+
+test('thread gallery shows progress and adds new pages while the same modal stays open', async () => {
+  const content = new URL('../src/modules/extension/content/', import.meta.url);
+  const read = (file) => fs.readFileSync(new URL(file, content), 'utf8');
+  class GalleryElement extends EventTarget {
+    hidden = true;
+    children = [];
+    attrs = new Map();
+    style = { setProperty() {}, removeProperty() {} };
+    set innerHTML(_value) { this.children = []; }
+    setAttribute(name, value) { this.attrs.set(name, value); }
+    getAttribute(name) { return this.attrs.get(name); }
+    removeAttribute(name) { this.attrs.delete(name); }
+    append(...children) { this.children.push(...children); }
+    appendChild(child) { this.append(child); }
+    focus() {}
+  }
+  const elements = new Map();
+  const modal = new GalleryElement();
+  modal.querySelector = (selector) => {
+    if (!elements.has(selector)) elements.set(selector, new GalleryElement());
+    return elements.get(selector);
+  };
+  const document = new EventTarget();
+  document.createElement = (tag) => tag === 'template' ? {
+    content: {},
+    set innerHTML(value) { this.content.src = value; },
+  } : new GalleryElement();
+  const requests = [];
+  const timers = new Map();
+  let nextTimer = 0;
+  const ctx = vm.createContext({
+    document, galleryModal: modal, knownOpByThread: {},
+    mediaLightbox: { hidden: true },
+    applyExtensionThemeAttrs() {},
+    window: {
+      location: { pathname: '/d/32/311' },
+      setTimeout(fn) { timers.set(++nextTimer, fn); return nextTimer; },
+      clearTimeout(timer) { timers.delete(timer); },
+    },
+    requestForumRead(action, payload) {
+      return new Promise((resolve) => requests.push({ action, payload, resolve }));
+    },
+  });
+  vm.runInContext(read('shared-state-and-hooks.ts').match(/var (?:openThreadGalleryHook|syncThreadGalleryHook) = null;/g).join('\n'), ctx);
+  vm.runInContext(read('thread-posts-and-hero-bar.ts'), ctx);
+  vm.runInContext('(function () {\n' + read('theme-panel/thread-gallery-modal.ts') + '\n})();', ctx);
+  ctx.collectThreadGalleryImages = () => [];
+  ctx.collectPostGalleryImages = (body, post) => [{ ...post, src: body.src }];
+  ctx.syncDiscussionHeroBar = () => {};
+  const index = vm.runInContext("threadPostIndex = { id: '32', me: '', offset: 0, scanned: 0, posts: new Map() };", ctx);
+  const progress = elements.get('[data-gal-progress]');
+  const grid = elements.get('[data-gal-grid]');
+  const flush = () => new Promise(setImmediate);
+  const page = (number, scanned, next) => ({
+    ok: true, rows: [{ id: String(number), number, author: 'user', html: '/image-' + number + '.png' }],
+    scanned, lastNumber: number, total: 311, next,
+  });
+
+  ctx.openThreadGalleryHook([], index);
+  assert.equal(modal.hidden, false);
+  assert.equal(progress.hidden, false);
+  assert.equal(progress.getAttribute('aria-valuenow'), undefined);
+  requests[0].resolve(page(2, 50, 50));
+  await flush();
+  assert.equal(requests[1].payload.offset, 50);
+  assert.equal(progress.getAttribute('aria-valuenow'), '16');
+  assert.equal(grid.children.length, 1);
+  requests[1].resolve(page(311, 311, null));
+  await flush();
+  assert.equal(progress.hidden, true);
+  assert.equal(grid.children.length, 2);
+
+  Array.from(timers.values())[0]();
+  assert.equal(requests[2].payload.offset, 311);
+  requests[2].resolve(page(312, 312, null));
+  await flush();
+  assert.equal(modal.hidden, false);
+  assert.equal(grid.children.length, 3);
+
+  Array.from(timers.values())[0]();
+  requests[3].resolve({ ok: false });
+  await flush();
+  assert.equal(grid.children.length, 3);
+  const retry = elements.get('[data-gal-retry]');
+  assert.equal(retry.hidden, false);
+  retry.dispatchEvent(new Event('click'));
+  assert.equal(requests[4].payload.offset, 312);
+  requests[4].resolve(page(313, 313, null));
+  await flush();
+  assert.equal(retry.hidden, true);
+  assert.equal(grid.children.length, 4);
+  elements.get('[data-gal-close]').dispatchEvent(new Event('click'));
+  assert.equal(timers.size, 0);
 });
 
 test('live refresh appends posts and refreshes the reply list on originals already in the stream', async () => {

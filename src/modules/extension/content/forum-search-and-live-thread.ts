@@ -25,22 +25,69 @@ function requestForumRead(action, payload) {
 var closeForumSearch = null;
 var activeForumSearchInput = null;
 
-async function findForumSearchPage(query, offset, isCurrent, onProgress) {
-  while (isCurrent()) {
-    var response = await requestForumRead('forum-search', Object.assign({}, query, { offset: offset }));
+async function findForumSearchPage(query, cursor, isCurrent, onProgress) {
+  var scanned = 0;
+  for (var requests = 0; requests < 16 && scanned < 4 && isCurrent(); requests++) {
+    var seek = cursor.seek;
+    var offset = seek ? seek.at * seek.size - 1 : cursor.offset;
+    var response = await requestForumRead('forum-search', Object.assign({}, query, { offset: offset, probe: Boolean(seek) }));
     if (!isCurrent()) return null;
     if (!response.ok) return response;
+    if (seek) {
+      if (response.empty || (Number.isFinite(response.date) && response.date < query.until)) seek.high = seek.at;
+      else if (Number.isFinite(response.date)) seek.low = seek.at;
+      else {
+        cursor.offset = seek.low * seek.size;
+        cursor.seek = null;
+        continue;
+      }
+      if (seek.high != null && seek.high - seek.low <= 1) {
+        cursor.offset = seek.low * seek.size;
+        cursor.seek = null;
+      } else {
+        seek.at = seek.high == null ? 2 * seek.low : Math.floor((seek.low + seek.high) / 2);
+      }
+      onProgress(true);
+      continue;
+    }
     var rows = (response.rows || []).filter(function (row) { return /^\/d\/\d+(?:\/\d+)?$/.test(row.path); });
-    if (response.next != null && (!Number.isSafeInteger(response.next) || response.next <= (offset || 0))) {
+    if (response.next != null && (!Number.isSafeInteger(response.next) || response.next <= offset)) {
       return { ok: false };
     }
-    if (rows.length || response.next == null || (!query.from && !query.until)) {
-      return { ok: true, rows: rows, next: response.next };
+    if (rows.length || response.next == null || !query.author) {
+      cursor.offset = response.next;
+      return { ok: true, rows: rows, next: response.next == null ? null : cursor };
     }
-    offset = response.next;
-    onProgress(offset);
+    if (offset === 0 && query.until && response.newer) {
+      // The first page is newer than the cutoff. Bracket the date by jumping ahead,
+      // then bisect on timestamps until we know the first offset in the period.
+      cursor.seek = { low: 1, high: null, at: 2, size: response.next };
+    }
+    cursor.offset = response.next;
+    scanned++;
+    onProgress(Boolean(cursor.seek));
   }
-  return null;
+  return isCurrent() ? { ok: true, rows: [], next: cursor } : null;
+}
+
+function appendForumSearchSnippet(target, text, query) {
+  var words = [...new Set(query.trim().split(/\s+/).filter(Boolean))].sort(function (a, b) { return b.length - a.length; });
+  if (!words.length) {
+    target.textContent = text;
+    return;
+  }
+  var pattern = new RegExp(words.map(function (word) {
+    return word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  }).join('|'), 'giu');
+  var offset = 0;
+  for (var match of text.matchAll(pattern)) {
+    target.append(text.slice(offset, match.index));
+    var highlight = document.createElement('mark');
+    highlight.textContent = match[0];
+    target.append(highlight);
+    offset = match.index + match[0].length;
+  }
+  target.append(text.slice(offset));
 }
 
 function openForumSearch(input) {
@@ -73,6 +120,8 @@ function openForumSearch(input) {
   var pageStarts = [0];
   var results = [];
   var nextOffset = null;
+  var retryAt = 0;
+  var retryTimer = 0;
   var loading = false;
   var activeQuery = null;
   var filtersApplied = false;
@@ -85,6 +134,7 @@ function openForumSearch(input) {
   function clearResults() {
     revision++;
     window.clearTimeout(inputTimer);
+    window.clearTimeout(retryTimer);
     results = [];
     pageIndex = 0;
     pageStarts = [0];
@@ -109,26 +159,62 @@ function openForumSearch(input) {
       var li = document.createElement('li');
       var link = document.createElement('a');
       link.href = row.path;
-      link.textContent = row.title || 'Открыть сообщение';
-      li.appendChild(link);
+      link.className = 'fp-search-result';
+      var header = document.createElement('span');
+      header.className = 'fp-search-result-head';
+      var title = document.createElement('span');
+      title.className = 'fp-search-result-title';
+      title.textContent = row.title || 'Открыть сообщение';
+      header.appendChild(title);
+      if (row.number != null) {
+        var number = document.createElement('span');
+        number.className = 'fp-search-post-id';
+        number.textContent = '#' + row.number;
+        header.appendChild(number);
+      }
+      link.appendChild(header);
+      var meta = document.createElement('span');
+      meta.className = 'fp-search-result-meta';
+      if (row.author) {
+        var author = document.createElement('span');
+        author.textContent = '@' + row.author;
+        meta.appendChild(author);
+      }
       if (row.date != null) {
         var date = document.createElement('time');
-        date.textContent = new Date(row.date).toLocaleString('ru-RU', { dateStyle: 'short', timeStyle: 'short' });
-        li.appendChild(date);
+        var stamp = new Date(row.date);
+        date.dateTime = stamp.toISOString();
+        date.textContent = stamp.toLocaleString('ru-RU', { dateStyle: 'medium', timeStyle: 'short' });
+        meta.appendChild(date);
       }
+      if (meta.childElementCount) link.appendChild(meta);
       if (row.snippet) {
-        var snippet = document.createElement('p');
-        snippet.textContent = row.snippet;
-        li.appendChild(snippet);
+        var snippet = document.createElement('span');
+        snippet.className = 'fp-search-result-snippet';
+        appendForumSearchSnippet(snippet, row.snippet, activeQuery?.query || '');
+        link.appendChild(snippet);
       }
+      li.appendChild(link);
       list.appendChild(li);
     }
     back.setAttribute('aria-disabled', String(pageIndex === 0));
-    more.setAttribute('aria-disabled', String(end >= results.length && nextOffset == null));
+    more.setAttribute('aria-disabled', String(end >= results.length && (nextOffset == null || retryAt > Date.now())));
+    more.textContent = end >= results.length && nextOffset != null ? 'Искать дальше' : 'Дальше';
     pager.hidden = pageStarts.length === 1 && end >= results.length && nextOffset == null;
-    status.textContent = results.length
+    status.textContent = end > pageStart
       ? 'Результаты ' + (pageStart + 1) + '–' + end
-      : (pager.hidden ? 'Ничего не найдено.' : 'Пока нет совпадений. Можно искать дальше.');
+      : (pager.hidden ? 'Ничего не найдено.' : 'Пока нет совпадений. Можно продолжить поиск.');
+  }
+
+  function showSearchCooldown() {
+    var seconds = Math.ceil((retryAt - Date.now()) / 1000);
+    if (seconds <= 0) {
+      renderResults();
+      status.textContent = 'Поиск можно продолжить.';
+      return;
+    }
+    status.textContent = 'Форум ограничил поиск. Продолжить можно через ' + seconds + ' с.';
+    retryTimer = window.setTimeout(showSearchCooldown, Math.min(1000, retryAt - Date.now()));
   }
 
   async function runSearch(nextPage) {
@@ -147,6 +233,14 @@ function openForumSearch(input) {
       activeQuery = { query: query, author: author, from: from?.getTime(), until: until?.getTime() };
       filtersApplied = Boolean(author);
     }
+    window.clearTimeout(retryTimer);
+    var cursor = nextOffset || { offset: 0, seek: null };
+    nextOffset = cursor;
+    if (retryAt > Date.now()) {
+      renderResults();
+      showSearchCooldown();
+      return;
+    }
     var request = ++revision;
     var endBeforeRequest = pageEnd();
     loading = true;
@@ -154,19 +248,20 @@ function openForumSearch(input) {
     back.setAttribute('aria-disabled', 'true');
     status.textContent = 'Ищем…';
     cancel.hidden = !(activeQuery.from || activeQuery.until);
-    var response = await findForumSearchPage(activeQuery, nextOffset, function () {
+    var response = await findForumSearchPage(activeQuery, cursor, function () {
       return request === revision && !closed;
-    }, function (checked) {
-      nextOffset = checked;
-      status.textContent = 'Ищем по датам… Проверено сообщений автора: ' + checked;
+    }, function (seeking) {
+      status.textContent = seeking ? 'Переходим к выбранной дате…' : 'Проверяем сообщения…';
     });
     if (!response) return;
     loading = false;
     if (document.activeElement === cancel) input.focus();
     cancel.hidden = true;
     if (!response.ok) {
+      if (response.retryAt) retryAt = response.retryAt;
       renderResults();
-      status.textContent = 'Поиск недоступен. Попробуйте ещё раз.';
+      if (response.retryAt) showSearchCooldown();
+      else status.textContent = response.busy ? 'Предыдущий запрос ещё выполняется. Продолжите через секунду.' : 'Поиск недоступен. Попробуйте ещё раз.';
       return;
     }
     results.push(...response.rows);
@@ -206,7 +301,7 @@ function openForumSearch(input) {
       if (pageStarts[pageIndex + 1] == null) pageStarts.push(pageEnd());
       pageIndex++;
       renderResults();
-    } else if (nextOffset != null) {
+    } else if (nextOffset != null && retryAt <= Date.now()) {
       runSearch(true);
     }
   });
@@ -225,7 +320,7 @@ function openForumSearch(input) {
   });
   function onQueryChange() {
     clearResults();
-    if (filtersApplied) inputTimer = window.setTimeout(function () { runSearch(false); }, 300);
+    if (filtersApplied) inputTimer = window.setTimeout(function () { runSearch(false); }, 550);
   }
   input.addEventListener('input', onQueryChange, listenerOptions);
   input.addEventListener('keydown', function (event) {

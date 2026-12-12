@@ -59,6 +59,7 @@ var syncBookmarksFeedModalHook = null;
 var markFeatureSeenHook = null;
 var syncComposerHelpersHook = null;
 var openThreadGalleryHook = null;
+var syncThreadGalleryHook = null;
 var openMediaLightboxHook = null;
 var composerPreviewExpanded = true;
 var openNotePopoverHook = null;

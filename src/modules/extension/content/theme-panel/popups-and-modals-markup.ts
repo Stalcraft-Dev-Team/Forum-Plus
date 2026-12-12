@@ -124,6 +124,8 @@ galleryModal.innerHTML = [
   '    </div>',
   '    <button type="button" class="fp-fc-close" data-gal-close aria-label="Закрыть галерею">✕</button>',
   '  </div>',
+  '  <div class="fp-gal-progress" data-gal-progress role="progressbar" aria-label="Загрузка изображений" hidden><span></span></div>',
+  '  <button type="button" class="fp-gal-retry" data-gal-retry hidden>Повторить загрузку</button>',
   '  <div class="fp-gal-grid" data-gal-grid></div>',
   '  <div class="fp-gal-stage" data-gal-stage hidden>',
   '    <div class="fp-gal-stage-bar">',

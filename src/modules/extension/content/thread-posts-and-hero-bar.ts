@@ -134,8 +134,8 @@ function isThreadPostIndexCurrent(index) {
   return threadPostIndex === index && /^\/d\/(\d+)(?:[-/]|$)/.exec(window.location.pathname)?.[1] === index.id;
 }
 
-function loadThreadPostIndex(index) {
-  if (index.done || index.pending) return index.pending;
+function loadThreadPostIndex(index, checkForNew) {
+  if (index.pending || (index.done && !checkForNew)) return index.pending;
   index.error = false;
   index.pending = (async function () {
     var template = document.createElement('template');
@@ -159,20 +159,22 @@ function loadThreadPostIndex(index) {
         });
       }
       index.scanned = page.scanned;
+      index.total = page.total;
       index.lastNumber = Math.max(index.lastNumber || 0, page.lastNumber);
       index.done = page.next == null;
       index.offset = page.next ?? page.scanned;
       if (index.done) return;
-      updateThreadGalleryIndex(index);
+      syncThreadGalleryHook?.(index);
     }
   })().catch(function () {
     index.error = true;
   }).finally(function () {
     index.pending = null;
     if (!isThreadPostIndexCurrent(index)) return;
-    updateThreadGalleryIndex(index);
+    syncThreadGalleryHook?.(index);
     syncDiscussionHeroBar(false);
   });
+  syncThreadGalleryHook?.(index);
   return index.pending;
 }
 
@@ -400,9 +402,12 @@ function syncDiscussionHeroBar(forceRebuild) {
     if (index.done) {
       var rendered = document.querySelectorAll('.PostStream-item[data-type="comment"][data-number]');
       var lastRendered = rendered[rendered.length - 1];
-      if (Number(lastRendered?.dataset.number) > index.lastNumber) {
+      var lastRenderedNumber = Number(lastRendered?.dataset.number);
+      if (lastRenderedNumber > Math.max(index.lastNumber, index.lastRenderedNumber || 0)) {
+        index.lastRenderedNumber = lastRenderedNumber;
         index.done = false;
-        if (galleryThreadIndex === index || opOnlyThreadKey === index.id) loadThreadPostIndex(index);
+        if (opOnlyThreadKey === index.id) loadThreadPostIndex(index);
+        else syncThreadGalleryHook?.(index, true);
       }
     }
   }
@@ -645,7 +650,6 @@ function syncDiscussionHeroBar(forceRebuild) {
         if (bang) bang.remove();
         if (typeof openThreadGalleryHook === 'function') {
           openThreadGalleryHook(index ? threadGalleryImages(index) : collectThreadGalleryImages(), index);
-          if (index) loadThreadPostIndex(index);
         }
       });
       return galBtn;
