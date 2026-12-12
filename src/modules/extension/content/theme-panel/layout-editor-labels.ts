@@ -49,12 +49,13 @@ var LE_LABELS = {
     randomTheme: 'Кнопка «🎲 Случайная тема» внизу панели'
   },
   featureSections: {
-    postsSection: 'Секция «Посты, ответ, ссылки и навигация»',
-    authorsSection: 'Секция «Авторы, подсветка слов и стоп-слова»',
+    postsSection: 'Лента, чтение, редактор и медиа',
+    authorsSection: 'Секция «Авторы и фильтры»',
     panelSection: 'Секция «Панель Forum+»',
-    syncSection: 'Секция «Синхронизация и бэкап»'
+    syncSection: 'Секция «Синхронизация и резервная копия»'
   },
   postFeatures: {
+    forumShortcutsEnabled: 'Кнопки ленты и закладки тем',
     collapseLongPosts: 'Сворачивать длинные посты (+ порог высоты)',
     collapseOverquotesEnabled: 'Сворачивать длинные цитаты (оверквоты)',
     autoOpenSpoilers: 'Автораскрытие спойлеров',

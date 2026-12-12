@@ -12,10 +12,19 @@ var LE_GROUPS = {
     { title: 'Нижняя часть панели', sub: 'Дополнительные кнопки подвала', orderKey: null, hiddenKey: 'panelExtraHidden', items: ['randomTheme'], dict: 'panelExtraButtons' }
   ],
   features: [
-    { title: 'Секции вкладки «Функции»', sub: 'Порядок и видимость блоков настроек', orderKey: 'featureSectionsOrder', hiddenKey: 'featureSectionsHidden', dict: 'featureSections' },
-    { title: 'Посты, навигация и чтение', sub: 'Пункты первой секции функций', orderKey: 'postFeaturesOrder', hiddenKey: 'postFeaturesHidden', dict: 'postFeatures' },
-    { title: 'Авторы и фильтрация', sub: 'Пункты второй секции функций', orderKey: 'authorFeaturesOrder', hiddenKey: 'authorFeaturesHidden', dict: 'authorFeatures' }
-  ]
+    { title: 'Секции во вкладке «Функции»', sub: 'Порядок и видимость блоков', orderKey: 'featureSectionsOrder', hiddenKey: 'featureSectionsHidden', items: ['postsSection', 'authorsSection'], dict: 'featureSections' },
+    { title: 'Секции во вкладке «Настройки»', sub: 'Порядок и видимость блоков', orderKey: 'featureSectionsOrder', hiddenKey: 'featureSectionsHidden', items: ['panelSection', 'syncSection'], dict: 'featureSections' }
+  ].concat(Array.from(panel.querySelectorAll('[data-post-feature-group]'), function (group) {
+    return {
+      title: group.querySelector('.qr-section-title').textContent,
+      orderKey: 'postFeaturesOrder',
+      hiddenKey: 'postFeaturesHidden',
+      items: Array.from(group.querySelectorAll('[data-feature-item]'), function (item) { return item.dataset.featureItem; }),
+      dict: 'postFeatures'
+    };
+  }), [
+    { title: 'Авторы и фильтры', orderKey: 'authorFeaturesOrder', hiddenKey: 'authorFeaturesHidden', dict: 'authorFeatures' }
+  ])
 };
 
 function showLayoutEditorNote(msg) {
@@ -89,7 +98,9 @@ function renderLayoutEditorModal() {
 
     var listEl = document.createElement('div');
     listEl.className = 'fp-le-list';
-    var ids = grp.orderKey ? (layout[grp.orderKey] || []).slice() : (grp.items || []).slice();
+    var ids = grp.orderKey
+      ? (layout[grp.orderKey] || []).filter(function (id) { return !grp.items || grp.items.includes(id); })
+      : (grp.items || []).slice();
     var hiddenSet = new Set(layout[grp.hiddenKey] || []);
     var canReorder = Boolean(grp.orderKey && ids.length > 1);
 
@@ -100,7 +111,15 @@ function renderLayoutEditorModal() {
         if (r.dataset.leId) newOrder.push(r.dataset.leId);
       });
       var patch = {};
-      patch[grp.orderKey] = newOrder;
+      if (grp.items) {
+        var current = core.normalizePanelLayout(settings.ui && settings.ui.panelLayout)[grp.orderKey];
+        var groupIndex = 0;
+        patch[grp.orderKey] = current.map(function (id) {
+          return grp.items.includes(id) ? newOrder[groupIndex++] : id;
+        });
+      } else {
+        patch[grp.orderKey] = newOrder;
+      }
       updatePanelLayoutSetting(patch, 'Порядок элементов обновлён');
     };
 

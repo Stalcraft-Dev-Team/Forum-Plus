@@ -35,7 +35,6 @@ var starterError = starterSettingsCard.querySelector('[data-starter-error]');
 var starterPresetPending = '';
 var starterSaveInProgress = false;
 var starterGuidePending = false;
-var starterQuickReactionSettingsKey = 'fpp_mod_exbo-quick-reaction_settings';
 var starterQolModules = {
   'exbo-quick-reaction': 'Quick Reactions (быстрый ответ выключен)',
   'thread-preview': 'Превью тем и реакции',
@@ -93,19 +92,15 @@ function showStarterSettingsConfirmation(preset, label) {
   title.focus();
 }
 
-function withStarterStorageLock(key, write) {
-  return navigator.locks?.request ? navigator.locks.request(key, write) : write();
-}
-
-function persistStarterQuickReaction(values) {
-  return withStarterStorageLock(starterQuickReactionSettingsKey, async function () {
-    var local = await safeStorageGet([starterQuickReactionSettingsKey], 'local');
-    if (!local) return false;
-    values[starterQuickReactionSettingsKey] = Object.assign({}, local[starterQuickReactionSettingsKey], {
-      enabled: true,
-      showQuickReplyButton: false
+function saveStarterSelection(stage, values, includesQol) {
+  var writeMeta = markSelfStorageWrite(Object.assign({ [ONBOARDING_KEY]: stage }, values), 'local');
+  return new Promise(function (resolve) {
+    chrome.runtime.sendMessage({
+      type: 'FP_SAVE_STARTER_SELECTION', stage: stage, values: values,
+      includesQol: includesQol, writeMeta: writeMeta
+    }, function (response) {
+      resolve(chrome.runtime.lastError ? null : response);
     });
-    return safeStorageSet(values, 'local');
   });
 }
 
@@ -116,23 +111,22 @@ async function applyStarterSettings(preset) {
   starterSettingsCard.querySelectorAll('button').forEach(function (b) { b.disabled = true; });
   try {
     var nextStage = starterGuidePending ? 'guide-pending' : 'complete';
-    var result = await withStarterStorageLock(ONBOARDING_KEY, async function () {
-      var local = await safeStorageGet([ONBOARDING_KEY], 'local');
-      if (!local) return null;
-      if (local[ONBOARDING_KEY] === 'complete' || local[ONBOARDING_KEY] === 'guide-pending') return local[ONBOARDING_KEY];
-      if (preset === 'keep') return await safeStorageSet({ [ONBOARDING_KEY]: nextStage }, 'local') ? nextStage : null;
+    var response;
+    if (preset === 'keep') {
+      response = await saveStarterSelection(nextStage, null, false);
+    } else {
       var includesQol = preset === 'qol' || preset === 'qol-visual';
-      var saved = await applyForumSettingsSelection(
+      await applyForumSettingsSelection(
         core.buildStarterForumSettings(settings, preset),
         Object.assign({}, gradient, { enabled: false }),
         includesQol ? Object.keys(starterQolModules) : [],
-        function (values) {
-          values[ONBOARDING_KEY] = nextStage;
-          return includesQol ? persistStarterQuickReaction(values) : safeStorageSet(values, 'local');
+        async function (values) {
+          response = await saveStarterSelection(nextStage, values, includesQol);
+          return Boolean(response?.applied);
         }
       );
-      return saved ? nextStage : null;
-    });
+    }
+    var result = response?.stage;
     if (!result) throw new Error('Starter settings write failed');
     syncStarterSettingsChoice(result, false);
     if (result === 'complete') launch.focus();

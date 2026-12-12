@@ -17,6 +17,49 @@ sandbox.globalThis = sandbox;
 vm.runInNewContext(coreSource, sandbox);
 const core = sandbox.EXBO_QR_CORE;
 
+test('starter selection can retry a failed write and competing tabs apply only one preset', async () => {
+  const qrKey = 'fpp_mod_exbo-quick-reaction_settings';
+  const stored = { forumPlusOnboardingPending: true, [qrKey]: { favorite: 'saved' } };
+  let handler;
+  let writes = 0;
+  const chrome = {
+    runtime: {
+      id: 'forum-plus',
+      onInstalled: { addListener() {} },
+      onMessage: { addListener(listener) { handler = listener; } }
+    },
+    storage: { local: {
+      async get() { return { ...stored }; },
+      async set(values) {
+        if (++writes === 1) throw new Error('Storage unavailable');
+        Object.assign(stored, values);
+      }
+    } }
+  };
+  vm.runInNewContext(fs.readFileSync(path.resolve(__dirname, '../src/background.js'), 'utf8'), { chrome });
+  const send = (values, includesQol) => new Promise(resolve => {
+    assert.equal(handler(
+      { type: 'FP_SAVE_STARTER_SELECTION', stage: 'guide-pending', values, includesQol, writeMeta: {} },
+      { id: 'forum-plus', url: 'https://forum.exbo.net/' },
+      resolve
+    ), true);
+  });
+  const values = {
+    exboQrSettings: core.buildStarterForumSettings({}, 'qol'),
+    forumPlusThemeGradient: { enabled: false },
+    fpp_global_enabled: true,
+    fpp_enabled_modules: { 'exbo-quick-reaction': true }
+  };
+  assert.equal(await send(values, true), null);
+  assert.equal(stored.forumPlusOnboardingPending, true);
+  const results = await Promise.all([send(values, true), send(null, false)]);
+  assert.deepEqual(results.map(result => result.stage), ['guide-pending', 'guide-pending']);
+  assert.deepEqual(results.map(result => result.applied), [true, false]);
+  assert.equal(writes, 2);
+  assert.equal(stored.exboQrSettings.ui.postBookmarksEnabled, true);
+  assert.deepEqual({ ...stored[qrKey] }, { favorite: 'saved', enabled: true, showQuickReplyButton: false });
+});
+
 test('disabling forum enhancements preserves saved data and allows individual opt-in', () => {
   const existing = core.normalizeSettings({
     forumTheme: 'custom',

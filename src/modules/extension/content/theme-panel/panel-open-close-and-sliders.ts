@@ -11,6 +11,10 @@ function switchTab(tab) {
   if (tab !== 'look' && typeof closeFontPopover === 'function') {
     closeFontPopover();
   }
+  if (activeTab !== tab) {
+    var scroller = panel.querySelector('.fp-scroll');
+    if (scroller) scroller.scrollTop = 0;
+  }
   activeTab = tab;
   var idx = primaryTabOrder.indexOf(tab);
   var pill = panel.querySelector('[data-tab-pill]');
@@ -22,8 +26,10 @@ function switchTab(tab) {
       pill.classList.add('is-hidden');
     }
   }
-  panel.querySelectorAll('[data-tab]').forEach(function (b) {
+  var focusableTab = tabOrder.includes(tab) ? tab : tabOrder[0];
+  panel.querySelectorAll('[data-panel-tablist] [data-tab]').forEach(function (b) {
     b.setAttribute('aria-selected', String(b.dataset.tab === tab));
+    b.tabIndex = b.dataset.tab === focusableTab ? 0 : -1;
   });
   panel.querySelectorAll('[data-view]').forEach(function (v) {
     v.hidden = v.dataset.view !== tab;
@@ -40,6 +46,35 @@ function switchTab(tab) {
   if (typeof scheduleVisibleBadgeAutoSeen === 'function') {
     scheduleVisibleBadgeAutoSeen();
   }
+}
+
+var panelTablist = panel.querySelector('[data-panel-tablist]');
+if (panelTablist) {
+  panelTablist.querySelectorAll('[data-tab]').forEach(function (button) {
+    var tab = button.dataset.tab;
+    var view = panel.querySelector('[data-view="' + tab + '"]');
+    if (!view) return;
+    button.id = 'fp-panel-tab-' + tab;
+    view.id = 'fp-panel-view-' + tab;
+    button.setAttribute('aria-controls', view.id);
+    view.setAttribute('role', 'tabpanel');
+    view.setAttribute('aria-labelledby', button.id);
+  });
+  panelTablist.addEventListener('keydown', function (event) {
+    var button = event.target.closest('[data-tab]');
+    if (!button || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    var index = tabOrder.indexOf(button.dataset.tab);
+    if (index < 0) return;
+    if (event.key === 'ArrowRight') index = (index + 1) % tabOrder.length;
+    else if (event.key === 'ArrowLeft') index = (index + tabOrder.length - 1) % tabOrder.length;
+    else if (event.key === 'Home') index = 0;
+    else if (event.key === 'End') index = tabOrder.length - 1;
+    else return;
+    event.preventDefault();
+    var tab = tabOrder[index];
+    switchTab(tab);
+    panelTablist.querySelector('[data-tab="' + tab + '"]').focus({ preventScroll: true });
+  });
 }
 
 function bindPanelSettingsSearch() {
@@ -68,7 +103,8 @@ function bindPanelSettingsSearch() {
       if (!tabOrder.includes(tab)) continue;
       const tabButton = panel.querySelector('[data-tab="' + tab + '"]');
       var tabLabel = tabButton?.firstChild?.textContent?.trim() || tab;
-      var controls = view.querySelectorAll('input:not([type="hidden"]), select, textarea, [data-ui-seg], [data-builtins-toggle], .qr-actions button, button.qr-primary');
+      var controls = view.querySelectorAll('input:not([type="hidden"]), select, textarea, [data-ui-seg], ' +
+        '[data-builtins-toggle], [data-font-picker-trigger], [data-open-font-catalog], .qr-actions button, button.qr-primary');
       for (const control of controls) {
         var hidden = control.closest('[hidden]');
         if (hidden && hidden !== view) continue;
@@ -78,13 +114,16 @@ function bindPanelSettingsSearch() {
         var label = rangeLabel || labelEl?.firstChild?.textContent?.trim() || control.getAttribute('aria-label')
           || control.getAttribute('title') || control.getAttribute('placeholder') || control.textContent;
         label = label.trim();
-        var searchable = normalize([label, labelEl?.textContent, control.getAttribute('aria-label'), tabLabel].join(' '));
+        if (control.matches('[data-open-font-catalog]')) label = 'Каталог шрифтов';
+        var sectionLabel = control.closest('.qr-section')?.querySelector('.qr-section-title > span')?.textContent.trim().replace(/!$/, '');
+        var path = sectionLabel ? tabLabel + ' → ' + sectionLabel : tabLabel;
+        var searchable = normalize([label, labelEl?.textContent, control.getAttribute('aria-label'), path].join(' '));
         if (!label || !terms.every(function (term) { return searchable.includes(term); })) continue;
         found++;
         if (found > 12) continue;
         var result = document.createElement('button');
         result.type = 'button';
-        result.textContent = label + ' · ' + tabLabel;
+        result.textContent = label + ' · ' + path;
         result.addEventListener('click', function () {
           search.value = '';
           renderResults();
@@ -92,7 +131,7 @@ function bindPanelSettingsSearch() {
           if (!tabOrder.includes(tab) || (nowHidden && nowHidden !== view)) return;
           switchTab(tab);
           control.scrollIntoView({ block: 'nearest' });
-          var focusTarget = control.disabled ? tabButton : control.querySelector('[data-seg-val]') || control;
+          var focusTarget = control.disabled ? tabButton : control.querySelector('[data-seg-val][aria-pressed="true"]') || control.querySelector('[data-seg-val]') || control;
           focusTarget?.focus({ preventScroll: true });
         });
         results.appendChild(result);

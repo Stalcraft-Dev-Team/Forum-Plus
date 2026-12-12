@@ -3,6 +3,39 @@
 var FORUM_HOME_URL = 'https://forum.exbo.net/';
 var FORUM_URL_PATTERN = 'https://forum.exbo.net/*';
 var ONBOARDING_KEY = 'forumPlusOnboardingPending';
+var starterSelectionQueue = Promise.resolve();
+
+function handleStarterSelection(msg, sender, sendResponse) {
+  if (sender.id !== chrome.runtime.id || !sender.url?.startsWith(FORUM_HOME_URL) ||
+      (msg.stage !== 'complete' && msg.stage !== 'guide-pending')) {
+    sendResponse(null);
+    return false;
+  }
+  // Очередь общая для вкладок и не зависит от Web Locks в content-скриптах (Firefox Bug 1873028).
+  starterSelectionQueue = starterSelectionQueue.then(async function () {
+    var qrKey = 'fpp_mod_exbo-quick-reaction_settings';
+    var local = await chrome.storage.local.get(msg.includesQol ? [ONBOARDING_KEY, qrKey] : [ONBOARDING_KEY]);
+    var stage = local[ONBOARDING_KEY];
+    if (stage === 'complete' || stage === 'guide-pending') {
+      sendResponse({ stage: stage, applied: false });
+      return;
+    }
+    var values = { [ONBOARDING_KEY]: msg.stage, forumPlusWriteMeta: msg.writeMeta };
+    if (msg.values) {
+      for (var key of ['exboQrSettings', 'forumPlusThemeGradient', 'fpp_global_enabled', 'fpp_enabled_modules']) {
+        values[key] = msg.values[key];
+      }
+      if (msg.includesQol) {
+        values[qrKey] = Object.assign({}, local[qrKey], { enabled: true, showQuickReplyButton: false });
+      }
+    }
+    await chrome.storage.local.set(values);
+    sendResponse({ stage: msg.stage, applied: true });
+  }).catch(function () {
+    sendResponse(null);
+  });
+  return true;
+}
 
 function reloadOpenForumTabs(activateFirst) {
   chrome.tabs.query({ url: FORUM_URL_PATTERN }, function (tabs) {
@@ -525,9 +558,12 @@ function handleHostAccessRequest(msg, sendResponse) {
   return true;
 }
 
-chrome.runtime.onMessage.addListener(function (msg, _sender, sendResponse) {
+chrome.runtime.onMessage.addListener(function (msg, sender, sendResponse) {
   if (!msg || typeof msg.type !== 'string') {
     return false;
+  }
+  if (msg.type === 'FP_SAVE_STARTER_SELECTION') {
+    return handleStarterSelection(msg, sender, sendResponse);
   }
   if (msg.type === 'FP_OPEN_HELP') {
     try {
