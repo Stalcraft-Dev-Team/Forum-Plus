@@ -32,6 +32,8 @@ document.addEventListener(REQ_EVENT, function (event) {
     : msg.action === 'get-ignored-meta' ? handleGetIgnoredMeta
     : msg.action === 'react' ? handleReact
     : msg.action === 'quick-reply' ? handleQuickReply
+    : msg.action === 'forum-search' ? handleForumSearch
+    : msg.action === 'refresh-discussion' ? handleRefreshDiscussion
     : null;
   if (!asyncAction) return;
   Promise.resolve().then(function () { return asyncAction(msg.payload); })

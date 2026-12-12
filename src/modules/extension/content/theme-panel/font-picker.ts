@@ -53,6 +53,9 @@ function getAllPickerFonts() {
       });
     }
   }
+  localFonts.forEach(function (font, id) {
+    if (!font.failed) list.push({ id: id, label: font.name, category: 'Свой шрифт' });
+  });
   return list;
 }
 
@@ -98,6 +101,7 @@ function scheduleFontPreviewAutoHide() {
 
 function showFontPreviewPopup(fontId, mode) {
   var targetId = fontId || settings.ui.postFontFamily;
+  ensureLocalFontLoaded(targetId);
   if (typeof core.getCatalogFontById === 'function' && core.getCatalogFontById(targetId)) {
     catalogPreviewLoadedSet.add(targetId);
     ensureCatalogFontLoaded(targetId);
@@ -334,3 +338,60 @@ if (fontSelect) {
     applySelectedFont(e.target.value);
   });
 }
+
+var localFontFile = panel.querySelector('[data-local-font-file]');
+var localFontImportBtn = panel.querySelector('[data-import-local-font]');
+var localFontStatus = panel.querySelector('[data-local-font-status]');
+var localFontList = panel.querySelector('[data-local-font-list]');
+
+function renderLocalFontControls() {
+  localFontList.replaceChildren();
+  localFonts.forEach(function (font, id) {
+    var row = document.createElement('div');
+    row.className = 'fp-local-font-row';
+    var name = document.createElement('span');
+    name.textContent = font.name + (font.failed ? ' (не удалось открыть)' : '');
+    var remove = document.createElement('button');
+    remove.type = 'button';
+    remove.textContent = 'Удалить';
+    remove.setAttribute('aria-label', 'Удалить шрифт ' + font.name);
+    remove.addEventListener('click', async function () {
+      remove.disabled = true;
+      try {
+        await removeLocalFont(id);
+        if (settings.ui.postFontFamily === id) applySelectedFont('system');
+        renderLocalFontControls();
+        localFontStatus.textContent = 'Шрифт «' + font.name + '» удалён.';
+        localFontImportBtn.focus({ preventScroll: true });
+      } catch (error) {
+        localFontStatus.textContent = error.message;
+        remove.disabled = false;
+      }
+    });
+    row.append(name, remove);
+    localFontList.appendChild(row);
+  });
+  renderFontOptionsList();
+  syncFontPickerUi();
+}
+
+if (localFontList) localFontListChangedHook = renderLocalFontControls;
+localFontImportBtn?.addEventListener('click', function () { localFontFile?.click(); });
+localFontFile?.addEventListener('change', async function () {
+  var file = localFontFile.files[0];
+  if (!file) return;
+  localFontFile.value = '';
+  localFontImportBtn.disabled = true;
+  localFontStatus.textContent = 'Проверяем файл шрифта…';
+  try {
+    var id = await importLocalFont(file);
+    applySelectedFont(id);
+    renderLocalFontControls();
+    localFontStatus.textContent = 'Шрифт «' + localFonts.get(id).name + '» сохранён и применён.';
+  } catch (error) {
+    localFontStatus.textContent = error.message;
+  } finally {
+    localFontImportBtn.disabled = false;
+  }
+});
+loadStoredLocalFonts();

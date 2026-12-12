@@ -289,12 +289,14 @@ test('normalizeSettings applies 8-color defaults and clamps extended UI config c
     mediaLightboxEnabled: false,
     inlineBadgesEnabled: false,
     showDevBadges: true,
+    hideRegionBadges: false,
     profileThemesEnabled: true,
     profileEditButtonVisible: true,
     compactFeedEnabled: true,
     highlightKeywordsEnabled: false,
     highlightKeywords: ['Патч', 'баг', '[c++]'],
     hidePinnedEnabled: true,
+    liveDiscussionEnabled: false,
     exactPostTimeEnabled: true,
     localTimeAndAgeEnabled: false,
     threadSnoozeEnabled: false,
@@ -391,6 +393,20 @@ test('normalizeBackgroundUrl, normalizeGradient, and getFontFamilyStack sanitize
     angle: 360,
     intensity: 0
   });
+});
+
+test('local font selections stay on the device when themes are exported', () => {
+  const localId = 'fp-local-font-' + 'a'.repeat(32);
+  const settings = core.normalizeSettings({ ui: { postFontFamily: localId } });
+  assert.equal(settings.ui.postFontFamily, localId);
+  assert.match(core.getFontFamilyStack(localId), new RegExp('^"' + localId + '",'));
+  for (const invalid of [localId + '\n', localId + '"', 'fp-local-font-pretend']) {
+    assert.equal(core.normalizeUiConfig({ postFontFamily: invalid }).postFontFamily, 'system');
+  }
+  const gradient = core.normalizeGradient(null);
+  assert.equal(JSON.parse(core.exportThemeBundle(settings, gradient)).ui.postFontFamily, 'system');
+  assert.equal(JSON.parse(core.exportFullBackup(settings, gradient, [])).settings.ui.postFontFamily, 'system');
+  assert.equal(core.decodeShareCode(core.encodeShareCode(settings, gradient)).bundle.ui.postFontFamily, 'system');
 });
 
 test('exportThemeBundle, parseImportedThemeBundle, and full backup export/import validate cleanly', () => {
@@ -1371,6 +1387,85 @@ test('QR sandboxBridge ignores ISOLATED-world DOM #app element and page-bridge h
   assert.equal(reactRes.result.nextReactionId, '89');
 });
 
+test('forum search uses server relevance and filters author posts by an inclusive date range', async () => {
+  const document = new EventTarget();
+  document.createElement = () => ({
+    content: { querySelectorAll: () => [], textContent: '' },
+    set innerHTML(value) { this.content.textContent = value; },
+  });
+  const location = new URL('https://forum.exbo.net/');
+  const discussion = { type: 'discussions', id: '32', attributes: { title: 'Тема' } };
+  const posts = ['2026-12-12', '2026-12-11', '2026-12-10'].map((day, i) => ({
+    type: 'posts', id: String(i + 100),
+    attributes: { createdAt: day + 'T00:00:00Z', number: 10 - i, contentHtml: 'Текст поиска' },
+    relationships: { discussion: { data: { id: '32' } } },
+  }));
+  const calls = [];
+  const app = {
+    forum: { attribute: () => 'https://forum.exbo.net/api' },
+    request: async (request) => {
+      calls.push(request);
+      return request.url.endsWith('/posts')
+        ? { data: posts, included: [discussion], links: { next: 'example' } }
+        : { data: [discussion], links: {} };
+    },
+  };
+  vm.runInNewContext(bundleSource('src/page-bridge.js'), {
+    document, location, URL, CustomEvent, window: { app, history: {}, addEventListener() {} },
+  });
+  const request = (payload) => new Promise((resolve) => {
+    document.addEventListener('fpp-qr:response', ({ detail }) => resolve(JSON.parse(detail).result), { once: true });
+    document.dispatchEvent(new CustomEvent('fpp-qr:request', {
+      detail: JSON.stringify({ requestId: 'search', action: 'forum-search', payload }),
+    }));
+  });
+  const general = await request({ query: 'запрос' });
+  assert.equal(general.rows[0].path, '/d/32');
+  assert.equal(calls[0].params.filter.q, 'запрос');
+  const byAuthor = await request({
+    author: '@user', query: 'поиска', from: Date.parse('2026-12-11'), until: Date.parse('2026-12-12'),
+  });
+  assert.equal(calls[1].params.filter.author, 'user');
+  assert.equal(calls[1].params.sort, '-createdAt');
+  assert.deepEqual(byAuthor.rows.map((row) => row.path), ['/d/32/9']);
+  assert.equal(byAuthor.next, null);
+});
+
+test('live refresh appends newly loaded posts without replacing the open stream', async () => {
+  const document = new EventTarget();
+  const location = new URL('https://forum.exbo.net/d/32');
+  const history = { pushState() {}, replaceState() {} };
+  const loaded = [];
+  let number = 12;
+  let streamCount = 12;
+  let redraws = 0;
+  const stream = {
+    discussion: { id: () => '32', lastPostNumber: () => number },
+    visibleEnd: 12, count: () => streamCount, viewingEnd: () => stream.visibleEnd === streamCount,
+    loadRange: async (from, to) => { loaded.push([from, to]); },
+  };
+  const app = {
+    current: { get: () => stream },
+    forum: { attribute: () => 'https://forum.exbo.net/api' },
+    request: async () => ({ data: { attributes: { lastPostNumber: 14 }, relationships: { posts: { data: [] } } } }),
+    store: { pushPayload() { number = 14; streamCount = 14; } },
+  };
+  vm.runInNewContext(bundleSource('src/page-bridge.js'), {
+    document, location, URL, CustomEvent,
+    window: { app, history, addEventListener() {}, m: { redraw() { redraws++; } } },
+  });
+  const result = await new Promise((resolve) => {
+    document.addEventListener('fpp-qr:response', ({ detail }) => resolve(JSON.parse(detail).result), { once: true });
+    document.dispatchEvent(new CustomEvent('fpp-qr:request', {
+      detail: JSON.stringify({ requestId: 'refresh', action: 'refresh-discussion', payload: { id: '32' } }),
+    }));
+  });
+  assert.equal(result.ok, true);
+  assert.deepEqual(loaded, [[12, 14]]);
+  assert.equal(stream.visibleEnd, 14);
+  assert.equal(redraws, 1);
+});
+
 test('content.js captures rich post as PNG (clipboard, download & toDataURL fallbacks, pop button)', async () => {
   const contentSource = bundleSource('src/content.js');
 
@@ -2202,17 +2297,21 @@ test('post hover highlight has one switch: Forum+ "Вид", not Quick Reaction',
   assert.ok(stylesSource.includes('html.exbo-qr-hover-enabled .PostsUserPage-list > li:hover > .CommentPost'));
 });
 
-test('dev badges and the profile edit button can be hidden; both are shown by default', () => {
+test('dev and region badges and the profile edit button can be hidden; all are shown by default', () => {
   const def = core.normalizeUiConfig({});
   assert.equal(def.showDevBadges, true);
+  assert.equal(def.hideRegionBadges, false);
   assert.equal(def.profileEditButtonVisible, true);
   const off = core.normalizeUiConfig({ showDevBadges: false, profileEditButtonVisible: false });
   assert.equal(off.showDevBadges, false);
   assert.equal(off.profileEditButtonVisible, false);
   assert.equal(core.normalizeUiConfig({ showDevBadges: 'no' }).showDevBadges, true);
+  assert.equal(core.normalizeUiConfig({ hideRegionBadges: true }).hideRegionBadges, true);
+  assert.equal(core.normalizeUiConfig({ hideRegionBadges: 'true' }).hideRegionBadges, false);
 
   const markup = fs.readFileSync(path.resolve(__dirname, '../src/modules/extension/content/theme-panel/launcher-and-panel-markup.ts'), 'utf8');
   assert.ok(markup.includes('data-ui-toggle="showDevBadges"'));
+  assert.ok(markup.includes('data-ui-toggle="hideRegionBadges"'));
   assert.ok(markup.includes('data-ui-toggle="profileEditButtonVisible"'));
   assert.ok(markup.includes('data-ui-toggle="showUserNotes"'), 'notes must keep their on/off switch');
 });

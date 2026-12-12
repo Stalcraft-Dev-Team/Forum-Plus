@@ -18,7 +18,7 @@ function exportThemeBundle(settingsObj, gradientObj) {
       cardBlur: s.ui.cardBlur,
       postFontSize: s.ui.postFontSize,
       customPostFontSizeEnabled: s.ui.customPostFontSizeEnabled,
-      postFontFamily: s.ui.postFontFamily,
+      postFontFamily: isLocalFontId(s.ui.postFontFamily) ? 'system' : s.ui.postFontFamily,
       customPostLineHeightEnabled: s.ui.customPostLineHeightEnabled,
       postLineHeight: s.ui.postLineHeight,
       compactHeader: s.ui.compactHeader,
@@ -141,11 +141,13 @@ function normalizePresetsArray(rawPresets) {
 }
 
 function exportFullBackup(settingsObj, gradientObj, presetsArr) {
+  var backedUpSettings = normalizeSettings(settingsObj);
+  if (isLocalFontId(backedUpSettings.ui.postFontFamily)) backedUpSettings.ui.postFontFamily = 'system';
   return JSON.stringify({
     format: 'forum-plus-backup',
     version: 2,
     exportedAt: new Date().toISOString(),
-    settings: normalizeSettings(settingsObj),
+    settings: backedUpSettings,
     gradient: normalizeGradient(gradientObj),
     presets: normalizePresetsArray(presetsArr)
   }, null, 2);

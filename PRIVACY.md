@@ -9,6 +9,7 @@ Forum+ работает на форуме EXBO (forum.exbo.net). У расшир
 В хранилище браузера остаются:
 
 - настройки, темы, шаблоны и включённые модули;
+- добавленные вами файлы шрифтов. Они хранятся только в этом профиле браузера и доступны для удаления во вкладке «Вид»;
 - сохранённая подпись Студии редактора. Она хранится на этом устройстве. После вставки подписи в черновик она становится частью текста сообщения;
 - закладки, личные заметки об игроках, списки VIP, мута и стоп-слов;
 - история последних открытых тем (до 25) и статистика реакций;
@@ -27,6 +28,8 @@ Forum+ работает на форуме EXBO (forum.exbo.net). У расшир
 - **YouTube (youtube-nocookie.com).** Подключается, когда вы открываете видео во встроенном просмотрщике.
 
 На самом форуме Forum+ действует от вашего имени только по вашему нажатию: ставит реакцию, отправляет быстрый ответ. Кроме того, расширение читает данные форума, которые и так доступны вашему аккаунту, например список игнорирования. Всё это идёт через обычные запросы форума.
+
+Расширенный поиск передаёт поисковый запрос форуму через его API. Если включить автообновление темы, расширение периодически проверяет новые сообщения на видимой вкладке форума.
 
 ## Удаление данных
 
@@ -47,6 +50,7 @@ Forum+ works on the EXBO forum (forum.exbo.net). It has no server of its own. It
 **Stored on your device:**
 
 - settings, themes and templates;
+- font files you import, stored only in this browser profile and removable from the Appearance tab;
 - the saved editor signature, stored on this device. Inserting a signature into a draft adds it to the message text;
 - bookmarks and personal notes about players;
 - the last 25 opened topics and reaction statistics;
@@ -65,5 +69,7 @@ None of this leaves the device. If you turn on settings sync, your browser carri
 - **YouTube (youtube-nocookie.com).** Contacted when you open a video in the viewer.
 
 On the forum itself, Forum+ acts for you only when you click, for example to react or to send a quick reply.
+
+Advanced search sends search queries to the forum API. If you enable live thread updates, the extension periodically checks for new posts on the visible forum tab.
 
 **Deleting data and contact.** Removing the extension deletes all local data. The F+ panel also has a button that resets settings to defaults. For questions, use [GitHub Issues](https://github.com/Stalcraft-Dev-Team/Forum-Plus/issues).

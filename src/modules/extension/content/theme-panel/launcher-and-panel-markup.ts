@@ -14,6 +14,7 @@ var panel = document.createElement('section');
 panel.id = 'exbo-qr-theme-panel';
 panel.setAttribute('aria-label', 'Панель настроек Forum+');
 panel.setAttribute('aria-hidden', 'true');
+panel.inert = true;
 panel.innerHTML = [
   '<div class="fp-panel-snowcap" aria-hidden="true"><svg viewBox="0 0 400 26" preserveAspectRatio="none"><path d="M0,0 L400,0 L400,11 Q368,21 334,12 Q296,3 256,16 Q216,24 176,12 Q132,3 92,17 Q46,24 0,13 Z" fill="rgba(224,242,254,0.92)"/><path d="M0,0 L400,0 L400,6 Q350,14 295,6 Q238,16 184,7 Q122,16 62,8 Q28,13 0,7 Z" fill="#ffffff"/></svg></div>',
   '<div class="fp-panel-garland" aria-hidden="true"><span class="fp-pg-bulb"></span><span class="fp-pg-bulb"></span><span class="fp-pg-bulb"></span><span class="fp-pg-bulb"></span><span class="fp-pg-bulb"></span><span class="fp-pg-bulb"></span><span class="fp-pg-bulb"></span><span class="fp-pg-bulb"></span><span class="fp-pg-bulb"></span><span class="fp-pg-bulb"></span><span class="fp-pg-bulb"></span><span class="fp-pg-bulb"></span><span class="fp-pg-bulb"></span><span class="fp-pg-bulb"></span></div>',
@@ -160,7 +161,7 @@ panel.innerHTML = [
   '      <div style="font-size:10.5px;color:var(--fp-ext-muted);margin:-4px 0 8px;">Можно включить до 2 эффектов сразу (напр. Жидкое стекло + Дождь)</div>',
   '      <div class="fp-ambient-grid" data-ambient-effects></div>',
   '      <div class="qr-line"><span>Частота кадров дождя</span><div class="fp-seg" data-ui-seg="rainFps" role="group" aria-label="Частота кадров дождя"><button type="button" data-seg-val="60">60 FPS</button><button type="button" data-seg-val="display">По частоте монитора</button></div></div>',
-  '      <div class="qr-line"><span>Жидкое стекло</span><div class="fp-seg" data-ui-seg="liquidGlassMode" role="group" aria-label="Режим жидкого стекла"><button type="button" data-seg-val="light" title="Общее размытие обоев и статичные блики">Облегчённое</button><button type="button" data-seg-val="full" title="Живое размытие карточек и движущиеся блики">Полное</button></div></div>',
+  '      <div class="qr-line"><span>Жидкое стекло</span><div class="fp-seg" data-ui-seg="liquidGlassMode" role="group" aria-label="Режим жидкого стекла"><button type="button" data-seg-val="light" title="Общее размытие обоев и статичные блики">Облегчённое</button><button type="button" data-seg-val="full" title="Преломление фона вдоль краёв в Chrome, матовое стекло в Firefox">Полное</button></div></div>',
   '      <div class="qr-range-label"><span>Интенсивность эффекта</span><span data-ui-val="ambientIntensity">60%</span></div>',
   '      <input type="range" min="20" max="100" step="5" value="60" data-ui-range="ambientIntensity" aria-label="Интенсивность атмосферного эффекта">',
   '    </div>',
@@ -209,6 +210,13 @@ panel.innerHTML = [
   '          <option value="impact">Impact (жирный акцент)</option>',
   '        </select>',
   '        <button type="button" class="fp-catalog-open-btn" style="justify-content:space-between;" data-open-font-catalog><span>Загрузить ещё шрифты (<span data-catalog-total>36</span>)</span><span style="font-size:11px;opacity:.8;" data-catalog-count-inline>Каталог →</span></button>',
+  '        <div data-new-target="f-local-fonts">',
+  '          <button type="button" class="fp-catalog-open-btn" data-import-local-font>Загрузить свой шрифт<span class="fp-new-bang" data-new-badge="f-local-fonts" title="Новая функция">!</span></button>',
+  '          <input type="file" data-local-font-file accept=".woff2,.woff,.otf,.ttf" hidden>',
+  '          <div class="fp-font-subhint">WOFF2, WOFF, OTF или TTF до 2 МБ. Хранится в этом браузере.</div>',
+  '          <div class="fp-local-font-list" data-local-font-list></div>',
+  '          <p class="fp-font-subhint fp-local-font-status" data-local-font-status role="status"></p>',
+  '        </div>',
   '      </div>',
   '      <div class="qr-line"><label for="fp-custom-post-font-size">Свой размер текста постов</label><input id="fp-custom-post-font-size" class="fp-switch" type="checkbox" data-ui-toggle="customPostFontSizeEnabled"></div>',
   '      <div class="qr-range-label"><span>Размер текста постов</span><span data-ui-val="postFontSize">Как на форуме</span></div>',
@@ -230,10 +238,14 @@ panel.innerHTML = [
   '      <div class="qr-line"><label for="fp-header-blur">Полупрозрачная шапка форума</label><input id="fp-header-blur" class="fp-switch" type="checkbox" data-ui-toggle="compactHeader"></div>',
   '      <div class="qr-line"><label for="fp-scrubber">Прозрачный скроллер справа</label><input id="fp-scrubber" class="fp-switch" type="checkbox" data-ui-toggle="scrubberTransparent"></div>',
   '      <div class="qr-line"><label for="fp-dev-badges">Значки «forum+ dev»<span class="fp-subhint">Значок разработчиков Forum+ у ника в постах и в профиле</span></label><input id="fp-dev-badges" class="fp-switch" type="checkbox" data-ui-toggle="showDevBadges"></div>',
+  '      <div class="qr-line" data-new-target="f-region-badges"><label for="fp-hide-region-badges">Скрывать значки региона<span class="fp-new-bang" data-new-badge="f-region-badges" title="Новая функция">!</span><span class="fp-subhint">Убирает значки RU, EU, NA и других регионов у пользователей</span></label><input id="fp-hide-region-badges" class="fp-switch" type="checkbox" data-ui-toggle="hideRegionBadges"></div>',
   '    </div>',
   '  </div>',
 
   '  <div class="fp-view" data-view="features" hidden>',
+  '    <div class="qr-section">',
+  '      <div class="qr-line" data-new-target="f-live-discussion"><label for="fp-live-discussion">Автообновление открытой темы<span class="fp-new-bang" data-new-badge="f-live-discussion" title="Новая функция">!</span><span class="fp-subhint">Подгружает новые сообщения без перезагрузки видимой вкладки.</span></label><input id="fp-live-discussion" class="fp-switch" type="checkbox" data-ui-toggle="liveDiscussionEnabled"></div>',
+  '    </div>',
   '    <div data-layout-sections>',
   '      <div data-feature-section="postsSection">',
   '        <div data-feature-list="posts">',

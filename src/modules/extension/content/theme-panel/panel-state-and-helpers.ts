@@ -111,6 +111,7 @@ function saveStorage() {
     safeStorageSet(payload, 'local');
     if (settings.ui.cloudSyncEnabled) {
       var syncSettings = clone(settings);
+      if (core.isLocalFontId(syncSettings.ui.postFontFamily)) syncSettings.ui.postFontFamily = 'system';
       if (syncSettings.ui && typeof syncSettings.ui.bgImageUrl === 'string' && syncSettings.ui.bgImageUrl.indexOf('data:') === 0 && syncSettings.ui.bgImageUrl.length > 4096) {
         syncSettings.ui.bgImageUrl = '';
         syncSettings.ui.bgImageEnabled = false;

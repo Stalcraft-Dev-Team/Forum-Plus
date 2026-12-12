@@ -104,7 +104,7 @@ function bindPanelSettingsSearch() {
       const tabButton = panel.querySelector('[data-tab="' + tab + '"]');
       var tabLabel = tabButton?.firstChild?.textContent?.trim() || tab;
       var controls = view.querySelectorAll('input:not([type="hidden"]), select, textarea, [data-ui-seg], ' +
-        '[data-builtins-toggle], [data-font-picker-trigger], [data-open-font-catalog], .qr-actions button, button.qr-primary');
+        '[data-builtins-toggle], [data-font-picker-trigger], [data-open-font-catalog], [data-import-local-font], .qr-actions button, button.qr-primary');
       for (const control of controls) {
         var hidden = control.closest('[hidden]');
         if (hidden && hidden !== view) continue;
@@ -157,16 +157,15 @@ function bindPanelSettingsSearch() {
 
 bindPanelSettingsSearch();
 
-var panelOpeningAnimation = null;
+var panelGenieAnimation = null;
 
-function stopPanelOpening() {
-  if (!panelOpeningAnimation) return;
-  panelOpeningAnimation.cancel();
-  panelOpeningAnimation = null;
-  panel.classList.remove('fp-panel-opening');
+function stopPanelGenie() {
+  if (panelGenieAnimation) panelGenieAnimation.cancel();
+  panelGenieAnimation = null;
+  panel.classList.remove('fp-panel-genie');
 }
 
-function panelOpeningFrame(source, destination, progress) {
+function panelGenieFrame(source, destination, progress) {
   var anchor = Math.max(0, Math.min(1, (source.top + source.height / 2 - destination.top) / destination.height));
   var bend = Math.sin(Math.PI * progress);
   var rise = progress + bend * 0.15;
@@ -195,36 +194,50 @@ function panelOpeningFrame(source, destination, progress) {
   };
 }
 
-function animatePanelOpening(source) {
+function getPanelGenieSource() {
+  if (!launch.isConnected || launch.classList.contains('is-hidden-launcher') ||
+      typeof panel.animate !== 'function' || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return null;
+  var source = launch.getBoundingClientRect();
+  return source.width && source.height ? source : null;
+}
+
+function animatePanelGenie(source, opening) {
+  if (!source) {
+    stopPanelGenie();
+    return;
+  }
+  if (panelGenieAnimation) {
+    panelGenieAnimation.reverse();
+    return;
+  }
+  panel.classList.add('fp-panel-genie');
   var destination = panel.getBoundingClientRect();
   if (!destination.width || !destination.height) {
-    panel.classList.remove('fp-panel-opening');
+    stopPanelGenie();
     return;
   }
   var frames = Array.from({ length: 9 }, function (_, index) {
-    return panelOpeningFrame(source, destination, index / 8);
+    return panelGenieFrame(source, destination, index / 8);
   });
-  var animation = panel.animate(frames, { duration: 460, easing: 'cubic-bezier(.22,.62,.27,1)' });
-  panelOpeningAnimation = animation;
+  var animation = panel.animate(frames, {
+    duration: 460, direction: opening ? 'normal' : 'reverse', fill: 'both', easing: 'cubic-bezier(.22,.62,.27,1)'
+  });
+  panelGenieAnimation = animation;
   animation.onfinish = function () {
-    if (panelOpeningAnimation === animation) stopPanelOpening();
+    if (panelGenieAnimation === animation && animation.playState === 'finished') stopPanelGenie();
   };
 }
 
 function openPanel() {
-  var source = null;
-  if (!panel.classList.contains('open') && launch.isConnected && !launch.classList.contains('is-hidden-launcher')
-    && typeof panel.animate === 'function' && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-    source = launch.getBoundingClientRect();
-    if (source.width && source.height) panel.classList.add('fp-panel-opening');
-    else source = null;
-  }
+  var wasOpen = panel.classList.contains('open');
+  var source = wasOpen ? null : getPanelGenieSource();
   panel.classList.add('open');
+  panel.inert = false;
   panel.setAttribute('aria-hidden', 'false');
   launch.setAttribute('aria-expanded', 'true');
   launch.classList.add('is-panel-open');
   switchTab('modules');
-  if (source) animatePanelOpening(source);
+  if (!wasOpen) animatePanelGenie(source, true);
 }
 
 function closePanel() {
@@ -240,11 +253,17 @@ function closePanel() {
   if (typeof hideFontPreviewPopup === 'function') {
     hideFontPreviewPopup();
   }
+  var wasOpen = panel.classList.contains('open');
+  var source = wasOpen ? getPanelGenieSource() : null;
+  if (panel.contains(document.activeElement) && !launch.classList.contains('is-hidden-launcher')) {
+    launch.focus({ preventScroll: true });
+  }
   panel.classList.remove('open');
-  stopPanelOpening();
+  panel.inert = true;
   panel.setAttribute('aria-hidden', 'true');
   launch.setAttribute('aria-expanded', 'false');
   launch.classList.remove('is-panel-open');
+  if (wasOpen) animatePanelGenie(source, false);
   if (window.__FPP_PLUGIN_SYSTEM__ && typeof window.__FPP_PLUGIN_SYSTEM__.closeModulePanel === 'function') {
     window.__FPP_PLUGIN_SYSTEM__.closeModulePanel();
   }

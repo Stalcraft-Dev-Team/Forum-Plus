@@ -119,6 +119,7 @@ function syncAmbientEffects() {
   } else if (ambientLiquidEl) {
     ambientLiquidEl.classList.remove('is-active');
   }
+  syncLiquidRefraction(isLiquid && ui.liquidGlassMode !== 'light' ? ambientLiquidEl : null, intensityRatio);
 
   if (isAurora) {
     var auEl = ensureAuroraEl();

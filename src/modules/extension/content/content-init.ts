@@ -289,6 +289,7 @@ safeStorageGet([SETTINGS_KEY, GRADIENT_KEY, PRESET_KEY, ONBOARDING_KEY, THREADS_
       }
       var synced = core.normalizeSettings(syncData[SETTINGS_KEY]);
       if (synced.ui.cloudSyncEnabled || settings.ui.cloudSyncEnabled) {
+        if (core.isLocalFontId(settings.ui.postFontFamily)) synced.ui.postFontFamily = settings.ui.postFontFamily;
         // Preserve local data:image background if present on this device
         if (!synced.ui.bgImageUrl && settings.ui.bgImageUrl && settings.ui.bgImageUrl.indexOf('data:') === 0) {
           synced.ui.bgImageUrl = settings.ui.bgImageUrl;

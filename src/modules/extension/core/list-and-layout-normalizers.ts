@@ -222,7 +222,12 @@ function normalizePanelLayout(raw) {
   };
 }
 
+function isLocalFontId(id) {
+  return typeof id === 'string' && id.length === 46 && /^fp-local-font-[0-9a-f]{32}$/.test(id);
+}
+
 function getFontFamilyStack(id) {
+  if (isLocalFontId(id)) return '"' + id + '", ' + FONT_FAMILY_STACKS.system;
   var catFont = getCatalogFontById(id);
   if (catFont) {
     return catFont.stack;

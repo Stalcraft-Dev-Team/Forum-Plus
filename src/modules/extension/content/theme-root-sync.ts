@@ -22,6 +22,7 @@ function syncUiClassesAndVars() {
 
   if (active) {
     syncInstalledCatalogFonts();
+    ensureLocalFontLoaded(ui.postFontFamily);
     root.style.setProperty('--exbo-qr-card-radius', ui.cardRadius + 'px');
     root.style.setProperty('--exbo-qr-card-blur', ui.cardBlur + 'px');
     root.style.setProperty('--exbo-qr-post-font-family', core.getFontFamilyStack(ui.postFontFamily));
@@ -50,10 +51,13 @@ function syncUiClassesAndVars() {
   root.classList.toggle('fp-compact-feed', Boolean(active && ui.compactFeedEnabled));
   root.classList.toggle('fp-media-lightbox-on', Boolean(active && ui.mediaLightboxEnabled !== false));
   root.classList.toggle('fp-inline-badges', Boolean(active && ui.inlineBadgesEnabled !== false));
+  root.classList.toggle('fp-hide-region-badges', active && ui.hideRegionBadges);
 
   syncBackgroundLayer();
   syncNewYearEffects();
   syncAmbientEffects();
+  syncLiveDiscussion();
+  syncForumSearch();
   if (typeof syncExtThemeTargetsHook === 'function') {
     syncExtThemeTargetsHook();
   }

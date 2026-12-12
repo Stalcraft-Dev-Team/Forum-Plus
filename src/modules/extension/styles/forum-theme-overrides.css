@@ -117,7 +117,7 @@ html.exbo-qr-themed:not(.exbo-qr-sandbox) .App-header {
   border-bottom-color: var(--exbo-qr-theme-border) !important;
 }
 
-html.exbo-qr-themed.exbo-qr-compact-header:not(.exbo-qr-sandbox) .App-header {
+html.exbo-qr-themed.exbo-qr-compact-header:not(.exbo-qr-sandbox, .fp-ambient-liquid-glass) .App-header {
   background-color: rgba(var(--exbo-qr-theme-header-rgb, 23, 29, 42), 0.78) !important;
   backdrop-filter: blur(18px) saturate(160%) !important;
   -webkit-backdrop-filter: blur(18px) saturate(160%) !important;
@@ -154,12 +154,11 @@ html.exbo-qr-themed:not(.exbo-qr-sandbox) .ReplyPlaceholder .Post-body {
 /* Posts and feed rows sit on the page background. Over a plain colour or a gradient the blur looks
    the same as no blur but still costs one GPU layer per post, so it is kept only when there is a
    picture or an animated layer behind them. Menus, modals and the composer cover text and keep it. */
-html.exbo-qr-themed.exbo-qr-has-blur:not(.exbo-qr-sandbox):is(.exbo-qr-bg-image, .fp-ambient-aurora, .fp-ambient-liquid-glass) .CommentPost,
-html.exbo-qr-themed.exbo-qr-has-blur:not(.exbo-qr-sandbox):is(.exbo-qr-bg-image, .fp-ambient-aurora, .fp-ambient-liquid-glass) .Post,
-html.exbo-qr-themed.exbo-qr-has-blur:not(.exbo-qr-sandbox):is(.exbo-qr-bg-image, .fp-ambient-aurora, .fp-ambient-liquid-glass) .DiscussionListItem,
+html.exbo-qr-themed.exbo-qr-has-blur:not(.exbo-qr-sandbox, .fp-ambient-liquid-glass):is(.exbo-qr-bg-image, .fp-ambient-aurora)
+  :is(.CommentPost, .Post, .DiscussionListItem),
 html.exbo-qr-themed.exbo-qr-has-blur:not(.exbo-qr-sandbox) .Dropdown-menu,
 html.exbo-qr-themed.exbo-qr-has-blur:not(.exbo-qr-sandbox) .Modal-content,
-html.exbo-qr-themed.exbo-qr-has-blur:not(.exbo-qr-sandbox) .Composer {
+html.exbo-qr-themed.exbo-qr-has-blur:not(.exbo-qr-sandbox, .fp-ambient-liquid-glass) .Composer {
   backdrop-filter: blur(var(--exbo-qr-card-blur, 0px)) !important;
   -webkit-backdrop-filter: blur(var(--exbo-qr-card-blur, 0px)) !important;
 }

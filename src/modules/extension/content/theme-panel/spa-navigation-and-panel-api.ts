@@ -26,6 +26,7 @@ try {
   if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.onChanged &&
       typeof chrome.storage.onChanged.addListener === 'function') {
     chrome.storage.onChanged.addListener(function (changes, area) {
+      if (area === 'local') syncLocalFontStorageChanges(changes);
       var pluginApi = window.__FPP_PLUGIN_SYSTEM__;
       if (area === 'local' && pluginApi && changes[pluginApi.STORAGE_KEY] && typeof syncModulesUiHook === 'function') {
         queueMicrotask(syncModulesUiHook);
@@ -91,7 +92,11 @@ try {
       }
       var dirty = false;
       if (changes[SETTINGS_KEY] && !isSelfStorageWrite(area, SETTINGS_KEY, changes)) {
-        settings = core.normalizeSettings(changes[SETTINGS_KEY].newValue);
+        var next = core.normalizeSettings(changes[SETTINGS_KEY].newValue);
+        if (area === 'sync' && core.isLocalFontId(settings.ui.postFontFamily)) {
+          next.ui.postFontFamily = settings.ui.postFontFamily;
+        }
+        settings = next;
         settings.enabled = true;
         dirty = true;
       }

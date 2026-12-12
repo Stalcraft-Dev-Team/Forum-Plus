@@ -204,6 +204,17 @@ html.exbo-qr-custom-feed-width:not(.exbo-qr-sandbox) .PostStream {
   background: rgba(var(--exbo-qr-theme-accent-rgb, 64, 198, 255), 0.14);
 }
 
+/* EXBO displays regions as Flarum group badges with a continent icon. */
+html.fp-hide-region-badges :is(
+  li:has(
+    > .Badge[class*="Badge--group--"]:is([aria-label="RU" i], [aria-label="EU" i], [aria-label="NA" i]),
+    > .Badge[class*="Badge--group--"] > .Badge-icon:is(.fa-globe-asia, .fa-globe-europe, .fa-globe-americas, .fa-globe-africa)
+  ),
+  .Badge[class*="Badge--group--"]:is([aria-label="RU" i], [aria-label="EU" i], [aria-label="NA" i], :has(> .Badge-icon:is(.fa-globe-asia, .fa-globe-europe, .fa-globe-americas, .fa-globe-africa)))
+) {
+  display: none !important;
+}
+
 /* Author OP / VIP / Mute badges and highlights */
 .fp-author-badge {
   display: inline-flex;

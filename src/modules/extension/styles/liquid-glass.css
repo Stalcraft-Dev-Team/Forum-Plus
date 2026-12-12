@@ -91,23 +91,22 @@ html.fp-ambient-liquid-glass:not(.exbo-qr-sandbox) .ReplyPlaceholder,
 html.fp-ambient-liquid-glass:not(.exbo-qr-sandbox) .Dropdown-menu,
 html.fp-ambient-liquid-glass:not(.exbo-qr-sandbox) .Modal-content,
 html.fp-ambient-liquid-glass:not(.exbo-qr-sandbox) .Composer {
-  background-color: rgba(var(--exbo-qr-theme-surface-rgb, 24, 32, 48), 0.22) !important;
+  background-color: rgba(var(--exbo-qr-theme-surface-rgb, 24, 32, 48), 0.43) !important;
   background-image: linear-gradient(
     138deg,
-    rgba(255, 255, 255, 0.24) 0%,
-    rgba(255, 255, 255, 0.05) 34%,
-    rgba(255, 255, 255, 0.015) 68%,
-    rgba(255, 255, 255, 0.14) 100%
+    rgba(255, 255, 255, 0.14) 0%,
+    rgba(255, 255, 255, 0.025) 28%,
+    transparent 74%,
+    rgba(255, 255, 255, 0.09) 100%
   ) !important;
   border: 1px solid rgba(255, 255, 255, 0.32) !important;
   border-radius: var(--exbo-qr-card-radius, 14px) !important;
-  backdrop-filter: blur(18px) saturate(215%) contrast(1.06) brightness(1.08) !important;
-  -webkit-backdrop-filter: blur(18px) saturate(215%) contrast(1.06) brightness(1.08) !important;
+  backdrop-filter: var(--fp-liquid-backdrop, blur(12px) saturate(155%)) !important;
+  -webkit-backdrop-filter: var(--fp-liquid-backdrop, blur(12px) saturate(155%)) !important;
   box-shadow:
-    inset 0 1.5px 0 rgba(255, 255, 255, 0.56),
-    inset 1.5px 0 0 rgba(255, 255, 255, 0.26),
-    inset -1px -1px 0 rgba(255, 255, 255, 0.12),
-    inset 0 0 24px rgba(255, 255, 255, 0.05),
+    inset 1px 1.5px 0 rgba(255, 255, 255, 0.43),
+    inset -1px -1.5px 0 rgba(255, 255, 255, 0.17),
+    inset 0 -7px 12px rgba(0, 0, 0, 0.13),
     0 14px 36px rgba(0, 0, 0, 0.26) !important;
 }
 
@@ -118,7 +117,7 @@ html.fp-ambient-liquid-glass:not(.exbo-qr-sandbox) .DiscussionHero,
 html.fp-ambient-liquid-glass:not(.exbo-qr-sandbox) .TagHero,
 html.fp-ambient-liquid-glass:not(.exbo-qr-sandbox) .Hero,
 html.fp-ambient-liquid-glass:not(.exbo-qr-sandbox) .UserCard {
-  background-color: rgba(var(--exbo-qr-theme-header-rgb, 20, 26, 40), 0.26) !important;
+  background-color: rgba(var(--exbo-qr-theme-header-rgb, 20, 26, 40), 0.49) !important;
   background-image: linear-gradient(
     180deg,
     rgba(255, 255, 255, 0.18) 0%,
@@ -126,8 +125,8 @@ html.fp-ambient-liquid-glass:not(.exbo-qr-sandbox) .UserCard {
     rgba(255, 255, 255, 0.08) 100%
   ) !important;
   border-bottom: 1px solid rgba(255, 255, 255, 0.26) !important;
-  backdrop-filter: blur(20px) saturate(210%) brightness(1.06) !important;
-  -webkit-backdrop-filter: blur(20px) saturate(210%) brightness(1.06) !important;
+  backdrop-filter: var(--fp-liquid-backdrop, blur(14px) saturate(150%)) !important;
+  -webkit-backdrop-filter: var(--fp-liquid-backdrop, blur(14px) saturate(150%)) !important;
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.36),
     inset 0 -1px 0 rgba(255, 255, 255, 0.18),
@@ -143,6 +142,119 @@ html.fp-ambient-liquid-glass .Post-body blockquote {
   backdrop-filter: blur(12px) saturate(185%) !important;
   -webkit-backdrop-filter: blur(12px) saturate(185%) !important;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.34), 0 4px 12px rgba(0, 0, 0, 0.14) !important;
+}
+
+/* Material belongs to the interactive surface, leaving its layout wrapper clear. */
+html.fp-ambient-liquid-glass:not(.fp-ambient-liquid-glass-light) {
+  --fp-lg-control-tint: color-mix(in srgb, var(--exbo-qr-theme-surface, #202631) 58%, transparent);
+  --fp-lg-control-accent: var(--fp-ext-accent, var(--exbo-qr-theme-accent, #5ca9df));
+  --fp-lg-thumb: linear-gradient(155deg, rgba(255, 255, 255, 0.96), rgba(214, 235, 250, 0.45) 52%, rgba(255, 255, 255, 0.8));
+  --fp-lg-rim: inset 0 1px 1px rgba(255, 255, 255, 0.62), inset 0 -1px 2px rgba(235, 249, 255, 0.3);
+  --fp-lg-spring: cubic-bezier(.22, 1.48, .46, 1);
+}
+
+html.fp-ambient-liquid-glass:not(.fp-ambient-liquid-glass-light)
+  :is(.Button, .sideNav .Dropdown-menu > li > a, .fp-feed-toolbar-btn, .fp-feed-pinned-btn, .fp-tp-feed-btn, #exbo-qr-theme-launch, #exbo-qr-theme-panel button:not(.fp-swatch-btn, [data-cp-swatch], .fp-cs-swatch), #exbo-qr-theme-panel .fp-switch) {
+  --fp-liquid-backdrop: initial;
+  background-color: var(--fp-lg-control-tint) !important;
+  background-image: linear-gradient(155deg, rgba(255, 255, 255, 0.21), transparent 54%, rgba(255, 255, 255, 0.09)) !important;
+  box-shadow: var(--fp-lg-rim), 0 2px 6px rgba(0, 0, 0, 0.14) !important;
+  backdrop-filter: var(--fp-liquid-backdrop, blur(5px) saturate(145%)) !important;
+  -webkit-backdrop-filter: var(--fp-liquid-backdrop, blur(5px) saturate(145%)) !important;
+  transition: background-color .18s ease, box-shadow .22s ease, scale .26s var(--fp-lg-spring);
+}
+
+html.fp-ambient-liquid-glass:not(.fp-ambient-liquid-glass-light)
+  :is(.Button--primary, .sideNav .active > a, .fp-feed-toolbar-btn.is-active, .fp-feed-pinned-btn.is-active, #exbo-qr-theme-panel :is(.qr-primary, .fp-tab[aria-selected="true"], button[aria-pressed="true"], .fp-switch:checked)) {
+  --fp-lg-control-tint: color-mix(in srgb, var(--fp-lg-control-accent) 75%, transparent);
+}
+
+html.fp-ambient-liquid-glass:not(.fp-ambient-liquid-glass-light)
+  :is(.Button, .sideNav .Dropdown-menu > li > a, .fp-feed-toolbar-btn, .fp-feed-pinned-btn, .fp-tp-feed-btn, #exbo-qr-theme-launch, #exbo-qr-theme-panel button):not(:disabled, .disabled, [aria-disabled="true"]):hover {
+  box-shadow: var(--fp-lg-rim), inset 0 0 15px rgba(214, 239, 255, 0.16), 0 4px 12px rgba(0, 0, 0, 0.2) !important;
+}
+
+html.fp-ambient-liquid-glass:not(.fp-ambient-liquid-glass-light)
+  :is(.Button, .fp-feed-toolbar-btn, .fp-feed-pinned-btn, .fp-tp-feed-btn, #exbo-qr-theme-launch, #exbo-qr-theme-panel button):not(:disabled, .disabled, [aria-disabled="true"]):active {
+  scale: .96;
+}
+
+html.fp-ambient-liquid-glass:not(.fp-ambient-liquid-glass-light) #exbo-qr-theme-panel .fp-switch::after {
+  background: var(--fp-lg-thumb);
+  box-shadow: var(--fp-lg-rim), 0 1px 4px rgba(0, 0, 0, 0.35);
+  transition: transform .33s var(--fp-lg-spring), scale .24s var(--fp-lg-spring);
+}
+html.fp-ambient-liquid-glass:not(.fp-ambient-liquid-glass-light) #exbo-qr-theme-panel .fp-switch:enabled:active::after {
+  scale: 1.36 1.12;
+}
+
+html.fp-ambient-liquid-glass:not(.fp-ambient-liquid-glass-light) #exbo-qr-theme-panel input[type="range"] {
+  --fp-lg-track: linear-gradient(90deg, var(--fp-lg-control-accent) var(--fp-pct), rgba(148, 163, 184, 0.3) var(--fp-pct));
+}
+html.fp-ambient-liquid-glass:not(.fp-ambient-liquid-glass-light) #exbo-qr-theme-panel input[type="range"]:not(.fp-cp-hue-range)::-webkit-slider-runnable-track {
+  background: var(--fp-lg-track) !important;
+  box-shadow: var(--fp-lg-rim);
+}
+html.fp-ambient-liquid-glass:not(.fp-ambient-liquid-glass-light) #exbo-qr-theme-panel input[type="range"]:not(.fp-cp-hue-range)::-moz-range-track {
+  background: var(--fp-lg-track) !important;
+  box-shadow: var(--fp-lg-rim);
+}
+html.fp-ambient-liquid-glass:not(.fp-ambient-liquid-glass-light) #exbo-qr-theme-panel input[type="range"]::-webkit-slider-thumb {
+  background: var(--fp-lg-thumb) !important;
+  box-shadow: var(--fp-lg-rim), 0 2px 7px rgba(0, 0, 0, 0.35) !important;
+  transform: none !important;
+  transition: scale .26s var(--fp-lg-spring);
+}
+html.fp-ambient-liquid-glass:not(.fp-ambient-liquid-glass-light) #exbo-qr-theme-panel input[type="range"]::-moz-range-thumb {
+  background: var(--fp-lg-thumb) !important;
+  box-shadow: var(--fp-lg-rim), 0 2px 7px rgba(0, 0, 0, 0.35);
+  transition: scale .26s var(--fp-lg-spring);
+}
+html.fp-ambient-liquid-glass:not(.fp-ambient-liquid-glass-light) #exbo-qr-theme-panel input[type="range"]:enabled:is(:active, .is-dragging)::-webkit-slider-thumb {
+  scale: 1.64 1.12;
+}
+html.fp-ambient-liquid-glass:not(.fp-ambient-liquid-glass-light) #exbo-qr-theme-panel input[type="range"]:enabled:is(:active, .is-dragging)::-moz-range-thumb {
+  scale: 1.64 1.12;
+}
+
+html.fp-ambient-liquid-glass:not(.fp-ambient-liquid-glass-light) .PostStreamScrubber .Scrubber-bar {
+  --fp-liquid-backdrop: initial;
+  width: 7px;
+  margin-left: -3px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0.65), transparent),
+    color-mix(in srgb, var(--fp-lg-control-accent) 72%, transparent) !important;
+  box-shadow: var(--fp-lg-rim), 0 2px 8px rgba(0, 0, 0, 0.24);
+  backdrop-filter: var(--fp-liquid-backdrop, blur(4px)) !important;
+  -webkit-backdrop-filter: var(--fp-liquid-backdrop, blur(4px)) !important;
+  transition: scale .26s var(--fp-lg-spring);
+}
+html.fp-ambient-liquid-glass:not(.fp-ambient-liquid-glass-light) .PostStreamScrubber .Scrubber-handle:hover .Scrubber-bar {
+  scale: 1.25 1;
+}
+html.fp-ambient-liquid-glass:not(.fp-ambient-liquid-glass-light) .PostStreamScrubber .Scrubber-handle:active .Scrubber-bar,
+html.fp-ambient-liquid-glass:not(.fp-ambient-liquid-glass-light) .PostStreamScrubber .Scrubber-scrollbar:active .Scrubber-bar {
+  scale: 1.65 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html.fp-ambient-liquid-glass #forumplus-liquid-glass .fp-lg-caustic {
+    animation: none !important;
+  }
+  html.fp-ambient-liquid-glass:not(.fp-ambient-liquid-glass-light)
+    :is(.Button, .sideNav .Dropdown-menu > li > a, .fp-feed-toolbar-btn, .fp-feed-pinned-btn, .fp-tp-feed-btn, #exbo-qr-theme-launch, #exbo-qr-theme-panel button, #exbo-qr-theme-panel .fp-switch, .PostStreamScrubber .Scrubber-bar),
+  html.fp-ambient-liquid-glass:not(.fp-ambient-liquid-glass-light) #exbo-qr-theme-panel .fp-switch::after {
+    transition: none !important;
+    scale: none !important;
+  }
+  html.fp-ambient-liquid-glass:not(.fp-ambient-liquid-glass-light) #exbo-qr-theme-panel input[type="range"]::-webkit-slider-thumb {
+    transition: none !important;
+    scale: none !important;
+  }
+  html.fp-ambient-liquid-glass:not(.fp-ambient-liquid-glass-light) #exbo-qr-theme-panel input[type="range"]::-moz-range-thumb {
+    transition: none !important;
+    scale: none !important;
+  }
 }
 
 /* Light theme / Light sandbox Liquid Glass override */
@@ -161,17 +273,17 @@ html.fp-ambient-liquid-glass.exbo-qr-theme-light.exbo-qr-sandbox .exbo-forum-can
 html.fp-ambient-liquid-glass.exbo-qr-sandbox:not(.exbo-qr-themed) .exbo-forum-canvas:not(.exbo-forum-dark) .CommentPost.Post,
 html.fp-ambient-liquid-glass.exbo-qr-sandbox:not(.exbo-qr-themed) .exbo-forum-canvas:not(.exbo-forum-dark) .DiscussionListItem,
 html.fp-ambient-liquid-glass.exbo-qr-sandbox:not(.exbo-qr-themed) .exbo-forum-canvas:not(.exbo-forum-dark) .ReplyPlaceholder {
-  background-color: rgba(255, 255, 255, 0.34) !important;
+  background-color: rgba(var(--exbo-qr-theme-surface-rgb, 255, 255, 255), 0.56) !important;
   background-image: linear-gradient(
     138deg,
-    rgba(255, 255, 255, 0.72) 0%,
-    rgba(255, 255, 255, 0.2) 42%,
-    rgba(255, 255, 255, 0.08) 70%,
-    rgba(255, 255, 255, 0.48) 100%
+    rgba(255, 255, 255, 0.34) 0%,
+    rgba(255, 255, 255, 0.06) 34%,
+    transparent 71%,
+    rgba(255, 255, 255, 0.24) 100%
   ) !important;
   border-color: rgba(255, 255, 255, 0.86) !important;
-  backdrop-filter: blur(18px) saturate(210%) brightness(1.04) !important;
-  -webkit-backdrop-filter: blur(18px) saturate(210%) brightness(1.04) !important;
+  backdrop-filter: var(--fp-liquid-backdrop, blur(12px) saturate(145%)) !important;
+  -webkit-backdrop-filter: var(--fp-liquid-backdrop, blur(12px) saturate(145%)) !important;
   box-shadow:
     inset 0 2px 0 rgba(255, 255, 255, 0.96),
     inset 1.5px 0 0 rgba(255, 255, 255, 0.75),
@@ -240,4 +352,15 @@ html:is(.exbo-qr-themed, .fp-ambient-liquid-glass):not(.fp-global-disabled, .exb
   background: var(--exbo-qr-theme-surface, var(--body-bg, Canvas)) !important;
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
+}
+
+@media (min-width: 768px) {
+  html.fp-ambient-liquid-glass:not(.fp-ambient-liquid-glass-light)
+    :is(.sideNav .Dropdown--select > .Dropdown-menu, .PostStreamScrubber .Dropdown-menu) {
+    background: transparent !important;
+    border-color: transparent !important;
+    box-shadow: none !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
 }
