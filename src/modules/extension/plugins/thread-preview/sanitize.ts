@@ -34,7 +34,7 @@ export function extractThreadRefFromItem(itemEl: Element | null): { id: string; 
   const parsedId = parseInt(href.slice(idx + 3), 10);
   if (!Number.isFinite(parsedId) || parsedId <= 0) return null;
 
-  const titleEl = itemEl.querySelector('.DiscussionListItem-title');
+  const titleEl = itemEl.querySelector('.DiscussionListItem-title, .fp-pinned-carousel-name');
   let title = '';
   if (titleEl) {
     const clone = titleEl.cloneNode(true) as Element;

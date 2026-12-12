@@ -89,6 +89,55 @@ async function handleForumSearch(payload) {
   return { ok: true, rows: rows, next: more ? offset : null };
 }
 
+function handlePinnedDiscussionDetails(payload) {
+  var store = window.app?.store;
+  var ids = Array.isArray(payload?.ids) ? payload.ids.slice(0, 60) : [];
+  var rows = {};
+  if (typeof store?.getById !== 'function') return { ok: false };
+  ids.forEach(function (id) {
+    if (typeof id !== 'string' || !/^\d+$/.test(id)) return;
+    var discussion = store.getById('discussions', id);
+    if (!discussion) return;
+    var attributes = discussion.data?.attributes || {};
+    var firstPost = discussion.firstPost?.();
+    var postHtml = firstPost?.contentHtml?.();
+    var cover = attributes.coverUrl || attributes.thumbnailUrl || '';
+    var description = attributes.description || '';
+    if (typeof postHtml === 'string' && (!cover || !description)) {
+      var template = document.createElement('template');
+      template.innerHTML = postHtml;
+      description = description || template.content.textContent;
+      cover = cover || template.content.querySelector('img[src]')?.getAttribute('src') || '';
+    }
+    rows[id] = { cover: String(cover).slice(0, 2048), description: String(description).replace(/\s+/g, ' ').trim().slice(0, 180) };
+  });
+  return { ok: true, rows: rows };
+}
+
+function getLiveReplyTargets(updated, previousNumber) {
+  var targets = new Set();
+  var loaded = new Set(Array.from(document.querySelectorAll('.PostStream-item[data-id]'), function (item) {
+    return item.getAttribute('data-id');
+  }));
+  (updated.included || []).forEach(function (resource) {
+    if (resource.type !== 'posts' || !(Number(resource.attributes?.number) > previousNumber)) return;
+    var mentions = resource.relationships?.mentionsPosts?.data;
+    if (Array.isArray(mentions)) {
+      mentions.forEach(function (post) { if (loaded.has(String(post.id))) targets.add(String(post.id)); });
+      return;
+    }
+    var html = resource.attributes?.contentHtml;
+    if (typeof html !== 'string' || html.indexOf('PostMention') === -1) return;
+    var template = document.createElement('template');
+    template.innerHTML = html;
+    template.content.querySelectorAll('.PostMention[data-id]').forEach(function (link) {
+      var id = link.dataset.id;
+      if (loaded.has(id)) targets.add(id);
+    });
+  });
+  return Array.from(targets).slice(0, 30);
+}
+
 async function handleRefreshDiscussion(payload) {
   var app = window.app;
   var id = String(payload && payload.id || '');
@@ -109,7 +158,7 @@ async function handleRefreshDiscussion(payload) {
   if (!currentStream() || !Number.isSafeInteger(newest) || newest <= Number(discussion.lastPostNumber())) return { ok: true };
 
   var updated = await forumRead(app, 'discussions/' + id, {
-    include: 'posts,posts.discussion,posts.user,posts.user.groups',
+    include: 'posts,posts.discussion,posts.user,posts.user.groups,posts.mentionedBy,posts.mentionedBy.user,posts.mentionedBy.discussion',
     page: { near: newest, limit: 20 }
   });
   var updatedNumber = Number(updated?.data?.attributes?.lastPostNumber);
@@ -117,11 +166,25 @@ async function handleRefreshDiscussion(payload) {
       !Number.isSafeInteger(updatedNumber) || updatedNumber <= Number(discussion.lastPostNumber())) return { ok: true };
   var oldEnd = stream.visibleEnd;
   var atEnd = stream.viewingEnd() && !stream.pagesLoading;
+  var previousNumber = Number(discussion.lastPostNumber());
+  var targets = updated.included?.length ? getLiveReplyTargets(updated, previousNumber) : [];
   app.store.pushPayload(updated);
   if (atEnd && oldEnd < stream.count()) {
     var end = Math.min(stream.count(), oldEnd + 20);
     await stream.loadRange(oldEnd, end);
     if (currentStream() && stream.visibleEnd === oldEnd) stream.visibleEnd = end;
+  }
+  if (currentStream() && targets.length) {
+    try {
+      var replies = await forumRead(app, 'posts', {
+        filter: { id: targets.join(',') },
+        include: 'mentionedBy,mentionedBy.user,mentionedBy.discussion',
+        page: { limit: targets.length }
+      });
+      if (currentStream() && Array.isArray(replies?.data)) app.store.pushPayload(replies);
+    } catch (_error) {
+      // The new posts were already loaded; a failed refresh of the original posts must not undo that.
+    }
   }
   if (currentStream() && window.m && typeof window.m.redraw === 'function') window.m.redraw();
   return { ok: true };

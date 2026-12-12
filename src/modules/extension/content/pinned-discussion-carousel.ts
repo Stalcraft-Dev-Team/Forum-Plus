@@ -4,7 +4,7 @@
 
 var pinnedDiscussionCarousel = null;
 
-function getPinnedDiscussionDetails(meta, item, resources) {
+function getPinnedDiscussionDetails(meta, item, resources, live) {
   var discussion = resources.find(function (resource) {
     return resource.type === 'discussions' && String(resource.id) === meta.key;
   });
@@ -15,8 +15,8 @@ function getPinnedDiscussionDetails(meta, item, resources) {
   });
   var postAttrs = firstPost?.attributes || {};
   var snippet = item.querySelector('.DiscussionListItem-snippet');
-  var description = attrs.description || snippet?.textContent || postAttrs.contentPlain || '';
-  var cover = attrs.coverUrl || attrs.thumbnailUrl ||
+  var description = live?.description || attrs.description || snippet?.textContent || postAttrs.contentPlain || '';
+  var cover = live?.cover || attrs.coverUrl || attrs.thumbnailUrl ||
     item.querySelector('.DiscussionListItem-cover img, .DiscussionListItem-thumbnail img, .DiscussionListItem-snippet img')?.getAttribute('src');
   if ((!description || !cover) && typeof postAttrs.contentHtml === 'string') {
     var template = document.createElement('template');
@@ -58,7 +58,7 @@ function createPinnedDiscussionCarousel(feed) {
   root.append(heading, track);
   feed.before(root);
 
-  return { root: root, feed: feed, track: track, signature: '', links: new Map() };
+  return { root: root, feed: feed, track: track, signature: '', links: new Map(), metadataQuery: '', metadata: {} };
 }
 
 function syncPinnedDiscussionCarousel(feed, entries) {
@@ -71,13 +71,23 @@ function syncPinnedDiscussionCarousel(feed, entries) {
   if (!pinnedDiscussionCarousel) pinnedDiscussionCarousel = createPinnedDiscussionCarousel(feed);
 
   var carousel = pinnedDiscussionCarousel;
+  carousel.links = entries;
+  var ids = Array.from(entries.values(), function (entry) { return entry.meta.key; });
+  var metadataQuery = location.href + '|' + ids.join(',');
+  if (metadataQuery !== carousel.metadataQuery) {
+    carousel.metadataQuery = metadataQuery;
+    requestForumRead('pinned-discussion-details', { ids: ids }).then(function (result) {
+      if (!result.ok || !result.rows || pinnedDiscussionCarousel !== carousel || carousel.metadataQuery !== metadataQuery) return;
+      carousel.metadata = result.rows;
+      syncPinnedDiscussionCarousel(feed, carousel.links);
+    });
+  }
   var doc = readFlarumInitialPayload()?.apiDocument;
   var resources = (Array.isArray(doc?.data) ? doc.data : doc?.data ? [doc.data] : []).concat(doc?.included || []);
   var cards = Array.from(entries, function (pair) {
     var entry = pair[1];
-    return getPinnedDiscussionDetails(entry.meta, entry.item, resources);
+    return getPinnedDiscussionDetails(entry.meta, entry.item, resources, carousel.metadata[entry.meta.key]);
   });
-  carousel.links = entries;
   var signature = JSON.stringify(cards);
   if (signature === carousel.signature) return;
 
@@ -88,6 +98,7 @@ function syncPinnedDiscussionCarousel(feed, entries) {
     var link = document.createElement('a');
     link.className = 'fp-pinned-carousel-link';
     link.href = card.url;
+    link.title = card.title;
     link.addEventListener('click', function (event) {
       if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
       var original = carousel.links.get(card.url)?.link;
@@ -122,4 +133,5 @@ function syncPinnedDiscussionCarousel(feed, entries) {
   });
   carousel.track.replaceChildren(fragment);
   carousel.signature = signature;
+  document.dispatchEvent(new CustomEvent('fpp-pinned-cards-change'));
 }

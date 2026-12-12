@@ -1523,11 +1523,13 @@ test('forum search uses server relevance and filters author posts by an inclusiv
   assert.equal(byAuthor.next, null);
 });
 
-test('live refresh appends newly loaded posts without replacing the open stream', async () => {
+test('live refresh appends posts and refreshes the reply list on originals already in the stream', async () => {
   const document = new EventTarget();
+  document.querySelectorAll = () => [{ getAttribute: () => '8' }];
   const location = new URL('https://forum.exbo.net/d/32');
   const history = { pushState() {}, replaceState() {} };
   const loaded = [];
+  const refreshed = [];
   let number = 12;
   let streamCount = 12;
   let redraws = 0;
@@ -1539,8 +1541,24 @@ test('live refresh appends newly loaded posts without replacing the open stream'
   const app = {
     current: { get: () => stream },
     forum: { attribute: () => 'https://forum.exbo.net/api' },
-    request: async () => ({ data: { attributes: { lastPostNumber: 14 }, relationships: { posts: { data: [] } } } }),
-    store: { pushPayload() { number = 14; streamCount = 14; } },
+    request: async ({ url, params }) => {
+      if (url.endsWith('/posts')) {
+        assert.equal(params.filter.id, '8', 'only loaded original posts are refreshed');
+        assert.match(params.include, /mentionedBy\.user/);
+        return { data: [{ type: 'posts', id: '8' }] };
+      }
+      return {
+        data: { attributes: { lastPostNumber: 14 }, relationships: { posts: { data: [] } } },
+        included: [{
+          type: 'posts', id: '14', attributes: { number: 14 },
+          relationships: { mentionsPosts: { data: [{ id: '8' }, { id: '9' }] } }
+        }]
+      };
+    },
+    store: { pushPayload(payload) {
+      if (Array.isArray(payload.data)) refreshed.push(...payload.data.map(post => post.id));
+      else { number = 14; streamCount = 14; }
+    } },
   };
   vm.runInNewContext(bundleSource('src/page-bridge.js'), {
     document, location, URL, CustomEvent,
@@ -1555,6 +1573,7 @@ test('live refresh appends newly loaded posts without replacing the open stream'
   assert.equal(result.ok, true);
   assert.deepEqual(loaded, [[12, 14]]);
   assert.equal(stream.visibleEnd, 14);
+  assert.deepEqual(refreshed, ['8']);
   assert.equal(redraws, 1);
 });
 
