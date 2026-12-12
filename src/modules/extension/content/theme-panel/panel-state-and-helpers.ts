@@ -102,15 +102,18 @@ function setStatus(msg) {
 
 function saveStorage() {
   clearTimeout(saveTimer);
+  var payload = {
+    [SETTINGS_KEY]: settings,
+    [GRADIENT_KEY]: gradient,
+    [PRESET_KEY]: presets.slice(0, 5)
+  };
+  var savedLocally = safeStorageSet(payload, 'local');
+  if (!settings.ui.cloudSyncEnabled) return;
+  var timestamp = settingsStorageUpdatedAt;
   saveTimer = setTimeout(function () {
-    var payload = {
-      [SETTINGS_KEY]: settings,
-      [GRADIENT_KEY]: gradient,
-      [PRESET_KEY]: presets.slice(0, 5)
-    };
-    safeStorageSet(payload, 'local');
-    if (settings.ui.cloudSyncEnabled) {
-      var syncSettings = clone(settings);
+    savedLocally.then(function (saved) {
+      if (!saved || timestamp !== settingsStorageUpdatedAt) return;
+      var syncSettings = clone(payload[SETTINGS_KEY]);
       if (core.isLocalFontId(syncSettings.ui.postFontFamily)) syncSettings.ui.postFontFamily = 'system';
       if (syncSettings.ui && typeof syncSettings.ui.bgImageUrl === 'string' && syncSettings.ui.bgImageUrl.indexOf('data:') === 0 && syncSettings.ui.bgImageUrl.length > 4096) {
         syncSettings.ui.bgImageUrl = '';
@@ -118,10 +121,10 @@ function saveStorage() {
       }
       safeStorageSet({
         [SETTINGS_KEY]: syncSettings,
-        [GRADIENT_KEY]: gradient,
-        [PRESET_KEY]: presets.slice(0, 5)
-      }, 'sync');
-    }
+        [GRADIENT_KEY]: payload[GRADIENT_KEY],
+        [PRESET_KEY]: payload[PRESET_KEY]
+      }, 'sync', timestamp);
+    });
   }, 120);
 }
 

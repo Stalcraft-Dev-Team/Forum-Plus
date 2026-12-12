@@ -26,7 +26,12 @@ try {
   if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.onChanged &&
       typeof chrome.storage.onChanged.addListener === 'function') {
     chrome.storage.onChanged.addListener(function (changes, area) {
-      if (area === 'local') syncLocalFontStorageChanges(changes);
+      if (area === 'sync' && settings.ui.cloudSyncEnabled &&
+          (changes[SETTINGS_KEY] || changes[GRADIENT_KEY] || changes[PRESET_KEY])) {
+        restoreCloudSettings(false).catch(function () {});
+      }
+      if (area !== 'local') return;
+      syncLocalFontStorageChanges(changes);
       var pluginApi = window.__FPP_PLUGIN_SYSTEM__;
       if (area === 'local' && pluginApi && changes[pluginApi.STORAGE_KEY] && typeof syncModulesUiHook === 'function') {
         queueMicrotask(syncModulesUiHook);
@@ -87,16 +92,11 @@ try {
           syncProfileCacheStatsHook();
         }
       }
-      if (area !== 'local' && !(area === 'sync' && settings.ui.cloudSyncEnabled)) {
-        return;
-      }
       var dirty = false;
       if (changes[SETTINGS_KEY] && !isSelfStorageWrite(area, SETTINGS_KEY, changes)) {
-        var next = core.normalizeSettings(changes[SETTINGS_KEY].newValue);
-        if (area === 'sync' && core.isLocalFontId(settings.ui.postFontFamily)) {
-          next.ui.postFontFamily = settings.ui.postFontFamily;
-        }
-        settings = next;
+        var storedSettings = changes[SETTINGS_KEY].newValue;
+        settingsStorageUpdatedAt = getSettingsStorageTimestamp(storedSettings);
+        settings = core.normalizeSettings(storedSettings);
         settings.enabled = true;
         dirty = true;
       }
@@ -113,7 +113,7 @@ try {
         syncUiControls();
         syncGradientControls();
         renderColorControls();
-        applyPostEnhancements(false);
+        applyPostEnhancements(true);
         if (typeof syncProfileEnhancementsHook === 'function') {
           syncProfileEnhancementsHook(true);
         }
@@ -125,7 +125,6 @@ try {
 }
 
 syncPanelUiAfterSyncHook = function () {
-  if (!panel || !panel.classList.contains('open')) return;
   syncUiControls();
   syncGradientControls();
   renderColorControls();

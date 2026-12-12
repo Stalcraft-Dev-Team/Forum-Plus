@@ -17,6 +17,97 @@ sandbox.globalThis = sandbox;
 vm.runInNewContext(coreSource, sandbox);
 const core = sandbox.EXBO_QR_CORE;
 
+test('open forum tabs keep a local settings edit when cloud sync is behind', async () => {
+  const settingsKey = 'exboQrSettings';
+  const gradientKey = 'forumPlusThemeGradient';
+  const presetKey = 'forumPlusThemePresets';
+  const makeSettings = (compactFeedEnabled, storageUpdatedAt) => ({
+    ui: { compactFeedEnabled, cloudSyncEnabled: true },
+    storageUpdatedAt,
+  });
+  const local = { [settingsKey]: makeSettings(false, 10) };
+  const sync = structuredClone(local);
+  const listeners = [];
+  const timers = [];
+  const changes = () => new Promise(resolve => setImmediate(resolve));
+  const storageArea = (areaName, values) => ({
+    async get() { return structuredClone(values); },
+    async set(items) {
+      const event = {};
+      for (const [key, value] of Object.entries(structuredClone(items))) {
+        event[key] = { oldValue: values[key], newValue: value };
+        values[key] = value;
+      }
+      queueMicrotask(() => listeners.forEach(listener => listener(event, areaName)));
+    },
+  });
+  const chrome = {
+    runtime: { id: 'forum-plus' },
+    storage: {
+      local: storageArea('local', local),
+      sync: storageArea('sync', sync),
+      onChanged: { addListener: listener => listeners.push(listener) },
+    },
+  };
+  const readContent = file => fs.readFileSync(path.resolve(__dirname, '../src/modules/extension/content', file), 'utf8');
+  const init = readContent('content-init.ts').split('// Fast non-blocking boot')[0];
+  const save = readContent('theme-panel/panel-state-and-helpers.ts');
+  const saveFunction = save.slice(save.indexOf('function saveStorage()'), save.indexOf('function syncContrastIndicator()'));
+  const scripts = [
+    readContent('storage-self-write-tracking.ts'),
+    readContent('storage-access.ts'),
+    init,
+    saveFunction,
+    readContent('theme-panel/spa-navigation-and-panel-api.ts'),
+  ].join('\n');
+
+  function openTab(id) {
+    const root = { compactFeedEnabled: local[settingsKey]?.ui.compactFeedEnabled ?? false };
+    const tab = vm.createContext({
+      chrome, core, SETTINGS_KEY: settingsKey, GRADIENT_KEY: gradientKey, PRESET_KEY: presetKey,
+      GLOBAL_ENABLED_KEY: 'globalEnabled', ONBOARDING_KEY: 'onboarding', SEEN_BADGES_KEY: 'badges',
+      THREADS_DATA_KEY: 'threads', USER_PROFILE_CACHE_KEY: 'profileCache',
+      WRITE_META_KEY: 'forumPlusWriteMeta', TAB_WRITE_TOKEN: id, writeSeqCounter: 0,
+      pendingSelfWriteByKey: Object.create(null),
+      window: { history: {}, addEventListener() {} },
+      settings: core.normalizeSettings(local[settingsKey]),
+      settingsStorageUpdatedAt: local[settingsKey]?.storageUpdatedAt ?? 0,
+      gradient: core.normalizeGradient(null), presets: [], saveTimer: null,
+      clone: structuredClone,
+      clearTimeout(index) { delete timers[index]; },
+      setTimeout(run) { return timers.push(run) - 1; },
+      togglePanel() {}, syncLocalFontStorageChanges() {}, applyPostEnhancements() {},
+      syncUiControls() {}, syncGradientControls() {}, renderColorControls() {}, refreshPresets() {},
+    });
+    tab.syncForumThemeRoot = () => { root.compactFeedEnabled = tab.settings.ui.compactFeedEnabled; };
+    vm.runInContext(scripts, tab);
+    return { tab, root };
+  }
+
+  const first = openTab('first').tab;
+  const second = openTab('second');
+  first.settings.ui.compactFeedEnabled = true;
+  first.saveStorage();
+  await changes();
+  assert.equal(second.root.compactFeedEnabled, true);
+  assert.equal(sync[settingsKey].ui.compactFeedEnabled, false);
+
+  const reloaded = openTab('reloaded');
+  assert.equal(await reloaded.tab.restoreCloudSettings(false), false);
+  assert.equal(reloaded.root.compactFeedEnabled, true);
+  assert.equal(local[settingsKey].ui.compactFeedEnabled, true);
+
+  timers.forEach(run => run());
+  await changes();
+  assert.equal(sync[settingsKey].storageUpdatedAt, local[settingsKey].storageUpdatedAt);
+
+  await chrome.storage.sync.set({ [settingsKey]: makeSettings(false, local[settingsKey].storageUpdatedAt + 1) });
+  await changes();
+  assert.equal(first.settings.ui.compactFeedEnabled, false);
+  assert.equal(second.root.compactFeedEnabled, false);
+  assert.equal(local[settingsKey].ui.compactFeedEnabled, false);
+});
+
 test('extension update opens the changelog without reloading open forum tabs', () => {
   let onInstalled;
   const openedTabs = [];

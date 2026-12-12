@@ -4,6 +4,7 @@
 
 var globalEnabled = true;
 var settings = core.normalizeSettings(null);
+var settingsStorageUpdatedAt = 0;
 var gradient = core.normalizeGradient(null);
 var presets = [];
 var threadsData = { bookmarks: [], postBookmarks: [], personalPins: [], history: [], readKeys: [], stats: { totalOpens: 0 } };

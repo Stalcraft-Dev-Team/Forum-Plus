@@ -6,6 +6,51 @@
 // otherwise the next save would overwrite the user's settings with defaults.
 var bootSettingsLoaded = false;
 
+function restoreCloudSettings(allowFreshRestore) {
+  var keys = [SETTINGS_KEY, GRADIENT_KEY, PRESET_KEY];
+  return Promise.all([safeStorageGet(keys, 'local'), safeStorageGet(keys, 'sync')]).then(function (data) {
+    var local = data[0];
+    var cloud = data[1];
+    if (!local || !cloud || !cloud[SETTINGS_KEY]) return false;
+
+    var localSettings = local[SETTINGS_KEY];
+    var cloudTimestamp = getSettingsStorageTimestamp(cloud[SETTINGS_KEY]);
+    var next = core.normalizeSettings(cloud[SETTINGS_KEY]);
+    if (!next.ui.cloudSyncEnabled) return false;
+    if (localSettings || settingsStorageUpdatedAt) {
+      if (!settings.ui.cloudSyncEnabled || (localSettings && !localSettings.ui?.cloudSyncEnabled) ||
+          cloudTimestamp <= Math.max(getSettingsStorageTimestamp(localSettings), settingsStorageUpdatedAt)) return false;
+    } else if (!allowFreshRestore) {
+      return false;
+    }
+
+    var localUi = core.normalizeSettings(localSettings).ui;
+    if (core.isLocalFontId(localUi.postFontFamily)) next.ui.postFontFamily = localUi.postFontFamily;
+    if (!next.ui.bgImageUrl && localUi.bgImageUrl.indexOf('data:') === 0) {
+      next.ui.bgImageUrl = localUi.bgImageUrl;
+      next.ui.bgImageEnabled = localUi.bgImageEnabled;
+    }
+    next.enabled = true;
+    var restored = { [SETTINGS_KEY]: next };
+    if (cloud[GRADIENT_KEY]) restored[GRADIENT_KEY] = core.normalizeGradient(cloud[GRADIENT_KEY]);
+    if (Array.isArray(cloud[PRESET_KEY])) restored[PRESET_KEY] = core.normalizePresetsArray(cloud[PRESET_KEY]);
+
+    var saving = safeStorageSet(restored, 'local', cloudTimestamp);
+    var timestamp = settingsStorageUpdatedAt;
+    return saving.then(function (saved) {
+      if (!saved || settingsStorageUpdatedAt !== timestamp) return false;
+      settings = next;
+      if (restored[GRADIENT_KEY]) gradient = restored[GRADIENT_KEY];
+      if (restored[PRESET_KEY]) presets = restored[PRESET_KEY];
+      syncForumThemeRoot();
+      if (typeof syncPanelUiAfterSyncHook === 'function') syncPanelUiAfterSyncHook();
+      applyPostEnhancements(true);
+      if (typeof syncProfileEnhancementsHook === 'function') syncProfileEnhancementsHook(true);
+      return true;
+    });
+  });
+}
+
 // Fast non-blocking boot: apply local settings immediately without awaiting network/sync storage
 safeStorageGet([SETTINGS_KEY, GRADIENT_KEY, PRESET_KEY, ONBOARDING_KEY, THREADS_DATA_KEY, SEEN_BADGES_KEY, GLOBAL_ENABLED_KEY, USER_PROFILE_CACHE_KEY], 'local').then(function (localData) {
   var hasLocal = Boolean(localData && localData[SETTINGS_KEY]);
@@ -13,6 +58,7 @@ safeStorageGet([SETTINGS_KEY, GRADIENT_KEY, PRESET_KEY, ONBOARDING_KEY, THREADS_
     ? localData[GLOBAL_ENABLED_KEY] !== false
     : true;
   settings = core.normalizeSettings(localData && localData[SETTINGS_KEY]);
+  settingsStorageUpdatedAt = getSettingsStorageTimestamp(localData && localData[SETTINGS_KEY]);
   settings.enabled = true;
   gradient = core.normalizeGradient(localData && localData[GRADIENT_KEY]);
   presets = core.normalizePresetsArray(localData && localData[PRESET_KEY]);
@@ -281,47 +327,9 @@ safeStorageGet([SETTINGS_KEY, GRADIENT_KEY, PRESET_KEY, ONBOARDING_KEY, THREADS_
     }
   }
 
-  // A fresh device may restore settings from an opted-in browser profile.
-  if (settings.ui.cloudSyncEnabled || !hasLocal) {
-    safeStorageGet([SETTINGS_KEY, GRADIENT_KEY, PRESET_KEY], 'sync').then(function (syncData) {
-      if (!syncData || !syncData[SETTINGS_KEY]) {
-        return;
-      }
-      var synced = core.normalizeSettings(syncData[SETTINGS_KEY]);
-      if (synced.ui.cloudSyncEnabled || settings.ui.cloudSyncEnabled) {
-        if (core.isLocalFontId(settings.ui.postFontFamily)) synced.ui.postFontFamily = settings.ui.postFontFamily;
-        // Preserve local data:image background if present on this device
-        if (!synced.ui.bgImageUrl && settings.ui.bgImageUrl && settings.ui.bgImageUrl.indexOf('data:') === 0) {
-          synced.ui.bgImageUrl = settings.ui.bgImageUrl;
-          synced.ui.bgImageEnabled = settings.ui.bgImageEnabled;
-        }
-        settings = synced;
-        settings.enabled = true;
-        if (syncData[GRADIENT_KEY]) {
-          gradient = core.normalizeGradient(syncData[GRADIENT_KEY]);
-        }
-        if (Array.isArray(syncData[PRESET_KEY])) {
-          presets = core.normalizePresetsArray(syncData[PRESET_KEY]);
-        }
-        syncForumThemeRoot();
-        if (typeof syncGlobalToggleUiHook === 'function') {
-          syncGlobalToggleUiHook();
-        }
-        if (typeof syncPanelUiAfterSyncHook === 'function') {
-          syncPanelUiAfterSyncHook();
-        }
-        applyPostEnhancements(false);
-        if (typeof syncProfileEnhancementsHook === 'function') {
-          syncProfileEnhancementsHook(true);
-        }
-        safeStorageSet({
-          [SETTINGS_KEY]: settings,
-          [GRADIENT_KEY]: gradient,
-          [PRESET_KEY]: presets
-        }, 'local');
-        return true;
-      }
-    }).then(showStarterSettings, function () { showStarterSettings(false); });
+  // Restore an opted-in profile when it is newer or this browser has no local settings.
+  if (localData && (settings.ui.cloudSyncEnabled || !hasLocal)) {
+    restoreCloudSettings(!hasLocal).then(showStarterSettings, function () { showStarterSettings(false); });
   } else {
     showStarterSettings(false);
   }
