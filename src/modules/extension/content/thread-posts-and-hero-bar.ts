@@ -225,6 +225,18 @@ function nextIndexedThreadPost(index, action, matches) {
   return next;
 }
 
+function nextRenderedThreadPost(afterNumber, matches) {
+  for (var item of document.querySelectorAll('.PostStream-item[data-number]')) {
+    var number = Number(item.dataset.number);
+    var comment = item.querySelector('.CommentPost');
+    if (number > afterNumber && comment && !item.querySelector('.ReplyPlaceholder')) {
+      var author = (comment.querySelector('.Post-header .username')?.textContent || '').trim().replace(/^@+/, '').toLowerCase();
+      if (matches(item, comment, author)) return { postNumber: number, author: author };
+    }
+  }
+  return null;
+}
+
 var heroMetricsCache = { stream: null, key: '', ts: 0, data: null };
 
 function collectHeroStreamMetrics(me, opName, wantGallery) {
@@ -303,7 +315,7 @@ var threadActionDock = null;
 function placeThreadActionDock(dock) {
   var scrubber = dock.wideScreen.matches && document.querySelector('.DiscussionPage-nav .item-scrubber');
   if (scrubber) {
-    if (dock.slot.nextElementSibling !== scrubber) scrubber.before(dock.slot);
+    if (dock.slot.parentNode !== scrubber.parentNode) scrubber.before(dock.slot);
     if (dock.node.parentElement !== dock.slot) dock.slot.appendChild(dock.node);
   } else {
     if (dock.node.parentElement !== document.body) document.body.appendChild(dock.node);
@@ -321,7 +333,7 @@ function removeThreadActionDock() {
   threadActionDock = null;
 }
 
-function createThreadActionDock(hero) {
+function createThreadActionDock() {
   var node = document.createElement('div');
   node.className = 'fp-thread-action-dock';
   node.setAttribute('data-fpp-plugin-node', 'thread-actions');
@@ -351,16 +363,13 @@ function createThreadActionDock(hero) {
     toggle.setAttribute('aria-expanded', String(expanded));
   }
   var dock = {
-    hero: hero, node: node, bar: bar, slot: slot, wideScreen: wideScreen, setExpanded: setExpanded,
+    node: node, bar: bar, slot: slot, wideScreen: wideScreen, setExpanded: setExpanded,
     onResize: function () { setExpanded(false); placeThreadActionDock(dock); },
     onOutsidePress: function (event) { if (!node.contains(event.target)) setExpanded(false); }
   };
   toggle.addEventListener('click', function () {
     setExpanded(toggle.getAttribute('aria-expanded') !== 'true');
   });
-  bar.addEventListener('click', function (event) {
-    if (event.target.closest('button[data-hero-id]')) setExpanded(false);
-  }, true);
   node.addEventListener('keydown', function (event) {
     if (event.key !== 'Escape' || toggle.getAttribute('aria-expanded') !== 'true') return;
     event.preventDefault();
@@ -373,6 +382,32 @@ function createThreadActionDock(hero) {
   return dock;
 }
 
+function syncThreadActionButtons(bar, candidates, closeMenu) {
+  var current = new Map(Array.from(bar.children, function (button) { return [button.dataset.heroId, button]; }));
+  var nextIds = new Set(candidates.map(function (button) { return button.dataset.heroId; }));
+  for (var [id, button] of current) {
+    if (!nextIds.has(id)) button.remove();
+  }
+  candidates.forEach(function (candidate, position) {
+    var button = current.get(candidate.dataset.heroId) || candidate;
+    if (button !== candidate) {
+      for (var name of button.getAttributeNames()) {
+        if (!candidate.hasAttribute(name)) button.removeAttribute(name);
+      }
+      for (var attr of candidate.attributes) {
+        if (button.getAttribute(attr.name) !== attr.value) button.setAttribute(attr.name, attr.value);
+      }
+      if (button.innerHTML !== candidate.innerHTML) button.replaceChildren(...candidate.childNodes);
+    }
+    var action = candidate.onclick;
+    button.onclick = function (event) {
+      var activation = action.call(button, event);
+      if (!activation?.then) closeMenu(false);
+    };
+    if (bar.children[position] !== button) bar.insertBefore(button, bar.children[position] || null);
+  });
+}
+
 function syncDiscussionHeroBar(forceRebuild) {
   var hero = isForumPlusActive() ? document.querySelector('.DiscussionHero') : null;
   if (!hero) {
@@ -381,10 +416,7 @@ function syncDiscussionHeroBar(forceRebuild) {
     syncHeroPostBodyObserver(null);
     return;
   }
-  if (threadActionDock?.hero !== hero) {
-    removeThreadActionDock();
-    threadActionDock = createThreadActionDock(hero);
-  }
+  if (!threadActionDock) threadActionDock = createThreadActionDock();
   var info = getCurrentThreadInfo();
   var dock = threadActionDock;
   var bar = dock.bar;
@@ -457,6 +489,9 @@ function syncDiscussionHeroBar(forceRebuild) {
     index?.done ? 'complete' : (index?.error ? 'error' : 'partial'),
     index?.jumpPending ? 'jumping' : '',
     index?.opPending ? 'loading-op' : '',
+    index?.opJumpPending ? 'jumping-op' : '',
+    index?.jumpNotice || '',
+    index?.opNotice || '',
     ui.jumpToMyPostsEnabled ? ('j' + metrics.myCount + ':' + me) : 'j-',
     ui.opOnlyFilterEnabled ? ('o' + opName + ':' + metrics.opCount + ':' + (isOpFilterActive ? '1' : '0')) : 'o-',
     ui.threadGalleryEnabled ? ('g' + metrics.galCount) : 'g-',
@@ -470,7 +505,6 @@ function syncDiscussionHeroBar(forceRebuild) {
 
   if (!forceRebuild && bar.dataset.fpHeroSig === heroSig && bar.childElementCount > 0) return;
   bar.dataset.fpHeroSig = heroSig;
-  bar.innerHTML = '';
 
   function toggleExactPostTimeSetting(badgeId) {
     var nextUi = Object.assign({}, settings.ui, { exactPostTimeEnabled: !settings.ui.exactPostTimeEnabled });
@@ -512,7 +546,7 @@ function syncDiscussionHeroBar(forceRebuild) {
       bmBtn.dataset.heroId = 'bookmark';
       bmBtn.className = 'fp-hero-chip fp-hero-btn' + (isBookmarked ? ' is-active' : '');
       bmBtn.textContent = isBookmarked ? 'В закладках ★' : 'В закладки ☆';
-      bmBtn.addEventListener('click', function (e) {
+      bmBtn.onclick = function (e) {
         e.stopPropagation();
         var exists = (threadsData.bookmarks || []).some(function (b) { return b && b.key === info.key; });
         if (exists) {
@@ -522,7 +556,7 @@ function syncDiscussionHeroBar(forceRebuild) {
         }
         persistThreadsData();
         syncDiscussionHeroBar(true);
-      });
+      };
       return bmBtn;
     },
     jumpMy: function () {
@@ -533,25 +567,37 @@ function syncDiscussionHeroBar(forceRebuild) {
       jumpBtn.className = 'fp-hero-chip fp-hero-btn';
       jumpBtn.disabled = !me || !index || index.jumpPending === true || (index.done && !metrics.myCount);
       jumpBtn.title = me ? 'Перейти к следующему вашему сообщению или ответу вам' : 'Войдите на форум, чтобы искать свои сообщения и ответы';
-      jumpBtn.textContent = index?.jumpPending ? 'Ищем ответы…' : 'Мои и ответы (' + countLabel(metrics.myCount) + ')';
-      jumpBtn.addEventListener('click', async function (e) {
+      jumpBtn.textContent = index?.jumpPending ? 'Ищем ответы…' : index?.jumpNotice || 'Мои и ответы (' + countLabel(metrics.myCount) + ')';
+      jumpBtn.onclick = async function (e) {
         e.stopPropagation();
+        index.jumpNotice = '';
         index.jumpPending = true;
         syncDiscussionHeroBar(false);
         try {
-          await loadThreadPostIndex(index);
-          if (!isThreadPostIndexCurrent(index)) return;
-          var next = nextIndexedThreadPost(index, 'myPosition', function (post) { return post.mine; });
-          if (next && opOnlyThreadKey === index.id && next.author !== detectOpUsername(index.id)) {
+          var next = !index.done && nextRenderedThreadPost(index.myPosition || 0, function (item, comment) {
+            return isPostItemMatchedByMe(item, comment, me);
+          });
+          if (!next) {
+            await loadThreadPostIndex(index);
+            if (!isThreadPostIndexCurrent(index)) return;
+            next = nextIndexedThreadPost(index, 'myPosition', function (post) { return post.mine; });
+          }
+          if (!next) {
+            index.jumpNotice = index.done ? 'Ответов пока нет' : 'Мои ответы · Повторить';
+            return;
+          }
+          index.myPosition = next.postNumber;
+          if (opOnlyThreadKey === index.id && next.author !== detectOpUsername(index.id)) {
             opOnlyThreadKey = '';
             applyOpOnlyFilterClasses(document.querySelector('.PostStream'), false, '');
           }
           await jumpToIndexedThreadPost(index.id, next);
+          if (isThreadPostIndexCurrent(index)) dock.setExpanded(false);
         } finally {
           index.jumpPending = false;
           if (isThreadPostIndexCurrent(index)) syncDiscussionHeroBar(false);
         }
-      });
+      };
       return jumpBtn;
     },
     opOnly: function () {
@@ -566,7 +612,7 @@ function syncDiscussionHeroBar(forceRebuild) {
         ? ('Показать только сообщения автора темы (@' + opName + ')')
         : 'Найти сообщения автора темы';
       var opLbl = document.createElement('span');
-      opLbl.textContent = index?.opPending ? 'Ищем автора…' : 'Только OP (' + countLabel(metrics.opCount) + ')';
+      opLbl.textContent = index?.opPending ? 'Ищем автора…' : index?.opNotice || 'Только OP (' + countLabel(metrics.opCount) + ')';
       opBtn.appendChild(opLbl);
       if (!seenFeaturesSet.has('f-op-only')) {
         var opBang = document.createElement('span');
@@ -575,7 +621,7 @@ function syncDiscussionHeroBar(forceRebuild) {
         opBang.textContent = '!';
         opBtn.appendChild(opBang);
       }
-      opBtn.addEventListener('click', async function (e) {
+      opBtn.onclick = async function (e) {
         e.stopPropagation();
         if (typeof markFeatureSeenHook === 'function') {
           markFeatureSeenHook('f-op-only');
@@ -585,49 +631,74 @@ function syncDiscussionHeroBar(forceRebuild) {
           opOnlyThreadKey = '';
           applyOpOnlyFilterClasses(document.querySelector('.PostStream'), false, '');
           syncDiscussionHeroBar(false);
+          dock.setExpanded(false);
           return;
         }
         if (!index) return;
+        index.opNotice = '';
         index.opPending = true;
         syncDiscussionHeroBar(false);
         try {
-          await loadThreadPostIndex(index);
-          if (!isThreadPostIndexCurrent(index)) return;
           var author = detectOpUsername(index.id);
-          if (!author) return;
+          var isAuthor = function (_item, _comment, username) { return username === author; };
+          var firstPost = author && nextRenderedThreadPost(0, isAuthor);
+          if (!firstPost) {
+            await loadThreadPostIndex(index);
+            author = detectOpUsername(index.id);
+            firstPost = author && (nextRenderedThreadPost(0, isAuthor) || Array.from(index.posts.values()).find(function (post) {
+              return post.author === author;
+            }));
+          }
+          if (!isThreadPostIndexCurrent(index)) return;
+          if (!firstPost) {
+            index.opNotice = 'Только OP · Повторить';
+            return;
+          }
           opOnlyThreadKey = index.id;
           index.opPosition = 0;
           var stream = document.querySelector('.PostStream');
           applyOpOnlyFilterClasses(stream, true, author);
           if (!stream?.querySelector('.PostStream-item:not(.fp-op-only-hidden) .CommentPost')) {
-            await jumpToIndexedThreadPost(index.id, nextIndexedThreadPost(index, 'opPosition', function (post) {
-              return post.author === author;
-            }));
+            index.opPosition = firstPost.postNumber;
+            await jumpToIndexedThreadPost(index.id, firstPost);
           }
+          if (isThreadPostIndexCurrent(index)) dock.setExpanded(false);
         } finally {
           index.opPending = false;
           if (isThreadPostIndexCurrent(index)) syncDiscussionHeroBar(false);
         }
-      });
-      if (isOpFilterActive && index && metrics.opCount > 1) {
+      };
+      if (isOpFilterActive && index && (!index.done || metrics.opCount > 1)) {
         var nextOpBtn = document.createElement('button');
         nextOpBtn.type = 'button';
+        nextOpBtn.dataset.heroId = 'nextOp';
         nextOpBtn.className = 'fp-hero-chip fp-hero-btn';
-        nextOpBtn.textContent = 'След. пост OP';
+        nextOpBtn.disabled = Boolean(index.opJumpPending);
+        nextOpBtn.textContent = index.opJumpPending ? 'Ищем пост OP…' : 'След. пост OP';
         nextOpBtn.setAttribute('aria-label', 'Следующее сообщение автора темы');
-        nextOpBtn.addEventListener('click', async function () {
-          nextOpBtn.disabled = true;
+        nextOpBtn.onclick = async function (event) {
+          event.stopPropagation();
+          index.opJumpPending = true;
+          syncDiscussionHeroBar(false);
           try {
-            await loadThreadPostIndex(index);
-            if (isThreadPostIndexCurrent(index) && opOnlyThreadKey === index.id) {
-              await jumpToIndexedThreadPost(index.id, nextIndexedThreadPost(index, 'opPosition', function (post) {
-                return post.author === opName;
-              }));
+            var next = !index.done && nextRenderedThreadPost(index.opPosition || 0, function (_item, _comment, author) {
+              return author === opName;
+            });
+            if (!next) {
+              await loadThreadPostIndex(index);
+              if (!isThreadPostIndexCurrent(index) || opOnlyThreadKey !== index.id) return;
+              next = nextIndexedThreadPost(index, 'opPosition', function (post) { return post.author === opName; });
+            }
+            if (next) {
+              index.opPosition = next.postNumber;
+              await jumpToIndexedThreadPost(index.id, next);
+              if (isThreadPostIndexCurrent(index)) dock.setExpanded(false);
             }
           } finally {
-            nextOpBtn.disabled = false;
+            index.opJumpPending = false;
+            if (isThreadPostIndexCurrent(index)) syncDiscussionHeroBar(false);
           }
-        });
+        };
         var opControls = document.createDocumentFragment();
         opControls.append(opBtn, nextOpBtn);
         return opControls;
@@ -651,17 +722,17 @@ function syncDiscussionHeroBar(forceRebuild) {
         galBang.textContent = '!';
         galBtn.appendChild(galBang);
       }
-      galBtn.addEventListener('click', function (e) {
+      galBtn.onclick = function (e) {
         e.stopPropagation();
         if (typeof markFeatureSeenHook === 'function') {
           markFeatureSeenHook('f-thread-gallery');
         }
-        var bang = galBtn.querySelector('.fp-inline-new-bang');
+        var bang = e.currentTarget.querySelector('.fp-inline-new-bang');
         if (bang) bang.remove();
         if (typeof openThreadGalleryHook === 'function') {
           openThreadGalleryHook(index ? threadGalleryImages(index) : collectThreadGalleryImages(), index);
         }
-      });
+      };
       return galBtn;
     },
     age: function () {
@@ -677,10 +748,10 @@ function syncDiscussionHeroBar(forceRebuild) {
       ageBtn.title = heroAge
         ? ('Тема создана: ' + heroAge.fullDate + ' (' + heroAge.tz + '). Нажмите, чтобы переключить время постов на локальное.')
         : ('Ваш локальный часовой пояс: ' + tzLabel + '. Нажмите, чтобы переключить время постов.');
-      ageBtn.addEventListener('click', function (e) {
+      ageBtn.onclick = function (e) {
         e.stopPropagation();
         toggleExactPostTimeSetting('f-local-time-age');
-      });
+      };
       return ageBtn;
     },
     exactTime: function () {
@@ -691,23 +762,23 @@ function syncDiscussionHeroBar(forceRebuild) {
       timeBtn.setAttribute('aria-pressed', String(exactActive));
       timeBtn.title = 'Переключить точный формат времени постов в локальном поясе (ДД.ММ.ГГГГ ЧЧ:ММ)';
       timeBtn.textContent = exactActive ? 'Точн. время: вкл' : 'Точн. время';
-      timeBtn.addEventListener('click', function (e) {
+      timeBtn.onclick = function (e) {
         e.stopPropagation();
         toggleExactPostTimeSetting('f-exact-time');
-      });
+      };
       return timeBtn;
     }
   };
 
+  var buttons = [];
   (layoutCfg.heroButtonsOrder || []).forEach(function (heroId) {
     if (hiddenHeroSet.has(heroId)) return;
     var factory = heroFactories[heroId];
     if (typeof factory !== 'function') return;
     var el = factory();
-    if (el) {
-      bar.appendChild(el);
-    }
+    if (el) buttons.push(...(el.nodeType === 11 ? el.children : [el]));
   });
+  syncThreadActionButtons(bar, buttons, dock.setExpanded);
   dock.node.hidden = bar.childElementCount === 0;
 }
 
