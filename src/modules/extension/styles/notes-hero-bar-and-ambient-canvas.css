@@ -148,6 +148,10 @@
   --fp-dock-surface: var(--exbo-qr-theme-header, var(--exbo-qr-theme-surface, var(--body-bg, #1b2232)));
   --fp-dock-border: color-mix(in srgb, var(--fp-dock-ink) 18%, transparent);
 }
+.DiscussionPage-nav:has(.fp-thread-action-dock:not([hidden])) {
+  /* Keep the sticky sidebar above active posts (z-index up to 95). */
+  z-index: 96;
+}
 .DiscussionPage-nav .fp-thread-action-slot {
   margin-block: 8px;
 }
