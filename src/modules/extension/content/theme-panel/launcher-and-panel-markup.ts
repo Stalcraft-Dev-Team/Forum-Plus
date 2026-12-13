@@ -473,7 +473,6 @@ panel.innerHTML = [
   '      <div class="qr-section-title"><span>Инструкция для новичков</span></div>',
   '      <p class="fp-catalog-note">Пошагово покажем, где включать темы и фон, что реально полезно в постах и как настроить кнопки расширения под себя.</p>',
   '      <button type="button" class="qr-primary fp-catalog-open-btn" data-restart-onboarding>Открыть инструкцию заново</button>',
-  '      <p class="fp-catalog-note"><a class="fp-forum-discussion-link" href="https://forum.exbo.net/d/199412-forum-kak-luchshaya-dorabotka-funktsionala-foruma" target="_blank" rel="noopener noreferrer">Обсуждение Forum+ ↗</a></p>',
   '    </div>',
   '    <div class="qr-section">',
   '      <div class="qr-section-title"><span>Управление функциями</span></div>',
@@ -576,6 +575,9 @@ panel.innerHTML = [
   '  <div class="qr-actions" style="margin-top:0;" data-panel-extra="randomTheme">',
   '    <button type="button" data-random>🎲 Случайная тема</button>',
   '  </div>',
-  '  <div class="qr-theme-status" data-status role="status" aria-live="polite">Готово к настройке</div>',
+  '  <div class="fp-foot-meta">',
+  '    <div class="qr-theme-status" data-status role="status" aria-live="polite">Готово к настройке</div>',
+  '    <a class="fp-forum-discussion-link" href="https://forum.exbo.net/d/199412-forum-kak-luchshaya-dorabotka-funktsionala-foruma" target="_blank" rel="noopener noreferrer">Обсуждение Forum+ ↗</a>',
+  '  </div>',
   '</div>'
 ].join('\n');

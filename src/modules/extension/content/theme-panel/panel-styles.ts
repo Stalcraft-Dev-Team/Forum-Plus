@@ -367,7 +367,8 @@ style.textContent = [
   '#exbo-qr-theme-panel .fp-catalog-note{font-size:11px;color:var(--fp-ext-muted);line-height:1.45;margin:0 0 8px;}',
 
   '#exbo-qr-theme-panel .fp-foot{padding:10px 14px 12px;border-top:1px solid var(--fp-ext-border-soft);background:var(--fp-ext-foot);flex-shrink:0;}',
-  '#exbo-qr-theme-panel .qr-theme-status{min-height:17px;color:var(--fp-ext-muted);font-size:11px;margin-top:7px;}',
+  '#exbo-qr-theme-panel .fp-foot-meta{display:grid;grid-template-columns:minmax(0,1fr) max-content;align-items:start;gap:8px;margin-top:7px;font-size:11px;line-height:1.55;}',
+  '#exbo-qr-theme-panel .qr-theme-status{min-height:17px;color:var(--fp-ext-muted);overflow-wrap:anywhere;}',
   '#exbo-qr-theme-panel [hidden]{display:none!important;}',
   '#exbo-qr-theme-panel .fp-forum-discussion-link{color:var(--fp-ext-accent);font-weight:650;text-decoration:underline;text-underline-offset:2px;}',
 
