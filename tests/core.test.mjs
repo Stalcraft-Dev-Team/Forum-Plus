@@ -128,14 +128,15 @@ test('only installation and upgrade to 1.0.5 open the tour without reloading ope
     }
   };
   vm.runInNewContext(fs.readFileSync(path.resolve(__dirname, '../src/background.js'), 'utf8'), { chrome });
-  const tour = 'https://forum.exbo.net/?forumplus-welcome=1';
+  const installTour = 'https://forum.exbo.net/?forumplus-welcome=1';
+  const updateTour = 'https://forum.exbo.net/?forumplus-welcome=update';
   const changelog = 'chrome-extension://forum-plus/whats-new.html';
   onInstalled({ reason: 'install' });
   onInstalled({ reason: 'update', previousVersion: '1.0.4' });
   onInstalled({ reason: 'update', previousVersion: '1.0.5' });
   version = '1.0.6';
   onInstalled({ reason: 'update', previousVersion: '1.0.5' });
-  assert.deepEqual(openedTabs, [tour, tour, changelog, changelog]);
+  assert.deepEqual(openedTabs, [installTour, updateTour, changelog, changelog]);
   assert.deepEqual(stages, ['welcome-pending', 'welcome-pending']);
 });
 

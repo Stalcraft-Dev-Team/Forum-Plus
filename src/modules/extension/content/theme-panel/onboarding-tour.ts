@@ -51,6 +51,7 @@ tourCard.innerHTML = [
   '    <button type="button" class="fp-tour-quiet fp-tour-secondary" data-tour-jump>К настройкам</button>',
   '    <button type="button" class="fp-tour-quiet fp-tour-secondary" data-tour-guide hidden>Полная справка</button>',
   '    <button type="button" class="fp-tour-next" data-tour-next>Далее</button>',
+  '    <button type="button" class="fp-tour-quiet fp-tour-keep" data-tour-keep hidden>Оставить мои настройки</button>',
   '  </div>',
   '</div>'
 ].join('\n');
@@ -106,7 +107,8 @@ var tourOptions = {
   threadGalleryEnabled: ['Галерея темы', 'Все изображения обсуждения в одном окне.']
 };
 var tourStepIndex = 0;
-var tourSplashDuration = 7000;
+var tourIsUpgrade = false;
+var tourSplashDuration = 3000;
 var tourSplashTimer = 0;
 var tourStepAnimation = null;
 var tourSaving = false;
@@ -170,6 +172,7 @@ function renderTourStep(index) {
   tourCard.querySelector('[data-tour-prev]').disabled = index === 0;
   tourCard.querySelector('[data-tour-jump]').hidden = last;
   tourCard.querySelector('[data-tour-guide]').hidden = !last;
+  tourCard.querySelector('[data-tour-keep]').hidden = !last || !tourIsUpgrade;
   tourCard.querySelector('[data-tour-next]').textContent = last ? 'Применить и закончить' : 'Далее';
   tourCard.scrollTop = 0;
   tourTitle.focus({ preventScroll: true });
@@ -191,8 +194,9 @@ function showOnboardingSteps() {
   renderTourStep(0);
 }
 
-function startOnboardingGuide(withIntro) {
+function startOnboardingGuide(withIntro, upgraded) {
   if (tourCard.open) return;
+  tourIsUpgrade = upgraded === true;
   onboardingOverlay.hidden = true;
   tourError.hidden = true;
   tourInitialValues = {};
@@ -215,11 +219,12 @@ function startOnboardingGuide(withIntro) {
 
 function openPendingOnboardingGuide() {
   var url = new URL(window.location.href);
-  if (url.pathname !== '/' || url.searchParams.get('forumplus-welcome') !== '1') return;
+  var entry = url.searchParams.get('forumplus-welcome');
+  if (url.pathname !== '/' || (entry !== '1' && entry !== 'update')) return;
   url.searchParams.delete('forumplus-welcome');
   window.history.replaceState(window.history.state, '', url.href);
   void safeStorageSet({ [ONBOARDING_KEY]: 'complete' }, 'local');
-  startOnboardingGuide(true);
+  startOnboardingGuide(true, entry === 'update');
 }
 
 function finishOnboarding() {
@@ -309,6 +314,7 @@ tourCard.addEventListener('cancel', function (event) {
 });
 onRootClick(tourCard, '[data-tour-intro-skip]', showOnboardingSteps);
 onRootClick(tourCard, '[data-tour-skip]', finishOnboarding);
+onRootClick(tourCard, '[data-tour-keep]', finishOnboarding);
 onRootClick(tourCard, '[data-tour-guide]', openFullHelpPage);
 onRootClick(tourCard, '[data-tour-jump]', function () { renderTourStep(tourSteps.length - 1); });
 onRootClick(tourCard, '[data-tour-prev]', function () { renderTourStep(tourStepIndex - 1); });

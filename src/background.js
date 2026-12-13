@@ -36,10 +36,11 @@ function handleStarterSelection(msg, sender, sendResponse) {
   return true;
 }
 
-function openForumForOnboarding() {
+function openForumForOnboarding(upgraded) {
+  var entry = upgraded ? 'update' : '1';
   chrome.storage.local.set({ [ONBOARDING_KEY]: 'welcome-pending' }, function () {
     chrome.tabs.create({
-      url: chrome.runtime.lastError ? FORUM_HOME_URL : FORUM_HOME_URL + '?forumplus-welcome=1'
+      url: chrome.runtime.lastError ? FORUM_HOME_URL : FORUM_HOME_URL + '?forumplus-welcome=' + entry
     }, function () {
       void chrome.runtime.lastError;
     });
@@ -54,7 +55,7 @@ chrome.runtime.onInstalled.addListener(function (details) {
   var version = chrome.runtime.getManifest?.().version;
   if (details.reason === 'install' || (details.reason === 'update' &&
       version === '1.0.5' && details.previousVersion && details.previousVersion !== version)) {
-    openForumForOnboarding();
+    openForumForOnboarding(details.reason === 'update');
     return;
   }
 
