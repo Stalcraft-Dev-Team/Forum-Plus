@@ -726,7 +726,6 @@ style.textContent = [
   '#forumplus-profile-editor-modal .fp-pe-color-row input[type="color"]{width:30px;height:30px;padding:2px;border-radius:7px;border:1px solid var(--fp-ext-border);background:var(--fp-ext-input);cursor:pointer;flex-shrink:0;}',
   '#forumplus-profile-editor-modal .fp-pe-color-row .fp-pe-input{flex:1 1 0%;min-width:0;}',
   '#forumplus-profile-editor-modal .fp-pe-range-row{min-width:0;display:flex;align-items:center;gap:6px;}',
-  '#forumplus-profile-editor-modal .fp-pe-range-row input[type="range"]{flex:1 1 0%;min-width:0;width:100%;accent-color:var(--fp-ext-accent);cursor:pointer;margin:0;}',
   '#forumplus-profile-editor-modal .fp-pe-range-val{font-size:11px;font-weight:700;color:var(--fp-ext-title);font-variant-numeric:tabular-nums;min-width:32px;text-align:right;flex-shrink:0;}',
   '#forumplus-profile-editor-modal .fp-pe-links-list{display:flex;flex-direction:column;gap:6px;}',
   '#forumplus-profile-editor-modal .fp-pe-add-btns{display:inline-flex;gap:6px;flex-wrap:wrap;}',
