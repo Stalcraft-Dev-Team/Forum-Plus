@@ -97,7 +97,28 @@ function showStarterSettingsConfirmation(preset, label) {
   title.focus();
 }
 
-function saveStarterSelection(stage, values, includesQol) {
+async function saveStarterSelection(stage, values, includesQol, signal) {
+  if (navigator.locks?.request) {
+    try {
+      var result = await navigator.locks.request(ONBOARDING_KEY, { signal: signal }, async function () {
+        var qrKey = 'fpp_mod_exbo-quick-reaction_settings';
+        var local = await safeStorageGet(includesQol ? [ONBOARDING_KEY, qrKey] : [ONBOARDING_KEY], 'local');
+        if (!local || signal.aborted) return null;
+        var current = local[ONBOARDING_KEY];
+        if (current === 'complete' || current === 'guide-pending') return { stage: current, applied: false };
+        var payload = Object.assign({ [ONBOARDING_KEY]: stage }, values);
+        if (includesQol) {
+          payload[qrKey] = Object.assign({}, local[qrKey], { enabled: true, showQuickReplyButton: false });
+        }
+        if (await safeStorageSet(payload, 'local')) return { stage: stage, applied: true };
+        return null;
+      });
+      if (result) return result;
+    } catch (_error) {
+      // Some browser versions restrict Web Locks in content scripts.
+    }
+  }
+  if (signal.aborted) return null;
   var writeMeta = markSelfStorageWrite(Object.assign({ [ONBOARDING_KEY]: stage }, values), 'local');
   return sendBgMessage({
     type: 'FP_SAVE_STARTER_SELECTION', stage: stage, values: values,
@@ -110,11 +131,11 @@ async function applyStarterSettings(preset) {
   starterSaveInProgress = true;
   starterError.hidden = true;
   starterSettingsCard.querySelectorAll('button').forEach(function (b) { b.disabled = true; });
-  var timedOut = false;
+  var attempt = new AbortController();
   var timer;
   var timeout = new Promise(function (resolve) {
     timer = window.setTimeout(function () {
-      timedOut = true;
+      attempt.abort();
       resolve(null);
     }, 8000);
   });
@@ -122,7 +143,7 @@ async function applyStarterSettings(preset) {
     var nextStage = starterGuidePending ? 'guide-pending' : 'complete';
     var response;
     if (preset === 'keep') {
-      response = await Promise.race([saveStarterSelection(nextStage, null, false), timeout]);
+      response = await Promise.race([saveStarterSelection(nextStage, null, false, attempt.signal), timeout]);
     } else {
       var includesQol = preset === 'qol' || preset === 'qol-visual';
       var selection = applyForumSettingsSelection(
@@ -130,8 +151,8 @@ async function applyStarterSettings(preset) {
         Object.assign({}, gradient, { enabled: false }),
         includesQol ? Object.keys(starterQolModules) : [],
         async function (values) {
-          if (timedOut) return false;
-          response = await Promise.race([saveStarterSelection(nextStage, values, includesQol), timeout]);
+          if (attempt.signal.aborted) return false;
+          response = await Promise.race([saveStarterSelection(nextStage, values, includesQol, attempt.signal), timeout]);
           return Boolean(response?.applied);
         }
       );
