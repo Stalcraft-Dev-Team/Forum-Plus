@@ -1,7 +1,7 @@
 .Search[data-fp-forum-search-open] .Search-results {
   display: block !important;
   box-sizing: border-box;
-  width: min(352px, calc(100vw - 24px)) !important;
+  width: min(410px, calc(100vw - 24px)) !important;
   min-width: 0 !important;
   max-width: calc(100vw - 24px) !important;
   max-height: min(510px, var(--fp-search-room, 75dvh)) !important;
@@ -40,7 +40,30 @@
   gap: 6px;
 }
 .fp-forum-search form > label, .fp-forum-search .fp-search-period { grid-column: 1 / -1; }
-.fp-forum-search .fp-search-period { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.fp-forum-search .fp-search-period {
+  min-inline-size: 0;
+  margin: 3px 0;
+  padding: 6px 9px 10px;
+  border: 1px solid var(--exbo-qr-theme-border, GrayText);
+  border-radius: 11px;
+  background: color-mix(in srgb, var(--exbo-qr-theme-control, var(--control-bg, Canvas)) 50%, transparent);
+}
+.fp-search-period legend {
+  width: auto;
+  margin: 0;
+  padding: 0 5px;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  font-weight: 700;
+}
+.fp-search-date-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.fp-search-date-grid label { font-size: 11px; }
+.Search .fp-search-date-grid input[type="date"] { min-height: 36px; border-radius: 8px; font-size: 13px; }
 .fp-forum-search label { display: grid; grid-template-columns: minmax(0, 1fr); gap: 3px; min-width: 0; font-weight: 600; }
 .Search .fp-forum-search input, .Search .fp-forum-search button {
   box-sizing: border-box;
@@ -56,7 +79,12 @@
   border-radius: 6px;
 }
 .fp-forum-search button { cursor: pointer; }
-.fp-forum-search button[aria-disabled="true"] { opacity: .45; cursor: default; }
+.Search .fp-forum-search button[type="submit"] {
+  background: color-mix(in srgb, var(--exbo-qr-theme-accent, Highlight) 25%, var(--exbo-qr-theme-control, Canvas));
+  border-color: var(--exbo-qr-theme-accent, Highlight);
+  font-weight: 700;
+}
+.Search .fp-forum-search button:disabled { opacity: .55; cursor: default; }
 .fp-forum-search .fp-search-pages { margin-top: 5px; }
 .fp-forum-search :is(input, button, a):focus-visible {
   outline: 2px solid var(--exbo-qr-theme-accent, Highlight);
@@ -65,18 +93,67 @@
 .fp-forum-search [data-search-results] { display: grid; gap: 7px; list-style: none; margin: 0; padding: 0; }
 .fp-forum-search [data-search-status]:empty { display: none; }
 .fp-forum-search [data-search-status] { margin: 11px 0 7px; font-size: 12px; }
+.fp-forum-search [data-search-coverage] {
+  margin: 0 0 8px;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  opacity: .8;
+}
+.fp-search-progress:not([hidden]) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 7px 10px;
+  margin-block: 0 8px;
+  padding: 9px;
+  border: 1px solid var(--exbo-qr-theme-border, GrayText);
+  border-radius: 9px;
+  background: var(--exbo-qr-theme-control, var(--control-bg, Canvas));
+}
+.fp-search-progress progress {
+  grid-column: 1 / -1;
+  width: 100%;
+  height: 8px;
+  accent-color: var(--exbo-qr-theme-accent, Highlight);
+}
+.fp-search-progress [data-search-countdown] {
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
 .fp-forum-search [data-search-results] > li { min-width: 0; }
 .Search .fp-forum-search .fp-search-result {
   display: grid;
-  gap: 5px;
+  grid-template-columns: 36px minmax(0, 1fr);
+  align-items: start;
+  gap: 10px;
   min-width: 0;
-  padding: 9px 10px;
+  padding: 11px;
   border: 1px solid var(--exbo-qr-theme-border, GrayText);
-  border-radius: 9px;
+  border-radius: 12px;
   background: color-mix(in srgb, var(--exbo-qr-theme-control, var(--control-bg, Canvas)) 62%, transparent);
   color: inherit;
   text-decoration: none;
   white-space: normal;
+}
+.fp-search-result-content { display: grid; min-width: 0; gap: 5px; }
+.fp-search-avatar {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  overflow: hidden;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--exbo-qr-theme-accent, Highlight) 22%, transparent);
+  font-size: 14px;
+  font-weight: 700;
+}
+.fp-search-avatar > img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 .Search .fp-forum-search .fp-search-result:hover,
 .Search .fp-forum-search .fp-search-result:focus-visible {
