@@ -81,6 +81,7 @@ module.exports = ({ browser = 'chrome' } = {}) => {
             new CopyWebpackPlugin({
                 patterns: [
                     ...Object.entries(assets).map(([from, to]) => ({ from, to, toType: 'file' })),
+                    { from: 'src/setting-examples/*.{png,gif}', to: 'setting-examples/[name][ext]' },
                     {
                         from: 'manifests/base.json',
                         to: 'manifest.json',

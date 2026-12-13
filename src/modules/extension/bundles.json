@@ -150,6 +150,7 @@
           "content/theme-panel/global-toggle-and-profile-style-guard.ts",
           "content/theme-panel/badge-auto-seen-and-hover-card.ts",
           "content/theme-panel/panel-ui-settings-controls.ts",
+          "content/theme-panel/setting-examples.ts",
           "content/theme-panel/modules-tab.ts",
           "content/theme-panel/panel-actions-and-backup.ts",
           "content/theme-panel/panel-initial-render.ts",

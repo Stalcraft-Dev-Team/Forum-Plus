@@ -125,11 +125,15 @@ function renderModulesTab() {
       return buildModuleCard(mod, api, openId, !group);
     });
     var focusedCard = list.contains(document.activeElement) && document.activeElement.closest('[data-module-id]');
+    var focusedExampleControl = document.activeElement?.closest('.fp-setting-example') && document.activeElement;
     var focusSelector = document.activeElement?.matches('.fp-mod-open-btn') ? '.fp-mod-open-btn' : '.fp-switch';
+    var previousExample = list.querySelector('.fp-setting-example');
+    var nextExample = cards.find(function (card) { return card.dataset.moduleId === 'thread-preview'; })?.querySelector('.fp-setting-example');
+    if (previousExample && nextExample) nextExample.replaceWith(previousExample);
     list.replaceChildren(...cards);
     if (focusedCard) {
       var replacement = cards.find(function (card) { return card.dataset.moduleId === focusedCard.dataset.moduleId; });
-      (replacement?.querySelector(focusSelector) || replacement)?.focus({ preventScroll: true });
+      (focusedExampleControl || replacement?.querySelector(focusSelector) || replacement)?.focus({ preventScroll: true });
     }
   });
   syncPanelSectionCounts();
@@ -255,6 +259,7 @@ function buildModuleCard(mod, api, openId, showDetails) {
   }
 
   card.append(head, desc, foot);
+  if (mod.id === 'thread-preview') card.appendChild(createSettingExample('thread-preview'));
   return card;
 }
 
