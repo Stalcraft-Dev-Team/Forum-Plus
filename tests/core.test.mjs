@@ -108,15 +108,19 @@ test('open forum tabs keep a local settings edit when cloud sync is behind', asy
   assert.equal(local[settingsKey].ui.compactFeedEnabled, false);
 });
 
-test('extension update opens the changelog without reloading open forum tabs', () => {
+test('only installation and upgrade to 1.0.5 open the tour without reloading open forum tabs', () => {
   let onInstalled;
+  let version = '1.0.5';
   const openedTabs = [];
+  const stages = [];
   const chrome = {
     runtime: {
+      getManifest: () => ({ version }),
       getURL: (file) => 'chrome-extension://forum-plus/' + file,
       onInstalled: { addListener(listener) { onInstalled = listener; } },
       onMessage: { addListener() {} }
     },
+    storage: { local: { set(values, callback) { stages.push(values.forumPlusOnboardingPending); callback(); } } },
     tabs: {
       query(_options, callback) { callback([{ id: 1 }]); },
       reload() { assert.fail('an extension update must leave open forum tabs intact'); },
@@ -124,8 +128,15 @@ test('extension update opens the changelog without reloading open forum tabs', (
     }
   };
   vm.runInNewContext(fs.readFileSync(path.resolve(__dirname, '../src/background.js'), 'utf8'), { chrome });
-  onInstalled({ reason: 'update' });
-  assert.deepEqual(openedTabs, ['chrome-extension://forum-plus/whats-new.html']);
+  const tour = 'https://forum.exbo.net/?forumplus-welcome=1';
+  const changelog = 'chrome-extension://forum-plus/whats-new.html';
+  onInstalled({ reason: 'install' });
+  onInstalled({ reason: 'update', previousVersion: '1.0.4' });
+  onInstalled({ reason: 'update', previousVersion: '1.0.5' });
+  version = '1.0.6';
+  onInstalled({ reason: 'update', previousVersion: '1.0.5' });
+  assert.deepEqual(openedTabs, [tour, tour, changelog, changelog]);
+  assert.deepEqual(stages, ['welcome-pending', 'welcome-pending']);
 });
 
 test('starter selection can retry a failed write and competing tabs apply only one preset', async () => {
@@ -2136,7 +2147,7 @@ test('content.js captures rich post as PNG (clipboard, download & toDataURL fall
 
   assert.equal(clipboardWrites.length, 1);
   assert.equal(clipboardWrites[0].type, 'image/png');
-  assert.equal(shotBtn.querySelector('[data-shot-lbl]')?.textContent, '✓ PNG');
+  assert.equal(shotBtn.querySelector('[data-shot-lbl]')?.textContent, '✓');
   assert.equal(shotBtn.classList.contains('is-copied'), true);
 
   const coloredDraw = drawnEntries.find((d) => d.text.includes('Цветной'));
@@ -2151,7 +2162,7 @@ test('content.js captures rich post as PNG (clipboard, download & toDataURL fall
   assert.equal(downloads.length, 1);
   assert.equal(downloads[0].download, 'post-198484-12.png');
   assert.ok(String(downloads[0].href).startsWith('blob:'));
-  assert.equal(shotBtn.querySelector('[data-shot-lbl]')?.textContent, '↓ PNG');
+  assert.equal(shotBtn.querySelector('[data-shot-lbl]')?.textContent, '↓');
 
   // 3) Clipboard write rejection + null toBlob seamlessly falls back to toDataURL + download
   shouldRejectClipboard = true;
@@ -2159,7 +2170,7 @@ test('content.js captures rich post as PNG (clipboard, download & toDataURL fall
   shotBtn.dispatchEvent({ type: 'click', target: shotBtn, shiftKey: false, preventDefault() {}, stopPropagation() {} });
   await new Promise((r) => setTimeout(r, 80));
   assert.equal(downloads.length, 2);
-  assert.equal(shotBtn.querySelector('[data-shot-lbl]')?.textContent, '↓ PNG');
+  assert.equal(shotBtn.querySelector('[data-shot-lbl]')?.textContent, '↓');
 });
 
 test('thread custom avatar cache enforces 15-min TTL, visited skip, pruning, and bio HTML link extraction', () => {

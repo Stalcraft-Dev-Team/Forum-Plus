@@ -170,7 +170,10 @@ function syncPinnedDiscussionCarousel(feed, entries) {
     text.className = 'fp-pinned-carousel-text';
     var name = document.createElement('strong');
     name.className = 'fp-pinned-carousel-name';
-    name.textContent = card.title;
+    var titleText = document.createElement('span');
+    titleText.textContent = card.title;
+    name.append(titleText);
+    animatePinnedCarouselTitle(link, name, titleText);
     text.append(name);
     if (card.description) {
       var description = document.createElement('span');
@@ -186,4 +189,35 @@ function syncPinnedDiscussionCarousel(feed, entries) {
   carousel.track.replaceChildren(fragment);
   carousel.signature = signature;
   document.dispatchEvent(new CustomEvent('fpp-pinned-cards-change'));
+}
+
+function animatePinnedCarouselTitle(link, viewport, title) {
+  var movement = null;
+  var pointerInside = false;
+  var allowHover = window.matchMedia('(hover: hover) and (pointer: fine)');
+  var reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+
+  function sync() {
+    if (!(pointerInside || link.matches(':focus-visible')) || reduceMotion.matches) {
+      movement?.cancel();
+      movement = null;
+      viewport.removeAttribute('data-title-moving');
+      return;
+    }
+    if (movement || typeof title.animate !== 'function') return;
+    var distance = title.scrollWidth - viewport.clientWidth;
+    if (distance < 2) return;
+    viewport.setAttribute('data-title-moving', '');
+    movement = title.animate([{ transform: 'none' }, { transform: 'translateX(-' + distance + 'px)' }], {
+      duration: Math.max(900, distance * 19), delay: 350, easing: 'linear', fill: 'both'
+    });
+  }
+
+  link.addEventListener('pointerenter', function (event) {
+    pointerInside = allowHover.matches && event.pointerType !== 'touch';
+    sync();
+  });
+  link.addEventListener('pointerleave', function () { pointerInside = false; sync(); });
+  link.addEventListener('focus', sync);
+  link.addEventListener('blur', sync);
 }

@@ -21,6 +21,7 @@ export interface QrControllerHost {
   onCatalogFromPage: (reactions: ReactionCatalogItem[]) => void;
   onCounterIncrement: (reactionId: string) => Promise<void>;
   onSnowmanTrigger: () => Promise<void>;
+  onOpenFavoritesSettings: () => void;
   isDestroyed: () => boolean;
   needsInitialFavorites: () => boolean;
 }
@@ -214,6 +215,14 @@ export function createQrController(host: QrControllerHost) {
       if (!s.enabled) return;
       const rawNode = event.target as Node | null;
       const targetEl = (rawNode && rawNode.nodeType === 3 ? rawNode.parentElement : rawNode) as HTMLElement | null;
+      if (targetEl?.closest('.exbo-qr-fav-settings')) {
+        event.preventDefault();
+        event.stopPropagation();
+        openFavPostId = null;
+        scheduleSync();
+        host.onOpenFavoritesSettings();
+        return;
+      }
       const favOpt = targetEl?.closest<HTMLElement>('.exbo-qr-fav-option');
       if (favOpt) {
         event.preventDefault();

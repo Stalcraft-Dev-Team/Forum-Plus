@@ -37,6 +37,7 @@ type SubView = 'main' | 'chances' | 'whats-new';
 export function createQrPanelRenderer(callbacks: QrPanelCallbacks): {
   render: (container: HTMLElement) => void;
   cleanup: () => void;
+  requestFavoritesFocus: () => void;
 } {
   let activeSubView: SubView = 'main';
   let searchQuery = '';
@@ -47,6 +48,7 @@ export function createQrPanelRenderer(callbacks: QrPanelCallbacks): {
   let cleanupChances: (() => void) | null = null;
   let hotkeyListenerBound = false;
   let didInitialScroll = false;
+  let focusFavorites = false;
 
   const stopChancesAnim = () => {
     if (cleanupChances) {
@@ -270,7 +272,15 @@ export function createQrPanelRenderer(callbacks: QrPanelCallbacks): {
     container.appendChild(main);
     container.scrollTop = prevScroll;
 
-    if (!didInitialScroll) {
+    if (focusFavorites) {
+      focusFavorites = false;
+      didInitialScroll = true;
+      requestAnimationFrame(() => {
+        if (!searchInput.isConnected || searchInput.closest('[hidden]')) return;
+        gridCard.scrollIntoView({ block: 'start' });
+        searchInput.focus({ preventScroll: true });
+      });
+    } else if (!didInitialScroll) {
       didInitialScroll = true;
       gridEl.querySelector('.qr-reaction-item.is-selected')?.scrollIntoView?.({ block: 'nearest' });
     }
@@ -280,5 +290,8 @@ export function createQrPanelRenderer(callbacks: QrPanelCallbacks): {
     }
   }
 
-  return { render, cleanup };
+  return {
+    render, cleanup,
+    requestFavoritesFocus: () => { activeSubView = 'main'; focusFavorites = true; },
+  };
 }

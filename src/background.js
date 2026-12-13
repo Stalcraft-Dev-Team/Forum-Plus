@@ -1,7 +1,6 @@
 'use strict';
 
 var FORUM_HOME_URL = 'https://forum.exbo.net/';
-var FORUM_URL_PATTERN = 'https://forum.exbo.net/*';
 var ONBOARDING_KEY = 'forumPlusOnboardingPending';
 var starterSelectionQueue = Promise.resolve();
 
@@ -38,32 +37,11 @@ function handleStarterSelection(msg, sender, sendResponse) {
 }
 
 function openForumForOnboarding() {
-  chrome.tabs.query({ url: FORUM_URL_PATTERN }, function (tabs) {
-    if (chrome.runtime.lastError || !Array.isArray(tabs)) {
-      return;
-    }
-
-    if (tabs.length === 0) {
-      chrome.tabs.create({ url: FORUM_HOME_URL }, function () {
-        void chrome.runtime.lastError;
-      });
-      return;
-    }
-
-    tabs.forEach(function (tab, index) {
-      if (!tab || typeof tab.id !== 'number') {
-        return;
-      }
-
-      if (index === 0) {
-        chrome.tabs.update(tab.id, { active: true }, function () {
-          void chrome.runtime.lastError;
-        });
-      }
-
-      chrome.tabs.reload(tab.id, { bypassCache: false }, function () {
-        void chrome.runtime.lastError;
-      });
+  chrome.storage.local.set({ [ONBOARDING_KEY]: 'welcome-pending' }, function () {
+    chrome.tabs.create({
+      url: chrome.runtime.lastError ? FORUM_HOME_URL : FORUM_HOME_URL + '?forumplus-welcome=1'
+    }, function () {
+      void chrome.runtime.lastError;
     });
   });
 }
@@ -73,11 +51,10 @@ chrome.runtime.onInstalled.addListener(function (details) {
     return;
   }
 
-  if (details.reason === 'install') {
-    chrome.storage.local.set({ [ONBOARDING_KEY]: true }, function () {
-      void chrome.runtime.lastError;
-      openForumForOnboarding();
-    });
+  var version = chrome.runtime.getManifest?.().version;
+  if (details.reason === 'install' || (details.reason === 'update' &&
+      version === '1.0.5' && details.previousVersion && details.previousVersion !== version)) {
+    openForumForOnboarding();
     return;
   }
 

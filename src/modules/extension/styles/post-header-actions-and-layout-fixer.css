@@ -1,7 +1,7 @@
 /* Individual post header action buttons: PNG Screenshot (#12) & Bookmark */
 html:not(.exbo-qr-sandbox) .Post-header.fp-has-post-actions {
   position: relative;
-  padding-right: 92px;
+  padding-right: 77px;
 }
 .fp-post-header-actions {
   position: relative;
@@ -43,6 +43,19 @@ html:not(.exbo-qr-sandbox) .Post-header.fp-has-post-actions .fp-post-header-acti
 .fp-post-bookmark-btn.is-bookmarked,
 .fp-post-shot-btn.is-copied {
   opacity: 1;
+}
+.fp-post-shot-btn {
+  min-width: 32px;
+  font-variant-emoji: text;
+}
+.fp-post-shot-btn [data-shot-lbl]:empty,
+.fp-post-shot-btn:has([data-shot-lbl]:not(:empty)) .fp-post-shot-glyph {
+  display: none;
+}
+.fp-post-shot-btn .fp-inline-new-bang {
+  position: absolute;
+  top: -4px;
+  right: -4px;
 }
 .fp-post-bookmark-btn:hover,
 .fp-post-shot-btn:hover {

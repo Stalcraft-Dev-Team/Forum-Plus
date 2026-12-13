@@ -85,11 +85,9 @@ function updateReactionGroupVisuals(
   const favToggle = li.querySelector<HTMLButtonElement>('.exbo-qr-fav-toggle');
   const favMenu = li.querySelector<HTMLElement>('.exbo-qr-fav-menu');
   const favorites = getFavoriteReactions(deps.settings, deps.reactionMap);
-  const showFavs = favorites.length > 0;
-  const menuOpen = showFavs && deps.openFavPostId === postId;
+  const menuOpen = deps.openFavPostId === postId;
 
   if (favToggle) {
-    favToggle.style.display = showFavs ? '' : 'none';
     favToggle.disabled = isLoading;
     favToggle.dataset.postId = postId;
     favToggle.setAttribute('aria-expanded', menuOpen ? 'true' : 'false');
@@ -114,6 +112,13 @@ function updateReactionGroupVisuals(
           appendReactionIcon(opt, fav, 'exbo-qr-fav-option');
           favMenu.appendChild(opt);
         });
+        const settingsButton = document.createElement('button');
+        settingsButton.type = 'button';
+        settingsButton.className = 'exbo-qr-fav-option exbo-qr-fav-settings';
+        settingsButton.title = 'Настроить избранные реакции';
+        settingsButton.setAttribute('aria-label', settingsButton.title);
+        settingsButton.textContent = '⚙︎';
+        favMenu.appendChild(settingsButton);
       }
       favMenu.dataset.fpQrMenuSig = menuSig;
     }
@@ -154,7 +159,7 @@ function createReactionGroupElement(): HTMLLIElement {
 
   const favMenu = document.createElement('div');
   favMenu.className = 'exbo-qr-fav-menu is-hidden';
-  favMenu.setAttribute('role', 'menu');
+  favMenu.setAttribute('role', 'group');
   favMenu.setAttribute('aria-label', 'Избранные реакции');
 
   group.append(btn, favToggle, favMenu);

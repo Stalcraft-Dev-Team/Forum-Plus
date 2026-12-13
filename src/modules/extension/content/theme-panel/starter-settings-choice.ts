@@ -50,6 +50,10 @@ function showStarterChoiceScreen(focusPreset) {
 }
 
 function syncStarterSettingsChoice(stage, hasExistingSettings, external) {
+  if (stage === 'welcome-pending') {
+    if (!external) openPendingOnboardingGuide();
+    return;
+  }
   if (stage === 'complete' || stage === 'guide-pending') {
     if (!starterSettingsCard.hidden) {
       starterSettingsCard.hidden = true;
@@ -61,7 +65,6 @@ function syncStarterSettingsChoice(stage, hasExistingSettings, external) {
   if (external && stage !== true && stage !== STARTER_RESET_PENDING) return;
   starterGuidePending = stage === true;
   starterChoiceScreen.querySelector('[data-starter-preset="keep"]').hidden = starterGuidePending && !hasExistingSettings;
-  onboardingOverlay.querySelector('[data-onboarding-welcome]').hidden = true;
   starterSettingsCard.hidden = false;
   onboardingOverlay.setAttribute('aria-label', 'Стартовые настройки Forum+');
   onboardingOverlay.hidden = false;
