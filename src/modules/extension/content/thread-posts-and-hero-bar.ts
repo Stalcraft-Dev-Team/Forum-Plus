@@ -174,6 +174,8 @@ function loadThreadPostIndex(index, checkForNew) {
       index.done = page.next == null;
       index.offset = page.next ?? page.scanned;
       if (index.done) return;
+      // A gallery scan can also be serving a jump requested while this page was loading.
+      if (checkForNew && !index.galleryOpen && !index.jumpPending && !index.opPending && !index.opJumpPending) return;
       syncThreadGalleryHook?.(index);
     }
   })().catch(function () {
@@ -300,7 +302,7 @@ function applyOpOnlyFilterClasses(stream, opFilterOn, opName) {
       continue;
     }
     if (!opFilterOn) {
-      el.classList.remove('fp-op-only-hidden');
+      el.classList.toggle('fp-op-only-hidden', false);
       continue;
     }
     if (dtype && dtype !== 'comment') continue;
@@ -412,6 +414,7 @@ function syncDiscussionHeroBar(forceRebuild) {
   var hero = isForumPlusActive() ? document.querySelector('.DiscussionHero') : null;
   if (!hero) {
     threadPostIndex = null;
+    heroMetricsCache.stream = null;
     removeThreadActionDock();
     syncHeroPostBodyObserver(null);
     return;

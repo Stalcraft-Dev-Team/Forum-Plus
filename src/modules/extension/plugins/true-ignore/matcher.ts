@@ -20,6 +20,26 @@ const queriedDiscIds = new Set<string>();
 const queriedPostIds = new Set<string>();
 const retriedStreamPostIds = new Set<string>();
 let metaVersion = 0;
+let routeGeneration = 0;
+
+export function resetIgnoredRouteCache(ignoredUsers: string[] = []): void {
+  routeGeneration += 1;
+  // The bridge also returns the currently viewed profile, even when it isn't ignored.
+  const { ids } = buildIgnoredMatcher(ignoredUsers);
+  for (const id of resolvedUsersById.keys()) {
+    if (!ids.has(id)) resolvedUsersById.delete(id);
+  }
+  for (const id of queriedUserIds) {
+    if (!ids.has(id)) queriedUserIds.delete(id);
+  }
+  resolvedProfileSlugs.clear();
+  discAuthorsById.clear();
+  postAuthorsById.clear();
+  queriedDiscIds.clear();
+  queriedPostIds.clear();
+  retriedStreamPostIds.clear();
+  metaVersion += 1;
+}
 
 export function getIgnoredMetaVersion(): number {
   return metaVersion;
@@ -157,7 +177,8 @@ export function requestIgnoredMetaFromBridge(
   onResolved: () => void,
 ): void {
   if (payload.ids.length === 0 && payload.discussionIds.length === 0 && payload.postIds.length === 0 && !payload.profileSlug) return;
-  const sig = `${payload.ids.join(',')}|${payload.discussionIds.join(',')}|${payload.postIds.join(',')}|${payload.profileSlug || ''}`;
+  const generation = routeGeneration;
+  const sig = `${generation}|${payload.ids.join(',')}|${payload.discussionIds.join(',')}|${payload.postIds.join(',')}|${payload.profileSlug || ''}`;
   if (pendingBridgeKeys.has(sig)) return;
   pendingBridgeKeys.add(sig);
 
@@ -176,6 +197,7 @@ export function requestIgnoredMetaFromBridge(
     } catch { return; }
     if (!parsed || parsed.requestId !== requestId) return;
     finish();
+    if (generation !== routeGeneration) return;
     const res = parsed.result;
     if (!res?.ok) return;
     payload.ids.forEach((id) => queriedUserIds.add(id));

@@ -287,7 +287,8 @@ function enqueueAuthorIfNeeded(desc) {
   }
   if (avatarQueuedSet.has(desc.key) || avatarInflightSet.has(desc.key)) return;
   avatarQueuedSet.add(desc.key);
-  avatarQueue.push(desc);
+  // The queue can outlive a whole discussion during a rate limit. Keep only lookup data.
+  avatarQueue.push({ key: desc.key, slugKey: desc.slugKey, username: desc.username, slug: desc.slug });
   schedulePumpQueue(50);
 }
 
@@ -357,6 +358,12 @@ function syncSessionAvatar(active, now) {
 
 function syncThreadAvatars() {
   var active = isForumPlusActive() && Boolean(settings.ui && settings.ui.threadCustomAvatarsEnabled !== false);
+  if (!active) {
+    postAvatarObserver?.disconnect();
+    avatarQueue.length = 0;
+    avatarQueuedSet.clear();
+    pumpAvatarHttp();
+  }
   var now = Date.now();
   syncSessionAvatar(active, now);
   syncPreviewAvatars(active, now);

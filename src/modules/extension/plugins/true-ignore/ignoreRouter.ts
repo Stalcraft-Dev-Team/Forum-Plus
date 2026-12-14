@@ -1,9 +1,9 @@
 import { TI_CLASSES, type TrueIgnoreSettings } from './constants';
 import { filterNotificationList, hideIgnoredDiscussions, makeCoalescingRunner } from './ignoreFeedAndNotif';
-import { hideIgnoredMessagesInStream, restoreAllHiddenDom } from './ignoreMessages';
+import { hideIgnoredMessagesInStream, resetIgnoredPostCache, restoreAllHiddenDom } from './ignoreMessages';
 import { clearProfileBlurDom, getProfileRouteSlug, syncIgnoredProfileBlur } from './ignoreProfile';
 import { hideIgnoredInPreview } from './ignoreQuotes';
-import { buildIgnoredMatcher, collectUnresolvedIdsFromDom, requestIgnoredMetaFromBridge } from './matcher';
+import { buildIgnoredMatcher, collectUnresolvedIdsFromDom, requestIgnoredMetaFromBridge, resetIgnoredRouteCache } from './matcher';
 
 export interface IgnoreEngineDeps {
   getSettings: () => TrueIgnoreSettings;
@@ -38,7 +38,6 @@ function hasMessageStreamInDom(): boolean {
 export function createIgnoreEngine(deps: IgnoreEngineDeps): IgnoreEngineController {
   let destroyed = false;
   let lastRoute = '';
-  let generation = 0;
   let feedObserver: MutationObserver | undefined;
   let observedFeed: Element | undefined;
   let modalObserver: MutationObserver | undefined;
@@ -143,7 +142,6 @@ export function createIgnoreEngine(deps: IgnoreEngineDeps): IgnoreEngineControll
     feedObserver.observe(feed, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
   };
   const stopSection = () => {
-    generation += 1;
     resetFeedObserver();
     modalObserver?.disconnect();
     modalObserver = undefined;
@@ -241,6 +239,10 @@ export function createIgnoreEngine(deps: IgnoreEngineDeps): IgnoreEngineControll
     if (destroyed) return;
     const route = getRouteKey();
     if (!force && route === lastRoute) return;
+    if (lastRoute && route !== lastRoute) {
+      resetIgnoredPostCache();
+      resetIgnoredRouteCache(deps.getIgnoredUsers());
+    }
     lastRoute = route;
     stopSection();
     pruneDetachedCleanups();
@@ -274,6 +276,7 @@ export function createIgnoreEngine(deps: IgnoreEngineDeps): IgnoreEngineControll
     destroy() {
       destroyed = true;
       stopSection();
+      resetIgnoredRouteCache();
       clearNotificationFilters();
       while (domCleanups.length > 0) {
         try { domCleanups.pop()?.fn(); } catch { /* ignore */ }

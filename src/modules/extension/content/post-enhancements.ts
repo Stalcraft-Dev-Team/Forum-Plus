@@ -22,6 +22,7 @@ function applyPostEnhancements(forceAll) {
     window.cancelAnimationFrame(postEnhanceChunkRaf);
     postEnhanceChunkRaf = 0;
   }
+  if (highlightedItemEl && !highlightedItemEl.isConnected) clearHoveredPostHighlight();
   var ui = settings.ui;
   var fpActive = isForumPlusActive();
   var kwActive = Boolean(
@@ -130,6 +131,10 @@ function applyPostEnhancements(forceAll) {
       var comment = item.querySelector('.CommentPost');
       // A post that is still loading is a grey placeholder: it gets its buttons once it loads.
       if (!comment || !comment.isConnected || comment.classList.contains('LoadingPost')) continue;
+      if (comment.classList.contains('editing')) {
+        delete item.dataset.fpSig;
+        continue;
+      }
       var itemHeader = comment.querySelector('.Post-header');
       var itemBody = comment.querySelector('.Post-body');
       var itemUserEl = itemHeader ? itemHeader.querySelector('.username') : null;
@@ -223,7 +228,7 @@ function enhanceSingleStalePost(entry, ctx, toMeasure, quotesToMeasure) {
   var postItem = entry.item;
   var postComment = entry.comment;
   var postBody = entry.body;
-  if (!postItem.isConnected || !postComment.isConnected || !postComment.parentElement) return;
+  if (!postItem.isConnected || !postComment.isConnected || !postComment.parentElement || postComment.classList.contains('editing')) return;
 
   var ui = ctx.ui;
   var fpActive = ctx.fpActive;

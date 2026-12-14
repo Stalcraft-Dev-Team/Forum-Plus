@@ -272,8 +272,6 @@ if (clearHistoryBtn) {
   clearHistoryBtn.addEventListener('click', function () {
     threadsData.history = [];
     threadsData.readKeys = [];
-    lastRecordedHistoryKey = '';
-    lastRecordedReadKey = '';
     persistThreadsData();
     applyDiscussionFeedFilter();
     setStatus('История просмотров и отметки прочитанных тем очищены');

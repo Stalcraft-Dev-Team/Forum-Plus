@@ -179,6 +179,7 @@ function renderThreadGalleryModal() {
 function openThreadGalleryModal(items, index) {
   applyExtensionThemeAttrs();
   galleryThreadIndex = index || null;
+  if (index) index.galleryOpen = true;
   galleryItemsList = Array.isArray(items) ? items : [];
   galleryActiveIdx = -1;
   galleryModal.hidden = false;
@@ -227,8 +228,14 @@ async function refreshOpenThreadGallery(index) {
 
 function closeThreadGalleryModal() {
   galleryModal.hidden = true;
+  if (galleryThreadIndex) galleryThreadIndex.galleryOpen = false;
   galleryThreadIndex = null;
   galleryLightboxItems = null;
+  galleryItemsList = [];
+  galleryRenderedItems = null;
+  galGridEl.innerHTML = '';
+  galStageImg.removeAttribute('src');
+  galOrigLink.removeAttribute('href');
   galleryActiveIdx = -1;
   window.clearTimeout(galleryRefreshTimer);
 }

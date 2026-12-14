@@ -169,19 +169,33 @@ function collectComposerPreviewLightboxMedia() {
   return out;
 }
 
-function syncPostMediaPopButtons(postBody, enabled) {
-  if (!postBody || !postBody.querySelectorAll) return;
-  if (!enabled) {
-    postBody.querySelectorAll('.fp-media-pop-btn').forEach(function (btn) {
-      btn.remove();
+function onPostMediaPopClick(e) {
+  e.preventDefault();
+  e.stopPropagation();
+  var host = e.currentTarget.parentElement;
+  if (!host || typeof openMediaLightboxHook !== 'function') return;
+  // Flarum can replace the player while keeping its parent and our button.
+  var players = host.querySelectorAll(':scope > video, :scope > iframe');
+  for (var i = 0; i < players.length; i++) {
+    var el = players[i];
+    var target = el.tagName === 'VIDEO' ? resolveLightboxVideoItem(el) : resolveLightboxIframeItem(el);
+    if (!target) continue;
+    var list = collectThreadLightboxMedia();
+    var idx = list.findIndex(function (it) {
+      return it.domEl === el || (it.src === target.src && it.postNumber === target.postNumber);
     });
-    postBody.querySelectorAll('.fp-media-pop-wrap').forEach(function (wrap) {
-      wrap.classList.remove('fp-media-pop-wrap');
-    });
+    if (idx < 0) list.unshift(target);
+    openMediaLightboxHook(list, Math.max(0, idx));
     return;
   }
+}
 
-  var targets = postBody.querySelectorAll('video, iframe');
+function syncPostMediaPopButtons(postBody, enabled) {
+  if (!postBody || !postBody.querySelectorAll) return;
+  var targets = enabled ? postBody.querySelectorAll('video, iframe') : [];
+  if (!targets.length && !postBody.classList.contains('fp-media-pop-wrap') &&
+      !postBody.querySelector('.fp-media-pop-btn, .fp-media-pop-wrap')) return;
+  var hosts = new Set();
   for (var i = 0; i < targets.length; i++) {
     var mediaEl = targets[i];
     if (!mediaEl || mediaEl.closest('.Reactions, .Post-header')) continue;
@@ -189,8 +203,9 @@ function syncPostMediaPopButtons(postBody, enabled) {
     var entry = tag === 'VIDEO' ? resolveLightboxVideoItem(mediaEl) : resolveLightboxIframeItem(mediaEl);
     if (!entry) continue;
     var parent = mediaEl.parentElement;
-    if (!parent) continue;
-    parent.classList.add('fp-media-pop-wrap');
+    if (!parent || hosts.has(parent)) continue;
+    hosts.add(parent);
+    parent.classList.toggle('fp-media-pop-wrap', true);
     var existing = parent.querySelector(':scope > .fp-media-pop-btn');
     if (existing) continue;
 
@@ -200,25 +215,14 @@ function syncPostMediaPopButtons(postBody, enabled) {
     popBtn.title = 'Открыть на весь экран (Forum+)';
     popBtn.setAttribute('aria-label', 'Открыть медиа на весь экран');
     popBtn.textContent = '⤢';
-    (function (elRef, itemKind) {
-      popBtn.addEventListener('click', function (e) {
-        e.preventDefault();
-        e.stopPropagation();
-        if (typeof openMediaLightboxHook !== 'function') return;
-        var list = collectThreadLightboxMedia();
-        var targetEntry = itemKind === 'VIDEO' ? resolveLightboxVideoItem(elRef) : resolveLightboxIframeItem(elRef);
-        var idx = list.findIndex(function (it) {
-          return it.domEl === elRef || (targetEntry && it.src === targetEntry.src && it.postNumber === targetEntry.postNumber);
-        });
-        if (idx < 0 && targetEntry) {
-          list.unshift(targetEntry);
-          idx = 0;
-        }
-        if (list.length) {
-          openMediaLightboxHook(list, Math.max(0, idx));
-        }
-      });
-    })(mediaEl, tag);
+    popBtn.addEventListener('click', onPostMediaPopClick);
     parent.appendChild(popBtn);
   }
+  postBody.querySelectorAll('.fp-media-pop-btn').forEach(function (btn) {
+    if (!hosts.has(btn.parentElement)) btn.remove();
+  });
+  postBody.querySelectorAll('.fp-media-pop-wrap').forEach(function (wrap) {
+    if (!hosts.has(wrap)) wrap.classList.remove('fp-media-pop-wrap');
+  });
+  if (!hosts.has(postBody)) postBody.classList.toggle('fp-media-pop-wrap', false);
 }

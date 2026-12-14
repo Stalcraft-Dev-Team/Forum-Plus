@@ -190,9 +190,13 @@ function closeMediaLightbox() {
   mlbPointers.clear();
   mlbDragOrigin = null;
   mlbPinchOrigin = null;
+  mlbDownTarget = null;
+  mlbCapturedPointerId = null;
   stopMlbActivePlayback();
+  galleryLightboxItems = null;
   mlbItems = [];
   mlbIndex = -1;
+  renderMlbStrip();
 }
 
 openMediaLightboxHook = openMediaLightbox;

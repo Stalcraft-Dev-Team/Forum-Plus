@@ -261,6 +261,44 @@ test('open forum tabs keep a local settings edit when cloud sync is behind', asy
   assert.equal(local[settingsKey].ui.compactFeedEnabled, false);
 });
 
+test('a visit synced from another tab does not trigger a return write or undo clearing history', () => {
+  const tracking = fs.readFileSync(new URL('../src/modules/extension/content/thread-tracking-and-timestamps.ts', import.meta.url), 'utf8');
+  const writes = [];
+  function openTab(key, data) {
+    const tab = vm.createContext({
+      core, settings: core.normalizeSettings(null), isForumPlusActive: () => true,
+      window: { location: { pathname: '/d/' + key } },
+      lastRecordedHistoryKey: '', lastRecordedReadKey: '', lastCountedOpenKey: '',
+      threadsData: structuredClone(data), THREADS_DATA_KEY: 'threads',
+      safeStorageSet({ threads }) { writes.push(structuredClone(threads)); },
+    });
+    vm.runInContext(tracking, tab);
+    tab.getCurrentThreadInfo = () => tab.window.location.pathname === '/' ? null
+      : { key, title: 'Topic ' + key, url: '/d/' + key, ts: Date.now() };
+    tab.recordCurrentThreadVisit();
+    return tab;
+  }
+  const empty = { history: [], bookmarks: [], postBookmarks: [], readKeys: [], stats: { totalOpens: 0 } };
+  const first = openTab('10', empty);
+  const second = openTab('20', writes[0]);
+  first.threadsData = structuredClone(writes[1]);
+  first.recordCurrentThreadVisit();
+  assert.equal(writes.length, 2);
+  assert.deepEqual(writes[1].history.map(item => item.key), ['20', '10']);
+  for (const tab of [first, second]) {
+    tab.threadsData = structuredClone(empty);
+    tab.recordCurrentThreadVisit();
+  }
+  assert.equal(writes.length, 2);
+  first.window.location.pathname = '/';
+  first.recordCurrentThreadVisit();
+  first.window.location.pathname = '/d/10';
+  first.recordCurrentThreadVisit();
+  assert.equal(writes.length, 3);
+  assert.equal(writes[2].history[0].key, '10');
+  assert.equal(writes[2].stats.totalOpens, 1);
+});
+
 test('only installation and upgrade to 1.0.5 open the tour without reloading open forum tabs', () => {
   let onInstalled;
   let version = '1.0.5';
@@ -1908,6 +1946,21 @@ test('thread gallery shows progress and adds new pages while the same modal stay
   assert.equal(grid.children.length, 4);
   elements.get('[data-gal-close]').dispatchEvent(new Event('click'));
   assert.equal(timers.size, 0);
+  assert.equal(grid.children.length, 0);
+
+  // Closing mid-scan finishes the current page and defers the next one until reopening.
+  ctx.openThreadGalleryHook([], index);
+  elements.get('[data-gal-close]').dispatchEvent(new Event('click'));
+  requests[6].resolve(page(314, 314, 314));
+  await flush();
+  assert.equal(requests.length, 7);
+  assert.equal(grid.children.length, 0);
+  ctx.openThreadGalleryHook([], index);
+  assert.equal(requests[7].payload.offset, 314);
+  requests[7].resolve(page(315, 315, null));
+  await flush();
+  assert.equal(grid.children.length, 6);
+  elements.get('[data-gal-close]').dispatchEvent(new Event('click'));
 });
 
 test('live refresh appends posts and refreshes the reply list on originals already in the stream', async () => {
@@ -2812,6 +2865,136 @@ test('dev and region badges and the profile edit button can be hidden; all are s
   assert.ok(markup.includes('data-ui-toggle="hideRegionBadges"'));
   assert.ok(markup.includes('data-ui-toggle="profileEditButtonVisible"'));
   assert.ok(markup.includes('data-ui-toggle="showUserNotes"'), 'notes must keep their on/off switch');
+});
+
+test('a media button follows the current player when Flarum reuses its container', () => {
+  const source = fs.readFileSync(new URL('../src/modules/extension/content/lightbox-media-collection.ts', import.meta.url), 'utf8');
+  let button, frame, opened;
+  const host = {
+    classList: { toggle() {}, contains() { return false; } },
+    querySelector() { return button; },
+    querySelectorAll(selector) {
+      if (selector.includes('iframe')) return frame ? [frame] : [];
+      return selector === '.fp-media-pop-btn' && button ? [button] : [];
+    },
+    appendChild(el) { button = el; button.parentElement = host; },
+  };
+  const context = vm.createContext({
+    core, openMediaLightboxHook(items, i) { opened = items[i].src; },
+    document: {
+      querySelector() { return null; },
+      createElement() {
+        return { setAttribute() {}, addEventListener(name, fn) { this[name] = fn; }, remove() { button = null; } };
+      },
+    },
+  });
+  vm.runInContext(source, context);
+  const player = src => ({ tagName: 'IFRAME', parentElement: host, closest() { return null; }, src });
+  frame = player('https://forum.exbo.net/first');
+  context.syncPostMediaPopButtons(host, true);
+  frame = player('https://forum.exbo.net/second');
+  button.click({ currentTarget: button, preventDefault() {}, stopPropagation() {} });
+  assert.equal(opened, frame.src);
+  frame = null;
+  context.syncPostMediaPopButtons(host, true);
+  assert.equal(button, null);
+});
+
+test('True Ignore keeps ignored users but drops visited profiles and late post lookups on navigation', async () => {
+  const { buildSync } = await import('esbuild');
+  const out = buildSync({
+    entryPoints: [path.resolve(__dirname, '../src/modules/extension/plugins/true-ignore/matcher.ts')],
+    bundle: true, write: false, format: 'cjs', platform: 'neutral', logLevel: 'silent',
+  }).outputFiles[0].text;
+  const mod = { exports: {} };
+  const document = new EventTarget();
+  let requestId;
+  document.addEventListener('fpp-qr:request', e => { requestId = JSON.parse(e.detail).requestId; });
+  const reply = result => document.dispatchEvent(new CustomEvent('fpp-qr:response', {
+    detail: JSON.stringify({ requestId, result: { ok: true, ...result } }),
+  }));
+  vm.runInNewContext(out, { module: mod, exports: mod.exports, document, CustomEvent, window: { setTimeout() {} } });
+  const api = mod.exports;
+  const users = ['id:10'];
+  const matcher = api.buildIgnoredMatcher(users);
+  api.requestIgnoredMetaFromBridge(api.collectUnresolvedIdsFromDom(matcher, [], ['12'], 'Visitor'), () => {});
+  reply({ usersById: { 10: { id: '10', username: 'Ignored' }, 11: { id: '11', username: 'Visitor' } },
+    postAuthors: { 12: { id: '10' } } });
+  assert.equal(api.isPostIdIgnored(matcher, '12'), true);
+  api.requestIgnoredMetaFromBridge(api.collectUnresolvedIdsFromDom(matcher, [], ['13']), () => assert.fail('late result'));
+  api.resetIgnoredRouteCache(users);
+  reply({ postAuthors: { 13: { id: '10' } } });
+  assert.equal(api.isPostIdIgnored(matcher, '12'), false);
+  assert.equal(api.isPostIdIgnored(matcher, '13'), false);
+  assert.equal(api.buildIgnoredMatcher(users).names.has('ignored'), true);
+  assert.equal(api.resolvedUsersById.has('11'), false);
+  assert.equal(api.collectUnresolvedIdsFromDom(matcher, [], [], 'Visitor').profileSlug, 'Visitor');
+});
+
+test('True Ignore waits for loading posts instead of rescheduling the same batch every frame', async () => {
+  const { buildSync } = await import('esbuild');
+  const out = buildSync({
+    entryPoints: [path.resolve(__dirname, '../src/modules/extension/plugins/true-ignore/ignoreMessages.ts')],
+    bundle: true, write: false, format: 'cjs', platform: 'neutral', logLevel: 'silent',
+  }).outputFiles[0].text;
+  const mod = { exports: {} };
+  let loading = true;
+  const rows = Array.from({ length: 35 }, (_, i) => ({
+    nodeType: 1, dataset: { id: String(i + 1) }, style: {},
+    querySelector() { return null; },
+    getElementsByClassName(name) {
+      if (name === 'Post' || name === (loading ? 'Post--loading' : 'Post-header')) return [{}];
+      return [];
+    },
+    getBoundingClientRect() { return { top: i * 50 }; },
+  }));
+  const stream = { childNodes: rows };
+  const document = {
+    querySelector() { return null; },
+    querySelectorAll() { return [stream]; },
+    getElementsByClassName(name) { return name === 'PostStream' ? [stream] : []; },
+  };
+  vm.runInNewContext(out, { module: mod, exports: mod.exports, document });
+  const scan = () => mod.exports.hideIgnoredMessagesInStream([]);
+  assert.equal(scan().hasMore, false);
+  loading = false;
+  const first = scan();
+  assert.equal(first.hasMore, true);
+  const second = scan();
+  assert.equal(second.hasMore, false);
+  assert.equal(new Set([...first.postIds, ...second.postIds]).size, rows.length);
+  assert.equal(scan().postIds.length, 0);
+});
+
+test('Quick Reaction ignores editor updates and recovers removed actions and newly loaded posts', async () => {
+  const { buildSync } = await import('esbuild');
+  const out = buildSync({
+    entryPoints: [path.resolve(__dirname, '../src/modules/extension/plugins/quick-reaction/domSyncWatchers.ts')],
+    bundle: true, write: false, format: 'cjs', platform: 'neutral', logLevel: 'silent',
+  }).outputFiles[0].text;
+  class Element {
+    constructor(name) {
+      this.nodeType = 1;
+      this.name = name;
+      this.isConnected = true;
+      this.classList = { contains: cls => name === cls };
+    }
+    hasAttribute() { return false; }
+    matches(selector) { return selector.split(', ').includes('.' + this.name); }
+    closest(selector) { return this.matches(selector) ? this : null; }
+    querySelector() { return null; }
+  }
+  const mod = { exports: {} };
+  vm.runInNewContext(out, { module: mod, exports: mod.exports, Element, HTMLElement: Element });
+  const sync = (target, added = [], removed = []) => mod.exports.shouldSyncQrFromMutations([{
+    target: new Element(target), addedNodes: added.map(cls => new Element(cls)), removedNodes: removed.map(cls => new Element(cls)),
+  }]);
+  assert.equal(sync('MentionsDropdown', ['username']), false);
+  assert.equal(sync('Post-body', ['UserMention', 'iframe']), false);
+  assert.equal(sync('Post-actions', ['item-exbo-qr']), false);
+  assert.equal(sync('Post-actions', [], ['item-exbo-qr']), true);
+  assert.equal(sync('PostStream', ['PostStream-item']), true);
+  assert.equal(sync('Reactions', ['Reaction']), true);
 });
 
 test('Quick Reaction quick reply defaults to the ZIV mention and replaces the old default', async () => {
