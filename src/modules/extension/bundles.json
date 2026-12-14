@@ -179,6 +179,7 @@
       "styles/feed-toolbar-timestamps-and-hot-flame.css",
       "styles/pinned-discussion-carousel.css",
       "styles/forum-search.css",
+      "styles/onboarding-tour.css",
       "styles/profile-card-styling.css",
       "styles/avatar-crop-and-profile-editor.css",
       "styles/media-lightbox.css",

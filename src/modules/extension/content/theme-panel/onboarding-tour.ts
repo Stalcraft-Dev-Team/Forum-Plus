@@ -30,8 +30,9 @@ tourCard.innerHTML = [
   '  <button type="button" class="fp-tour-quiet" data-tour-intro-skip>Перейти к обучению</button>',
   '</div>',
   '<div data-tour-flow hidden>',
-  '  <div class="fp-tour-head"><span class="fp-tour-brand">Forum+</span><button type="button" class="fp-tour-quiet" data-tour-skip>Пропустить</button></div>',
-  '  <progress class="fp-tour-progress" data-tour-progress aria-label="Прогресс обучения"></progress>',
+  '  <div class="fp-tour-head"><span class="fp-tour-brand">' + buildFPlusLogoSvg(28, 'fpTourHeaderGradient') + 'Forum+</span><button type="button" class="fp-tour-quiet" data-tour-skip>Пропустить</button></div>',
+  '  <div class="fp-tour-track" aria-hidden="true"><div class="fp-tour-spot"></div></div>',
+  '  <div class="fp-tour-meter"><progress data-tour-progress aria-label="Прогресс обучения"></progress><span aria-hidden="true"></span></div>',
   '  <section class="fp-tour-content" data-tour-content>',
   '    <div class="fp-tour-copy">',
   '      <p class="fp-tour-section" data-tour-section></p>',
@@ -43,6 +44,14 @@ tourCard.innerHTML = [
   '      <img data-tour-image width="640" height="300">',
   '      <figcaption><span data-tour-caption></span><button type="button" class="fp-tour-quiet" data-tour-motion hidden>Показать GIF</button></figcaption>',
   '    </figure>',
+  '    <div class="fp-tour-filter-art" aria-hidden="true">',
+  '      <svg viewBox="0 0 360 200" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">',
+  '        <g class="fp-tour-posts"><rect x="22" y="12" width="270" height="76" rx="15"/><circle cx="57" cy="50" r="15"/><path d="M88 39h68m-68 20h150"/>',
+  '        <rect x="68" y="110" width="270" height="76" rx="15"/><circle cx="103" cy="148" r="15"/><path d="M134 137h86m-86 20h145"/></g>',
+  '        <g class="fp-tour-shield"><path d="M180 41q-27 18-51 19v36q0 43 51 67 51-24 51-67V60q-24-1-51-19Z"/>',
+  '        <path d="M154 100q26-35 52 0-26 35-52 0Zm7-23 38 46" stroke-width="4"/><circle cx="180" cy="100" r="7"/></g>',
+  '      </svg>',
+  '    </div>',
   '    <div class="fp-tour-settings" data-tour-settings hidden></div>',
   '    <p class="fp-tour-error" role="alert" data-tour-error hidden></p>',
   '  </section>',
@@ -122,7 +131,6 @@ var tourImageAnimated = false;
 var tourInitialValues = {};
 var tourOptionsStatus = 'loading';
 var tourReduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
-var tourMotionCurve = 'cubic-bezier(0.23, 1, 0.32, 1)';
 var tourIntro = tourCard.querySelector('[data-tour-intro]');
 var tourFlow = tourCard.querySelector('[data-tour-flow]');
 var tourContent = tourCard.querySelector('[data-tour-content]');
@@ -132,6 +140,55 @@ var tourMotion = tourCard.querySelector('[data-tour-motion]');
 var tourSettings = tourCard.querySelector('[data-tour-settings]');
 var tourError = tourCard.querySelector('[data-tour-error]');
 var tourNext = tourCard.querySelector('[data-tour-next]');
+
+// Keep the mask and icons mounted. CSS retargets the current transition even on a quick reversal.
+var tourTrack = tourCard.querySelector('.fp-tour-track');
+var tourSpotlight = tourTrack.querySelector('.fp-tour-spot');
+var tourProgressFill = tourCard.querySelector('.fp-tour-meter span');
+var tourIcons = [
+  'M4 3h16q1 0 1 1v16q0 1-1 1H4q-1 0-1-1V4q0-1 1-1Zm5 0v18m4-13h4m-4 4h3',
+  'M12 3a9 9 0 1 0 0 18c5 0-1-6 4-6h1a4 4 0 0 0 4-4c0-5-5-8-9-8ZM7 12h.2M10 8h.2M15 8h.2',
+  'M4 4h16v6H4zM4 14h16v6H4zM8 7h3m-3 10h6',
+  'M3 4q5-1 9 2 4-3 9-2v15q-5-1-9 2-4-3-9-2ZM12 6v15',
+  'M12 2 4 5v6q0 7 8 11 8-4 8-11V5Zm-3 9h6',
+  'M2 12Q12-4 22 12 12 28 2 12Zm13 0a3 3 0 1 1-6 0 3 3 0 1 1 6 0Z'
+];
+tourTrack.style.setProperty('--fp-tour-count', String(tourSteps.length));
+tourSteps.forEach(function (_step, index) {
+  var icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  icon.setAttribute('viewBox', '0 0 24 24');
+  var line = document.createElementNS(icon.namespaceURI, 'path');
+  line.setAttribute('d', tourIcons[index] || tourIcons[0]);
+  icon.appendChild(line);
+  tourTrack.appendChild(icon);
+});
+
+function paintTourMotion(index, direction) {
+  tourSpotlight.style.transform = 'translateX(' + index * 100 + '%)';
+  tourProgressFill.style.transform = 'scaleX(' + (index + 1) / tourSteps.length + ')';
+  tourTrack.querySelectorAll('svg').forEach(function (icon, i) {
+    icon.classList.toggle('fp-tour-current', i === index);
+    icon.classList.toggle('fp-tour-past', i < index);
+  });
+  tourStepAnimation?.cancel();
+  if (typeof tourContent.animate !== 'function') return;
+  var animations = [];
+  var reduced = tourReduceMotion.matches;
+  var spring = window.getComputedStyle(tourCard).getPropertyValue('--fp-tour-spring').trim() || 'ease-out';
+  function enter(node, transform, delay) {
+    if (node.hidden) return;
+    var frames = reduced ? [{ opacity: .8 }, { opacity: 1 }] :
+      [{ opacity: .15, transform: transform }, { opacity: 1, transform: 'none' }];
+    animations.push(node.animate(frames, {
+      duration: reduced ? 130 : 250, delay: reduced ? 0 : delay,
+      easing: reduced ? 'linear' : spring, fill: 'backwards'
+    }));
+  }
+  enter(tourContent.querySelector('.fp-tour-copy'), 'translateX(' + direction * 12 + 'px)', 0);
+  enter(tourContent.querySelector('[data-tour-example]'), 'translateX(' + direction * 16 + 'px) scale(.97)', 50);
+  enter(tourSettings, 'translateY(8px)', 90);
+  tourStepAnimation = { cancel: function () { animations.forEach(function (animation) { animation.cancel(); }); } };
+}
 
 var tourModuleRows = new Map();
 tourSteps.forEach(function (step) {
@@ -158,6 +215,7 @@ function renderTourImage(step) {
 }
 
 function renderTourStep(index) {
+  var direction = index < tourStepIndex ? -1 : 1;
   tourStepIndex = index;
   tourError.hidden = true;
   var step = tourSteps[index];
@@ -192,14 +250,7 @@ function renderTourStep(index) {
   tourNext.disabled = last && tourOptionsStatus !== 'ready';
   tourCard.scrollTop = 0;
   tourTitle.focus({ preventScroll: true });
-  tourStepAnimation?.cancel();
-  if (typeof tourContent.animate === 'function') {
-    tourStepAnimation = tourContent.animate(
-      tourReduceMotion.matches ? [{ opacity: .8 }, { opacity: 1 }] :
-        [{ opacity: .38, transform: 'translateY(7px) scale(.99)' }, { opacity: 1, transform: 'none' }],
-      { duration: tourReduceMotion.matches ? 130 : 240, easing: tourMotionCurve }
-    );
-  }
+  paintTourMotion(index, direction);
 }
 
 function showOnboardingSteps() {

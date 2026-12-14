@@ -169,6 +169,7 @@
 - `styles/composer-gradient-builder.css` — Конструктор многоцветного градиента в студии.
 - `styles/feed-toolbar-timestamps-and-hot-flame.css` — Кнопки ленты, точные даты, огонёк горячей темы, начало стилей профиля.
 - `styles/pinned-discussion-carousel.css` — Адаптивные карточки закреплённых тем и горизонтальная прокрутка.
+- `styles/onboarding-tour.css` — Интерфейс и анимации обучения Forum+.
 - `styles/profile-card-styling.css` — Карточка профиля, рамки, ссылки, значки.
 - `styles/avatar-crop-and-profile-editor.css` — Обрезка аватара, стоп-кадр GIF, кнопки копирования, блок обрезки в редакторе.
 - `styles/media-lightbox.css` — Полноэкранный просмотрщик медиа: верхняя панель, сцена, кнопка на видео.
