@@ -47,6 +47,9 @@
 }
 
 .fp-pinned-carousel-card {
+  --fp-pinned-action-size: 34px;
+  --fp-pinned-action-inset: 5px;
+  --fp-pinned-action-edge: 7px;
   position: relative;
   display: flex;
   flex: 0 0 calc(100% - 32px);
@@ -81,22 +84,39 @@
   outline-offset: 2px;
 }
 
-.fp-pinned-carousel .fp-pinned-carousel-card:has(> .fp-pinned-snooze-toggle) > .fp-pinned-carousel-link {
+.fp-pinned-carousel-card:has(> :is(.fp-pinned-snooze-toggle, .fp-tp-feed-btn)) > .fp-pinned-carousel-link {
+  padding-inline-end: calc(var(--fp-pinned-action-size) + var(--fp-pinned-action-edge) + 5px);
+}
+
+.fp-pinned-carousel-card:has(> .fp-pinned-snooze-toggle) > .fp-pinned-carousel-link {
   min-block-size: 74px;
-  padding-inline-end: 44px;
+}
+
+.fp-pinned-carousel-card:has(> .fp-pinned-snooze-toggle):has(> .fp-tp-feed-btn) > .fp-pinned-carousel-link {
+  box-sizing: border-box;
+  min-block-size: calc(2 * (var(--fp-pinned-action-size) + var(--fp-pinned-action-inset)) + 4px);
+}
+
+.fp-pinned-carousel-card > :is(.fp-pinned-snooze-toggle, .fp-tp-feed-btn) {
+  position: absolute;
+  inset-inline-end: var(--fp-pinned-action-edge);
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  inline-size: var(--fp-pinned-action-size);
+  block-size: var(--fp-pinned-action-size);
+  padding: 0;
+  margin: 0;
+  border-radius: 9px;
+}
+
+.fp-pinned-carousel-card > .fp-tp-feed-btn {
+  inset-block-end: var(--fp-pinned-action-inset);
 }
 
 .fp-pinned-snooze-toggle {
-  position: absolute;
-  inset-block-start: 5px;
-  inset-inline-end: 7px;
-  display: grid;
-  place-items: center;
-  inline-size: 34px;
-  block-size: 34px;
-  padding: 0;
+  inset-block-start: var(--fp-pinned-action-inset);
   border: 1px solid var(--exbo-qr-theme-border, var(--control-bg));
-  border-radius: 9px;
   background: var(--exbo-qr-theme-control, var(--control-bg));
   color: var(--exbo-qr-theme-text, var(--text-color, inherit));
   font: inherit;
@@ -152,10 +172,10 @@
 }
 
 .fp-pinned-carousel-text {
+  flex: 1;
   min-width: 0;
 }
 
-.fp-pinned-carousel-name,
 .fp-pinned-carousel-description {
   display: -webkit-box;
   -webkit-box-orient: vertical;
@@ -166,7 +186,29 @@
 }
 
 .fp-pinned-carousel-name {
-  -webkit-line-clamp: 1;
+  display: block;
+  overflow: hidden;
+  line-height: 1.3;
+}
+
+.fp-pinned-carousel-name > span {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.fp-pinned-carousel-name[data-title-moving] > span {
+  width: max-content;
+}
+
+@media (hover: none), (pointer: coarse), (prefers-reduced-motion: reduce) {
+  .fp-pinned-carousel-name > span {
+    width: auto !important;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    transform: none !important;
+  }
 }
 
 .fp-pinned-carousel-description {

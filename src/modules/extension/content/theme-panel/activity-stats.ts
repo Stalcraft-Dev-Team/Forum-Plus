@@ -63,7 +63,6 @@ if (statsOpenFeedBtn) {
 if (statsResetOpensBtn) {
   statsResetOpensBtn.addEventListener('click', function () {
     threadsData.stats = { totalOpens: 0 };
-    lastCountedOpenKey = '';
     persistThreadsData();
     setStatus('Счётчик переходов в темы сброшен');
   });

@@ -28,7 +28,7 @@ function startBackground(fetch, data = {}) {
       async updateDynamicRules({ addRules }) { [rule] = addRules; }
     }
   };
-  vm.runInNewContext(source, { chrome, fetch, URLSearchParams, AbortSignal });
+  vm.runInNewContext(source, { chrome, fetch, URLSearchParams, AbortSignal, setTimeout, clearTimeout });
   return {
     send(message) { return new Promise(resolve => handler(message, {}, resolve)); },
     rule

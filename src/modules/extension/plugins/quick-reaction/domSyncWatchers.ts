@@ -45,18 +45,22 @@ function isQrMissingFromTarget(target: Node, removedNode: Node): boolean {
   return false;
 }
 
+const QR_POST_STRUCTURE = '.PostStream, .PostStream-item, .PostsUserPage-list, .CommentPost, .Post-actions, .Reactions, .SessionDropdown';
+
 export function shouldSyncQrFromMutations(mutations: MutationRecord[]): boolean {
   for (const m of mutations) {
-    if (isExtensionNode(m.target)) continue;
-    const added = m.addedNodes;
-    for (let i = 0; i < added.length; i += 1) {
-      if (!isExtensionNode(added[i])) return true;
-    }
-    const removed = m.removedNodes;
-    for (let i = 0; i < removed.length; i += 1) {
-      const rNode = removed[i];
-      if (isQuickReactionNode(rNode) && isQrMissingFromTarget(m.target, rNode)) return true;
-      if (!isExtensionNode(rNode)) return true;
+    const target = m.target;
+    if (!(target instanceof Element) || !target.isConnected || isExtensionNode(target)) continue;
+    // Typing, mention suggestions and the live reply preview don't change post actions.
+    if (target.closest('.Composer, .MentionsDropdown, .Post-body')) continue;
+    const inActions = target.closest('.Post-actions, .Reactions, .PostsUserPage-discussion');
+    for (const nodes of [m.addedNodes, m.removedNodes]) {
+      for (const node of nodes) {
+        if (nodes === m.removedNodes && isQuickReactionNode(node) && isQrMissingFromTarget(target, node)) return true;
+        if (isExtensionNode(node)) continue;
+        if (inActions) return true;
+        if (node instanceof Element && (node.matches(QR_POST_STRUCTURE) || node.querySelector(QR_POST_STRUCTURE))) return true;
+      }
     }
   }
   return false;

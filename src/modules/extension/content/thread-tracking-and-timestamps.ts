@@ -68,6 +68,11 @@ function recordCurrentThreadVisit() {
   if (!isForumPlusActive()) return;
   var info = getCurrentThreadInfo();
   if (!info) {
+    if (!/^\/d\/\d+/.test(window.location.pathname)) {
+      lastRecordedHistoryKey = '';
+      lastRecordedReadKey = '';
+      lastCountedOpenKey = '';
+    }
     return;
   }
   var changed = false;
@@ -92,7 +97,8 @@ function recordCurrentThreadVisit() {
 
   if (settings.ui.threadHistoryEnabled) {
     var sig = info.key + '::' + info.title;
-    if (lastRecordedHistoryKey !== sig || !threadsData.history.length || threadsData.history[0].key !== info.key) {
+    // The top entry is shared across tabs. Receiving another tab's visit is not a new visit here.
+    if (lastRecordedHistoryKey !== sig) {
       lastRecordedHistoryKey = sig;
       var nextHistory = [info].concat(
         (threadsData.history || []).filter(function (item) {

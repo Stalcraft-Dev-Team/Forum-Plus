@@ -95,6 +95,8 @@ export const QUICK_REACTION_CSS = `
   border-color: color-mix(in srgb, var(--exbo-qr-theme-accent, var(--primary-color, #40c6ff)) 50%, transparent);
 }
 .exbo-qr-fav-option img { width: 18px; height: 18px; object-fit: contain; display: block; }
+.exbo-qr-fav-settings { color: var(--exbo-qr-theme-text, var(--text-color, currentColor)); font-size: 19px; line-height: 1; }
+.exbo-qr-fav-settings:focus-visible { outline: 2px solid var(--exbo-qr-theme-accent, var(--primary-color, currentColor)); outline-offset: -2px; }
 .exbo-qr-spinner {
   width: 13px; height: 13px; border: 2px solid currentColor;
   border-right-color: transparent; border-radius: 50%; display: inline-block;

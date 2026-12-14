@@ -136,6 +136,10 @@ export const quickReactionPlugin: ForumPlusPlugin = {
       getReactionMap: () => reactionMap,
       isDestroyed: () => destroyed,
       needsInitialFavorites: () => settingsLoaded && !favoritesInitialized,
+      onOpenFavoritesSettings: () => {
+        panelRenderer.requestFavoritesFocus();
+        ctx.openPanel();
+      },
       onCatalogFromPage: (nextCatalog) => {
         reactions = nextCatalog;
         seedCatalogMap(reactions);

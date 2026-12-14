@@ -17,6 +17,159 @@ sandbox.globalThis = sandbox;
 vm.runInNewContext(coreSource, sandbox);
 const core = sandbox.EXBO_QR_CORE;
 
+const profileModule = name => fs.readFileSync(path.resolve(__dirname, '../src/modules/extension/content/theme-panel/' + name + '.ts'), 'utf8');
+
+test('FPP2 worker returns a profile even when rules, storage or cache writes hang (#84)', async () => {
+  let handler;
+  const never = new Promise(() => {});
+  const code = core.encodeProfileCode({ avatarUrl: 'https://example.org/avatar.gif' });
+  let reads = 0;
+  const chrome = {
+    runtime: { onInstalled: { addListener() {} }, onMessage: { addListener(fn) { handler = fn; } } },
+    storage: { local: { get: () => (++reads === 1 ? never : {}), set: () => never } },
+    declarativeNetRequest: { updateDynamicRules: () => never }
+  };
+  const urls = [];
+  vm.runInNewContext(fs.readFileSync(path.resolve(__dirname, '../src/background.js'), 'utf8'), {
+    chrome, setTimeout: fn => setTimeout(fn, 1), clearTimeout, AbortSignal,
+    fetch: async url => { urls.push(url); return { ok: true, text: async () => code }; }
+  });
+  const read = token => new Promise(resolve => handler({ type: 'FP_RESOLVE_SHORT_PROFILE', token }, {}, resolve));
+  assert.equal((await read('d:Example')).payload, code);
+  assert.equal((await read('d:Example')).payload, code);
+  assert.equal((await read('d:../other')).ok, false);
+  assert.deepEqual(urls, ['https://dpaste.org/Example/raw']);
+});
+
+test('FPP2 timeout uses local cache, releases inflight and ignores a late worker reply (#84)', async () => {
+  const code = core.encodeProfileCode({ avatarUrl: 'https://example.org/avatar.gif' });
+  let callback, timeout;
+  const ctx = {
+    core, chrome: { runtime: { sendMessage(_msg, cb) { callback = cb; } } },
+    window: { setTimeout(fn, ms) { if (ms === 12000) timeout = fn; }, clearTimeout() {} },
+    safeStorageGet: async () => ({ fpShortResolveCache: { 'd:Example': code } })
+  };
+  vm.runInNewContext(profileModule('profile-draft-and-short-codes'), ctx);
+  const request = ctx.requestShortProfileResolve('d:Example');
+  assert.equal(ctx.requestShortProfileResolve('d:Example'), request);
+  timeout();
+  assert.equal((await request).payload, code);
+  callback({ ok: false });
+  assert.equal(ctx.shortResolveInflight['d:Example'], undefined);
+  assert.equal((await ctx.requestShortProfileResolve('d:Example')).payload, code);
+  ctx.profileWorkerRetryAt = 0;
+  ctx.chrome.runtime.sendMessage = (_msg, cb) => cb({ ok: false });
+  assert.equal((await ctx.requestShortProfileResolve('b:failed')).ok, false);
+  assert.ok(ctx.shortResolveRetryAt['b:failed'] > Date.now());
+});
+
+test('FPP2 cold cache uses the packaged reader and removes its frame after a reply (#84)', async () => {
+  const code = core.encodeProfileCode({ avatarUrl: 'https://example.org/avatar.gif' });
+  let removed = false;
+  const frame = {
+    remove() { removed = true; },
+    contentWindow: {
+      postMessage(token, origin, [port]) {
+        assert.equal(token, 'd:Example');
+        assert.equal(origin, 'chrome-extension://example/');
+        port.postMessage(code);
+        port.close();
+      }
+    }
+  };
+  const ctx = {
+    core, MessageChannel, window: { setTimeout, clearTimeout },
+    chrome: { runtime: { getURL: name => new URL(name, 'chrome-extension://example/').href, sendMessage() { throw new Error('No worker'); } } },
+    document: { createElement: () => frame, documentElement: { appendChild: node => node.onload() } },
+    safeStorageGet: async () => ({}), isForumPlusActive: () => true, detectSandboxEnv: () => false
+  };
+  vm.runInNewContext(profileModule('profile-draft-and-short-codes'), ctx);
+  const result = await ctx.requestShortProfileResolve('d:Example');
+  assert.equal(result.payload, code);
+  assert.equal(frame.src, 'chrome-extension://example/profile-reader.html');
+  assert.ok(removed);
+});
+
+test('fallback reader accepts one public token only from the forum parent (#84)', async () => {
+  let listener;
+  const window = { parent: {}, addEventListener(_type, fn) { listener = fn; }, removeEventListener() { listener = null; } };
+  const calls = [], replies = [];
+  const start = () => vm.runInNewContext(fs.readFileSync(path.resolve(__dirname, '../src/pages/profile-reader.js'), 'utf8'), {
+    window, AbortSignal, fetch: async (url, opts) => {
+      calls.push([url, opts.credentials, opts.redirect]);
+      return new Response('FPP1:eyJ2IjoxfQ');
+    }
+  });
+  const origin = 'https://forum.exbo.net';
+  const ports = [{ postMessage: value => replies.push(value), close() {} }];
+  const event = { origin, source: window.parent, ports, data: 'd:Example' };
+  start();
+  await listener({ ...event, origin: 'https://example.org' });
+  await listener({ ...event, data: 'd:../path' });
+  assert.equal(listener, null);
+  start();
+  await listener(event);
+  assert.equal(listener, null);
+  assert.deepEqual(calls, [['https://dpaste.org/Example/raw', 'omit', 'error']]);
+  assert.deepEqual(replies, [null, 'FPP1:eyJ2IjoxfQ']);
+});
+
+test('avatar queue prefers bridge and initial IDs even without bio and keeps pending batches (#85)', async () => {
+  const urls = [], saved = [];
+  const tasks = ['One', 'Two', 'Three'].map(username => ({ username, key: username.toLowerCase(), slug: username }));
+  const ctx = {
+    core, AbortSignal, isForumPlusActive: () => true, settings: { ui: {} }, detectSandboxEnv: () => false,
+    window: { setTimeout: fn => setTimeout(fn, 0) }, avatarRateLimitedUntil: 0,
+    userProfileCache: {}, USER_CACHE_TTL_MS: 900000, avatarQueue: tasks.slice(0, 2),
+    avatarQueuedSet: new Set(), avatarInflightSet: new Set(), activeAvatarRequests: 0,
+    readFlarumInitialPayload: () => ({ apiDocument: { included: [{ id: '2', type: 'users', attributes: { username: 'Two' } }] } }),
+    getForumOrigin: () => 'https://forum.exbo.net', recordUserProfileCacheEntry: (key, profile) => saved.push([key, profile]),
+    fetch: async url => {
+      urls.push(url);
+      const id = url.split('/').pop();
+      const code = core.encodeProfileCode({ avatarUrl: 'https://example.org/' + id + '.gif' });
+      return { ok: true, json: async () => ({ data: { id, type: 'users', attributes: { bioHtml: '<p>' + code + '</p>' } } }) };
+    }
+  };
+  vm.runInNewContext(profileModule('avatar-fetch-queue'), ctx);
+  ctx.requestUserBiosFromBridge = async () => ({ one: { id: '1', hasBioField: false }, three: { id: '3' } });
+  ctx.pumpAvatarFetchQueue();
+  ctx.avatarQueue.push(tasks[2]);
+  ctx.pumpAvatarFetchQueue();
+  for (let i = 0; i < 50 && saved.length < 3; i++) await new Promise(resolve => setTimeout(resolve, 2));
+  assert.deepEqual(urls, [1, 2, 3].map(id => 'https://forum.exbo.net/api/users/' + id));
+  assert.deepEqual(saved.map(([key, p]) => [key, p.avatarUrl]), tasks.map((t, i) => [t.key, 'https://example.org/' + (i + 1) + '.gif']));
+});
+
+test('avatar 404 fallback requires one exact match, respects 429 and never caches failed reads (#85)', async () => {
+  const task = { username: 'Трава', slug: 'Трава', key: 'трава' };
+  const urls = [], entries = [];
+  const user = { type: 'users', id: '42', attributes: { username: 'Трава', bioHtml: '' } };
+  const matches = [{ type: 'users', id: '43', attributes: { username: 'Трава2' } }, user];
+  const ctx = {
+    core, AbortSignal, avatarRateLimitedUntil: 0,
+    getForumOrigin: () => 'https://forum.exbo.net', recordUserProfileCacheEntry: (...args) => entries.push(args),
+    fetch: async url => {
+      urls.push(url);
+      if (url.includes('bySlug')) return { status: 404 };
+      return { ok: true, json: async () => ({ data: url.includes('filter') ? matches : user }) };
+    }
+  };
+  vm.runInNewContext(profileModule('avatar-fetch-queue'), ctx);
+  await ctx.fetchSingleUserProfileViaApi(task);
+  assert.equal(urls[2], 'https://forum.exbo.net/api/users/42');
+  assert.equal(entries.length, 1);
+  matches.push({ ...user, id: '44' });
+  await ctx.fetchSingleUserProfileViaApi(task);
+  assert.equal(urls.length, 5);
+  ctx.fetch = async () => ({ status: 429, headers: { get: () => '60' } });
+  await ctx.fetchSingleUserProfileViaApi(task);
+  assert.ok(ctx.avatarRateLimitedUntil > Date.now() + 59000);
+  ctx.requestShortProfileResolve = async () => ({ ok: false });
+  await ctx.resolveExtractedBioAndCache(task.key, 'FPP2:d:Example', []);
+  assert.equal(entries.length, 1);
+});
+
 test('open forum tabs keep a local settings edit when cloud sync is behind', async () => {
   const settingsKey = 'exboQrSettings';
   const gradientKey = 'forumPlusThemeGradient';
@@ -108,15 +261,57 @@ test('open forum tabs keep a local settings edit when cloud sync is behind', asy
   assert.equal(local[settingsKey].ui.compactFeedEnabled, false);
 });
 
-test('extension update opens the changelog without reloading open forum tabs', () => {
+test('a visit synced from another tab does not trigger a return write or undo clearing history', () => {
+  const tracking = fs.readFileSync(new URL('../src/modules/extension/content/thread-tracking-and-timestamps.ts', import.meta.url), 'utf8');
+  const writes = [];
+  function openTab(key, data) {
+    const tab = vm.createContext({
+      core, settings: core.normalizeSettings(null), isForumPlusActive: () => true,
+      window: { location: { pathname: '/d/' + key } },
+      lastRecordedHistoryKey: '', lastRecordedReadKey: '', lastCountedOpenKey: '',
+      threadsData: structuredClone(data), THREADS_DATA_KEY: 'threads',
+      safeStorageSet({ threads }) { writes.push(structuredClone(threads)); },
+    });
+    vm.runInContext(tracking, tab);
+    tab.getCurrentThreadInfo = () => tab.window.location.pathname === '/' ? null
+      : { key, title: 'Topic ' + key, url: '/d/' + key, ts: Date.now() };
+    tab.recordCurrentThreadVisit();
+    return tab;
+  }
+  const empty = { history: [], bookmarks: [], postBookmarks: [], readKeys: [], stats: { totalOpens: 0 } };
+  const first = openTab('10', empty);
+  const second = openTab('20', writes[0]);
+  first.threadsData = structuredClone(writes[1]);
+  first.recordCurrentThreadVisit();
+  assert.equal(writes.length, 2);
+  assert.deepEqual(writes[1].history.map(item => item.key), ['20', '10']);
+  for (const tab of [first, second]) {
+    tab.threadsData = structuredClone(empty);
+    tab.recordCurrentThreadVisit();
+  }
+  assert.equal(writes.length, 2);
+  first.window.location.pathname = '/';
+  first.recordCurrentThreadVisit();
+  first.window.location.pathname = '/d/10';
+  first.recordCurrentThreadVisit();
+  assert.equal(writes.length, 3);
+  assert.equal(writes[2].history[0].key, '10');
+  assert.equal(writes[2].stats.totalOpens, 1);
+});
+
+test('only installation and upgrade to 1.0.5 open the tour without reloading open forum tabs', () => {
   let onInstalled;
+  let version = '1.0.5';
   const openedTabs = [];
+  const stages = [];
   const chrome = {
     runtime: {
+      getManifest: () => ({ version }),
       getURL: (file) => 'chrome-extension://forum-plus/' + file,
       onInstalled: { addListener(listener) { onInstalled = listener; } },
       onMessage: { addListener() {} }
     },
+    storage: { local: { set(values, callback) { stages.push(values.forumPlusOnboardingPending); callback(); } } },
     tabs: {
       query(_options, callback) { callback([{ id: 1 }]); },
       reload() { assert.fail('an extension update must leave open forum tabs intact'); },
@@ -124,8 +319,16 @@ test('extension update opens the changelog without reloading open forum tabs', (
     }
   };
   vm.runInNewContext(fs.readFileSync(path.resolve(__dirname, '../src/background.js'), 'utf8'), { chrome });
-  onInstalled({ reason: 'update' });
-  assert.deepEqual(openedTabs, ['chrome-extension://forum-plus/whats-new.html']);
+  const installTour = 'https://forum.exbo.net/?forumplus-welcome=1';
+  const updateTour = 'https://forum.exbo.net/?forumplus-welcome=update';
+  const changelog = 'chrome-extension://forum-plus/whats-new.html';
+  onInstalled({ reason: 'install' });
+  onInstalled({ reason: 'update', previousVersion: '1.0.4' });
+  onInstalled({ reason: 'update', previousVersion: '1.0.5' });
+  version = '1.0.6';
+  onInstalled({ reason: 'update', previousVersion: '1.0.5' });
+  assert.deepEqual(openedTabs, [installTour, updateTour, changelog, changelog]);
+  assert.deepEqual(stages, ['welcome-pending', 'welcome-pending']);
 });
 
 test('starter selection can retry a failed write and competing tabs apply only one preset', async () => {
@@ -1532,11 +1735,14 @@ test('forum search uses server relevance and filters author posts by an inclusiv
   assert.equal(probe.date, Date.parse('2026-12-12'));
 
   throttled = true;
-  const limited = await request({ author: 'user' });
+  const cached = await request({ author: 'user' });
+  assert.equal(cached.ok, true);
+  assert.equal(calls.length, 3, 'a date change can reuse the same author page');
+  const limited = await request({ author: 'user', offset: 50 });
   assert.equal(limited.ok, false);
   assert.ok(limited.retryAt > Date.now());
   assert.equal(typeof calls[3].errorHandler, 'function');
-  assert.equal((await request({ author: 'user' })).retryAt, limited.retryAt);
+  assert.equal((await request({ author: 'user', offset: 50 })).retryAt, limited.retryAt);
   assert.equal(calls.length, 4);
 });
 
@@ -1557,7 +1763,11 @@ test('forum date search jumps over newer pages, resumes long searches and stops 
       ? { ok: true, rows: [{ path: '/d/32/5' }], next: null }
       : { ok: true, rows: [], next: offset + 50, newer: true };
   };
-  const results = await ctx.findForumSearchPage(query, { offset: 0 }, () => true, () => {});
+  let results = await ctx.findForumSearchPage(query, { offset: 0, scanned: 0 }, () => true, () => {});
+  assert.ok(results.next.seek, 'resume date probes across batches');
+  for (let batch = 1; batch < ctx.forumSearchBatchLimit && results.next; batch++) {
+    results = await ctx.findForumSearchPage(query, results.next, () => true, () => {});
+  }
   assert.deepEqual(pages, [0, 6300]);
   assert.ok(probes.length <= 14);
   assert.equal(results.rows[0].path, '/d/32/5');
@@ -1574,10 +1784,13 @@ test('forum date search jumps over newer pages, resumes long searches and stops 
     offsets.push(offset);
     return new Promise((resolve) => { release = resolve; });
   };
-  const pending = ctx.findForumSearchPage(query, { offset: 0 }, () => current, () => assert.fail('stale progress'));
+  const progress = [];
+  const pending = ctx.findForumSearchPage(query, { offset: 0, scanned: 0 }, () => current, (...step) => progress.push(step));
+  assert.deepEqual(progress, [[false, 1]]);
   current = false;
   release({ ok: true, rows: [], next: 120 });
   assert.equal(await pending, null);
+  assert.deepEqual(progress, [[false, 1]], 'cancelled requests must not report additional progress');
   assert.deepEqual(offsets, [0]);
 });
 
@@ -1733,6 +1946,21 @@ test('thread gallery shows progress and adds new pages while the same modal stay
   assert.equal(grid.children.length, 4);
   elements.get('[data-gal-close]').dispatchEvent(new Event('click'));
   assert.equal(timers.size, 0);
+  assert.equal(grid.children.length, 0);
+
+  // Closing mid-scan finishes the current page and defers the next one until reopening.
+  ctx.openThreadGalleryHook([], index);
+  elements.get('[data-gal-close]').dispatchEvent(new Event('click'));
+  requests[6].resolve(page(314, 314, 314));
+  await flush();
+  assert.equal(requests.length, 7);
+  assert.equal(grid.children.length, 0);
+  ctx.openThreadGalleryHook([], index);
+  assert.equal(requests[7].payload.offset, 314);
+  requests[7].resolve(page(315, 315, null));
+  await flush();
+  assert.equal(grid.children.length, 6);
+  elements.get('[data-gal-close]').dispatchEvent(new Event('click'));
 });
 
 test('live refresh appends posts and refreshes the reply list on originals already in the stream', async () => {
@@ -2136,7 +2364,7 @@ test('content.js captures rich post as PNG (clipboard, download & toDataURL fall
 
   assert.equal(clipboardWrites.length, 1);
   assert.equal(clipboardWrites[0].type, 'image/png');
-  assert.equal(shotBtn.querySelector('[data-shot-lbl]')?.textContent, '✓ PNG');
+  assert.equal(shotBtn.querySelector('[data-shot-lbl]')?.textContent, '✓');
   assert.equal(shotBtn.classList.contains('is-copied'), true);
 
   const coloredDraw = drawnEntries.find((d) => d.text.includes('Цветной'));
@@ -2151,7 +2379,7 @@ test('content.js captures rich post as PNG (clipboard, download & toDataURL fall
   assert.equal(downloads.length, 1);
   assert.equal(downloads[0].download, 'post-198484-12.png');
   assert.ok(String(downloads[0].href).startsWith('blob:'));
-  assert.equal(shotBtn.querySelector('[data-shot-lbl]')?.textContent, '↓ PNG');
+  assert.equal(shotBtn.querySelector('[data-shot-lbl]')?.textContent, '↓');
 
   // 3) Clipboard write rejection + null toBlob seamlessly falls back to toDataURL + download
   shouldRejectClipboard = true;
@@ -2159,7 +2387,7 @@ test('content.js captures rich post as PNG (clipboard, download & toDataURL fall
   shotBtn.dispatchEvent({ type: 'click', target: shotBtn, shiftKey: false, preventDefault() {}, stopPropagation() {} });
   await new Promise((r) => setTimeout(r, 80));
   assert.equal(downloads.length, 2);
-  assert.equal(shotBtn.querySelector('[data-shot-lbl]')?.textContent, '↓ PNG');
+  assert.equal(shotBtn.querySelector('[data-shot-lbl]')?.textContent, '↓');
 });
 
 test('thread custom avatar cache enforces 15-min TTL, visited skip, pruning, and bio HTML link extraction', () => {
@@ -2637,6 +2865,136 @@ test('dev and region badges and the profile edit button can be hidden; all are s
   assert.ok(markup.includes('data-ui-toggle="hideRegionBadges"'));
   assert.ok(markup.includes('data-ui-toggle="profileEditButtonVisible"'));
   assert.ok(markup.includes('data-ui-toggle="showUserNotes"'), 'notes must keep their on/off switch');
+});
+
+test('a media button follows the current player when Flarum reuses its container', () => {
+  const source = fs.readFileSync(new URL('../src/modules/extension/content/lightbox-media-collection.ts', import.meta.url), 'utf8');
+  let button, frame, opened;
+  const host = {
+    classList: { toggle() {}, contains() { return false; } },
+    querySelector() { return button; },
+    querySelectorAll(selector) {
+      if (selector.includes('iframe')) return frame ? [frame] : [];
+      return selector === '.fp-media-pop-btn' && button ? [button] : [];
+    },
+    appendChild(el) { button = el; button.parentElement = host; },
+  };
+  const context = vm.createContext({
+    core, openMediaLightboxHook(items, i) { opened = items[i].src; },
+    document: {
+      querySelector() { return null; },
+      createElement() {
+        return { setAttribute() {}, addEventListener(name, fn) { this[name] = fn; }, remove() { button = null; } };
+      },
+    },
+  });
+  vm.runInContext(source, context);
+  const player = src => ({ tagName: 'IFRAME', parentElement: host, closest() { return null; }, src });
+  frame = player('https://forum.exbo.net/first');
+  context.syncPostMediaPopButtons(host, true);
+  frame = player('https://forum.exbo.net/second');
+  button.click({ currentTarget: button, preventDefault() {}, stopPropagation() {} });
+  assert.equal(opened, frame.src);
+  frame = null;
+  context.syncPostMediaPopButtons(host, true);
+  assert.equal(button, null);
+});
+
+test('True Ignore keeps ignored users but drops visited profiles and late post lookups on navigation', async () => {
+  const { buildSync } = await import('esbuild');
+  const out = buildSync({
+    entryPoints: [path.resolve(__dirname, '../src/modules/extension/plugins/true-ignore/matcher.ts')],
+    bundle: true, write: false, format: 'cjs', platform: 'neutral', logLevel: 'silent',
+  }).outputFiles[0].text;
+  const mod = { exports: {} };
+  const document = new EventTarget();
+  let requestId;
+  document.addEventListener('fpp-qr:request', e => { requestId = JSON.parse(e.detail).requestId; });
+  const reply = result => document.dispatchEvent(new CustomEvent('fpp-qr:response', {
+    detail: JSON.stringify({ requestId, result: { ok: true, ...result } }),
+  }));
+  vm.runInNewContext(out, { module: mod, exports: mod.exports, document, CustomEvent, window: { setTimeout() {} } });
+  const api = mod.exports;
+  const users = ['id:10'];
+  const matcher = api.buildIgnoredMatcher(users);
+  api.requestIgnoredMetaFromBridge(api.collectUnresolvedIdsFromDom(matcher, [], ['12'], 'Visitor'), () => {});
+  reply({ usersById: { 10: { id: '10', username: 'Ignored' }, 11: { id: '11', username: 'Visitor' } },
+    postAuthors: { 12: { id: '10' } } });
+  assert.equal(api.isPostIdIgnored(matcher, '12'), true);
+  api.requestIgnoredMetaFromBridge(api.collectUnresolvedIdsFromDom(matcher, [], ['13']), () => assert.fail('late result'));
+  api.resetIgnoredRouteCache(users);
+  reply({ postAuthors: { 13: { id: '10' } } });
+  assert.equal(api.isPostIdIgnored(matcher, '12'), false);
+  assert.equal(api.isPostIdIgnored(matcher, '13'), false);
+  assert.equal(api.buildIgnoredMatcher(users).names.has('ignored'), true);
+  assert.equal(api.resolvedUsersById.has('11'), false);
+  assert.equal(api.collectUnresolvedIdsFromDom(matcher, [], [], 'Visitor').profileSlug, 'Visitor');
+});
+
+test('True Ignore waits for loading posts instead of rescheduling the same batch every frame', async () => {
+  const { buildSync } = await import('esbuild');
+  const out = buildSync({
+    entryPoints: [path.resolve(__dirname, '../src/modules/extension/plugins/true-ignore/ignoreMessages.ts')],
+    bundle: true, write: false, format: 'cjs', platform: 'neutral', logLevel: 'silent',
+  }).outputFiles[0].text;
+  const mod = { exports: {} };
+  let loading = true;
+  const rows = Array.from({ length: 35 }, (_, i) => ({
+    nodeType: 1, dataset: { id: String(i + 1) }, style: {},
+    querySelector() { return null; },
+    getElementsByClassName(name) {
+      if (name === 'Post' || name === (loading ? 'Post--loading' : 'Post-header')) return [{}];
+      return [];
+    },
+    getBoundingClientRect() { return { top: i * 50 }; },
+  }));
+  const stream = { childNodes: rows };
+  const document = {
+    querySelector() { return null; },
+    querySelectorAll() { return [stream]; },
+    getElementsByClassName(name) { return name === 'PostStream' ? [stream] : []; },
+  };
+  vm.runInNewContext(out, { module: mod, exports: mod.exports, document });
+  const scan = () => mod.exports.hideIgnoredMessagesInStream([]);
+  assert.equal(scan().hasMore, false);
+  loading = false;
+  const first = scan();
+  assert.equal(first.hasMore, true);
+  const second = scan();
+  assert.equal(second.hasMore, false);
+  assert.equal(new Set([...first.postIds, ...second.postIds]).size, rows.length);
+  assert.equal(scan().postIds.length, 0);
+});
+
+test('Quick Reaction ignores editor updates and recovers removed actions and newly loaded posts', async () => {
+  const { buildSync } = await import('esbuild');
+  const out = buildSync({
+    entryPoints: [path.resolve(__dirname, '../src/modules/extension/plugins/quick-reaction/domSyncWatchers.ts')],
+    bundle: true, write: false, format: 'cjs', platform: 'neutral', logLevel: 'silent',
+  }).outputFiles[0].text;
+  class Element {
+    constructor(name) {
+      this.nodeType = 1;
+      this.name = name;
+      this.isConnected = true;
+      this.classList = { contains: cls => name === cls };
+    }
+    hasAttribute() { return false; }
+    matches(selector) { return selector.split(', ').includes('.' + this.name); }
+    closest(selector) { return this.matches(selector) ? this : null; }
+    querySelector() { return null; }
+  }
+  const mod = { exports: {} };
+  vm.runInNewContext(out, { module: mod, exports: mod.exports, Element, HTMLElement: Element });
+  const sync = (target, added = [], removed = []) => mod.exports.shouldSyncQrFromMutations([{
+    target: new Element(target), addedNodes: added.map(cls => new Element(cls)), removedNodes: removed.map(cls => new Element(cls)),
+  }]);
+  assert.equal(sync('MentionsDropdown', ['username']), false);
+  assert.equal(sync('Post-body', ['UserMention', 'iframe']), false);
+  assert.equal(sync('Post-actions', ['item-exbo-qr']), false);
+  assert.equal(sync('Post-actions', [], ['item-exbo-qr']), true);
+  assert.equal(sync('PostStream', ['PostStream-item']), true);
+  assert.equal(sync('Reactions', ['Reaction']), true);
 });
 
 test('Quick Reaction quick reply defaults to the ZIV mention and replaces the old default', async () => {

@@ -22,6 +22,12 @@ const domPostAuthors = new Map<string, DomPostAuthorRef>();
 const ignoredDomPostIds = new Set<string>();
 let domIgnoredEpoch = 0;
 
+export function resetIgnoredPostCache(): void {
+  domPostAuthors.clear();
+  ignoredDomPostIds.clear();
+  domIgnoredEpoch += 1;
+}
+
 export function hideIgnoredMessagesInStream(
   ignoredUsersOrGetter: string[] | (() => string[]),
   isCancelled: () => boolean,
@@ -42,14 +48,15 @@ export function hideIgnoredMessagesInStream(
   const elemNodeType = typeof Node !== 'undefined' ? Node.ELEMENT_NODE : 1;
   const runSig = `${getIgnoredMetaVersion()}|${domIgnoredEpoch}|${ownNickname}|${ignoredUsers.join(' ')}`;
 
-  const uncached: Array<{ div: HTMLElement; shapeSig: string; ready: boolean; hiddenPost: Element | undefined }> = [];
+  const uncached: Array<{ div: HTMLElement; shapeSig: string; hiddenPost: Element | undefined }> = [];
   containers.forEach((container) => {
     container.childNodes.forEach((node) => {
       if (node.nodeType !== elemNodeType) return;
       const div = node as HTMLElement;
       if (isCollapsed(div) && div.dataset.trueIgnoreSig === runSig) return;
       const info = computeItemShapeSig(div);
-      if (info.ready && div.dataset.trueIgnoreSig === runSig && div.dataset.trueIgnoreShape === info.shapeSig) return;
+      // Loading rows cannot acquire a signature yet. The feed observer retries when posts arrive.
+      if (!info.ready || (div.dataset.trueIgnoreSig === runSig && div.dataset.trueIgnoreShape === info.shapeSig)) return;
       uncached.push({ div, ...info });
     });
   });
@@ -83,7 +90,7 @@ export function hideIgnoredMessagesInStream(
   const streamPostIds: string[] = [];
 
   for (const item of batch) {
-    const { div, shapeSig, ready, hiddenPost } = item;
+    const { div, shapeSig, hiddenPost } = item;
     const postId = div.dataset?.id || div.dataset?.fpPostId || '';
     if (postId) { postIds.push(postId); streamPostIds.push(postId); }
     const creatorNick = GetMessageCreatorNickname(div);
@@ -102,10 +109,8 @@ export function hideIgnoredMessagesInStream(
     } else if (!isCollapsed(div) && !hiddenPost && !matchedAuthor) {
       visibleRoots.push(div);
     }
-    if (ready) {
-      div.dataset.trueIgnoreSig = runSig;
-      div.dataset.trueIgnoreShape = shapeSig;
-    }
+    div.dataset.trueIgnoreSig = runSig;
+    div.dataset.trueIgnoreShape = shapeSig;
   }
 
   const pendingSummaryTrims: Array<{
@@ -230,9 +235,7 @@ export function hideIgnoredMessagesInStream(
 }
 
 export function restoreAllHiddenDom(): void {
-  domPostAuthors.clear();
-  ignoredDomPostIds.clear();
-  domIgnoredEpoch += 1;
+  resetIgnoredPostCache();
   document.querySelectorAll<HTMLElement>('[data-true-ignore-sig], [data-true-ignore-disc-sig]').forEach((el) => {
     delete el.dataset.trueIgnoreSig;
     delete el.dataset.trueIgnoreShape;

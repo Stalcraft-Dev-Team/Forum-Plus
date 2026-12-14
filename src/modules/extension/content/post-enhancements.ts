@@ -22,6 +22,7 @@ function applyPostEnhancements(forceAll) {
     window.cancelAnimationFrame(postEnhanceChunkRaf);
     postEnhanceChunkRaf = 0;
   }
+  if (highlightedItemEl && !highlightedItemEl.isConnected) clearHoveredPostHighlight();
   var ui = settings.ui;
   var fpActive = isForumPlusActive();
   var kwActive = Boolean(
@@ -130,6 +131,10 @@ function applyPostEnhancements(forceAll) {
       var comment = item.querySelector('.CommentPost');
       // A post that is still loading is a grey placeholder: it gets its buttons once it loads.
       if (!comment || !comment.isConnected || comment.classList.contains('LoadingPost')) continue;
+      if (comment.classList.contains('editing')) {
+        delete item.dataset.fpSig;
+        continue;
+      }
       var itemHeader = comment.querySelector('.Post-header');
       var itemBody = comment.querySelector('.Post-body');
       var itemUserEl = itemHeader ? itemHeader.querySelector('.username') : null;
@@ -223,7 +228,7 @@ function enhanceSingleStalePost(entry, ctx, toMeasure, quotesToMeasure) {
   var postItem = entry.item;
   var postComment = entry.comment;
   var postBody = entry.body;
-  if (!postItem.isConnected || !postComment.isConnected || !postComment.parentElement) return;
+  if (!postItem.isConnected || !postComment.isConnected || !postComment.parentElement || postComment.classList.contains('editing')) return;
 
   var ui = ctx.ui;
   var fpActive = ctx.fpActive;
@@ -345,9 +350,11 @@ function enhanceSingleStalePost(entry, ctx, toMeasure, quotesToMeasure) {
       shotBtn.className = 'fp-post-shot-btn';
       shotBtn.title = 'Скриншот поста #' + postNumber + ' в PNG (клик — в буфер, Shift+клик — скачать)';
       shotBtn.setAttribute('aria-label', 'Сохранить пост #' + postNumber + ' как PNG-карточку');
-      var shotIcon = document.createElement('span'); shotIcon.textContent = '📷';
-      var shotLbl = document.createElement('span'); shotLbl.setAttribute('data-shot-lbl', '1'); shotLbl.textContent = 'PNG';
-      shotBtn.append(shotIcon, shotLbl);
+      shotBtn.innerHTML = '<svg class="fp-post-shot-glyph" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h4l2-2h4l2 2h4a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2Z"/><circle cx="12" cy="13" r="3"/></svg>';
+      var shotFeedback = document.createElement('span');
+      shotFeedback.setAttribute('data-shot-lbl', '1');
+      shotFeedback.setAttribute('aria-hidden', 'true');
+      shotBtn.appendChild(shotFeedback);
       if (!seenFeaturesSet.has('f-post-screenshot')) {
         var sBang = document.createElement('span'); sBang.className = 'fp-inline-new-bang';
         sBang.setAttribute('data-new-badge', 'f-post-screenshot'); sBang.textContent = '!';

@@ -58,21 +58,23 @@ function getChromeLocal(): NonNullable<NonNullable<typeof chrome>['storage']>['l
   return null;
 }
 
-export async function rawLocalGet(keys: string[]): Promise<Record<string, unknown>> {
+export function rawLocalGet(keys: string[]): Promise<Record<string, unknown>>;
+export function rawLocalGet(keys: string[], fallback: null): Promise<Record<string, unknown> | null>;
+export async function rawLocalGet(keys: string[], fallback: Record<string, unknown> | null = {}): Promise<Record<string, unknown> | null> {
   const local = getChromeLocal();
-  if (!local) return {};
+  if (!local) return fallback;
   try {
     if (!chrome?.runtime?.id) {
       notifyContextInvalidated();
-      return {};
+      return fallback;
     }
     const res = await local.get(keys);
-    return res && typeof res === 'object' ? res : {};
+    return res && typeof res === 'object' ? res : fallback;
   } catch (err) {
     if (!chrome?.runtime?.id || /context invalidated/i.test(String((err as Error)?.message || err || ''))) {
       notifyContextInvalidated();
     }
-    return {};
+    return fallback;
   }
 }
 

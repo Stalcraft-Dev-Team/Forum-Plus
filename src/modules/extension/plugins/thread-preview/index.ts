@@ -140,7 +140,7 @@ export const threadPreviewPlugin: ForumPlusPlugin = {
         const carouselCard = item.classList.contains('fp-pinned-carousel-card');
         btn.textContent = carouselCard ? '👁' : '👁 Превью';
         btn.setAttribute('aria-label', 'Превью темы');
-        btn.title = 'Превью темы и реакции (tплюсТет)';
+        btn.title = 'Превью темы и реакции';
         btn.setAttribute('data-fpp-plugin-node', 'thread-preview');
         btn.addEventListener('click', (e) => {
           e.preventDefault();

@@ -61,25 +61,28 @@ function capturePostAsPng(postComment, postBody, btnEl, rawUsername, postNumber,
   if (btnEl && btnEl.dataset.fpShotBusy === '1') {
     return;
   }
+  var buttonLabel = btnEl?.getAttribute('aria-label');
+  var feedback = btnEl?.querySelector('[data-shot-lbl]');
+  var feedbackRevision = String(Number(btnEl?.dataset.fpShotFeedback || 0) + 1);
   if (btnEl) {
     btnEl.dataset.fpShotBusy = '1';
+    btnEl.dataset.fpShotFeedback = feedbackRevision;
+    btnEl.setAttribute('aria-busy', 'true');
     btnEl.classList.remove('is-copied');
-    var waitLbl = btnEl.querySelector('[data-shot-lbl]');
-    if (waitLbl) waitLbl.textContent = '⏳';
+    if (feedback) feedback.textContent = '…';
   }
 
-  var flashBtn = function (label, copied) {
+  var flashBtn = function (glyph, message, copied) {
     if (!btnEl) return;
-    if (copied) btnEl.classList.add('is-copied');
-    else btnEl.classList.remove('is-copied');
-    var labelEl = btnEl.querySelector('[data-shot-lbl]');
-    if (labelEl) {
-      labelEl.textContent = label;
-      window.setTimeout(function () {
-        btnEl.classList.remove('is-copied');
-        if (labelEl.isConnected) labelEl.textContent = 'PNG';
-      }, 1600);
-    }
+    btnEl.classList.toggle('is-copied', copied);
+    if (feedback) feedback.textContent = glyph;
+    btnEl.setAttribute('aria-label', message);
+    window.setTimeout(function () {
+      if (btnEl.dataset.fpShotFeedback !== feedbackRevision) return;
+      btnEl.classList.remove('is-copied');
+      if (feedback?.isConnected) feedback.textContent = '';
+      if (buttonLabel) btnEl.setAttribute('aria-label', buttonLabel);
+    }, 1600);
   };
 
   var perm = { threadKey: '', path: window.location.pathname };
@@ -172,7 +175,7 @@ function capturePostAsPng(postComment, postBody, btnEl, rawUsername, postNumber,
       }
     }
     if (!canvas) {
-      flashBtn('PNG', false);
+      flashBtn('!', 'Не удалось сохранить скриншот', false);
       return;
     }
 
@@ -194,29 +197,30 @@ function capturePostAsPng(postComment, postBody, btnEl, rawUsername, postNumber,
       return canvasToPngBlob(renderPostCardCanvas(safePayload));
     }).then(function (blob) {
       if (!blob) {
-        flashBtn('PNG', false);
+        flashBtn('!', 'Не удалось сохранить скриншот', false);
         return;
       }
       if (!forceDownload && navigator.clipboard && typeof navigator.clipboard.write === 'function' && typeof window.ClipboardItem === 'function') {
         try {
           return navigator.clipboard.write([new window.ClipboardItem({ 'image/png': blob })]).then(function () {
-            flashBtn('✓ PNG', true);
+            flashBtn('✓', 'Скриншот скопирован', true);
           }).catch(function () {
             downloadPngBlob(blob, fileName);
-            flashBtn('↓ PNG', true);
+            flashBtn('↓', 'Скриншот скачан', true);
           });
         } catch (_err) {
           // fallback to download
         }
       }
       downloadPngBlob(blob, fileName);
-      flashBtn('↓ PNG', true);
+      flashBtn('↓', 'Скриншот скачан', true);
     });
   }).catch(function () {
-    flashBtn('PNG', false);
+    flashBtn('!', 'Не удалось сохранить скриншот', false);
   }).finally(function () {
     if (btnEl) {
       delete btnEl.dataset.fpShotBusy;
+      btnEl.removeAttribute('aria-busy');
     }
   });
 }

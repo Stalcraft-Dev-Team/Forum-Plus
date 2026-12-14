@@ -14,6 +14,7 @@ starterSettingsCard.innerHTML = [
   '    <button type="button" data-starter-preset="qol">Только QoL</button>',
   '    <button type="button" data-starter-preset="qol-visual">QoL и визуальные правки</button>',
   '    <button type="button" data-starter-preset="off">Всё выключено</button>',
+  '    <button type="button" data-starter-skip>Пропустить</button>',
   '  </div>',
   '</div>',
   '<div data-starter-confirm hidden>',
@@ -22,6 +23,7 @@ starterSettingsCard.innerHTML = [
   '  <ul data-starter-feature-list></ul>',
   '  <div class="fp-starter-actions">',
   '    <button type="button" data-starter-back>Назад</button>',
+  '    <button type="button" data-starter-skip>Пропустить</button>',
   '    <button type="button" data-starter-apply>Применить набор</button>',
   '  </div>',
   '</div>',
@@ -50,6 +52,10 @@ function showStarterChoiceScreen(focusPreset) {
 }
 
 function syncStarterSettingsChoice(stage, hasExistingSettings, external) {
+  if (stage === 'welcome-pending') {
+    if (!external) openPendingOnboardingGuide();
+    return;
+  }
   if (stage === 'complete' || stage === 'guide-pending') {
     if (!starterSettingsCard.hidden) {
       starterSettingsCard.hidden = true;
@@ -61,7 +67,6 @@ function syncStarterSettingsChoice(stage, hasExistingSettings, external) {
   if (external && stage !== true && stage !== STARTER_RESET_PENDING) return;
   starterGuidePending = stage === true;
   starterChoiceScreen.querySelector('[data-starter-preset="keep"]').hidden = starterGuidePending && !hasExistingSettings;
-  onboardingOverlay.querySelector('[data-onboarding-welcome]').hidden = true;
   starterSettingsCard.hidden = false;
   onboardingOverlay.setAttribute('aria-label', 'Стартовые настройки Forum+');
   onboardingOverlay.hidden = false;
@@ -92,15 +97,32 @@ function showStarterSettingsConfirmation(preset, label) {
   title.focus();
 }
 
-function saveStarterSelection(stage, values, includesQol) {
+async function saveStarterSelection(stage, values, includesQol, signal) {
+  if (navigator.locks?.request) {
+    try {
+      var result = await navigator.locks.request(ONBOARDING_KEY, { signal: signal }, async function () {
+        var qrKey = 'fpp_mod_exbo-quick-reaction_settings';
+        var local = await safeStorageGet(includesQol ? [ONBOARDING_KEY, qrKey] : [ONBOARDING_KEY], 'local');
+        if (!local || signal.aborted) return null;
+        var current = local[ONBOARDING_KEY];
+        if (current === 'complete' || current === 'guide-pending') return { stage: current, applied: false };
+        var payload = Object.assign({ [ONBOARDING_KEY]: stage }, values);
+        if (includesQol) {
+          payload[qrKey] = Object.assign({}, local[qrKey], { enabled: true, showQuickReplyButton: false });
+        }
+        if (await safeStorageSet(payload, 'local')) return { stage: stage, applied: true };
+        return null;
+      });
+      if (result) return result;
+    } catch (_error) {
+      // Some browser versions restrict Web Locks in content scripts.
+    }
+  }
+  if (signal.aborted) return null;
   var writeMeta = markSelfStorageWrite(Object.assign({ [ONBOARDING_KEY]: stage }, values), 'local');
-  return new Promise(function (resolve) {
-    chrome.runtime.sendMessage({
-      type: 'FP_SAVE_STARTER_SELECTION', stage: stage, values: values,
-      includesQol: includesQol, writeMeta: writeMeta
-    }, function (response) {
-      resolve(chrome.runtime.lastError ? null : response);
-    });
+  return sendBgMessage({
+    type: 'FP_SAVE_STARTER_SELECTION', stage: stage, values: values,
+    includesQol: includesQol, writeMeta: writeMeta
   });
 }
 
@@ -109,31 +131,42 @@ async function applyStarterSettings(preset) {
   starterSaveInProgress = true;
   starterError.hidden = true;
   starterSettingsCard.querySelectorAll('button').forEach(function (b) { b.disabled = true; });
+  var attempt = new AbortController();
+  var timer;
+  var timeout = new Promise(function (resolve) {
+    timer = window.setTimeout(function () {
+      attempt.abort();
+      resolve(null);
+    }, 8000);
+  });
   try {
     var nextStage = starterGuidePending ? 'guide-pending' : 'complete';
     var response;
     if (preset === 'keep') {
-      response = await saveStarterSelection(nextStage, null, false);
+      response = await Promise.race([saveStarterSelection(nextStage, null, false, attempt.signal), timeout]);
     } else {
       var includesQol = preset === 'qol' || preset === 'qol-visual';
-      await applyForumSettingsSelection(
+      var selection = applyForumSettingsSelection(
         core.buildStarterForumSettings(settings, preset),
         Object.assign({}, gradient, { enabled: false }),
         includesQol ? Object.keys(starterQolModules) : [],
         async function (values) {
-          response = await saveStarterSelection(nextStage, values, includesQol);
+          if (attempt.signal.aborted) return false;
+          response = await Promise.race([saveStarterSelection(nextStage, values, includesQol, attempt.signal), timeout]);
           return Boolean(response?.applied);
         }
       );
+      await Promise.race([selection, timeout]);
     }
     var result = response?.stage;
     if (!result) throw new Error('Starter settings write failed');
     syncStarterSettingsChoice(result, false);
     if (result === 'complete') launch.focus();
   } catch (_error) {
-    starterError.textContent = 'Не удалось сохранить выбор. Попробуйте ещё раз.';
+    starterError.textContent = 'Не удалось сохранить выбор. Попробуйте ещё раз или пропустите этот шаг.';
     starterError.hidden = false;
   } finally {
+    window.clearTimeout(timer);
     starterSaveInProgress = false;
     starterSettingsCard.querySelectorAll('button').forEach(function (b) { b.disabled = false; });
   }
@@ -144,6 +177,13 @@ starterChoiceScreen.querySelectorAll('[data-starter-preset]').forEach(function (
     var preset = button.dataset.starterPreset;
     if (preset === 'qol' || preset === 'qol-visual') showStarterSettingsConfirmation(preset, button.textContent);
     else void applyStarterSettings(preset);
+  });
+});
+starterSettingsCard.querySelectorAll('[data-starter-skip]').forEach(function (button) {
+  button.addEventListener('click', function () {
+    if (starterSaveInProgress) return;
+    starterSettingsCard.hidden = true;
+    finishOnboarding();
   });
 });
 onRootClick(starterConfirmScreen, '[data-starter-back]', function () { showStarterChoiceScreen(starterPresetPending); });

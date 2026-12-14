@@ -26,6 +26,8 @@ function applyExtensionThemeAttrs() {
 syncExtThemeTargetsHook = applyExtensionThemeAttrs;
 applyExtensionThemeAttrs();
 
+var appliedPanelLayoutKey = null;
+
 function applyCustomPanelLayout() {
   var layout = typeof core.normalizePanelLayout === 'function'
     ? core.normalizePanelLayout(settings.ui && settings.ui.panelLayout)
@@ -33,6 +35,10 @@ function applyCustomPanelLayout() {
   if (!layout) {
     return;
   }
+
+  // Перестановка существующих блоков сбрасывает фокус и опорный элемент прокрутки.
+  var layoutKey = JSON.stringify(layout);
+  if (layoutKey === appliedPanelLayoutKey) return;
 
   var tabsEl = panel.querySelector('.qr-theme-tabs');
   var hiddenPrimary = new Set(layout.primaryTabsHidden || []);
@@ -134,7 +140,7 @@ function applyCustomPanelLayout() {
     randomWrap.hidden = hiddenExtras.has('randomTheme');
   }
 
-  syncPanelSectionCounts();
+  appliedPanelLayoutKey = layoutKey;
   if (tabOrder.length && tabOrder.indexOf(activeTab) === -1) {
     switchTab(tabOrder[0]);
   }
@@ -162,6 +168,7 @@ function syncLauncherAndPanelLayout() {
     fastThemeBtn.setAttribute('aria-pressed', String(settings.forumTheme === 'custom'));
   }
   applyCustomPanelLayout();
+  syncPanelSectionCounts();
   syncContrastIndicator();
 }
 

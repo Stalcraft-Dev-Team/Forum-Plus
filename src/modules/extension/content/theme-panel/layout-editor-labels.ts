@@ -42,7 +42,7 @@ var LE_LABELS = {
     exactTime: 'В теме: Точн. время'
   },
   postButtons: {
-    postShot: 'В посте: Скриншот (📷 PNG)',
+    postShot: 'В посте: Скриншот',
     postBookmark: 'В посте: Закладка (☆)'
   },
   panelExtraButtons: {

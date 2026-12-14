@@ -41,26 +41,27 @@ var shortPublishCache = {};
 var shortPublishInflight = {};
 var shortResolveCache = {};
 var shortResolveInflight = {};
-var shortResolveFailed = {};
+var shortResolveRetryAt = {};
+var profileWorkerRetryAt = 0;
 var shortPublishTimer = null;
 var latestWantedFpp1 = '';
 
 function sendBgMessage(msg) {
   return new Promise(function (resolve) {
-    if (!chrome || !chrome.runtime || typeof chrome.runtime.sendMessage !== 'function') {
-      resolve({ ok: false });
+    if (typeof chrome === 'undefined' || !chrome.runtime || typeof chrome.runtime.sendMessage !== 'function') {
+      resolve({ ok: false, unavailable: true });
       return;
     }
     try {
       chrome.runtime.sendMessage(msg, function (res) {
         if (chrome.runtime.lastError || !res) {
-          resolve({ ok: false });
+          resolve({ ok: false, unavailable: true });
           return;
         }
         resolve(res);
       });
     } catch (_err) {
-      resolve({ ok: false });
+      resolve({ ok: false, unavailable: true });
     }
   });
 }
@@ -88,22 +89,81 @@ function requestShortProfilePublish(fpp1Code) {
   return p;
 }
 
+function waitForProfileReply(promise, ms) {
+  return new Promise(function (resolve) {
+    var timer = window.setTimeout(finish, ms);
+    function finish(value) {
+      window.clearTimeout(timer);
+      resolve(value);
+    }
+    promise.then(finish, function () { finish(); });
+  });
+}
+
+function readProfileInExtensionFrame(token) {
+  return new Promise(function (resolve) {
+    var frame = document.createElement('iframe');
+    var channel = new MessageChannel();
+    var timer = window.setTimeout(finish, 10000);
+    function finish(payload) {
+      window.clearTimeout(timer);
+      channel.port1.close();
+      frame.remove();
+      resolve(payload);
+    }
+    try {
+      var url = chrome.runtime.getURL('profile-reader.html');
+      frame.hidden = true;
+      frame.referrerPolicy = 'no-referrer';
+      frame.onload = function () {
+        try {
+          frame.contentWindow.postMessage(token, chrome.runtime.getURL('/'), [channel.port2]);
+        } catch (_err) { finish(); }
+      };
+      frame.onerror = function () { finish(); };
+      channel.port1.onmessage = function (event) { finish(event.data); };
+      frame.src = url;
+      document.documentElement.appendChild(frame);
+    } catch (_err) { finish(); }
+  });
+}
+
+async function loadShortProfilePayload(token) {
+  if (Date.now() >= profileWorkerRetryAt) {
+    // Storage + rule initialization + the worker's 8 s fetch must fit inside this deadline.
+    var res = await waitForProfileReply(sendBgMessage({ type: 'FP_RESOLVE_SHORT_PROFILE', token: token }), 12000);
+    if (res && !res.unavailable) return res.ok ? res.payload : null;
+    profileWorkerRetryAt = Date.now() + 30000;
+  }
+  var data = await waitForProfileReply(safeStorageGet(['fpShortResolveCache'], 'local'), 1000);
+  var cached = data?.fpShortResolveCache?.[token];
+  if (typeof cached === 'string' && core.decodeProfileCode(cached).ok) return cached;
+  if (!isForumPlusActive() || detectSandboxEnv()) return null;
+  return readProfileInExtensionFrame(token);
+}
+
 function requestShortProfileResolve(remoteToken) {
+  if (!/^[dbr]:[A-Za-z0-9_-]{3,24}$/.test(remoteToken) || shortResolveRetryAt[remoteToken] > Date.now()) {
+    return Promise.resolve({ ok: false });
+  }
   if (shortResolveCache[remoteToken]) {
     return Promise.resolve({ ok: true, payload: shortResolveCache[remoteToken] });
   }
   if (shortResolveInflight[remoteToken]) {
     return shortResolveInflight[remoteToken];
   }
-  var p = sendBgMessage({ type: 'FP_RESOLVE_SHORT_PROFILE', token: remoteToken }).then(function (res) {
-    delete shortResolveInflight[remoteToken];
-    if (res && res.ok && res.payload) {
-      shortResolveCache[remoteToken] = res.payload;
-      delete shortResolveFailed[remoteToken];
-      return { ok: true, payload: res.payload };
+  var p = loadShortProfilePayload(remoteToken).then(function (payload) {
+    if (typeof payload === 'string' && /^FPP1:[A-Za-z0-9_-]{4,32768}$/.test(payload) && core.decodeProfileCode(payload).ok) {
+      shortResolveCache[remoteToken] = payload;
+      delete shortResolveRetryAt[remoteToken];
+      return { ok: true, payload: payload };
     }
-    shortResolveFailed[remoteToken] = true;
+    throw new Error('Profile unavailable');
+  }).catch(function () {
+    shortResolveRetryAt[remoteToken] = Date.now() + 30000;
     return { ok: false };
+  }).finally(function () {
+    delete shortResolveInflight[remoteToken];
   });
   shortResolveInflight[remoteToken] = p;
   return p;

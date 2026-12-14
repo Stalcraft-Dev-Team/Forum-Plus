@@ -3,7 +3,10 @@
 
 ## Background & Pages (`src/`)
 - `src/background.js` — Service Worker MV3: онбординг, обновление, DNR `9001`, публикация и резолв `FPP2`, открытие `help.html`/`permissions.html`, запрос доступа к внешним картинкам.
+- `src/pages/profile-reader.html` / `profile-reader.js` — резервное чтение одного публичного кода FPP2 при недоступности фонового процесса.
 - `src/pages/help.html` / `help.js` / `permissions.html` / `permissions.js` / `whats-new.html` — справка Forum+, окно запроса необязательного доступа к картинкам с других сайтов, страница обновлений.
+- `src/setting-examples/` — скриншоты, стоп-кадры и GIF для примеров в панели настроек. Сняты с интерфейса Flarum с нейтральными названиями, именами и текстом. Webpack копирует их в Chrome и Firefox.
+- `content/theme-panel/setting-examples.ts` — раскрытие примеров у настроек и воспроизведение GIF по кнопке.
 - `globals.d.ts` — только для IDE: объявления имён, которые создаёт сборщик (`mountThemeEditor`, `global`).
 
 ## Core (`core/`)
@@ -166,6 +169,7 @@
 - `styles/composer-gradient-builder.css` — Конструктор многоцветного градиента в студии.
 - `styles/feed-toolbar-timestamps-and-hot-flame.css` — Кнопки ленты, точные даты, огонёк горячей темы, начало стилей профиля.
 - `styles/pinned-discussion-carousel.css` — Адаптивные карточки закреплённых тем и горизонтальная прокрутка.
+- `styles/onboarding-tour.css` — Интерфейс и анимации обучения Forum+.
 - `styles/profile-card-styling.css` — Карточка профиля, рамки, ссылки, значки.
 - `styles/avatar-crop-and-profile-editor.css` — Обрезка аватара, стоп-кадр GIF, кнопки копирования, блок обрезки в редакторе.
 - `styles/media-lightbox.css` — Полноэкранный просмотрщик медиа: верхняя панель, сцена, кнопка на видео.

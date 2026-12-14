@@ -107,7 +107,7 @@ function saveStorage() {
     [PRESET_KEY]: presets.slice(0, 5)
   };
   var savedLocally = safeStorageSet(payload, 'local');
-  if (!settings.ui.cloudSyncEnabled) return;
+  if (!settings.ui.cloudSyncEnabled) return savedLocally;
   var timestamp = settingsStorageUpdatedAt;
   saveTimer = setTimeout(function () {
     savedLocally.then(function (saved) {
@@ -125,6 +125,7 @@ function saveStorage() {
       }, 'sync', timestamp);
     });
   }, 120);
+  return savedLocally;
 }
 
 function syncContrastIndicator() {

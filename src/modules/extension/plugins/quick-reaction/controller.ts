@@ -21,6 +21,7 @@ export interface QrControllerHost {
   onCatalogFromPage: (reactions: ReactionCatalogItem[]) => void;
   onCounterIncrement: (reactionId: string) => Promise<void>;
   onSnowmanTrigger: () => Promise<void>;
+  onOpenFavoritesSettings: () => void;
   isDestroyed: () => boolean;
   needsInitialFavorites: () => boolean;
 }
@@ -92,6 +93,11 @@ export function createQrController(host: QrControllerHost) {
       ensureInPageBridgeIfAppPresent();
       const profileRefs = collectUnresolvedProfileRefs();
       const descriptors = collectDescriptors();
+      if (lastHoveredItemEl && !lastHoveredItemEl.isConnected) lastHoveredItemEl = null;
+      const currentIds = new Set(descriptors.map((desc) => desc.postId));
+      for (const id of postStateMap.keys()) {
+        if (!currentIds.has(id) && !inFlightPosts.has(id)) postStateMap.delete(id);
+      }
       const keepEls = new Set<Element>();
       descriptors.forEach((d) => keepEls.add(d.itemEl));
       profileRefs.forEach((r) => keepEls.add(r.itemEl));
@@ -104,9 +110,10 @@ export function createQrController(host: QrControllerHost) {
       }
 
       const res = await callBridge('get-context', {
-        postIds: descriptors.map((d) => d.postId),
+        postIds: Array.from(currentIds),
         profileRefs: profileRefs.map(({ key, discussionId, postNumber, createdAt }) => ({ key, discussionId, postNumber, createdAt })),
       }, 4000);
+      if (host.isDestroyed() || !host.getSettings().enabled) return;
       if (!res?.ok || !res.appReady) { scheduleSyncRetry(); return; }
       appReadyOnce = true;
 
@@ -116,6 +123,7 @@ export function createQrController(host: QrControllerHost) {
       const posts = (res.posts || {}) as Record<string, PostModelState>;
       let hasTransientMiss = false;
       descriptors.forEach((desc) => {
+        if (!desc.itemEl.isConnected) return;
         const state = posts[desc.postId];
         if (state?.exists && state.isComment) {
           postStateMap.set(desc.postId, state);
@@ -214,6 +222,14 @@ export function createQrController(host: QrControllerHost) {
       if (!s.enabled) return;
       const rawNode = event.target as Node | null;
       const targetEl = (rawNode && rawNode.nodeType === 3 ? rawNode.parentElement : rawNode) as HTMLElement | null;
+      if (targetEl?.closest('.exbo-qr-fav-settings')) {
+        event.preventDefault();
+        event.stopPropagation();
+        openFavPostId = null;
+        scheduleSync();
+        host.onOpenFavoritesSettings();
+        return;
+      }
       const favOpt = targetEl?.closest<HTMLElement>('.exbo-qr-fav-option');
       if (favOpt) {
         event.preventDefault();

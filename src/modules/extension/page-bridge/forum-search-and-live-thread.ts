@@ -28,7 +28,7 @@ async function readPacedForumPage(app, endpoint, params) {
       config: function (request) { xhr = request; return request; }
     }) };
   } catch (error) {
-    var status = Number(error?.status || error?.code || xhr?.status) || 0;
+    var status = Number(xhr?.status) || Number(error?.status) || Number(error?.code) || 0;
     if (status === 429) {
       var now = Date.now();
       var header = xhr?.getResponseHeader?.('Retry-After');
@@ -37,7 +37,7 @@ async function readPacedForumPage(app, endpoint, params) {
       forumPageRetryAt = Math.max(now + 1000, retryAt || now + 30000);
       return { ok: false, retryAt: forumPageRetryAt };
     }
-    return { ok: false, temporary: status === 0 || status >= 500 };
+    return { ok: false, status: status, temporary: status === 0 || status === 408 || status >= 500 };
   } finally {
     forumPageReadPending = false;
   }
@@ -61,6 +61,25 @@ function forumSearchSnippet(text, query) {
   return (start ? '…' : '') + snippet + (start + snippet.length < text.length ? '…' : '');
 }
 
+var forumSearchPages = new Map();
+
+async function readForumSearchPage(app, endpoint, params) {
+  var account = app.session?.user?.id?.() || '';
+  var key = JSON.stringify([account, endpoint, params]);
+  var cached = forumSearchPages.get(key);
+  if (cached && Date.now() - cached.at < 5 * 60 * 1000) {
+    forumSearchPages.delete(key);
+    forumSearchPages.set(key, cached);
+    return cached.result;
+  }
+  var result = await readPacedForumPage(app, endpoint, params);
+  if (result.ok) {
+    if (forumSearchPages.size >= 48) forumSearchPages.delete(forumSearchPages.keys().next().value);
+    forumSearchPages.set(key, { at: Date.now(), result: result });
+  }
+  return result;
+}
+
 async function handleForumSearch(payload) {
   var app = window.app;
   if (!app || !app.forum || typeof app.request !== 'function') return { ok: false };
@@ -75,7 +94,7 @@ async function handleForumSearch(payload) {
     return { ok: false, error: 'Уточните запрос, ник автора или даты.' };
   }
   if (author && until && input.probe === true) {
-    var probe = await readPacedForumPage(app, 'posts', {
+    var probe = await readForumSearchPage(app, 'posts', {
       filter: { author: author, type: 'comment' }, sort: '-createdAt',
       page: { offset: offset, limit: 1 }, include: 'user', fields: { posts: 'createdAt' }
     });
@@ -88,7 +107,7 @@ async function handleForumSearch(payload) {
   var limit = author ? 50 : 30;
   var words = query.toLowerCase().split(/\s+/).filter(Boolean);
   var rows = [];
-  var result = await readPacedForumPage(app, author ? 'posts' : 'discussions', author ? {
+  var result = await readForumSearchPage(app, author ? 'posts' : 'discussions', author ? {
     filter: { author: author, type: 'comment' }, sort: '-createdAt',
     page: { offset: offset, limit: limit }, include: 'discussion,user'
   } : {
@@ -100,6 +119,8 @@ async function handleForumSearch(payload) {
   var included = new Map((response.included || []).map(function (item) { return [item.type + ':' + item.id, item]; }));
   var olderThanPeriod = false;
   var newerThanPeriod = Boolean(until && response.data.length);
+  var scanned = 0;
+  var throughDate = null;
   for (var item of response.data) {
     var postLink = item.relationships?.mostRelevantPost?.data;
     var discussionLink = item.relationships?.discussion?.data;
@@ -113,6 +134,8 @@ async function handleForumSearch(payload) {
       break;
     }
     if (author && (from || until) && (!Number.isFinite(date) || (until && date >= until))) continue;
+    scanned++;
+    if (Number.isFinite(date)) throughDate = throughDate === null ? date : Math.min(throughDate, date);
     if (!discussion || discussion.type !== 'discussions' || !/^\d+$/.test(discussion.id)) continue;
     var userLink = post?.relationships?.user?.data;
     var user = userLink && included.get('users:' + userLink.id);
@@ -129,11 +152,12 @@ async function handleForumSearch(payload) {
       snippet: forumSearchSnippet(body, query),
       date: Number.isFinite(date) ? date : null,
       author: username.slice(0, 80),
+      avatar: typeof user?.attributes?.avatarUrl === 'string' ? user.attributes.avatarUrl : '',
       number: hasNumber ? number : null
     });
   }
   var more = !olderThanPeriod && Boolean(response.links?.next) && response.data.length > 0;
-  return { ok: true, rows: rows, newer: newerThanPeriod, next: more ? offset + response.data.length : null };
+  return { ok: true, rows: rows, scanned: scanned, throughDate: throughDate, newer: newerThanPeriod, next: more ? offset + response.data.length : null };
 }
 
 async function handleThreadPostPage(payload) {

@@ -96,6 +96,7 @@ function updateProfileOutputFields(rawCode, rawLink, origin) {
   }
 }
 
+var pendingProfileCardReads = new Map();
 function handleBioRemoteExtraction(ctx, bioEl, extracted, forceReapply) {
   var tok = extracted && extracted.remoteToken ? extracted.remoteToken : '';
   if (!tok || !isForumPlusActive()) return;
@@ -126,49 +127,25 @@ function handleBioRemoteExtraction(ctx, bioEl, extracted, forceReapply) {
   if (!shortResolveInflight[tok]) {
     resetProfileCardVisuals(ctx.card);
   }
-  if (shortResolveFailed[tok]) {
+  if (shortResolveRetryAt[tok] > Date.now()) {
     if (ctx.isOwn) {
       var warnEl = document.createElement('div');
       warnEl.className = 'fp-profile-bio-warn';
-      warnEl.textContent = '⚠ Не удалось загрузить профиль (' + tok + '). Проверьте сеть или пересоздайте код в редакторе.';
+      warnEl.textContent = 'Не удалось загрузить оформление. Через 30 секунд снова откройте профиль или обновите страницу.';
       bioEl.insertAdjacentElement('afterend', warnEl);
     }
     return;
   }
-  requestShortProfileResolve(tok).then(function (res) {
+  // A reused card can belong to another user by the time the request completes.
+  var pending = requestShortProfileResolve(tok);
+  if (pending === pendingProfileCardReads.get(tok)) return;
+  pendingProfileCardReads.set(tok, pending);
+  pending.then(function () {
+    pendingProfileCardReads.delete(tok);
     if (!isForumPlusActive() || !settings.ui.profileThemesEnabled) return;
-    if (res && res.ok && res.payload && typeof core.decodeProfileCode === 'function') {
-      var resolved = core.decodeProfileCode(res.payload);
-      if (resolved && resolved.ok) {
-        if (typeof recordUserProfileCacheHook === 'function') {
-          recordUserProfileCacheHook(ctx.username, resolved.profile, true);
-        }
-        if (ctx && ctx.card && ctx.card.isConnected) {
-          applyParsedProfileToCard(ctx, {
-            found: true,
-            source: extracted.source,
-            rawMatch: extracted.rawMatch,
-            profile: resolved.profile,
-            code: resolved.code,
-            link: resolved.link
-          }, true);
-          if (extracted.rawMatch && bioEl && bioEl.isConnected) {
-            maskBioProfileToken(bioEl, extracted.rawMatch);
-          }
-        }
-      }
-    }
     if (typeof syncProfileEnhancementsHook === 'function') {
       syncProfileEnhancementsHook(true);
     }
-    if (!profileEditorModal.hidden && typeof syncBannerPositionLiveHook === 'function') {
-      syncBannerPositionLiveHook(null, null, false);
-    }
-    window.setTimeout(function () {
-      if (isForumPlusActive() && typeof syncProfileEnhancementsHook === 'function') {
-        syncProfileEnhancementsHook(true);
-      }
-    }, 100);
   });
 }
 

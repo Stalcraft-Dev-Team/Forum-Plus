@@ -148,6 +148,10 @@
   --fp-dock-surface: var(--exbo-qr-theme-header, var(--exbo-qr-theme-surface, var(--body-bg, #1b2232)));
   --fp-dock-border: color-mix(in srgb, var(--fp-dock-ink) 18%, transparent);
 }
+.DiscussionPage-nav:has(.fp-thread-action-dock:not([hidden])) {
+  /* Match the floating dock layer while staying below the header and dialogs. */
+  z-index: 990;
+}
 .DiscussionPage-nav .fp-thread-action-slot {
   margin-block: 8px;
 }
@@ -173,6 +177,10 @@ body:has(#exbo-qr-theme-panel.open, .Composer:is(.normal, .fullScreen)) :is(.fp-
   background: transparent;
   color: var(--fp-dock-ink);
   text-align: start;
+  pointer-events: auto;
+}
+.fp-thread-action-list > .fp-hero-chip > span {
+  pointer-events: none;
 }
 .fp-thread-action-list > .fp-hero-chip:is(:hover:not(:disabled), .is-active) {
   background: color-mix(in srgb, var(--fp-dock-accent) 24%, transparent);

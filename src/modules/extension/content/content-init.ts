@@ -92,7 +92,7 @@ safeStorageGet([SETTINGS_KEY, GRADIENT_KEY, PRESET_KEY, ONBOARDING_KEY, THREADS_
     'fp-tp-feed-btn', 'fp-thread-snooze-action', 'fp-za-avatar-wrap', 'fp-za-sig', 'trueIgnore-profile-overlay'
   ];
   var FP_POST_UI_RECOVER_CLASSES = [
-    'fp-post-header-actions', 'fp-post-shot-btn', 'fp-post-bookmark-btn',
+    'fp-post-header-actions', 'fp-post-shot-btn', 'fp-post-bookmark-btn', 'fp-thread-action-slot',
     'fp-author-meta-slot', 'fp-post-avatar-host', 'fp-dev-badges-host', 'fp-dev-badge-item'
   ];
   var FP_STRUCTURAL_SELECTOR = '.PostStream-item, .CommentPost, .Post-body, .Post-header, .Post-actions, .PostUser, .PostStream, .PostPreview, .DiscussionHero, .DiscussionHero-title, .DiscussionListItem, .DiscussionListItem-controls, .DiscussionListItem-controls > .Dropdown-menu, .IndexPage, .UserPage, .UserCard, .UserCard--popover, .PostUser-card, .UserBio, .UserCard-profile, .UserCard-controls, .DiscussionComposer, .Composer, .ComposerBody, .ComposerBody-editor, .TextEditor, textarea.TextEditor-editor, textarea.Composer-flexible, .SessionDropdown, details, .Spoiler, footer, .App-footer, .Footer';
@@ -121,8 +121,17 @@ safeStorageGet([SETTINGS_KEY, GRADIENT_KEY, PRESET_KEY, ONBOARDING_KEY, THREADS_
     return false;
   }
 
+  function hasPostMedia(nodes) {
+    for (var i = 0; i < nodes.length; i++) {
+      var node = nodes[i];
+      if (node.nodeType === 1 && (node.matches('video, iframe') || node.querySelector('video, iframe'))) return true;
+    }
+    return false;
+  }
+
   function processMutationBatch(mutations, skipProfileGuards) {
     var restoredCardSet = new Set();
+    var changedMediaBodies = new Set();
     var needsPostSync = false;
     var needsProfileSync = false;
     var needsComposerSync = false;
@@ -134,6 +143,13 @@ safeStorageGet([SETTINGS_KEY, GRADIENT_KEY, PRESET_KEY, ONBOARDING_KEY, THREADS_
         if (!attrEl) continue;
         if (mut.attributeName === 'data-id' || mut.attributeName === 'data-type') {
           if (attrEl.classList.contains('PostStream-item')) needsPostSync = true;
+          continue;
+        }
+        // Flarum can reuse the same post element when it leaves edit mode.
+        if (mut.attributeName === 'class' && attrEl.classList.contains('CommentPost')) {
+          var editedItem = attrEl.closest('.PostStream-item');
+          if (editedItem && attrEl.classList.contains('editing')) delete editedItem.dataset.fpSig;
+          else if (editedItem && !editedItem.dataset.fpSig) needsPostSync = true;
           continue;
         }
         if (skipProfileGuards || !isForumPlusActive()) continue;
@@ -151,16 +167,28 @@ safeStorageGet([SETTINGS_KEY, GRADIENT_KEY, PRESET_KEY, ONBOARDING_KEY, THREADS_
 
       var mutTarget = mut.target;
       var mutEl = mutTarget && (mutTarget.nodeType === 1 ? mutTarget : mutTarget.parentElement);
+      // Flarum updates the live reply on each keystroke. Its body belongs to the editor.
+      if (mutEl?.closest?.('.CommentPost.editing .Post-body')) continue;
       var inStream = Boolean(mutEl && mutEl.closest && mutEl.closest('.PostStream'));
       var inProfileBox = Boolean(mutEl && mutEl.closest && mutEl.closest('.UserBio, .UserCard, .PostUser-card'));
       var inPostPreview = Boolean(mutEl && mutEl.closest && mutEl.closest('.PostPreview'));
       var added = mut.addedNodes;
       var removed = mut.removedNodes;
+      var mediaBody = inStream && mutEl.closest('.Post-body');
+      if (mediaBody && mediaBody.isConnected && !changedMediaBodies.has(mediaBody) &&
+          (hasPostMedia(added) || hasPostMedia(removed))) changedMediaBodies.add(mediaBody);
 
       for (var j = 0; j < added.length; j++) {
         var node = added[j];
         if (!node || node.nodeType !== 1 || isFpExtensionNode(node)) continue;
         if (inStream || inProfileBox || inPostPreview) {
+          if (inStream && node.matches('.Post-body, .CommentPost')) {
+            var replacedItem = node.closest('.PostStream-item');
+            if (replacedItem) {
+              delete replacedItem.dataset.fpSig;
+              delete replacedItem.dataset.fpKwSig;
+            }
+          }
           needsPostSync = true;
           if (inProfileBox) needsProfileSync = true;
           break;
@@ -185,6 +213,8 @@ safeStorageGet([SETTINGS_KEY, GRADIENT_KEY, PRESET_KEY, ONBOARDING_KEY, THREADS_
           continue;
         }
         if (isFpExtensionNode(rNode)) continue;
+        if (!needsPostSync && (rNode.matches?.('.PostStream, .DiscussionHero') ||
+            rNode.querySelector?.('.PostStream, .DiscussionHero'))) needsPostSync = true;
         if (inProfileBox) {
           needsProfileSync = true;
           needsPostSync = true;
@@ -197,6 +227,9 @@ safeStorageGet([SETTINGS_KEY, GRADIENT_KEY, PRESET_KEY, ONBOARDING_KEY, THREADS_
       }
     }
 
+    if (changedMediaBodies.size && isForumPlusActive() && settings.ui.mediaLightboxEnabled !== false) {
+      changedMediaBodies.forEach(function (body) { syncPostMediaPopButtons(body, true); });
+    }
     if (needsProfileSync && isForumPlusActive() && typeof syncProfileEnhancementsHook === 'function' && !isRestoringProfileCardStyles) {
       syncProfileEnhancementsHook(false);
     }
@@ -250,7 +283,7 @@ safeStorageGet([SETTINGS_KEY, GRADIENT_KEY, PRESET_KEY, ONBOARDING_KEY, THREADS_
         var layout = typeof core.normalizePanelLayout === 'function' ? core.normalizePanelLayout(settings.ui.panelLayout) : { postButtonsHidden: [] };
         var hiddenSet = new Set(layout.postButtonsHidden || []);
         var wantActions = Boolean((settings.ui.postScreenshotEnabled && !hiddenSet.has('postShot')) || (settings.ui.postBookmarksEnabled && !hiddenSet.has('postBookmark')));
-        var comments = stream.querySelectorAll('.PostStream-item .CommentPost');
+        var comments = stream.querySelectorAll('.PostStream-item .CommentPost:not(.editing)');
         for (var c = 0; c < comments.length; c++) {
           var postHeader = comments[c].querySelector('.Post-header');
           var parentItem = comments[c].closest('.PostStream-item');
