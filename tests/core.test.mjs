@@ -1544,11 +1544,14 @@ test('forum search uses server relevance and filters author posts by an inclusiv
   assert.equal(probe.date, Date.parse('2026-12-12'));
 
   throttled = true;
-  const limited = await request({ author: 'user' });
+  const cached = await request({ author: 'user' });
+  assert.equal(cached.ok, true);
+  assert.equal(calls.length, 3, 'a date change can reuse the same author page');
+  const limited = await request({ author: 'user', offset: 50 });
   assert.equal(limited.ok, false);
   assert.ok(limited.retryAt > Date.now());
   assert.equal(typeof calls[3].errorHandler, 'function');
-  assert.equal((await request({ author: 'user' })).retryAt, limited.retryAt);
+  assert.equal((await request({ author: 'user', offset: 50 })).retryAt, limited.retryAt);
   assert.equal(calls.length, 4);
 });
 
@@ -1569,7 +1572,11 @@ test('forum date search jumps over newer pages, resumes long searches and stops 
       ? { ok: true, rows: [{ path: '/d/32/5' }], next: null }
       : { ok: true, rows: [], next: offset + 50, newer: true };
   };
-  const results = await ctx.findForumSearchPage(query, { offset: 0 }, () => true, () => {});
+  let results = await ctx.findForumSearchPage(query, { offset: 0, scanned: 0 }, () => true, () => {});
+  assert.ok(results.next.seek, 'resume date probes across batches');
+  for (let batch = 1; batch < ctx.forumSearchBatchLimit && results.next; batch++) {
+    results = await ctx.findForumSearchPage(query, results.next, () => true, () => {});
+  }
   assert.deepEqual(pages, [0, 6300]);
   assert.ok(probes.length <= 14);
   assert.equal(results.rows[0].path, '/d/32/5');
@@ -1586,10 +1593,13 @@ test('forum date search jumps over newer pages, resumes long searches and stops 
     offsets.push(offset);
     return new Promise((resolve) => { release = resolve; });
   };
-  const pending = ctx.findForumSearchPage(query, { offset: 0 }, () => current, () => assert.fail('stale progress'));
+  const progress = [];
+  const pending = ctx.findForumSearchPage(query, { offset: 0, scanned: 0 }, () => current, (...step) => progress.push(step));
+  assert.deepEqual(progress, [[false, 1]]);
   current = false;
   release({ ok: true, rows: [], next: 120 });
   assert.equal(await pending, null);
+  assert.deepEqual(progress, [[false, 1]], 'cancelled requests must not report additional progress');
   assert.deepEqual(offsets, [0]);
 });
 
