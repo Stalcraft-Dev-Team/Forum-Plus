@@ -78,11 +78,11 @@ var tourSteps = [
   {
     section: 'Лента',
     title: 'Решайте, что читать дальше',
-    body: 'Закреплённые темы собраны над лентой. Чтобы быстро оценить другую тему, нажмите значок глаза на её карточке. Ненужную тему можно отложить через меню карточки.',
+    body: 'Закреплённые темы собраны над лентой. Если закрепление мешает читать новые темы, его можно отложить через меню карточки.',
     path: 'Удобства форума → Лента тем',
-    asset: 'thread-preview.png',
-    motion: 'thread-preview.gif',
-    caption: 'Предпросмотр темы прямо из ленты'
+    asset: 'snooze-topic.png',
+    motion: 'snooze-topic.gif',
+    caption: 'Временное скрытие закреплённой темы'
   },
   {
     section: 'Чтение',
@@ -94,18 +94,24 @@ var tourSteps = [
     caption: 'Свёрнутый пост с кнопкой раскрытия'
   },
   {
+    section: 'Фильтры',
+    title: 'True Ignore',
+    body: 'Когда модуль включён, Forum+ скрывает темы, сообщения, цитаты и уведомления от пользователей из списка игнорирования. Список можно настроить в панели модуля.',
+    path: 'Удобства форума → Авторы и фильтры → True Ignore',
+    module: { id: 'true-ignore', label: 'Включить True Ignore', detail: 'Выбор применится в конце обучения.' }
+  },
+  {
     section: 'Настройка',
-    title: 'Выберите, что вам пригодится',
-    body: 'Можно сразу изменить несколько настроек. Кнопка «Пропустить» закроет обучение и оставит текущие значения.'
+    title: 'Превью тем',
+    body: 'Нажмите на значок глаза на карточке темы, чтобы прочитать первый пост прямо из ленты.',
+    path: 'Удобства форума → Лента тем → Превью тем и реакции',
+    asset: 'thread-preview.png',
+    motion: 'thread-preview.gif',
+    caption: 'Предпросмотр темы прямо из ленты',
+    module: { id: 'thread-preview', label: 'Включить превью тем и реакции', detail: 'Открывайте первый пост из ленты.' }
   }
 ];
 
-var tourOptions = {
-  compactFeedEnabled: ['Компактная лента', 'Больше тем помещается на экране.'],
-  collapseLongPosts: ['Сворачивать длинные посты', 'Большие сообщения раскрываются по кнопке.'],
-  exactPostTimeEnabled: ['Точное время сообщений', 'Дата и время вместо «час назад».'],
-  threadGalleryEnabled: ['Галерея темы', 'Все изображения обсуждения в одном окне.']
-};
 var tourStepIndex = 0;
 var tourIsUpgrade = false;
 var tourSplashDuration = 3000;
@@ -114,6 +120,7 @@ var tourStepAnimation = null;
 var tourSaving = false;
 var tourImageAnimated = false;
 var tourInitialValues = {};
+var tourOptionsStatus = 'loading';
 var tourReduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 var tourMotionCurve = 'cubic-bezier(0.23, 1, 0.32, 1)';
 var tourIntro = tourCard.querySelector('[data-tour-intro]');
@@ -124,21 +131,23 @@ var tourImage = tourCard.querySelector('[data-tour-image]');
 var tourMotion = tourCard.querySelector('[data-tour-motion]');
 var tourSettings = tourCard.querySelector('[data-tour-settings]');
 var tourError = tourCard.querySelector('[data-tour-error]');
+var tourNext = tourCard.querySelector('[data-tour-next]');
 
-Object.entries(tourOptions).forEach(function ([key, descriptions]) {
+var tourModuleRows = new Map();
+tourSteps.forEach(function (step) {
+  if (!step.module) return;
   var row = document.createElement('label');
   var label = document.createElement('span');
   var heading = document.createElement('strong');
-  heading.textContent = descriptions[0];
+  heading.textContent = step.module.label;
   var detail = document.createElement('small');
-  detail.textContent = descriptions[1];
+  detail.textContent = step.module.detail;
   label.append(heading, detail);
   var toggle = document.createElement('input');
   toggle.type = 'checkbox';
   toggle.setAttribute('role', 'switch');
-  toggle.name = key;
   row.append(label, toggle);
-  tourSettings.append(row);
+  tourModuleRows.set(step.module.id, { row: row, input: toggle });
 });
 
 function renderTourImage(step) {
@@ -168,12 +177,19 @@ function renderTourStep(index) {
   else tourImage.removeAttribute('src');
   tourCard.querySelector('[data-tour-caption]').textContent = step.caption || '';
   tourMotion.hidden = !step.motion || tourReduceMotion.matches;
-  tourSettings.hidden = !last;
+  if (step.module) tourSettings.replaceChildren(tourModuleRows.get(step.module.id).row);
+  else tourSettings.replaceChildren();
+  tourSettings.hidden = !step.module;
+  if (step.module && tourOptionsStatus === 'error') {
+    tourError.textContent = 'Не удалось прочитать настройки модулей.';
+    tourError.hidden = false;
+  }
   tourCard.querySelector('[data-tour-prev]').disabled = index === 0;
-  tourCard.querySelector('[data-tour-jump]').hidden = last;
+  tourCard.querySelector('[data-tour-jump]').hidden = Boolean(step.module);
   tourCard.querySelector('[data-tour-guide]').hidden = !last;
   tourCard.querySelector('[data-tour-keep]').hidden = !last || !tourIsUpgrade;
-  tourCard.querySelector('[data-tour-next]').textContent = last ? 'Применить и закончить' : 'Далее';
+  tourNext.textContent = last ? 'Применить и закончить' : 'Далее';
+  tourNext.disabled = last && tourOptionsStatus !== 'ready';
   tourCard.scrollTop = 0;
   tourTitle.focus({ preventScroll: true });
   tourStepAnimation?.cancel();
@@ -199,11 +215,33 @@ function startOnboardingGuide(withIntro, upgraded) {
   tourIsUpgrade = upgraded === true;
   onboardingOverlay.hidden = true;
   tourError.hidden = true;
-  tourInitialValues = {};
-  for (var input of tourSettings.querySelectorAll('input')) {
-    input.checked = Boolean(settings.ui[input.name]);
-    tourInitialValues[input.name] = input.checked;
-  }
+  var initialValues = {};
+  tourInitialValues = initialValues;
+  tourOptionsStatus = 'loading';
+  for (var option of tourModuleRows.values()) option.input.disabled = true;
+  var api = window.__FPP_PLUGIN_SYSTEM__;
+  var readModules = api ? safeStorageGet([api.STORAGE_KEY], 'local') : Promise.resolve(null);
+  void readModules.then(function (data) {
+    if (tourInitialValues !== initialValues || !tourCard.open) return;
+    if (!data) {
+      tourOptionsStatus = 'error';
+      if (!tourSettings.hidden && !tourFlow.hidden) {
+        tourError.textContent = 'Не удалось прочитать настройки модулей.';
+        tourError.hidden = false;
+      }
+      return;
+    }
+    var stored = data[api.STORAGE_KEY] || {};
+    for (var mod of api.getSnapshots()) {
+      var option = tourModuleRows.get(mod.id);
+      if (!option) continue;
+      option.input.checked = Object.prototype.hasOwnProperty.call(stored, mod.id) ? Boolean(stored[mod.id]) : mod.enabled;
+      initialValues[mod.id] = option.input.checked;
+      option.input.disabled = false;
+    }
+    tourOptionsStatus = 'ready';
+    tourNext.disabled = false;
+  });
   var showIntro = withIntro === true && !tourReduceMotion.matches;
   tourCard.toggleAttribute('data-intro', showIntro);
   tourIntro.hidden = !showIntro;
@@ -241,20 +279,18 @@ function finishOnboarding() {
 
 async function applyOnboardingSettings() {
   if (tourSaving) return;
-  var nextUi = Object.assign({}, settings.ui);
-  var changed = false;
-  for (var input of tourSettings.querySelectorAll('input')) {
-    if (input.checked === tourInitialValues[input.name]) continue;
-    nextUi[input.name] = input.checked;
-    changed = true;
+  if (tourOptionsStatus !== 'ready') return;
+  var changedIds = [];
+  var enabledIds = [];
+  for (var [id, option] of tourModuleRows) {
+    if (option.input.disabled || option.input.checked === tourInitialValues[id]) continue;
+    changedIds.push(id);
+    if (option.input.checked) enabledIds.push(id);
   }
-  if (!changed) {
+  if (!changedIds.length) {
     finishOnboarding();
     return;
   }
-  var previous = settings;
-  var next = core.normalizeSettings(Object.assign({}, settings, { ui: nextUi }));
-  settings = next;
   tourSaving = true;
   tourError.hidden = true;
   var controls = tourCard.querySelectorAll('button, input');
@@ -264,7 +300,10 @@ async function applyOnboardingSettings() {
   });
   var saved = false;
   try {
-    saved = await saveStorage();
+    var api = window.__FPP_PLUGIN_SYSTEM__;
+    saved = await api.setModuleSelection(enabledIds, function (enabled) {
+      return safeStorageSet({ [api.STORAGE_KEY]: enabled }, 'local');
+    }, changedIds);
   } catch (_error) {
     // Keep the settings step open if local storage is unavailable.
   } finally {
@@ -275,15 +314,12 @@ async function applyOnboardingSettings() {
     tourSaving = false;
   }
   if (!saved) {
-    if (settings === next) settings = previous;
     tourError.textContent = 'Не удалось сохранить настройки. Попробуйте ещё раз.';
     tourError.hidden = false;
-    tourCard.querySelector('[data-tour-next]').focus();
+    tourNext.focus();
     return;
   }
-  syncForumThemeRoot();
-  syncUiControls();
-  applyPostEnhancements(true);
+  syncModulesUiHook?.();
   finishOnboarding();
 }
 
@@ -316,7 +352,9 @@ onRootClick(tourCard, '[data-tour-intro-skip]', showOnboardingSteps);
 onRootClick(tourCard, '[data-tour-skip]', finishOnboarding);
 onRootClick(tourCard, '[data-tour-keep]', finishOnboarding);
 onRootClick(tourCard, '[data-tour-guide]', openFullHelpPage);
-onRootClick(tourCard, '[data-tour-jump]', function () { renderTourStep(tourSteps.length - 1); });
+onRootClick(tourCard, '[data-tour-jump]', function () {
+  renderTourStep(tourSteps.findIndex(function (step) { return Boolean(step.module); }));
+});
 onRootClick(tourCard, '[data-tour-prev]', function () { renderTourStep(tourStepIndex - 1); });
 onRootClick(tourCard, '[data-tour-next]', function () {
   if (tourStepIndex < tourSteps.length - 1) renderTourStep(tourStepIndex + 1);

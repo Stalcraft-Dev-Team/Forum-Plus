@@ -58,7 +58,7 @@ export interface PluginLoaderApi {
   initAll: (options?: { onStatus?: (msg: string) => void; anchorPanel?: HTMLElement | null }) => Promise<void>;
   getSnapshots: () => PluginSnapshot[];
   setModuleEnabled: (pluginId: string, enabled: boolean) => Promise<{ ok: boolean; needsReload?: boolean }>;
-  setModuleSelection: (enabledIds: string[], persist: (enabled: Record<string, boolean>) => Promise<boolean>) => Promise<boolean>;
+  setModuleSelection: (enabledIds: string[], persist: (enabled: Record<string, boolean>) => Promise<boolean>, changedIds?: string[]) => Promise<boolean>;
   openModulePanel: (pluginId: string) => boolean;
   closeModulePanel: () => void;
   getOpenPanelPluginId: () => string;

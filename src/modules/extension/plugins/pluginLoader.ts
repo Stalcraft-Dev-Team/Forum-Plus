@@ -207,16 +207,20 @@ export const pluginLoader: PluginLoaderApi = {
     });
   },
 
-  setModuleSelection(enabledIds, persist) {
+  setModuleSelection(enabledIds, persist, changedIds) {
     const pending = Array.from(toggleQueueByPlugin.values());
     const selection = moduleSelectionQueue.then(async () => {
       await Promise.all(pending);
-      const saved = await rawLocalGet([ENABLED_MODULES_KEY]);
+      const saved = await rawLocalGet([ENABLED_MODULES_KEY], null);
+      if (!saved) return false;
       const existing = saved[ENABLED_MODULES_KEY];
       const enabled = existing && typeof existing === 'object' ? { ...existing } as Record<string, boolean> : {};
       const selected = new Set(enabledIds);
+      const changed = changedIds && new Set(changedIds);
       for (const plugin of PLUGIN_REGISTRY) {
-        if (plugin.status !== 'soon') enabled[plugin.id] = selected.has(plugin.id);
+        if (plugin.status !== 'soon' && (!changed || changed.has(plugin.id))) {
+          enabled[plugin.id] = selected.has(plugin.id);
+        }
       }
       const persisted = await persist(enabled);
       if (persisted) syncFromExternalEnabledMap(enabled, false);
