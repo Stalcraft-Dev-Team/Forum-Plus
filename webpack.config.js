@@ -8,6 +8,8 @@ const { name, displayName, version, description } = require('./package.json');
 const outputDirectories = { chrome: 'build', firefox: 'build-firefox' };
 const assets = {
     'src/background.js': 'background.js',
+    'src/pages/profile-reader.html': 'profile-reader.html',
+    'src/pages/profile-reader.js': 'profile-reader.js',
     'src/pages/help.html': 'help.html',
     'src/pages/help.js': 'help.js',
     'src/pages/whats-new.html': 'whats-new.html',

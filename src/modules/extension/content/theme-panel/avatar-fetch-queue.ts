@@ -33,6 +33,13 @@ function requestUserBiosFromBridge(usernames) {
   });
 }
 
+// A failed transport says nothing about the user's bio. Keep it out of the 15-minute cache.
+var avatarRetryAt = new Map();
+function deferAvatarFetch(key) {
+  if (avatarRetryAt.size >= 250) avatarRetryAt.delete(avatarRetryAt.keys().next().value);
+  avatarRetryAt.set(key, Date.now() + 30000);
+}
+
 function resolveExtractedBioAndCache(userKey, bioText, hrefs) {
   if (typeof core.extractProfileCodeFromBio !== 'function') {
     recordUserProfileCacheEntry(userKey, null, false);
@@ -52,9 +59,9 @@ function resolveExtractedBioAndCache(userKey, bioText, hrefs) {
           return;
         }
       }
-      recordUserProfileCacheEntry(userKey, null, false);
+      deferAvatarFetch(userKey);
     }).catch(function () {
-      recordUserProfileCacheEntry(userKey, null, false);
+      deferAvatarFetch(userKey);
     });
   }
   recordUserProfileCacheEntry(userKey, null, false);
@@ -74,7 +81,7 @@ function readBioFromInitialPayloadMap() {
       if (rec.userId && typeof recordVerifiedUserIdHook === 'function') {
         recordVerifiedUserIdHook(rec.username, rec.slug, rec.userId);
       }
-      if (rec.hasBioField) {
+      if (rec.hasBioField || rec.userId) {
         if (rec.username) map[rec.username.toLowerCase()] = rec;
         if (rec.slug) map[rec.slug.toLowerCase()] = rec;
       }
@@ -83,47 +90,64 @@ function readBioFromInitialPayloadMap() {
   return map;
 }
 
-function fetchSingleUserProfileViaApi(task) {
-  if (typeof fetch !== 'function') return Promise.resolve(null);
-  var origin = getForumOrigin();
-  var isNumericSlug = /^\d+$/.test(String(task.slug || ''));
-  var url = origin + '/api/users/' + encodeURIComponent(task.slug) + (isNumericSlug ? '' : '?bySlug=true');
-  return fetch(url, {
+async function readAvatarApi(path) {
+  var resp = await fetch(getForumOrigin() + '/api/users' + path, {
     method: 'GET',
     credentials: 'same-origin',
+    signal: AbortSignal.timeout(8000),
     headers: { Accept: 'application/vnd.api+json' }
-  }).then(function (resp) {
-    if (!resp) throw new Error('no-response');
-    if (resp.status === 429) {
-      avatarRateLimitedUntil = Date.now() + 20000;
-      return null;
-    }
-    if (!resp.ok) {
-      recordUserProfileCacheEntry(task.key, null, false);
-      return null;
-    }
-    return resp.json().then(function (json) {
-      var rec = typeof core.extractFlarumUserBioRecord === 'function' ? core.extractFlarumUserBioRecord(json) : null;
-      if (!rec) {
-        recordUserProfileCacheEntry(task.key, null, false);
-        return null;
-      }
-      if (rec.userId && typeof recordVerifiedUserIdHook === 'function') {
-        recordVerifiedUserIdHook(rec.username || task.username, rec.slug || task.slug, rec.userId);
-      }
-      return resolveExtractedBioAndCache(task.key, rec.bioText, rec.hrefs);
-    });
-  }).catch(function () {
-    if (avatarRateLimitedUntil <= Date.now()) {
-      recordUserProfileCacheEntry(task.key, null, false);
-    }
   });
+  if (resp.status === 429) {
+    var retry = resp.headers?.get('Retry-After');
+    var until = Number.isFinite(Number(retry)) ? Date.now() + Number(retry) * 1000 : Date.parse(retry);
+    avatarRateLimitedUntil = Math.max(avatarRateLimitedUntil, Date.now() + 20000, until || 0);
+  }
+  if (resp.status === 404) return null;
+  if (!resp.ok) throw new Error('HTTP ' + resp.status);
+  return resp.json();
+}
+
+async function fetchSingleUserProfileViaApi(task) {
+  if (typeof fetch !== 'function') return;
+  try {
+    var slug = String(task.slug || task.username || '').trim();
+    var id = task.userId || (typeof resolveVerifiedUserId === 'function' && resolveVerifiedUserId(task.username, slug));
+    if (!/^\d+$/.test(id)) id = /^\d+$/.test(slug) ? slug : '';
+    var json;
+    if (!id && slug && slug !== '.' && slug !== '..') {
+      json = await readAvatarApi('/' + encodeURIComponent(slug) + '?bySlug=true');
+      if (!json) {
+        // Some installations reject bySlug. Never pick a fuzzy match or an arbitrary first result.
+        var list = await readAvatarApi('?filter[q]=' + encodeURIComponent(slug) + '&page[limit]=10');
+        var exact = Array.isArray(list?.data) && list.data.filter(function (user) {
+          return user?.type === 'users' && /^\d+$/.test(user.id) &&
+            [user.attributes?.username, user.attributes?.slug].some(function (name) {
+              return typeof name === 'string' && name.trim().toLowerCase() === slug.toLowerCase();
+            });
+        });
+        if (exact && exact.length === 1) id = String(exact[0].id);
+      }
+    }
+    if (id) json = await readAvatarApi('/' + id);
+    var rec = core.extractFlarumUserBioRecord(json);
+    if (!rec || !rec.hasBioField || (id && rec.userId !== String(id))) {
+      deferAvatarFetch(task.key);
+      return;
+    }
+    if (rec.userId && typeof recordVerifiedUserIdHook === 'function') {
+      recordVerifiedUserIdHook(rec.username, rec.slug, rec.userId);
+    }
+    return await resolveExtractedBioAndCache(task.key, rec.bioText, rec.hrefs);
+  } catch (_err) {
+    deferAvatarFetch(task.key);
+  }
 }
 
 function schedulePumpQueue(delayMs) {
   if (avatarQueueTimer) return;
   avatarQueueTimer = window.setTimeout(function () {
     avatarQueueTimer = null;
+    pumpAvatarHttp();
     pumpAvatarFetchQueue();
   }, delayMs);
 }
@@ -167,10 +191,11 @@ function pumpAvatarFetchQueue() {
     if (typeof core.shouldSkipUserProfileFetch === 'function' && core.shouldSkipUserProfileFetch(cachedItem, Date.now(), USER_CACHE_TTL_MS)) {
       continue;
     }
-    var pRec = payloadBios[t.key] || payloadBios[t.slug.toLowerCase()];
+    var pRec = payloadBios[t.slug.toLowerCase()] || payloadBios[t.key];
+    if (pRec && /^\d+$/.test(pRec.userId)) t.userId = pRec.userId;
     var pHasContent = Boolean(pRec && pRec.hasBioField && ((pRec.bioText && pRec.bioText.trim()) || (pRec.hrefs && pRec.hrefs.length)));
     if (pHasContent) {
-      resolveExtractedBioAndCache(t.key, pRec.bioText, pRec.hrefs);
+      loadKnownAvatarBio(t.key, pRec.bioText, pRec.hrefs);
     } else {
       bridgeCandidates.push(t);
       [t.username, t.slug].forEach(function (n) {
@@ -190,15 +215,16 @@ function pumpAvatarFetchQueue() {
   requestUserBiosFromBridge(bridgeLookupNames).then(function (bridgeUsers) {
     bridgeCandidates.forEach(function (cand) { avatarInflightSet.delete(cand.key); });
     bridgeCandidates.forEach(function (cand) {
-      var hit = bridgeUsers[cand.key] || bridgeUsers[cand.slug.toLowerCase()];
-      if (hit && hit.id && typeof recordVerifiedUserIdHook === 'function') {
-        recordVerifiedUserIdHook(cand.username, cand.slug, hit.id);
+      var hit = bridgeUsers[cand.slug.toLowerCase()] || bridgeUsers[cand.key];
+      if (hit && /^\d+$/.test(hit.id)) {
+        cand.userId = String(hit.id);
+        if (typeof recordVerifiedUserIdHook === 'function') recordVerifiedUserIdHook(cand.username, cand.slug, hit.id);
       }
       var hitHasContent = Boolean(hit && hit.hasBioField && ((hit.bio && hit.bio.trim()) || (hit.bioHtml && hit.bioHtml.trim())));
       if (hitHasContent) {
         var htmlInfo = typeof core.extractBioLinksFromHtml === 'function' ? core.extractBioLinksFromHtml(hit.bioHtml || '') : { plainText: '', hrefs: [] };
         var combined = [hit.bio || '', htmlInfo.plainText].filter(Boolean).join(' ').trim();
-        resolveExtractedBioAndCache(cand.key, combined, htmlInfo.hrefs);
+        loadKnownAvatarBio(cand.key, combined, htmlInfo.hrefs);
       } else if (!avatarInflightSet.has(cand.key)) {
         remaining.push(cand);
       }
@@ -207,33 +233,53 @@ function pumpAvatarFetchQueue() {
   });
 }
 
+function loadKnownAvatarBio(key, text, hrefs) {
+  avatarInflightSet.add(key);
+  resolveExtractedBioAndCache(key, text, hrefs).finally(function () { avatarInflightSet.delete(key); });
+}
+
+// Keep one queue across successive bridge replies, including while both HTTP slots are busy.
+var pendingAvatarHttp = [];
 function runHttpAvatarBatch(list) {
-  if (!list.length) return;
-  var idx = 0;
-  function next() {
-    if (!isForumPlusActive() || avatarRateLimitedUntil > Date.now()) return;
-    while (activeAvatarRequests < 2 && idx < list.length) {
-      var item = list[idx++];
-      if (!item || avatarInflightSet.has(item.key)) continue;
-      if (typeof core.shouldSkipUserProfileFetch === 'function' && core.shouldSkipUserProfileFetch(userProfileCache[item.key], Date.now(), USER_CACHE_TTL_MS)) {
-        continue;
-      }
-      avatarInflightSet.add(item.key);
-      activeAvatarRequests++;
-      (function (task) {
-        fetchSingleUserProfileViaApi(task).finally(function () {
-          avatarInflightSet.delete(task.key);
-          activeAvatarRequests = Math.max(0, activeAvatarRequests - 1);
-          window.setTimeout(next, 120);
-        });
-      })(item);
-    }
+  list.forEach(function (item) {
+    if (avatarInflightSet.has(item.key)) return;
+    avatarInflightSet.add(item.key);
+    pendingAvatarHttp.push(item);
+  });
+  pumpAvatarHttp();
+}
+
+function pumpAvatarHttp() {
+  if (!pendingAvatarHttp.length) return;
+  if (!isForumPlusActive() || settings.ui?.threadCustomAvatarsEnabled === false) {
+    pendingAvatarHttp.splice(0).forEach(function (item) { avatarInflightSet.delete(item.key); });
+    return;
   }
-  next();
+  if (avatarRateLimitedUntil > Date.now()) {
+    schedulePumpQueue(Math.min(20000, avatarRateLimitedUntil - Date.now() + 100));
+    return;
+  }
+  while (activeAvatarRequests < 2 && pendingAvatarHttp.length) {
+    var item = pendingAvatarHttp.shift();
+    if (core.shouldSkipUserProfileFetch(userProfileCache[item.key], Date.now(), USER_CACHE_TTL_MS)) {
+      avatarInflightSet.delete(item.key);
+      continue;
+    }
+    activeAvatarRequests++;
+    (function (task) {
+      fetchSingleUserProfileViaApi(task).finally(function () {
+        avatarInflightSet.delete(task.key);
+        activeAvatarRequests--;
+        window.setTimeout(pumpAvatarHttp, 120);
+      });
+    })(item);
+  }
 }
 
 function enqueueAuthorIfNeeded(desc) {
   if (!desc || !desc.key) return;
+  if (avatarRetryAt.get(desc.key) > Date.now()) return;
+  avatarRetryAt.delete(desc.key);
   if (!isForumPlusActive() || (settings.ui && settings.ui.threadCustomAvatarsEnabled === false)) return;
   var cachedItem = userProfileCache[desc.key] || (desc.slugKey ? userProfileCache[desc.slugKey] : null);
   if (typeof core.shouldSkipUserProfileFetch === 'function' && core.shouldSkipUserProfileFetch(cachedItem, Date.now(), USER_CACHE_TTL_MS)) {
@@ -260,6 +306,7 @@ function ensurePostAvatarObserver() {
 }
 
 function needsAuthorProfileFetch(desc, now) {
+  if (avatarRetryAt.get(desc.key) > now) return false;
   var cacheHit = userProfileCache[desc.key] || (desc.slugKey ? userProfileCache[desc.slugKey] : null);
   var fresh = typeof core.shouldSkipUserProfileFetch === 'function'
     ? core.shouldSkipUserProfileFetch(cacheHit, now, USER_CACHE_TTL_MS)

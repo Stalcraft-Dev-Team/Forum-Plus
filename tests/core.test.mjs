@@ -17,6 +17,159 @@ sandbox.globalThis = sandbox;
 vm.runInNewContext(coreSource, sandbox);
 const core = sandbox.EXBO_QR_CORE;
 
+const profileModule = name => fs.readFileSync(path.resolve(__dirname, '../src/modules/extension/content/theme-panel/' + name + '.ts'), 'utf8');
+
+test('FPP2 worker returns a profile even when rules, storage or cache writes hang (#84)', async () => {
+  let handler;
+  const never = new Promise(() => {});
+  const code = core.encodeProfileCode({ avatarUrl: 'https://example.org/avatar.gif' });
+  let reads = 0;
+  const chrome = {
+    runtime: { onInstalled: { addListener() {} }, onMessage: { addListener(fn) { handler = fn; } } },
+    storage: { local: { get: () => (++reads === 1 ? never : {}), set: () => never } },
+    declarativeNetRequest: { updateDynamicRules: () => never }
+  };
+  const urls = [];
+  vm.runInNewContext(fs.readFileSync(path.resolve(__dirname, '../src/background.js'), 'utf8'), {
+    chrome, setTimeout: fn => setTimeout(fn, 1), clearTimeout, AbortSignal,
+    fetch: async url => { urls.push(url); return { ok: true, text: async () => code }; }
+  });
+  const read = token => new Promise(resolve => handler({ type: 'FP_RESOLVE_SHORT_PROFILE', token }, {}, resolve));
+  assert.equal((await read('d:Example')).payload, code);
+  assert.equal((await read('d:Example')).payload, code);
+  assert.equal((await read('d:../other')).ok, false);
+  assert.deepEqual(urls, ['https://dpaste.org/Example/raw']);
+});
+
+test('FPP2 timeout uses local cache, releases inflight and ignores a late worker reply (#84)', async () => {
+  const code = core.encodeProfileCode({ avatarUrl: 'https://example.org/avatar.gif' });
+  let callback, timeout;
+  const ctx = {
+    core, chrome: { runtime: { sendMessage(_msg, cb) { callback = cb; } } },
+    window: { setTimeout(fn, ms) { if (ms === 12000) timeout = fn; }, clearTimeout() {} },
+    safeStorageGet: async () => ({ fpShortResolveCache: { 'd:Example': code } })
+  };
+  vm.runInNewContext(profileModule('profile-draft-and-short-codes'), ctx);
+  const request = ctx.requestShortProfileResolve('d:Example');
+  assert.equal(ctx.requestShortProfileResolve('d:Example'), request);
+  timeout();
+  assert.equal((await request).payload, code);
+  callback({ ok: false });
+  assert.equal(ctx.shortResolveInflight['d:Example'], undefined);
+  assert.equal((await ctx.requestShortProfileResolve('d:Example')).payload, code);
+  ctx.profileWorkerRetryAt = 0;
+  ctx.chrome.runtime.sendMessage = (_msg, cb) => cb({ ok: false });
+  assert.equal((await ctx.requestShortProfileResolve('b:failed')).ok, false);
+  assert.ok(ctx.shortResolveRetryAt['b:failed'] > Date.now());
+});
+
+test('FPP2 cold cache uses the packaged reader and removes its frame after a reply (#84)', async () => {
+  const code = core.encodeProfileCode({ avatarUrl: 'https://example.org/avatar.gif' });
+  let removed = false;
+  const frame = {
+    remove() { removed = true; },
+    contentWindow: {
+      postMessage(token, origin, [port]) {
+        assert.equal(token, 'd:Example');
+        assert.equal(origin, 'chrome-extension://example/');
+        port.postMessage(code);
+        port.close();
+      }
+    }
+  };
+  const ctx = {
+    core, MessageChannel, window: { setTimeout, clearTimeout },
+    chrome: { runtime: { getURL: name => new URL(name, 'chrome-extension://example/').href, sendMessage() { throw new Error('No worker'); } } },
+    document: { createElement: () => frame, documentElement: { appendChild: node => node.onload() } },
+    safeStorageGet: async () => ({}), isForumPlusActive: () => true, detectSandboxEnv: () => false
+  };
+  vm.runInNewContext(profileModule('profile-draft-and-short-codes'), ctx);
+  const result = await ctx.requestShortProfileResolve('d:Example');
+  assert.equal(result.payload, code);
+  assert.equal(frame.src, 'chrome-extension://example/profile-reader.html');
+  assert.ok(removed);
+});
+
+test('fallback reader accepts one public token only from the forum parent (#84)', async () => {
+  let listener;
+  const window = { parent: {}, addEventListener(_type, fn) { listener = fn; }, removeEventListener() { listener = null; } };
+  const calls = [], replies = [];
+  const start = () => vm.runInNewContext(fs.readFileSync(path.resolve(__dirname, '../src/pages/profile-reader.js'), 'utf8'), {
+    window, AbortSignal, fetch: async (url, opts) => {
+      calls.push([url, opts.credentials, opts.redirect]);
+      return new Response('FPP1:eyJ2IjoxfQ');
+    }
+  });
+  const origin = 'https://forum.exbo.net';
+  const ports = [{ postMessage: value => replies.push(value), close() {} }];
+  const event = { origin, source: window.parent, ports, data: 'd:Example' };
+  start();
+  await listener({ ...event, origin: 'https://example.org' });
+  await listener({ ...event, data: 'd:../path' });
+  assert.equal(listener, null);
+  start();
+  await listener(event);
+  assert.equal(listener, null);
+  assert.deepEqual(calls, [['https://dpaste.org/Example/raw', 'omit', 'error']]);
+  assert.deepEqual(replies, [null, 'FPP1:eyJ2IjoxfQ']);
+});
+
+test('avatar queue prefers bridge and initial IDs even without bio and keeps pending batches (#85)', async () => {
+  const urls = [], saved = [];
+  const tasks = ['One', 'Two', 'Three'].map(username => ({ username, key: username.toLowerCase(), slug: username }));
+  const ctx = {
+    core, AbortSignal, isForumPlusActive: () => true, settings: { ui: {} }, detectSandboxEnv: () => false,
+    window: { setTimeout: fn => setTimeout(fn, 0) }, avatarRateLimitedUntil: 0,
+    userProfileCache: {}, USER_CACHE_TTL_MS: 900000, avatarQueue: tasks.slice(0, 2),
+    avatarQueuedSet: new Set(), avatarInflightSet: new Set(), activeAvatarRequests: 0,
+    readFlarumInitialPayload: () => ({ apiDocument: { included: [{ id: '2', type: 'users', attributes: { username: 'Two' } }] } }),
+    getForumOrigin: () => 'https://forum.exbo.net', recordUserProfileCacheEntry: (key, profile) => saved.push([key, profile]),
+    fetch: async url => {
+      urls.push(url);
+      const id = url.split('/').pop();
+      const code = core.encodeProfileCode({ avatarUrl: 'https://example.org/' + id + '.gif' });
+      return { ok: true, json: async () => ({ data: { id, type: 'users', attributes: { bioHtml: '<p>' + code + '</p>' } } }) };
+    }
+  };
+  vm.runInNewContext(profileModule('avatar-fetch-queue'), ctx);
+  ctx.requestUserBiosFromBridge = async () => ({ one: { id: '1', hasBioField: false }, three: { id: '3' } });
+  ctx.pumpAvatarFetchQueue();
+  ctx.avatarQueue.push(tasks[2]);
+  ctx.pumpAvatarFetchQueue();
+  for (let i = 0; i < 50 && saved.length < 3; i++) await new Promise(resolve => setTimeout(resolve, 2));
+  assert.deepEqual(urls, [1, 2, 3].map(id => 'https://forum.exbo.net/api/users/' + id));
+  assert.deepEqual(saved.map(([key, p]) => [key, p.avatarUrl]), tasks.map((t, i) => [t.key, 'https://example.org/' + (i + 1) + '.gif']));
+});
+
+test('avatar 404 fallback requires one exact match, respects 429 and never caches failed reads (#85)', async () => {
+  const task = { username: 'Трава', slug: 'Трава', key: 'трава' };
+  const urls = [], entries = [];
+  const user = { type: 'users', id: '42', attributes: { username: 'Трава', bioHtml: '' } };
+  const matches = [{ type: 'users', id: '43', attributes: { username: 'Трава2' } }, user];
+  const ctx = {
+    core, AbortSignal, avatarRateLimitedUntil: 0,
+    getForumOrigin: () => 'https://forum.exbo.net', recordUserProfileCacheEntry: (...args) => entries.push(args),
+    fetch: async url => {
+      urls.push(url);
+      if (url.includes('bySlug')) return { status: 404 };
+      return { ok: true, json: async () => ({ data: url.includes('filter') ? matches : user }) };
+    }
+  };
+  vm.runInNewContext(profileModule('avatar-fetch-queue'), ctx);
+  await ctx.fetchSingleUserProfileViaApi(task);
+  assert.equal(urls[2], 'https://forum.exbo.net/api/users/42');
+  assert.equal(entries.length, 1);
+  matches.push({ ...user, id: '44' });
+  await ctx.fetchSingleUserProfileViaApi(task);
+  assert.equal(urls.length, 5);
+  ctx.fetch = async () => ({ status: 429, headers: { get: () => '60' } });
+  await ctx.fetchSingleUserProfileViaApi(task);
+  assert.ok(ctx.avatarRateLimitedUntil > Date.now() + 59000);
+  ctx.requestShortProfileResolve = async () => ({ ok: false });
+  await ctx.resolveExtractedBioAndCache(task.key, 'FPP2:d:Example', []);
+  assert.equal(entries.length, 1);
+});
+
 test('open forum tabs keep a local settings edit when cloud sync is behind', async () => {
   const settingsKey = 'exboQrSettings';
   const gradientKey = 'forumPlusThemeGradient';

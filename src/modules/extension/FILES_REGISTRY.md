@@ -3,6 +3,7 @@
 
 ## Background & Pages (`src/`)
 - `src/background.js` — Service Worker MV3: онбординг, обновление, DNR `9001`, публикация и резолв `FPP2`, открытие `help.html`/`permissions.html`, запрос доступа к внешним картинкам.
+- `src/pages/profile-reader.html` / `profile-reader.js` — резервное чтение одного публичного кода FPP2 при недоступности фонового процесса.
 - `src/pages/help.html` / `help.js` / `permissions.html` / `permissions.js` / `whats-new.html` — справка Forum+, окно запроса необязательного доступа к картинкам с других сайтов, страница обновлений.
 - `src/setting-examples/` — скриншоты, стоп-кадры и GIF для примеров в панели настроек. Сняты с интерфейса Flarum с нейтральными названиями, именами и текстом. Webpack копирует их в Chrome и Firefox.
 - `content/theme-panel/setting-examples.ts` — раскрытие примеров у настроек и воспроизведение GIF по кнопке.

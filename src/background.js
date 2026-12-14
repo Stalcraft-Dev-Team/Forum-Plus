@@ -186,7 +186,18 @@ function ensureDpasteDnrRule() {
   }
 }
 
-ensureDpasteDnrRule();
+// One initialization per worker. Neither storage nor the rules API should stall a profile read.
+var dpasteRuleReady;
+function profileReadWithDeadline(read) {
+  return new Promise(function (resolve) {
+    var timer = setTimeout(finish, 1000);
+    function finish(value) {
+      clearTimeout(timer);
+      resolve(value);
+    }
+    Promise.resolve().then(read).then(finish, function () { finish(); });
+  });
+}
 
 function publishToDpasteOrg(payload) {
   var body = new URLSearchParams({
@@ -292,46 +303,29 @@ function handleResolveShortProfile(msg, sendResponse) {
     return false;
   }
 
-  chrome.storage.local.get([SHORT_RES_KEY], function (data) {
-    if (!chrome.runtime.lastError && data && data[SHORT_RES_KEY] && typeof data[SHORT_RES_KEY][token] === 'string') {
-      var cachedPayload = data[SHORT_RES_KEY][token];
-      if (/^FPP1:[A-Za-z0-9_-]{4,16384}$/.test(cachedPayload)) {
-        shortResMem[token] = cachedPayload;
-        sendResponse({ ok: true, payload: cachedPayload });
-        return;
-      }
+  profileReadWithDeadline(function () {
+    return chrome.storage.local.get([SHORT_RES_KEY]);
+  }).then(async function (data) {
+    var cachedPayload = data?.[SHORT_RES_KEY]?.[token];
+    if (typeof cachedPayload === 'string' && /^FPP1:[A-Za-z0-9_-]{4,32768}$/.test(cachedPayload)) {
+      shortResMem[token] = cachedPayload;
+      return cachedPayload;
     }
 
-    var targetUrl = buildResolveUrl(token);
-    if (!targetUrl) {
-      sendResponse({ ok: false });
-      return;
-    }
-    var ready = m[1] === 'd' ? ensureDpasteDnrRule() : Promise.resolve();
-    ready.then(function () {
-      return fetch(targetUrl, {
-        credentials: 'omit',
-        cache: 'default',
-        redirect: 'follow',
-        signal: AbortSignal.timeout(PROFILE_REQUEST_TIMEOUT_MS)
-      });
-    })
-      .then(function (resp) {
-        if (!resp || !resp.ok) throw new Error('HTTP ' + (resp ? resp.status : 0));
-        return resp.text();
-      })
-      .then(async function (text) {
-        var clean = String(text || '').trim();
-        if (!/^FPP1:[A-Za-z0-9_-]{4,32768}$/.test(clean)) {
-          throw new Error('Invalid profile payload');
-        }
-        await cacheShortMapping(clean, token);
-        sendResponse({ ok: true, payload: clean });
-      })
-      .catch(function () {
-        sendResponse({ ok: false });
-      });
-  });
+    if (m[1] === 'd') await profileReadWithDeadline(function () { return dpasteRuleReady; });
+    var resp = await fetch(buildResolveUrl(token), {
+      credentials: 'omit',
+      signal: AbortSignal.timeout(PROFILE_REQUEST_TIMEOUT_MS)
+    });
+    if (!resp.ok) throw new Error('HTTP ' + resp.status);
+    var clean = (await resp.text()).trim();
+    if (!/^FPP1:[A-Za-z0-9_-]{4,32768}$/.test(clean)) throw new Error('Invalid profile payload');
+    // The in-memory entry is synchronous. Do not hold the response open for a disk write.
+    void cacheShortMapping(clean, token);
+    return clean;
+  }).then(function (payload) {
+    sendResponse({ ok: true, payload: payload });
+  }, function () { sendResponse({ ok: false }); });
   return true;
 }
 
@@ -568,4 +562,6 @@ chrome.runtime.onMessage.addListener(function (msg, sender, sendResponse) {
   }
   return false;
 });
+
+dpasteRuleReady = ensureDpasteDnrRule();
 

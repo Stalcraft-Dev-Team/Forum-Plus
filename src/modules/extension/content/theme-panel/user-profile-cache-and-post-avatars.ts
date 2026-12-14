@@ -106,7 +106,11 @@ if (panel && typeof panel.querySelector === 'function') {
   if (clearProfCacheBtn) {
     clearProfCacheBtn.addEventListener('click', function () {
       userProfileCache = {};
+      avatarRetryAt.clear();
+      shortResolveRetryAt = {};
+      profileWorkerRetryAt = 0;
       avatarQueue.length = 0;
+      pendingAvatarHttp.length = 0;
       avatarQueuedSet.clear();
       avatarInflightSet.clear();
       if (saveUserCacheTimer) {
