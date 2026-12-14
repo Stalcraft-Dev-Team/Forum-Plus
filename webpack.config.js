@@ -62,6 +62,7 @@ function buildManifest(base, browser) {
 }
 
 module.exports = ({ browser = 'chrome' } = {}) => {
+    require('./scripts/prepare-release.cjs').prepareRelease(__dirname);
     if (!Object.hasOwn(outputDirectories, browser)) {
         throw new Error(`Unknown browser: ${browser}`);
     }
