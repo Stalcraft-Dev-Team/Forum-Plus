@@ -11,21 +11,35 @@ function forumRead(app, endpoint, params, options) {
 }
 
 var forumPageReadPending = false;
+var forumPageReadStarted = 0;
+var forumPageReadGeneration = 0;
 var forumPageLastRequest = 0;
 var forumPageRetryAt = 0;
+var forumPageTimeoutMs = 15000;
 
 async function readPacedForumPage(app, endpoint, params) {
   if (forumPageRetryAt > Date.now()) return { ok: false, retryAt: forumPageRetryAt };
-  if (forumPageReadPending) return { ok: false, busy: true };
+  if (forumPageReadPending) {
+    // Зависший запрос не должен блокировать поиск навсегда: после таймаута разрешаем новую попытку.
+    if (Date.now() - forumPageReadStarted < forumPageTimeoutMs) return { ok: false, busy: true };
+    forumPageReadPending = false;
+  }
+  var generation = ++forumPageReadGeneration;
   forumPageReadPending = true;
+  forumPageReadStarted = Date.now();
   var xhr;
   try {
     var delay = forumPageLastRequest + 650 - Date.now();
     if (delay > 0) await new Promise(function (resolve) { window.setTimeout(resolve, delay); });
     forumPageLastRequest = Date.now();
+    forumPageReadStarted = Date.now();
     return { ok: true, data: await forumRead(app, endpoint, params, {
       errorHandler: function () {},
-      config: function (request) { xhr = request; return request; }
+      config: function (request) {
+        xhr = request;
+        if (request) request.timeout = forumPageTimeoutMs;
+        return request;
+      }
     }) };
   } catch (error) {
     var status = Number(xhr?.status) || Number(error?.status) || Number(error?.code) || 0;
@@ -39,7 +53,7 @@ async function readPacedForumPage(app, endpoint, params) {
     }
     return { ok: false, status: status, temporary: status === 0 || status === 408 || status >= 500 };
   } finally {
-    forumPageReadPending = false;
+    if (generation === forumPageReadGeneration) forumPageReadPending = false;
   }
 }
 

@@ -1794,6 +1794,69 @@ test('forum date search jumps over newer pages, resumes long searches and stops 
   assert.deepEqual(offsets, [0]);
 });
 
+test('forum search stays off in regular builds and turns on in the test build', () => {
+  const root = path.resolve(__dirname, '..');
+  const contentFor = (options) => buildBundles(root, options).find((bundle) => bundle.out === 'src/content.js').contents;
+  assert.match(contentFor(), /var forumSearchEnabled = false;/);
+  assert.match(contentFor({ test: true }), /var forumSearchEnabled = true;/);
+});
+
+test('a hung forum search request times out and does not block the next search', async () => {
+  const document = new EventTarget();
+  document.createElement = () => ({
+    content: { querySelectorAll: () => [], textContent: '' },
+    set innerHTML(value) { this.content.textContent = value; },
+  });
+  const location = new URL('https://forum.exbo.net/');
+  let now = 1_000_000;
+  let calls = 0;
+  let xhrTimeout = 0;
+  let release;
+  const app = {
+    forum: { attribute: () => 'https://forum.exbo.net/api' },
+    request: (request) => {
+      calls++;
+      const xhr = { status: 0, getResponseHeader: () => null, timeout: 0 };
+      request.config(xhr);
+      xhrTimeout = xhr.timeout;
+      if (calls === 1) return new Promise((resolve) => { release = resolve; });
+      return Promise.resolve({ data: [], included: [], links: {} });
+    },
+  };
+  vm.runInNewContext(bundleSource('src/page-bridge.js'), {
+    document, location, URL, CustomEvent,
+    Date: class extends Date { static now() { return now; } },
+    window: { app, history: {}, addEventListener() {}, setTimeout: (callback) => callback() },
+  });
+  let requestId = 0;
+  const request = (payload) => new Promise((resolve) => {
+    const id = 'hung-' + ++requestId;
+    const onResponse = ({ detail }) => {
+      const response = JSON.parse(detail);
+      if (response.requestId !== id) return;
+      document.removeEventListener('fpp-qr:response', onResponse);
+      resolve(response.result);
+    };
+    document.addEventListener('fpp-qr:response', onResponse);
+    document.dispatchEvent(new CustomEvent('fpp-qr:request', {
+      detail: JSON.stringify({ requestId: id, action: 'forum-search', payload }),
+    }));
+  });
+  const hung = request({ query: 'запрос' });
+  await new Promise(setImmediate);
+  assert.equal(calls, 1, 'the first request hangs waiting for the server');
+  assert.equal(xhrTimeout, 15000, 'the bridge request gets an XHR timeout');
+  const busy = await request({ query: 'запрос' });
+  assert.deepEqual({ ok: busy.ok, busy: busy.busy }, { ok: false, busy: true });
+  assert.equal(calls, 1, 'a parallel request is rejected while the first one is still fresh');
+  now += 15001;
+  const resumed = await request({ query: 'запрос' });
+  assert.equal(calls, 2, 'a request hung past the timeout is replaced by a new one');
+  assert.equal(resumed.ok, true);
+  release({ data: [], included: [], links: {} });
+  await hung;
+});
+
 test('thread post pages are scoped to the current topic and can jump to an unloaded post', async () => {
   const document = new EventTarget();
   const location = new URL('https://forum.exbo.net/d/32-topic/311');

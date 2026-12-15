@@ -186,6 +186,7 @@ function openForumSearch(input) {
     batchesLeft = 0;
     temporaryFailures = 0;
     progressBox.hidden = true;
+    countdown.textContent = '';
     coverage.hidden = true;
     status.textContent = '';
     pager.hidden = true;
@@ -410,6 +411,7 @@ function openForumSearch(input) {
     batchesLeft = 0;
     input.focus();
     progressBox.hidden = true;
+    countdown.textContent = '';
     renderResults();
     status.textContent = 'Поиск на паузе. Нажмите «Продолжить поиск», когда будете готовы.';
   });
@@ -507,7 +509,8 @@ function activateForumSearch(event) {
 }
 
 // В опубликованной сборке поиск Forum+ выключен до доработки лимитов запросов.
-var forumSearchEnabled = false;
+// Включается только в тестовой сборке (`npm run buildChrome:test`, `--env test`).
+var forumSearchEnabled = typeof __FP_TEST_BUILD__ !== 'undefined' && __FP_TEST_BUILD__;
 if (forumSearchEnabled) {
   document.addEventListener('focusin', activateForumSearch);
   document.addEventListener('click', activateForumSearch);
