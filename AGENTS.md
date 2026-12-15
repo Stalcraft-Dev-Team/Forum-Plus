@@ -74,6 +74,7 @@ PRIVACY.md, CHROMEWEBSTORE.md, FIREFOX-AMO.md   политика и тексты
 | `npm ci` | Ставит зависимости ровно по `package-lock.json` (один раз после клонирования). |
 | `npm run buildAll` | Собирает Chrome (`build/`) и Firefox (`build-firefox/`) плюс ZIP `forum-plus-v<версия>-<браузер>.zip`. |
 | `npm run buildChrome` / `npm run buildFirefox` | Только один браузер. |
+| `npm run buildChrome:test` / `npm run buildFirefox:test` | Тестовая сборка с `__FP_TEST_BUILD__ = true` (`--env test`), сейчас она включает поиск Forum+. В магазин такие сборки не загружаются. |
 | `npm test` | Тесты логики (`tests/core.test.mjs`). Должны проходить все. |
 | `npm run typecheck` | Проверка типов в `plugins/`. Должна проходить без ошибок. |
 | `node scripts/bundles.cjs <папка>` | Собирает только четыре скрипта в папку, без webpack. Быстро проверить, что сборка не падает. |

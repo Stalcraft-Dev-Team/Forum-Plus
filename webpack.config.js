@@ -26,6 +26,10 @@ const assets = {
 // Emits src/core.js, src/content.js, src/page-bridge.js and src/styles.css built from
 // src/modules/extension/ (see scripts/bundles.cjs).
 class ExtensionBundlesPlugin {
+    constructor(test = false) {
+        this.test = test;
+    }
+
     apply(compiler) {
         const { Compilation, sources } = compiler.webpack;
         compiler.hooks.thisCompilation.tap('ExtensionBundlesPlugin', (compilation) => {
@@ -33,7 +37,7 @@ class ExtensionBundlesPlugin {
                 { name: 'ExtensionBundlesPlugin', stage: Compilation.PROCESS_ASSETS_STAGE_ADDITIONAL },
                 () => {
                     compilation.contextDependencies.add(path.join(__dirname, SOURCE_ROOT));
-                    for (const bundle of buildBundles(__dirname)) {
+                    for (const bundle of buildBundles(__dirname, { test: this.test })) {
                         compilation.emitAsset(bundle.out, new sources.RawSource(bundle.contents));
                     }
                 },
@@ -61,7 +65,7 @@ function buildManifest(base, browser) {
     return JSON.stringify(manifest, null, 2) + '\n';
 }
 
-module.exports = ({ browser = 'chrome' } = {}) => {
+module.exports = ({ browser = 'chrome', test = false } = {}) => {
     require('./scripts/prepare-release.cjs').prepareRelease(__dirname);
     if (!Object.hasOwn(outputDirectories, browser)) {
         throw new Error(`Unknown browser: ${browser}`);
@@ -80,7 +84,7 @@ module.exports = ({ browser = 'chrome' } = {}) => {
         devtool: false,
         stats: 'errors-warnings',
         plugins: [
-            new ExtensionBundlesPlugin(),
+            new ExtensionBundlesPlugin(Boolean(test)),
             new CopyWebpackPlugin({
                 patterns: [
                     ...Object.entries(assets).map(([from, to]) => ({ from, to, toType: 'file' })),
