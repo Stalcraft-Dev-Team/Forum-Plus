@@ -172,6 +172,14 @@ html.exbo-qr-themed.exbo-qr-has-blur:not(.exbo-qr-sandbox, .fp-ambient-liquid-gl
   vertical-align: middle;
 }
 
+/* Нижняя панель кнопок редактора не липнет к нижнему краю экрана. */
+.Composer .TextEditor-controls.Composer-footer {
+  padding-bottom: 18px;
+}
+.Composer.fullScreen .TextEditor-controls.Composer-footer {
+  padding-bottom: 22px;
+}
+
 .Composer .TextEditor-controls.Composer-footer > .item-fof-upload {
   margin-inline-end: 4px;
 }
