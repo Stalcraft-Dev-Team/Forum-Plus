@@ -260,6 +260,18 @@ html.exbo-qr-themed:not(.exbo-qr-sandbox) .RecipientsInput {
   border-color: var(--exbo-qr-theme-border) !important;
 }
 
+/* Меню выбора реакций под сообщением: у форума там жёсткий фон #fff / #1b1d28.
+   Берём цвет карточек и текста выбранной темы Forum+. */
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .Reactions .CommentPost--Reactions {
+  background-color: var(--exbo-qr-theme-surface-rgba, var(--exbo-qr-theme-surface)) !important;
+  color: var(--exbo-qr-theme-text) !important;
+  border-radius: var(--exbo-qr-card-radius, 12px) !important;
+}
+html.exbo-qr-themed.exbo-qr-has-blur:not(.exbo-qr-sandbox) .Reactions .CommentPost--Reactions {
+  backdrop-filter: blur(var(--exbo-qr-card-blur, 0px)) !important;
+  -webkit-backdrop-filter: blur(var(--exbo-qr-card-blur, 0px)) !important;
+}
+
 /* Окно эмодзи (веб-компонент em-emoji-picker с shadow DOM): цвета берутся из публичных переменных emoji-mart (--rgb-*, --color-*). */
 html.exbo-qr-themed:not(.exbo-qr-sandbox) em-emoji-picker {
   --rgb-background: var(--exbo-qr-theme-surface-rgb);
