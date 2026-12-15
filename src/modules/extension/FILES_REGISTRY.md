@@ -147,6 +147,7 @@
 ## Page Bridge (`page-bridge/`)
 > Собирается в `src/page-bridge.js`, MAIN world.
 - `page-bridge/bridge-constants.ts` — Имена событий моста между скриптом расширения и страницей.
+- `page-bridge/ip-info-request-dedupe.ts` — Дедупликация запросов IP-информации на странице «Безопасность» через `app.store.find` (`installIpInfoStoreGuard`).
 - `page-bridge/reaction-serialization.ts` — Список реакций и уведомлений о реакциях для страницы (`serializeReactions`).
 - `page-bridge/post-models-lookup.ts` — Поиск моделей постов Flarum и контекст постов (`handleGetContext`, `getPostModel`).
 - `page-bridge/react-execution.ts` — Поставить и снять реакцию: ошибки Flarum, CSRF, запрос через `post.save` или API (`handleReact`).
