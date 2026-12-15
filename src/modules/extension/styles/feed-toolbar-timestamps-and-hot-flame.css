@@ -69,8 +69,12 @@ time.fp-local-flipped {
 }
 
 @media (min-width: 768px) {
-  .IndexPage-nav.sideNav .Dropdown--select > .Dropdown-menu {
+  :is(.IndexPage-nav, .UserPage-nav).sideNav .Dropdown--select > .Dropdown-menu {
     padding: 6px;
+  }
+  /* Кнопки в списке профиля чуть отступают друг от друга. */
+  .UserPage-nav.sideNav .Dropdown--select > .Dropdown-menu > li:not(.Dropdown-separator) {
+    margin: 3px 0;
   }
 }
 
