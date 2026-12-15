@@ -39,7 +39,7 @@
 - `forumPlusUserProfileCache` — локальный кэш профиля (`avatarUrl`/`frameUrl`/`frameStyle`/`accentColor`/`avatarFreezeFrame`, TTL **15 мин**, лимит **250** записей).
 - `forumPlusComposerSignature` — локальный текст подписи Студии длиной до 500 символов. Читается при открытии формы, записывается по кнопке сохранения, в Chrome Sync не включается (`content/theme-panel/composer-extra-inline-forms.ts`).
 - `forumPlusThreadSnooze:<key>` — ключи `chrome.storage.local` со сроком скрытия треда на 7 или 30 дней (`content/thread-snooze.ts`).
-- `fpp_mod_zone-anonymizer_threadSeeds` — детерминированные сиды для `zone-anonymizer` внутри треда (`plugins/zone-anonymizer/`).
+- `fpp_mod_zone-anonymizer_seed` — единый сид `zone-anonymizer` для всего форума: позывной и фракция считаются из сида и ника аккаунта, поэтому одинаковы в ленте, теме, упоминаниях и после перезагрузки (`plugins/zone-anonymizer/`). Прежний ключ `threadSeeds` (сиды по темам) удаляется при запуске модуля.
 
 ### `window.localStorage` (хранилище страницы `forum.exbo.net`)
 - `forumPlusProfileDraft` — локальный черновик редактора профиля, строка `FPP1:…` (константа `PROFILE_DRAFT_KEY` в `content/shared-state-and-hooks.ts`, чтение и запись — `content/theme-panel/profile-draft-and-short-codes.ts`). Ключ не переименовывать: миграции нет, у пользователей пропадут черновики.

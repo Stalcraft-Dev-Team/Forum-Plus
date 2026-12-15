@@ -3090,3 +3090,19 @@ test('Forum+ avatars reach reply previews, profile post lists and the header; th
   assert.ok(stylesSource.includes('.IndexPage-toolbar:has(.fp-feed-toolbar)'), 'phone toolbar must contain its float');
   assert.ok(stylesSource.includes('#app-navigation .Button'), 'phone top bar buttons stay unfilled');
 });
+
+test('Сталкерская анонимизация привязывает позывной к аккаунту, а не к теме', async () => {
+  const { buildSync } = await import('esbuild');
+  const out = buildSync({
+    entryPoints: [path.resolve(__dirname, '../src/modules/extension/plugins/zone-anonymizer/domEngine.ts')],
+    bundle: true, write: false, format: 'cjs', platform: 'neutral', logLevel: 'silent',
+  }).outputFiles[0].text;
+  const mod = { exports: {} };
+  vm.runInNewContext(out, { module: mod, exports: mod.exports, document: undefined, window: undefined });
+  const { buildZaPersonaKey } = mod.exports;
+  const key = buildZaPersonaKey(42, '  Med0nt ');
+  assert.equal(key, '42/med0nt');
+  assert.equal(buildZaPersonaKey(42, 'Med0nt'), key, 'сид один на весь форум — ключ не зависит от темы');
+  assert.notEqual(buildZaPersonaKey(43, 'Med0nt'), key, 'перегенерация меняет ключ аккаунта');
+  assert.equal(buildZaPersonaKey(0, 'Кто-то'), '0/кто-то');
+});
