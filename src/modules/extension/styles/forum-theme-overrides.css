@@ -303,21 +303,24 @@ html.exbo-qr-themed:not(.exbo-qr-sandbox) .fof-file-manager-modal .Modal-header,
 html.exbo-qr-themed:not(.exbo-qr-sandbox) .therealsujitk-gifs-modal .Modal-header {
   color: var(--exbo-qr-theme-heading) !important;
 }
-html.exbo-qr-themed:not(.exbo-qr-sandbox) .fof-file-manager-modal .UploadedFile {
+html.exbo-qr-themed:not(.exbo-qr-sandbox) :is(.fof-file-manager-modal, .fof-upload-file-list) .UploadedFile {
   background-color: var(--exbo-qr-theme-shaded) !important;
   border: 1px solid var(--exbo-qr-theme-border) !important;
   color: var(--exbo-qr-theme-text) !important;
   border-radius: var(--exbo-qr-card-radius, 12px) !important;
   overflow: hidden;
 }
-html.exbo-qr-themed:not(.exbo-qr-sandbox) .fof-file-manager-modal .UploadedFile .fof-file-name {
+html.exbo-qr-themed:not(.exbo-qr-sandbox) :is(.fof-file-manager-modal, .fof-upload-file-list) .UploadedFile .fof-file-name {
   background-color: rgba(var(--exbo-qr-theme-surface-rgb), 0.88) !important;
   color: var(--exbo-qr-theme-text) !important;
 }
-html.exbo-qr-themed:not(.exbo-qr-sandbox) .fof-file-manager-modal .UploadedFile .fof-file-actions .Button {
+html.exbo-qr-themed:not(.exbo-qr-sandbox) :is(.fof-file-manager-modal, .fof-upload-file-list) .UploadedFile .fof-file-actions .Button {
   background-color: rgba(var(--exbo-qr-theme-control-rgb), 0.9) !important;
   color: var(--exbo-qr-theme-text) !important;
   border-color: var(--exbo-qr-theme-border) !important;
+}
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .fof-upload-file-list .UploadedFile .fof-file-icon {
+  color: var(--exbo-qr-theme-muted) !important;
 }
 html.exbo-qr-themed:not(.exbo-qr-sandbox) .fof-file-manager-modal .fof-drag-and-drop {
   background-color: rgba(var(--exbo-qr-theme-surface-rgb), 0.92) !important;
