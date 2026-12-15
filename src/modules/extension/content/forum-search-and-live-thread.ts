@@ -117,7 +117,7 @@ function appendForumSearchSnippet(target, text, query) {
 }
 
 function openForumSearch(input) {
-  if (!isForumPlusActive() || activeForumSearchInput === input) return;
+  if (!isForumSearchAvailable() || activeForumSearchInput === input) return;
   var root = input.closest('.Search');
   var dropdown = root && root.querySelector('.Search-results');
   if (!dropdown) return;
@@ -503,22 +503,24 @@ function openForumSearch(input) {
   };
 }
 
+// Фильтры поиска Forum+ включены по умолчанию; выключаются тумблером «Фильтры поиска Forum+»
+// в панели Forum+ и общим мастер-тумблером. Слушатели висят всегда, проверка — на открытии.
+function isForumSearchAvailable() {
+  return isForumPlusActive() && settings.ui.forumSearchEnabled;
+}
+
 function activateForumSearch(event) {
+  if (!isForumSearchAvailable()) return;
   var input = event.target.closest?.('.Search .Search-input input');
   if (input) openForumSearch(input);
 }
 
-// В опубликованной сборке поиск Forum+ выключен до доработки лимитов запросов.
-// Включается только в тестовой сборке (`npm run buildChrome:test`, `--env test`).
-var forumSearchEnabled = typeof __FP_TEST_BUILD__ !== 'undefined' && __FP_TEST_BUILD__;
-if (forumSearchEnabled) {
-  document.addEventListener('focusin', activateForumSearch);
-  document.addEventListener('click', activateForumSearch);
-  document.addEventListener('fpp-qr:route-change', function () { closeForumSearch?.(); });
-}
+document.addEventListener('focusin', activateForumSearch);
+document.addEventListener('click', activateForumSearch);
+document.addEventListener('fpp-qr:route-change', function () { closeForumSearch?.(); });
 
 function syncForumSearch() {
-  if (!isForumPlusActive()) closeForumSearch?.();
+  if (!isForumSearchAvailable()) closeForumSearch?.();
 }
 
 var liveDiscussionId = '';

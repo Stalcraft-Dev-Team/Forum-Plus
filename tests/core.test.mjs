@@ -592,6 +592,7 @@ test('normalizeSettings applies 8-color defaults and clamps extended UI config c
     highlightKeywords: ['Патч', 'баг', '[c++]'],
     hidePinnedEnabled: true,
     liveDiscussionEnabled: false,
+    forumSearchEnabled: true,
     exactPostTimeEnabled: true,
     localTimeAndAgeEnabled: false,
     threadSnoozeEnabled: false,
@@ -1794,11 +1795,17 @@ test('forum date search jumps over newer pages, resumes long searches and stops 
   assert.deepEqual(offsets, [0]);
 });
 
-test('forum search stays off in regular builds and turns on in the test build', () => {
+test('forum search ships in every build and can be turned off in settings', () => {
   const root = path.resolve(__dirname, '..');
   const contentFor = (options) => buildBundles(root, options).find((bundle) => bundle.out === 'src/content.js').contents;
-  assert.match(contentFor(), /var forumSearchEnabled = false;/);
-  assert.match(contentFor({ test: true }), /var forumSearchEnabled = true;/);
+  assert.match(contentFor(), /settings\.ui\.forumSearchEnabled/);
+  assert.doesNotMatch(contentFor(), /__FP_TEST_BUILD__/);
+  assert.doesNotMatch(contentFor({ test: true }), /__FP_TEST_BUILD__/);
+  assert.equal(core.DEFAULT_UI_CONFIG.forumSearchEnabled, true);
+  assert.equal(core.normalizeUiConfig({}).forumSearchEnabled, true);
+  assert.equal(core.normalizeUiConfig({ forumSearchEnabled: false }).forumSearchEnabled, false);
+  assert.equal(core.normalizeUiConfig({ forumSearchEnabled: 'off' }).forumSearchEnabled, true);
+  assert.equal(core.NEW_FEATURE_BADGES['f-forum-search'].tab, 'features');
 });
 
 test('a hung forum search request times out and does not block the next search', async () => {
@@ -2928,6 +2935,8 @@ test('dev and region badges and the profile edit button can be hidden; all are s
   assert.ok(markup.includes('data-ui-toggle="hideRegionBadges"'));
   assert.ok(markup.includes('data-ui-toggle="profileEditButtonVisible"'));
   assert.ok(markup.includes('data-ui-toggle="showUserNotes"'), 'notes must keep their on/off switch');
+  assert.ok(markup.includes('id="fp-forum-search"') && markup.includes('data-ui-toggle="forumSearchEnabled"'), 'search filters must keep their on/off switch');
+  assert.ok(markup.includes('data-new-badge="f-forum-search"'));
 });
 
 test('a media button follows the current player when Flarum reuses its container', () => {

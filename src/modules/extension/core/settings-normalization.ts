@@ -221,6 +221,9 @@ function normalizeUiConfig(raw, legacyHighlight) {
       ? input.hidePinnedEnabled
       : DEFAULT_UI_CONFIG.hidePinnedEnabled,
     liveDiscussionEnabled: input.liveDiscussionEnabled === true,
+    forumSearchEnabled: typeof input.forumSearchEnabled === 'boolean'
+      ? input.forumSearchEnabled
+      : DEFAULT_UI_CONFIG.forumSearchEnabled,
     exactPostTimeEnabled: typeof input.exactPostTimeEnabled === 'boolean'
       ? input.exactPostTimeEnabled
       : DEFAULT_UI_CONFIG.exactPostTimeEnabled,
