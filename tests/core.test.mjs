@@ -3083,6 +3083,8 @@ test('Forum+ avatars reach reply previews, profile post lists and the header; th
   assert.ok(contentSource.includes("document.querySelectorAll('.PostStream-item, .PostsUserPage-list > li')"), 'profile post list must get thread avatars');
   assert.ok(contentSource.includes("document.querySelectorAll('.PostPreview')"), 'reply previews must get avatars');
   assert.ok(contentSource.includes('.SessionDropdown .Button--user'), 'header account button must get the avatar');
+  assert.ok(contentSource.includes("document.querySelectorAll('.Notification')"), 'notification rows must get Forum+ avatars');
+  assert.ok(stylesSource.includes('.Notification > .fp-post-avatar-host--mini'), 'notification avatar host must align like the native avatar');
   assert.ok(contentSource.includes("mention.closest('.PostPreview')"), 'anonymizer must replace preview avatars');
   assert.ok(contentSource.includes("comment.classList.contains('LoadingPost')"), 'loading placeholders get no post buttons');
   assert.ok(stylesSource.includes('.IndexPage-toolbar:has(.fp-feed-toolbar)'), 'phone toolbar must contain its float');
