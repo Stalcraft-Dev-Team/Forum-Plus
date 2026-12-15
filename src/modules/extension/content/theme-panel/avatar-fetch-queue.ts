@@ -345,6 +345,20 @@ function syncPreviewAvatars(active, now) {
   });
 }
 
+// Уведомления в колокольчике: у строки сетка с именованной областью "avatar",
+// поэтому host с классом Avatar встаёт на место скрытой картинки.
+function syncNotificationAvatars(active, now) {
+  document.querySelectorAll('.Notification').forEach(function (notifEl) {
+    var origAv = notifEl.querySelector(':scope > .Avatar:not(.fp-post-avatar-host)');
+    if (!origAv) return;
+    var unameEl = notifEl.querySelector('.Notification-content .username');
+    var desc = buildMiniAvatarDescriptor(unameEl);
+    if (!desc) return;
+    applyCustomAvatarHost(notifEl, origAv, desc, true);
+    if (active && needsAuthorProfileFetch(desc, now)) enqueueAuthorIfNeeded(desc);
+  });
+}
+
 // Your own avatar on the account button in the forum header.
 function syncSessionAvatar(active, now) {
   var button = document.querySelector('.SessionDropdown .Button--user');
@@ -367,6 +381,7 @@ function syncThreadAvatars() {
   var now = Date.now();
   syncSessionAvatar(active, now);
   syncPreviewAvatars(active, now);
+  syncNotificationAvatars(active, now);
   // Posts of a thread and the post list on a profile page share the same post markup.
   var postItems = document.querySelectorAll('.PostStream-item, .PostsUserPage-list > li');
   if (!postItems.length) return;

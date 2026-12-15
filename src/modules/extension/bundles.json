@@ -40,6 +40,7 @@
     "close": "\n})();\n",
     "files": [
       "page-bridge/bridge-constants.ts",
+      "page-bridge/ip-info-request-dedupe.ts",
       "page-bridge/reaction-serialization.ts",
       "page-bridge/post-models-lookup.ts",
       "page-bridge/react-execution.ts",

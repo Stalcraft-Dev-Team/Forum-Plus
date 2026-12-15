@@ -69,8 +69,12 @@ time.fp-local-flipped {
 }
 
 @media (min-width: 768px) {
-  .IndexPage-nav.sideNav .Dropdown--select > .Dropdown-menu {
+  :is(.IndexPage-nav, .UserPage-nav).sideNav .Dropdown--select > .Dropdown-menu {
     padding: 6px;
+  }
+  /* Кнопки в списке профиля чуть отступают друг от друга. */
+  .UserPage-nav.sideNav .Dropdown--select > .Dropdown-menu > li:not(.Dropdown-separator) {
+    margin: 3px 0;
   }
 }
 
@@ -128,17 +132,23 @@ html.fp-compact-feed .DiscussionPage-list .DiscussionListItem-content > .fp-tp-f
 .fp-profile-edit-btn {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 6px;
-  padding: 6px 12px;
-  border-radius: 10px;
+  box-sizing: border-box;
+  height: 38px;
+  padding: 8px 13px;
+  margin-inline-start: 8px;
+  border-radius: 14px;
   border: 1px solid rgba(var(--exbo-qr-theme-accent-rgb, 56, 189, 248), 0.32);
   background: rgba(15, 23, 42, 0.8);
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
   color: #e2e8f0;
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
-  line-height: 1.25;
+  line-height: 20px;
+  white-space: nowrap;
+  vertical-align: middle;
   cursor: pointer;
   transition: background-color 0.18s ease, border-color 0.18s ease;
 }

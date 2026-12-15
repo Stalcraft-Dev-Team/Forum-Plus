@@ -21,25 +21,20 @@ import {
   hashZoneIdentity,
   pickRandomGearAndQuote,
 } from './namesAndFactions';
-import type { ZaPersona, ZaSettings } from './types';
+import { normalizeZaSeed, type ZaPersona, type ZaSettings } from './types';
 
 function norm(value: string | null | undefined): string {
   return String(value || '').replace(/\s+/g, ' ').trim().toLowerCase();
 }
 
-export function extractThreadIdentity(): string {
-  const path = window.location.pathname || '/';
-  const match = path.match(/^\/d\/(\d+)/);
-  if (match) return 'd:' + match[1];
-  const sandboxTitle = document.querySelector('.exbo-thread-title');
-  if (sandboxTitle) return 'sb:' + (sandboxTitle.textContent || '').trim();
-  return '';
+export function buildZaPersonaKey(seed: number, name: string): string {
+  return normalizeZaSeed(seed) + '/' + norm(name);
 }
 
 export interface ZoneAnonymizerEngine {
   tick: () => void;
   resetGear: () => void;
-  setSeeds: (next: Record<string, number> | unknown) => void;
+  setSeed: (next: unknown) => void;
   updateSettings: (next: ZaSettings) => void;
   destroy: () => void;
   getAssignedCount: () => number;
@@ -49,9 +44,9 @@ export function createZoneAnonymizerEngine(initialSettings: ZaSettings): ZoneAno
   let settings: ZaSettings = { ...initialSettings };
   let ready = false;
   let destroyed = false;
-  let seeds: Record<string, number> = {};
+  // Сид общий для всего форума: ключ персоны — сид + ник аккаунта, а не тема.
+  let seed = 0;
   let gearRevision = 0;
-  let activeScope: string | null = null;
   let rafId = 0;
 
   const personas = new Map<string, ZaPersona>();
@@ -59,7 +54,6 @@ export function createZoneAnonymizerEngine(initialSettings: ZaSettings): ZoneAno
   const draftMentions = new Map<string, string>();
   const replyInputSelector = '.Composer textarea, textarea.TextEditor-editor';
   const postSelector = '.PostStream .CommentPost, .exbo-thread-posts .exbo-post';
-  const feedSelector = '.DiscussionListItem, .DiscussionList-discussions > li';
   const userSelector = '.PostUser-name .username, .exbo-post-author';
   const mentionsSelector = [
     '.PostStream :is(.UserMention, .PostMention, .Post-mentionedBy-summary a, .PostPreview .username)',
@@ -71,10 +65,8 @@ export function createZoneAnonymizerEngine(initialSettings: ZaSettings): ZoneAno
   ].join(', ');
   const authorLabelAttrs = ['data-original-title', 'title', 'aria-label'];
 
-  function getPersona(name: string, threadKey: string): ZaPersona {
-    const identity = norm(name);
-    const seed = seeds[threadKey] || 0;
-    const key = seed + '/' + identity;
+  function getPersona(name: string): ZaPersona {
+    const key = buildZaPersonaKey(seed, name);
     let persona = personas.get(key);
     if (!persona) {
       const faction = ZONE_FACTIONS[hashZoneIdentity('faction/' + key) % ZONE_FACTIONS.length];
@@ -91,7 +83,6 @@ export function createZoneAnonymizerEngine(initialSettings: ZaSettings): ZoneAno
   }
 
   function rewriteReplyMentions(textarea: HTMLTextAreaElement, mask: boolean): boolean {
-    const thread = extractThreadIdentity();
     const originalValue = textarea.value;
     const edits: { start: number; end: number; length: number }[] = [];
     const nextValue = originalValue.replace(/@["“]([^"”\r\n]+)["”]#p?\d+\b/g, (token, label: string, start: number) => {
@@ -100,7 +91,7 @@ export function createZoneAnonymizerEngine(initialSettings: ZaSettings): ZoneAno
       if (mask) {
         if (previous) return token;
         // Flarum resolves both mention forms by ID. Keep the ID and replace the display name.
-        const alias = getPersona(label, thread).fakeName;
+        const alias = getPersona(label).fakeName;
         replacement = token.slice(0, 2) + alias + token.slice(2 + label.length);
         if (replacement !== token && !draftMentions.has(replacement)) draftMentions.set(replacement, token);
       } else if (previous) {
@@ -185,12 +176,6 @@ export function createZoneAnonymizerEngine(initialSettings: ZaSettings): ZoneAno
     if (original) applyAvatarWrap(scope, original, persona);
   }
 
-  function feedThreadKey(item: Element | null): string {
-    const href = item?.querySelector('a.DiscussionListItem-main[href*="/d/"], a.fp-tp-title[href*="/d/"]')?.getAttribute('href') || '';
-    const id = /\/d\/(\d+)/.exec(href)?.[1] || item?.getAttribute('data-id') || '';
-    return /^\d+$/.test(id) ? 'd:' + id : '';
-  }
-
   function resetGear() {
     for (const persona of personas.values()) delete persona.gear;
     gearRevision++;
@@ -198,12 +183,6 @@ export function createZoneAnonymizerEngine(initialSettings: ZaSettings): ZoneAno
 
   function applyNow() {
     if (destroyed || !ready || !settings.enabled) return;
-    const currentThread = extractThreadIdentity();
-    const scope = currentThread || location.pathname;
-    if (scope !== activeScope) {
-      personas.clear();
-      activeScope = scope;
-    }
 
     const aliases = new Map<string, string>();
     const postAuthors = new Map<string, string>();
@@ -220,7 +199,7 @@ export function createZoneAnonymizerEngine(initialSettings: ZaSettings): ZoneAno
       const id = post.closest('.PostStream-item')?.getAttribute('data-id');
       if (id) postAuthors.set(id, name);
       rememberAlias(name, user.closest('a[href*="/u/"]'));
-      const persona = getPersona(name, currentThread);
+      const persona = getPersona(name);
       replaceName(user, original, persona);
       syncNameAttributes(user, name, persona.fakeName);
       const authorLink = user.closest<HTMLElement>('a');
@@ -244,7 +223,7 @@ export function createZoneAnonymizerEngine(initialSettings: ZaSettings): ZoneAno
       const name = label || extractSlugFromHref(author.getAttribute('href'));
       if (!name) return;
       rememberAlias(name, author);
-      const persona = getPersona(name, feedThreadKey(author.closest(feedSelector)));
+      const persona = getPersona(name);
       replaceAvatar(author, persona);
       syncNameAttributes(author, name, persona.fakeName);
     });
@@ -256,7 +235,7 @@ export function createZoneAnonymizerEngine(initialSettings: ZaSettings): ZoneAno
         const name = original.trim();
         if (!name) return;
         rememberAlias(name, user.closest('a[href*="/u/"]'));
-        replaceName(user, original, getPersona(name, feedThreadKey(user.closest(feedSelector))));
+        replaceName(user, original, getPersona(name));
       });
 
     document.querySelectorAll<HTMLElement>(mentionsSelector).forEach((mention) => {
@@ -269,8 +248,7 @@ export function createZoneAnonymizerEngine(initialSettings: ZaSettings): ZoneAno
         ? postAuthors.get(mention.getAttribute('data-id') || '')
         : '';
       const name = fromPost || aliases.get(norm(nickname)) || nickname;
-      const threadKey = currentThread || feedThreadKey(mention.closest(feedSelector));
-      const persona = getPersona(name, threadKey);
+      const persona = getPersona(name);
       replaceName(label, original, persona, prefix + persona.fakeName + attribution);
       syncNameAttributes(mention, nickname, persona.fakeName);
       if (label !== mention) syncNameAttributes(label, nickname, persona.fakeName);
@@ -288,7 +266,7 @@ export function createZoneAnonymizerEngine(initialSettings: ZaSettings): ZoneAno
     const previewMatch = /^@(.+?)(\s+·.*)?$/.exec(previewText);
     if (previewMatch && previewAuthor) {
       const [, nickname, suffix = ''] = previewMatch;
-      const persona = getPersona(aliases.get(norm(nickname)) || nickname, feedThreadKey(preview));
+      const persona = getPersona(aliases.get(norm(nickname)) || nickname);
       replaceName(previewAuthor, previewText, persona, '@' + persona.fakeName + suffix);
       replaceAvatar(previewMeta, persona);
     }
@@ -335,8 +313,8 @@ export function createZoneAnonymizerEngine(initialSettings: ZaSettings): ZoneAno
       resetGear();
       scheduleApply();
     },
-    setSeeds(next) {
-      seeds = next && typeof next === 'object' ? (next as Record<string, number>) : {};
+    setSeed(next) {
+      seed = normalizeZaSeed(next);
       personas.clear();
       ready = true;
       updateSettings(settings);

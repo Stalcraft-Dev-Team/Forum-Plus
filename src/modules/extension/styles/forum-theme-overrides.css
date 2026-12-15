@@ -172,6 +172,14 @@ html.exbo-qr-themed.exbo-qr-has-blur:not(.exbo-qr-sandbox, .fp-ambient-liquid-gl
   vertical-align: middle;
 }
 
+/* Нижняя панель кнопок редактора не липнет к нижнему краю экрана. */
+.Composer .TextEditor-controls.Composer-footer {
+  padding-bottom: 18px;
+}
+.Composer.fullScreen .TextEditor-controls.Composer-footer {
+  padding-bottom: 22px;
+}
+
 .Composer .TextEditor-controls.Composer-footer > .item-fof-upload {
   margin-inline-end: 4px;
 }
@@ -260,6 +268,18 @@ html.exbo-qr-themed:not(.exbo-qr-sandbox) .RecipientsInput {
   border-color: var(--exbo-qr-theme-border) !important;
 }
 
+/* Меню выбора реакций под сообщением: у форума там жёсткий фон #fff / #1b1d28.
+   Берём цвет карточек и текста выбранной темы Forum+. */
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .Reactions .CommentPost--Reactions {
+  background-color: var(--exbo-qr-theme-surface-rgba, var(--exbo-qr-theme-surface)) !important;
+  color: var(--exbo-qr-theme-text) !important;
+  border-radius: var(--exbo-qr-card-radius, 12px) !important;
+}
+html.exbo-qr-themed.exbo-qr-has-blur:not(.exbo-qr-sandbox) .Reactions .CommentPost--Reactions {
+  backdrop-filter: blur(var(--exbo-qr-card-blur, 0px)) !important;
+  -webkit-backdrop-filter: blur(var(--exbo-qr-card-blur, 0px)) !important;
+}
+
 /* Окно эмодзи (веб-компонент em-emoji-picker с shadow DOM): цвета берутся из публичных переменных emoji-mart (--rgb-*, --color-*). */
 html.exbo-qr-themed:not(.exbo-qr-sandbox) em-emoji-picker {
   --rgb-background: var(--exbo-qr-theme-surface-rgb);
@@ -283,21 +303,24 @@ html.exbo-qr-themed:not(.exbo-qr-sandbox) .fof-file-manager-modal .Modal-header,
 html.exbo-qr-themed:not(.exbo-qr-sandbox) .therealsujitk-gifs-modal .Modal-header {
   color: var(--exbo-qr-theme-heading) !important;
 }
-html.exbo-qr-themed:not(.exbo-qr-sandbox) .fof-file-manager-modal .UploadedFile {
+html.exbo-qr-themed:not(.exbo-qr-sandbox) :is(.fof-file-manager-modal, .fof-upload-file-list) .UploadedFile {
   background-color: var(--exbo-qr-theme-shaded) !important;
   border: 1px solid var(--exbo-qr-theme-border) !important;
   color: var(--exbo-qr-theme-text) !important;
   border-radius: var(--exbo-qr-card-radius, 12px) !important;
   overflow: hidden;
 }
-html.exbo-qr-themed:not(.exbo-qr-sandbox) .fof-file-manager-modal .UploadedFile .fof-file-name {
+html.exbo-qr-themed:not(.exbo-qr-sandbox) :is(.fof-file-manager-modal, .fof-upload-file-list) .UploadedFile .fof-file-name {
   background-color: rgba(var(--exbo-qr-theme-surface-rgb), 0.88) !important;
   color: var(--exbo-qr-theme-text) !important;
 }
-html.exbo-qr-themed:not(.exbo-qr-sandbox) .fof-file-manager-modal .UploadedFile .fof-file-actions .Button {
+html.exbo-qr-themed:not(.exbo-qr-sandbox) :is(.fof-file-manager-modal, .fof-upload-file-list) .UploadedFile .fof-file-actions .Button {
   background-color: rgba(var(--exbo-qr-theme-control-rgb), 0.9) !important;
   color: var(--exbo-qr-theme-text) !important;
   border-color: var(--exbo-qr-theme-border) !important;
+}
+html.exbo-qr-themed:not(.exbo-qr-sandbox) .fof-upload-file-list .UploadedFile .fof-file-icon {
+  color: var(--exbo-qr-theme-muted) !important;
 }
 html.exbo-qr-themed:not(.exbo-qr-sandbox) .fof-file-manager-modal .fof-drag-and-drop {
   background-color: rgba(var(--exbo-qr-theme-surface-rgb), 0.92) !important;

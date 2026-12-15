@@ -1,13 +1,14 @@
 import { addChromeStorageChangeListener } from '../pluginSandbox';
 import type { ForumPlusPlugin, PluginContext } from '../types';
 import { loadGearCatalog } from './catalog';
-import { createZoneAnonymizerEngine, extractThreadIdentity } from './domEngine';
+import { createZoneAnonymizerEngine } from './domEngine';
 import { renderZoneAnonymizerPanel } from './panel';
 import { ZONE_ANONYMIZER_CSS } from './styles';
 import {
   DEFAULT_ZA_SETTINGS,
+  KEY_ZA_LEGACY_THREAD_SEEDS,
+  KEY_ZA_SEED,
   KEY_ZA_SETTINGS,
-  KEY_ZA_THREAD_SEEDS,
   normalizeZaSettings,
   type ZaSettings,
 } from './types';
@@ -19,7 +20,7 @@ export const zoneAnonymizerPlugin: ForumPlusPlugin = {
   name: 'Сталкерская анонимизация',
   author: 'Med0nt · Forum+',
   description:
-    'Заменяет имена и аватары авторов в ленте и темах форума. Один и тот же позывной сохраняется после перезагрузки. Под сообщениями можно показывать случайное снаряжение и подписи.',
+    'Заменяет имена и аватары авторов в ленте и темах форума. Позывной закреплён за аккаунтом: он одинаковый в ленте, теме, упоминаниях и после перезагрузки. Под сообщениями можно показывать случайное снаряжение и подписи.',
   version: '1.0.0',
   status: 'active',
   enabledByDefault: false,
@@ -81,29 +82,17 @@ export const zoneAnonymizerPlugin: ForumPlusPlugin = {
             await ctx.storage.set({ [KEY_ZA_SETTINGS]: settings });
             ctx.refreshPanel();
           },
-          onRerollThread: async () => {
-            const thread = extractThreadIdentity();
-            if (!thread) {
-              ctx.notify('Откройте тему, чтобы обновить позывные в ней.');
-              return;
-            }
+          onRerollSeed: async () => {
             const save = async () => {
-              const stored = await ctx.storage.get(KEY_ZA_THREAD_SEEDS);
-              if (destroyed) return;
               const seed = crypto.getRandomValues(new Uint32Array(1))[0] || 1;
-              const prevSeeds =
-                stored[KEY_ZA_THREAD_SEEDS] && typeof stored[KEY_ZA_THREAD_SEEDS] === 'object'
-                  ? (stored[KEY_ZA_THREAD_SEEDS] as Record<string, number>)
-                  : {};
-              const seeds = { ...prevSeeds, [thread]: seed };
-              if (!(await ctx.storage.set({ [KEY_ZA_THREAD_SEEDS]: seeds }))) return;
+              if (!(await ctx.storage.set({ [KEY_ZA_SEED]: seed }))) return;
               if (destroyed) return;
-              engine.setSeeds(seeds);
+              engine.setSeed(seed);
               ctx.refreshPanel();
-              ctx.notify('Позывные и снаряжение в теме обновлены.');
+              ctx.notify('Позывные и снаряжение обновлены на всём форуме.');
             };
             if (navigator.locks?.request) {
-              await navigator.locks.request(ctx.storage.prefix + KEY_ZA_THREAD_SEEDS, save);
+              await navigator.locks.request(ctx.storage.prefix + KEY_ZA_SEED, save);
             } else {
               await save();
             }
@@ -137,8 +126,8 @@ export const zoneAnonymizerPlugin: ForumPlusPlugin = {
       addChromeStorageChangeListener((changes, area) => {
         if (destroyed || area !== 'local') return;
         const fullKey = ctx.storage.prefix + KEY_ZA_SETTINGS;
-        const seedChange = changes[ctx.storage.prefix + KEY_ZA_THREAD_SEEDS];
-        if (seedChange) engine.setSeeds(seedChange.newValue);
+        const seedChange = changes[ctx.storage.prefix + KEY_ZA_SEED];
+        if (seedChange) engine.setSeed(seedChange.newValue);
         if (Object.prototype.hasOwnProperty.call(changes, fullKey)) {
           settings = normalizeZaSettings(changes[fullKey].newValue);
           engine.updateSettings(settings);
@@ -148,14 +137,17 @@ export const zoneAnonymizerPlugin: ForumPlusPlugin = {
     );
 
     void (async () => {
-      const stored = await ctx.storage.get([KEY_ZA_SETTINGS, KEY_ZA_THREAD_SEEDS]);
+      const stored = await ctx.storage.get([KEY_ZA_SETTINGS, KEY_ZA_SEED, KEY_ZA_LEGACY_THREAD_SEEDS]);
       if (destroyed) return;
       if (stored[KEY_ZA_SETTINGS]) {
         settings = normalizeZaSettings(stored[KEY_ZA_SETTINGS]);
         engine.updateSettings(settings);
       }
-      engine.setSeeds(stored[KEY_ZA_THREAD_SEEDS]);
+      engine.setSeed(stored[KEY_ZA_SEED]);
       ctx.refreshPanel();
+      if (stored[KEY_ZA_LEGACY_THREAD_SEEDS] !== undefined) {
+        void ctx.storage.remove(KEY_ZA_LEGACY_THREAD_SEEDS);
+      }
 
       await loadGearCatalog(ctx.storage, false);
       if (!destroyed) {

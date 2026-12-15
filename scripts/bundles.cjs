@@ -83,23 +83,30 @@ function bundlePlugins(rootDir, relEntry) {
     return lf(result.outputFiles[0].text);
 }
 
-function compileScript(code, label) {
+// Test builds (`npm run buildChrome:test`, `--env test`) enable features that are not
+// released yet; ordinary builds get `__FP_TEST_BUILD__ = false`.
+function buildDefines(options) {
+    return { __FP_TEST_BUILD__: options?.test ? 'true' : 'false' };
+}
+
+function compileScript(code, label, defines) {
     try {
-        return lf(transformSync(code, { loader: 'ts', target: 'es2020', charset: 'utf8', minify: false, sourcemap: false, logLevel: 'silent' }).code);
+        return lf(transformSync(code, { loader: 'ts', target: 'es2020', charset: 'utf8', minify: false, sourcemap: false, logLevel: 'silent', define: defines }).code);
     } catch (error) {
         throw new Error(`${label}: ${error.errors?.map((e) => `${e.text} (${e.location?.line}:${e.location?.column})`).join('; ') || error.message}`);
     }
 }
 
 // Returns [{ out, files, contents }] for every bundle.
-function buildBundles(rootDir) {
+function buildBundles(rootDir, options = {}) {
     const manifest = readManifest(rootDir);
     checkNothingUnlisted(rootDir, manifest);
+    const defines = buildDefines(options);
     const result = [];
 
     for (const kind of SCRIPT_KINDS) {
         const spec = manifest[kind];
-        const script = compileScript(spec.open + assemble(rootDir, spec.files) + spec.close, spec.out);
+        const script = compileScript(spec.open + assemble(rootDir, spec.files) + spec.close, spec.out, defines);
         const plugins = spec.plugins ? bundlePlugins(rootDir, spec.plugins) : '';
         result.push({ out: spec.out, files: collectFiles(spec.files), contents: (plugins ? plugins + '\n' : '') + script });
     }
@@ -116,7 +123,7 @@ module.exports = { buildBundles, SOURCE_ROOT };
 if (require.main === module) {
     const rootDir = path.resolve(__dirname, '..');
     const outDir = path.resolve(process.argv[2] || path.join(rootDir, 'build-bundles'));
-    for (const bundle of buildBundles(rootDir)) {
+    for (const bundle of buildBundles(rootDir, { test: process.argv.includes('--test') })) {
         const file = path.join(outDir, bundle.out);
         fs.mkdirSync(path.dirname(file), { recursive: true });
         fs.writeFileSync(file, bundle.contents);

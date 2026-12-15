@@ -4,7 +4,7 @@ import type { ZaSettings } from './types';
 export interface ZonePanelDeps {
   getState: () => { settings: ZaSettings; assignedCount: number; refreshing: boolean };
   onSavePartial: (partial: Partial<ZaSettings>) => Promise<void>;
-  onRerollThread: () => Promise<void> | void;
+  onRerollSeed: () => Promise<void> | void;
   onRefreshCatalog: () => Promise<void>;
 }
 
@@ -60,8 +60,8 @@ export function renderZoneAnonymizerPanel(container: HTMLElement, deps: ZonePane
   const rerollBtn = document.createElement('button');
   rerollBtn.type = 'button';
   rerollBtn.className = 'fp-za-panel-btn';
-  rerollBtn.textContent = '🎲 Перегенерировать текущую тему';
-  rerollBtn.addEventListener('click', () => void deps.onRerollThread());
+  rerollBtn.textContent = '🎲 Перегенерировать позывные';
+  rerollBtn.addEventListener('click', () => void deps.onRerollSeed());
 
   const refreshBtn = document.createElement('button');
   refreshBtn.type = 'button';
@@ -75,7 +75,7 @@ export function renderZoneAnonymizerPanel(container: HTMLElement, deps: ZonePane
   meta.textContent =
     'Каталог (Мастер / Легенда): ' +
     getCatalogStatusText() +
-    (assignedCount > 0 ? ' · В теме: ' + assignedCount + ' чел.' : '');
+    (assignedCount > 0 ? ' · Позывные: ' + assignedCount + ' чел.' : '');
 
   card2.append(rerollBtn, refreshBtn, meta);
   root.append(card1, card2);

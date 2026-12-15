@@ -592,6 +592,7 @@ test('normalizeSettings applies 8-color defaults and clamps extended UI config c
     highlightKeywords: ['Патч', 'баг', '[c++]'],
     hidePinnedEnabled: true,
     liveDiscussionEnabled: false,
+    forumSearchEnabled: true,
     exactPostTimeEnabled: true,
     localTimeAndAgeEnabled: false,
     threadSnoozeEnabled: false,
@@ -1423,8 +1424,8 @@ test('encodeProfileCode, buildProfileShareLink, decodeProfileCode, and extractPr
   assert.equal(remoteFromHref.remoteToken, 'd:xW9aB');
 });
 
-test('version is 1.0.5 and composer gradient supports RGB, >2 stops, Flarum #p mentions, quotes, spoilers, and Markdown', () => {
-  assert.equal(core.EXTENSION_VERSION, '1.0.5');
+test('version matches package.json and composer gradient supports RGB, >2 stops, Flarum #p mentions, quotes, spoilers, and Markdown', () => {
+  assert.equal(core.EXTENSION_VERSION, createRequire(import.meta.url)('../package.json').version);
 
   // RGB & HEX parsing + multi-stop (>2 colors) normalization and interpolation
   assert.equal(core.parseColorInputToHex('rgb(255, 0, 128)', ''), '#ff0080');
@@ -1792,6 +1793,75 @@ test('forum date search jumps over newer pages, resumes long searches and stops 
   assert.equal(await pending, null);
   assert.deepEqual(progress, [[false, 1]], 'cancelled requests must not report additional progress');
   assert.deepEqual(offsets, [0]);
+});
+
+test('forum search ships in every build and can be turned off in settings', () => {
+  const root = path.resolve(__dirname, '..');
+  const contentFor = (options) => buildBundles(root, options).find((bundle) => bundle.out === 'src/content.js').contents;
+  assert.match(contentFor(), /settings\.ui\.forumSearchEnabled/);
+  assert.doesNotMatch(contentFor(), /__FP_TEST_BUILD__/);
+  assert.doesNotMatch(contentFor({ test: true }), /__FP_TEST_BUILD__/);
+  assert.equal(core.DEFAULT_UI_CONFIG.forumSearchEnabled, true);
+  assert.equal(core.normalizeUiConfig({}).forumSearchEnabled, true);
+  assert.equal(core.normalizeUiConfig({ forumSearchEnabled: false }).forumSearchEnabled, false);
+  assert.equal(core.normalizeUiConfig({ forumSearchEnabled: 'off' }).forumSearchEnabled, true);
+  assert.equal(core.NEW_FEATURE_BADGES['f-forum-search'].tab, 'features');
+});
+
+test('a hung forum search request times out and does not block the next search', async () => {
+  const document = new EventTarget();
+  document.createElement = () => ({
+    content: { querySelectorAll: () => [], textContent: '' },
+    set innerHTML(value) { this.content.textContent = value; },
+  });
+  const location = new URL('https://forum.exbo.net/');
+  let now = 1_000_000;
+  let calls = 0;
+  let xhrTimeout = 0;
+  let release;
+  const app = {
+    forum: { attribute: () => 'https://forum.exbo.net/api' },
+    request: (request) => {
+      calls++;
+      const xhr = { status: 0, getResponseHeader: () => null, timeout: 0 };
+      request.config(xhr);
+      xhrTimeout = xhr.timeout;
+      if (calls === 1) return new Promise((resolve) => { release = resolve; });
+      return Promise.resolve({ data: [], included: [], links: {} });
+    },
+  };
+  vm.runInNewContext(bundleSource('src/page-bridge.js'), {
+    document, location, URL, CustomEvent,
+    Date: class extends Date { static now() { return now; } },
+    window: { app, history: {}, addEventListener() {}, setTimeout: (callback) => callback() },
+  });
+  let requestId = 0;
+  const request = (payload) => new Promise((resolve) => {
+    const id = 'hung-' + ++requestId;
+    const onResponse = ({ detail }) => {
+      const response = JSON.parse(detail);
+      if (response.requestId !== id) return;
+      document.removeEventListener('fpp-qr:response', onResponse);
+      resolve(response.result);
+    };
+    document.addEventListener('fpp-qr:response', onResponse);
+    document.dispatchEvent(new CustomEvent('fpp-qr:request', {
+      detail: JSON.stringify({ requestId: id, action: 'forum-search', payload }),
+    }));
+  });
+  const hung = request({ query: 'запрос' });
+  await new Promise(setImmediate);
+  assert.equal(calls, 1, 'the first request hangs waiting for the server');
+  assert.equal(xhrTimeout, 15000, 'the bridge request gets an XHR timeout');
+  const busy = await request({ query: 'запрос' });
+  assert.deepEqual({ ok: busy.ok, busy: busy.busy }, { ok: false, busy: true });
+  assert.equal(calls, 1, 'a parallel request is rejected while the first one is still fresh');
+  now += 15001;
+  const resumed = await request({ query: 'запрос' });
+  assert.equal(calls, 2, 'a request hung past the timeout is replaced by a new one');
+  assert.equal(resumed.ok, true);
+  release({ data: [], included: [], links: {} });
+  await hung;
 });
 
 test('thread post pages are scoped to the current topic and can jump to an unloaded post', async () => {
@@ -2865,6 +2935,8 @@ test('dev and region badges and the profile edit button can be hidden; all are s
   assert.ok(markup.includes('data-ui-toggle="hideRegionBadges"'));
   assert.ok(markup.includes('data-ui-toggle="profileEditButtonVisible"'));
   assert.ok(markup.includes('data-ui-toggle="showUserNotes"'), 'notes must keep their on/off switch');
+  assert.ok(markup.includes('id="fp-forum-search"') && markup.includes('data-ui-toggle="forumSearchEnabled"'), 'search filters must keep their on/off switch');
+  assert.ok(markup.includes('data-new-badge="f-forum-search"'));
 });
 
 test('a media button follows the current player when Flarum reuses its container', () => {
@@ -3020,8 +3092,26 @@ test('Forum+ avatars reach reply previews, profile post lists and the header; th
   assert.ok(contentSource.includes("document.querySelectorAll('.PostStream-item, .PostsUserPage-list > li')"), 'profile post list must get thread avatars');
   assert.ok(contentSource.includes("document.querySelectorAll('.PostPreview')"), 'reply previews must get avatars');
   assert.ok(contentSource.includes('.SessionDropdown .Button--user'), 'header account button must get the avatar');
+  assert.ok(contentSource.includes("document.querySelectorAll('.Notification')"), 'notification rows must get Forum+ avatars');
+  assert.ok(stylesSource.includes('.Notification > .fp-post-avatar-host--mini'), 'notification avatar host must align like the native avatar');
   assert.ok(contentSource.includes("mention.closest('.PostPreview')"), 'anonymizer must replace preview avatars');
   assert.ok(contentSource.includes("comment.classList.contains('LoadingPost')"), 'loading placeholders get no post buttons');
   assert.ok(stylesSource.includes('.IndexPage-toolbar:has(.fp-feed-toolbar)'), 'phone toolbar must contain its float');
   assert.ok(stylesSource.includes('#app-navigation .Button'), 'phone top bar buttons stay unfilled');
+});
+
+test('Сталкерская анонимизация привязывает позывной к аккаунту, а не к теме', async () => {
+  const { buildSync } = await import('esbuild');
+  const out = buildSync({
+    entryPoints: [path.resolve(__dirname, '../src/modules/extension/plugins/zone-anonymizer/domEngine.ts')],
+    bundle: true, write: false, format: 'cjs', platform: 'neutral', logLevel: 'silent',
+  }).outputFiles[0].text;
+  const mod = { exports: {} };
+  vm.runInNewContext(out, { module: mod, exports: mod.exports, document: undefined, window: undefined });
+  const { buildZaPersonaKey } = mod.exports;
+  const key = buildZaPersonaKey(42, '  Med0nt ');
+  assert.equal(key, '42/med0nt');
+  assert.equal(buildZaPersonaKey(42, 'Med0nt'), key, 'сид один на весь форум — ключ не зависит от темы');
+  assert.notEqual(buildZaPersonaKey(43, 'Med0nt'), key, 'перегенерация меняет ключ аккаунта');
+  assert.equal(buildZaPersonaKey(0, 'Кто-то'), '0/кто-то');
 });
