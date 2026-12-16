@@ -3120,7 +3120,12 @@ test('снег падает по времени кадра, а не по чис�
   assert.ok(/snowFrameInterval,\s*0\),\s*3\)/.test(contentSource), 'шаг времени ограничен, чтобы хлопья не прыгали после паузы');
 });
 
-test('значок forum+ dev стоит на одном уровне со штатными значками ролей', () => {
+test('значок forum+ dev стоит на одном уровне со штатными значками и берёт их размер', () => {
   const stylesSource = bundleSource('src/styles.css').replace(/\/\*[\s\S]*?\*\//g, '');
   assert.match(stylesSource, /\.fp-dev-badge-item\s*\{[^}]*vertical-align:\s*baseline/, 'значок forum+ dev выравнивается как штатные значки');
+  const devBadge = stylesSource.match(/\.Badge\.fp-dev-badge\s*\{([^}]*)\}/);
+  assert.ok(devBadge, 'есть правило .Badge.fp-dev-badge');
+  assert.ok(!/(^|[;\s])(min-)?(width|height)\s*:/.test(devBadge[1]), 'размер значка наследуется у штатного .Badge (--size), а не задаётся в пикселях');
+  assert.match(stylesSource, /\.fp-dev-badge-svg\s*\{[^}]*width:\s*100%\s*!important/, 'SVG растягивается на весь значок');
 });
+
