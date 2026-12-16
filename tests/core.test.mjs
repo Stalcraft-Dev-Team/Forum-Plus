@@ -3120,3 +3120,7 @@ test('снег падает по времени кадра, а не по чис�
   assert.ok(/snowFrameInterval,\s*0\),\s*3\)/.test(contentSource), 'шаг времени ограничен, чтобы хлопья не прыгали после паузы');
 });
 
+test('значок forum+ dev стоит на одном уровне со штатными значками ролей', () => {
+  const stylesSource = bundleSource('src/styles.css').replace(/\/\*[\s\S]*?\*\//g, '');
+  assert.match(stylesSource, /\.fp-dev-badge-item\s*\{[^}]*vertical-align:\s*baseline/, 'значок forum+ dev выравнивается как штатные значки');
+});

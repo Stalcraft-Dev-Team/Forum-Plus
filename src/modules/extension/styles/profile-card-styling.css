@@ -198,7 +198,8 @@
 .fp-dev-badge-item {
   position: relative !important;
   display: inline-block !important;
-  vertical-align: middle !important;
+  /* Как у штатных значков ролей: иначе значок Forum+ съезжает ниже соседних. */
+  vertical-align: baseline !important;
 }
 .fp-dev-badge-item:hover,
 .fp-dev-badge-item:focus-within {
