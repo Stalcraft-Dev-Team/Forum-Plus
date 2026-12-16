@@ -11,7 +11,8 @@ var EXTENSION_THEMES = [
   { id: 'sakura', name: 'Сакура', desc: 'Цветущий шёлк и нежный румянец', swatches: ['#22111d', '#ec4899', '#f9a8d4'] },
   { id: 'zone', name: 'Зона', desc: 'Тактический биотоксичный металл', swatches: ['#0b1610', '#16a34a', '#4ade80'] },
   { id: 'sunset', name: 'Закат', desc: 'Тёплый гранат и янтарный блеск', swatches: ['#24121b', '#f97316', '#fb7185'] },
-  { id: 'cyberpunk', name: 'Киберпанк', desc: 'Неоновые углы и сетка будущего', swatches: ['#0b0714', '#f43f5e', '#22d3ee'] }
+  { id: 'cyberpunk', name: 'Киберпанк', desc: 'Неоновые углы и сетка будущего', swatches: ['#0b0714', '#f43f5e', '#22d3ee'] },
+  { id: 'stalzone', name: 'STALZONE', desc: 'Хвойная тьма, белый акцент и мягкие скругления', swatches: ['#0f1512', '#ffffff', '#9ccf8f'] }
 ];
 
 var NEW_YEAR_FORUM_THEME = {

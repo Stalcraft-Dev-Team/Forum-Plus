@@ -20,6 +20,7 @@ const assets = {
     'src/icons/icon128.png': 'icons/icon128.png',
     'src/icons/albatross.png': 'icons/albatross.png',
     'src/icons/raincoat.png': 'icons/raincoat.png',
+    'src/icons/redesign-hero.jpg': 'icons/redesign-hero.jpg',
     LICENSE: 'LICENSE',
 };
 

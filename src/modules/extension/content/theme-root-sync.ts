@@ -54,6 +54,7 @@ function syncUiClassesAndVars() {
   root.classList.toggle('fp-media-lightbox-on', Boolean(active && ui.mediaLightboxEnabled !== false));
   root.classList.toggle('fp-inline-badges', Boolean(active && ui.inlineBadgesEnabled !== false));
   root.classList.toggle('fp-hide-region-badges', active && ui.hideRegionBadges);
+  root.classList.toggle('fp-stalzone-redesign', Boolean(active && ui.redesignStalzoneEnabled));
 
   syncBackgroundLayer();
   syncNewYearEffects();
@@ -79,6 +80,9 @@ function syncForumThemeRoot() {
   }
 
   syncUiClassesAndVars();
+  if (typeof syncStalzoneRedesignFrontendHook === 'function') {
+    try { syncStalzoneRedesignFrontendHook(); } catch (_error) {}
+  }
 
   var palette = isForumPlusActive() && typeof core.resolveForumTheme === 'function'
     ? core.resolveForumTheme(settings)
@@ -161,7 +165,7 @@ function isDecorativeWaveElement(el) {
     if (text.length > 0) return false;
   }
   var rect = el.getBoundingClientRect ? el.getBoundingClientRect() : null;
-  if (!rect || rect.width < 280 || rect.height < 10 || rect.height > 240) {
+  if (!rect || rect.width < 280 || rect.height < 10 || rect.height > 420) {
     return false;
   }
   if (tag === 'SVG') {
@@ -191,7 +195,8 @@ function syncFooterWaveCleanup(force) {
   var shouldHideWave = Boolean(
     isForumPlusActive() && (
       (settings.forumTheme && settings.forumTheme !== 'default') ||
-      (settings.ui && settings.ui.bgImageEnabled && settings.ui.bgImageUrl)
+      (settings.ui && settings.ui.bgImageEnabled && settings.ui.bgImageUrl) ||
+      (settings.ui && settings.ui.redesignStalzoneEnabled)
     )
   );
   var now = Date.now();

@@ -43,7 +43,7 @@ export const quickReactionPlugin: ForumPlusPlugin = {
   id: 'exbo-quick-reaction',
   name: 'Quick Reaction',
   author: 'artimnstr',
-  description: 'Быстрые реакции, избранное, быстрый ответ, хоткей и счётчик',
+  description: 'Быстрые реакции в меню, избранное, быстрый ответ, хоткей и счётчик',
   version: EXTENSION_VERSION,
   status: 'active',
   enabledByDefault: true,

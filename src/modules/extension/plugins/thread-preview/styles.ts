@@ -13,6 +13,8 @@ export const THREAD_PREVIEW_CSS = `
   opacity: 0; pointer-events: none;
   transition: opacity 0.14s ease, border-color 0.14s ease, color 0.14s ease, background-color 0.14s ease, transform 0.12s ease;
 }
+.fp-tp-feed-btn .fp-tp-eye { display: inline-flex; align-items: center; justify-content: center; }
+.fp-tp-feed-btn .fp-tp-eye svg { display: block; width: 14px; height: 14px; }
 .DiscussionListItem-content > .fp-tp-feed-btn {
   position: absolute; right: 14px; bottom: 11px; z-index: 3; margin-left: 0;
 }

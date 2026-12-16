@@ -75,6 +75,7 @@ var DEFAULT_UI_CONFIG = {
   liquidGlassMode: 'full',
   cloudSyncEnabled: false,
   extensionTheme: 'classic',
+  redesignStalzoneEnabled: false,
   installedCatalogFonts: [],
   panelLayout: cloneDefaultPanelLayout(),
   newYearMode: false,
@@ -120,7 +121,7 @@ var NEW_FEATURE_BADGES = {
 var VALID_FORUM_THEMES = new Set(['default', 'custom']);
 var VALID_PANEL_SIDES = new Set(['right', 'left']);
 var VALID_LAUNCHER_POSITIONS = new Set(['bottom-right', 'bottom-left', 'top-right']);
-var VALID_EXTENSION_THEMES = new Set(['classic', 'midnight', 'graphite', 'light', 'newyear', 'sakura', 'zone', 'sunset', 'cyberpunk']);
+var VALID_EXTENSION_THEMES = new Set(['classic', 'midnight', 'graphite', 'light', 'newyear', 'sakura', 'zone', 'sunset', 'cyberpunk', 'stalzone']);
 var VALID_AMBIENT_EFFECTS = new Set(['none', 'liquid-glass', 'sakura', 'snow', 'fireflies', 'aurora', 'rain', 'sparks', 'stars', 'leaves', 'bubbles']);
 var VALID_FONT_FAMILIES = new Set([
   'system', 'arial', 'trebuchet', 'tahoma', 'verdana', 'inter',

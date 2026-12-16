@@ -30,7 +30,7 @@ export function createQrController(host: QrControllerHost) {
   const postStateMap = new Map<string, PostModelState>();
   const postStatusMap = new Map<string, PostStatusEntry>();
   const inFlightPosts = new Set<string>();
-  let openFavPostId: string | null = null;
+  const inFlightReactionIds = new Map<string, string>();
   let syncTimer = 0;
   let syncRetryTimer = 0;
   let syncRetryCount = 0;
@@ -43,9 +43,16 @@ export function createQrController(host: QrControllerHost) {
     settings: host.getSettings(),
     reactionMap: host.getReactionMap(),
     inFlightPosts,
+    inFlightReactionIds,
     postStatusMap,
-    openFavPostId,
   });
+
+  const closeQuickMenus = (except?: Element | null) => {
+    document.querySelectorAll<HTMLElement>('.Reactions--react.qr-menu-open').forEach((wrap) => {
+      if (except && wrap.contains(except)) return;
+      wrap.classList.remove('qr-menu-open');
+    });
+  };
 
   const setPostStatus = (postId: string, kind: string | null, text = '', ttlMs = 0) => {
     const prev = postStatusMap.get(postId);
@@ -151,6 +158,7 @@ export function createQrController(host: QrControllerHost) {
 
     const targetReactionId = overrideReactionId != null ? String(overrideReactionId) : String(s.reactionId);
     inFlightPosts.add(postId);
+    inFlightReactionIds.set(postId, targetReactionId);
     setPostStatus(postId, 'loading', 'Отправляется…');
     renderPostActions(descriptor, postStateMap.get(postId) || { exists: true, isComment: true, canReact: true, userReaction: null }, getDeps());
 
@@ -183,6 +191,7 @@ export function createQrController(host: QrControllerHost) {
       showPostToast(descriptor, (err as Error)?.message || 'Ошибка при отправке реакции.', 'error');
     } finally {
       inFlightPosts.delete(postId);
+      inFlightReactionIds.delete(postId);
       renderPostActions(descriptor, postStateMap.get(postId), getDeps());
       scheduleSync();
     }
@@ -204,12 +213,14 @@ export function createQrController(host: QrControllerHost) {
   return {
     scheduleSync,
     isAppReadyOnce: () => appReadyOnce,
-    closeFavMenu: () => { openFavPostId = null; },
+    closeFavMenu: () => { closeQuickMenus(); },
     cleanupStatuses: () => {
       if (syncTimer) { clearTimeout(syncTimer); syncTimer = 0; }
       if (syncRetryTimer) { clearTimeout(syncRetryTimer); syncRetryTimer = 0; }
       postStatusMap.forEach((entry) => { if (entry.timer) clearTimeout(entry.timer); });
       postStatusMap.clear();
+      inFlightReactionIds.clear();
+      closeQuickMenus();
     },
     onPointerOver: (event: PointerEvent) => {
       // The post under the cursor is the target of the hotkey. Highlighting it is Forum+'s own
@@ -222,33 +233,37 @@ export function createQrController(host: QrControllerHost) {
       if (!s.enabled) return;
       const rawNode = event.target as Node | null;
       const targetEl = (rawNode && rawNode.nodeType === 3 ? rawNode.parentElement : rawNode) as HTMLElement | null;
-      if (targetEl?.closest('.exbo-qr-fav-settings')) {
+      if (targetEl?.closest('.fp-qr-quick-settings, .fp-qr-quick-empty')) {
         event.preventDefault();
         event.stopPropagation();
-        openFavPostId = null;
-        scheduleSync();
+        closeQuickMenus();
         host.onOpenFavoritesSettings();
         return;
       }
-      const favOpt = targetEl?.closest<HTMLElement>('.exbo-qr-fav-option');
-      if (favOpt) {
+      const quickItem = targetEl?.closest<HTMLElement>('.fp-qr-quick-item');
+      if (quickItem) {
         event.preventDefault();
         event.stopPropagation();
-        openFavPostId = null;
-        const optDesc = resolveButtonPostDescriptor(favOpt);
-        if (optDesc && favOpt.dataset.reactionId) void triggerQuickReaction(optDesc, 'button', favOpt.dataset.reactionId);
-        else scheduleSync();
+        const quickDesc = resolveButtonPostDescriptor(quickItem);
+        const reactionId = quickItem.dataset.reactionId;
+        closeQuickMenus();
+        if (quickDesc && reactionId) void triggerQuickReaction(quickDesc, 'menu', reactionId);
         return;
       }
-      const favToggle = targetEl?.closest<HTMLElement>('.exbo-qr-fav-toggle');
-      if (favToggle) {
-        event.preventDefault();
-        event.stopPropagation();
-        const toggleDesc = resolveButtonPostDescriptor(favToggle);
-        if (toggleDesc) { openFavPostId = openFavPostId === toggleDesc.postId ? null : toggleDesc.postId; scheduleSync(); }
+      const reactionsToggle = targetEl?.closest<HTMLElement>('.Reactions--ShowReactions');
+      if (reactionsToggle) {
+        const wrap = reactionsToggle.closest<HTMLElement>('.Reactions--react');
+        if (wrap) {
+          event.preventDefault();
+          event.stopPropagation();
+          const willOpen = !wrap.classList.contains('qr-menu-open');
+          closeQuickMenus();
+          if (willOpen) wrap.classList.add('qr-menu-open');
+        }
         return;
       }
-      if (openFavPostId !== null && !targetEl?.closest('.exbo-qr-group')) { openFavPostId = null; scheduleSync(); }
+      const insideReactionsMenu = targetEl?.closest<HTMLElement>('.CommentPost--Reactions');
+      if (!insideReactionsMenu) closeQuickMenus();
       const replyBtn = targetEl?.closest<HTMLElement>('.exbo-qr-reply-btn');
       if (replyBtn) {
         event.preventDefault();
@@ -257,13 +272,6 @@ export function createQrController(host: QrControllerHost) {
         if (replyDesc) void triggerQuickReply(replyDesc);
         return;
       }
-      const qrBtn = targetEl?.closest<HTMLElement>('.exbo-qr-btn');
-      if (!qrBtn) return;
-      event.preventDefault();
-      event.stopPropagation();
-      if (s.activationMode !== 'button' && s.activationMode !== 'both') return;
-      const descriptor = resolveButtonPostDescriptor(qrBtn);
-      if (descriptor) void triggerQuickReaction(descriptor, 'button');
     },
     onDocDblClick: (event: MouseEvent) => {
       const s = host.getSettings();
@@ -275,10 +283,7 @@ export function createQrController(host: QrControllerHost) {
       void triggerQuickReaction(descriptor, 'dblclick');
     },
     onDocKeyDown: (event: KeyboardEvent) => {
-      if (event.code === 'Escape' && openFavPostId !== null) {
-        openFavPostId = null;
-        scheduleSync();
-      }
+      if (event.code === 'Escape') closeQuickMenus();
       const s = host.getSettings();
       if (!s.enabled || !s.hotkey || !matchesHotkey(event, s.hotkey)) return;
       const targetEl = lastHoveredItemEl && document.contains(lastHoveredItemEl)

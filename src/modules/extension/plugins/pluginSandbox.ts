@@ -54,6 +54,11 @@ function isExtensionOwnedElement(node: Node): boolean {
       (cls.contains('item-exbo-qr') ||
         cls.contains('item-exbo-qr-reply') ||
         cls.contains('exbo-qr-toast') ||
+        cls.contains('fp-qr-reactions-quick') ||
+        cls.contains('fp-qr-quick-item') ||
+        cls.contains('fp-qr-quick-settings') ||
+        cls.contains('fp-qr-quick-empty') ||
+        cls.contains('fp-qr-all-title') ||
         cls.contains('fp-post-header-actions') ||
         cls.contains('fp-author-meta-slot') ||
         cls.contains('fp-post-expand-slot') ||

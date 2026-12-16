@@ -65,6 +65,7 @@ export const INTERACTIVE_SELECTOR = [
   '.FoFUpload--Upl-Image-Preview', '.ReplyPlaceholder', '.exbo-qr-group',
   '.exbo-qr-btn', '.exbo-qr-fav-toggle', '.exbo-qr-fav-menu',
   '.exbo-qr-reply-btn', '.exbo-qr-status', '.exbo-qr-toast',
+  '.fp-qr-reactions-quick', '.fp-qr-quick-item', '.fp-qr-quick-settings', '.fp-qr-quick-empty',
 ].join(', ');
 
 const MODIFIER_CODES = new Set([

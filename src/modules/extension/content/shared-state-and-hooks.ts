@@ -54,6 +54,7 @@ var syncThreadsUiHook = null;
 var syncUserNotesUiHook = null;
 var syncStatsUiHook = null;
 var syncHeroBarHook = null;
+var syncStalzoneRedesignFrontendHook = null;
 var syncBadgesUiHook = null;
 var syncBookmarksFeedModalHook = null;
 var markFeatureSeenHook = null;

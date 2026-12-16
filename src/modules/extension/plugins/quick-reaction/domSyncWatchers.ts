@@ -15,7 +15,16 @@ import type { PluginStorageApi } from '../types';
 export function isQuickReactionNode(node: Node | null): boolean {
   if (!node || node.nodeType !== 1) return false;
   const cl = (node as HTMLElement).classList;
-  return Boolean(cl && (cl.contains('item-exbo-qr') || cl.contains('item-exbo-qr-reply') || cl.contains('exbo-qr-toast')));
+  return Boolean(cl && (
+    cl.contains('item-exbo-qr') ||
+    cl.contains('item-exbo-qr-reply') ||
+    cl.contains('exbo-qr-toast') ||
+    cl.contains('fp-qr-reactions-quick') ||
+    cl.contains('fp-qr-quick-item') ||
+    cl.contains('fp-qr-quick-settings') ||
+    cl.contains('fp-qr-quick-empty') ||
+    cl.contains('fp-qr-all-title')
+  ));
 }
 
 const FP_EXT_CLASSES = [
@@ -34,7 +43,7 @@ export function isExtensionNode(node: Node | null): boolean {
   if (el.hasAttribute('data-fpp-plugin-node') || isQuickReactionNode(el) || FP_EXT_CLASSES.some((c) => el.classList.contains(c))) {
     return true;
   }
-  return Boolean(el.closest && el.closest('.item-exbo-qr, .item-exbo-qr-reply, .exbo-qr-toast, [data-fpp-plugin-node]'));
+  return Boolean(el.closest && el.closest('.item-exbo-qr, .item-exbo-qr-reply, .exbo-qr-toast, .fp-qr-reactions-quick, .fp-qr-quick-item, .fp-qr-quick-settings, .fp-qr-quick-empty, .fp-qr-all-title, [data-fpp-plugin-node]'));
 }
 
 function isQrMissingFromTarget(target: Node, removedNode: Node): boolean {
@@ -42,6 +51,7 @@ function isQrMissingFromTarget(target: Node, removedNode: Node): boolean {
   if (!el || !el.isConnected || !(removedNode instanceof HTMLElement)) return false;
   if (removedNode.classList.contains('item-exbo-qr')) return !el.querySelector(':scope > .item-exbo-qr');
   if (removedNode.classList.contains('item-exbo-qr-reply')) return !el.querySelector(':scope > .item-exbo-qr-reply');
+  if (removedNode.classList.contains('fp-qr-reactions-quick')) return !el.querySelector('.fp-qr-reactions-quick');
   return false;
 }
 
@@ -88,7 +98,8 @@ export function attachQrScrollSafetyNet(
         if (item.querySelector('.ReplyPlaceholder, .EventPost')) continue;
         const actionsUl = item.querySelector('.Post-actions ul');
         if (!actionsUl) continue;
-        const missingQr = s.activationMode !== 'dblclick' && !actionsUl.querySelector(':scope > .item-exbo-qr');
+        const reactionsMenu = item.querySelector('.CommentPost--Reactions');
+        const missingQr = s.activationMode !== 'dblclick' && Boolean(reactionsMenu) && !reactionsMenu.querySelector(':scope > .fp-qr-reactions-quick');
         const missingReply = s.showQuickReplyButton && !actionsUl.querySelector('.item-reply, :scope > .item-exbo-qr-reply');
         if (missingQr || missingReply) { scheduleSync(); return; }
       }

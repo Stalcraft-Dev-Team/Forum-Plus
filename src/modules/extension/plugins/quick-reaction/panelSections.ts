@@ -62,7 +62,7 @@ export function buildModeCard(
   modeGroup.className = 'qr-mode-group';
   modeGroup.setAttribute('role', 'radiogroup');
   const modes: Array<{ value: ActivationMode; label: string }> = [
-    { value: 'button', label: 'Кнопка' },
+    { value: 'button', label: 'В меню реакций' },
     { value: 'dblclick', label: 'Двойной клик' },
     { value: 'both', label: 'Оба способа' },
   ];
