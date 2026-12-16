@@ -3129,3 +3129,10 @@ test('значок forum+ dev стоит на одном уровне со шт�
   assert.match(stylesSource, /\.fp-dev-badge-svg\s*\{[^}]*width:\s*100%\s*!important/, 'SVG растягивается на весь значок');
 });
 
+test('автообновление темы опрашивает форум каждые 5–10 секунд со случайным разбросом', () => {
+  const contentSource = bundleSource('src/content.js');
+  assert.ok(contentSource.includes('var liveDiscussionMinDelay = 5e3;'), 'нижняя граница интервала — 5 секунд');
+  assert.ok(contentSource.includes('var liveDiscussionMaxDelay = 1e4;'), 'верхняя граница интервала — 10 секунд');
+  assert.ok(contentSource.includes('return liveDiscussionMinDelay + Math.floor(Math.random() * (liveDiscussionMaxDelay - liveDiscussionMinDelay + 1));'), 'интервал каждый раз случайный');
+  assert.ok(contentSource.includes('liveDiscussionDelay = response.ok ? nextLiveDiscussionDelay() : Math.min(liveDiscussionDelay * 2, 12e4);'), 'после ошибки интервал удваивается до 2 минут');
+});

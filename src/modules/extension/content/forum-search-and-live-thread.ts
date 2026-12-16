@@ -526,7 +526,13 @@ function syncForumSearch() {
 var liveDiscussionId = '';
 var liveDiscussionTimer = 0;
 var liveDiscussionPending = false;
-var liveDiscussionDelay = 30000;
+var liveDiscussionMinDelay = 5000;
+var liveDiscussionMaxDelay = 10000;
+var liveDiscussionDelay = 0;
+
+function nextLiveDiscussionDelay() {
+  return liveDiscussionMinDelay + Math.floor(Math.random() * (liveDiscussionMaxDelay - liveDiscussionMinDelay + 1));
+}
 
 function syncLiveDiscussion() {
   var match = /^\/d\/(\d+)(?:[-/]|$)/.exec(location.pathname);
@@ -535,7 +541,7 @@ function syncLiveDiscussion() {
     window.clearTimeout(liveDiscussionTimer);
     liveDiscussionTimer = 0;
     liveDiscussionId = id;
-    liveDiscussionDelay = 30000;
+    liveDiscussionDelay = nextLiveDiscussionDelay();
   }
   if (!id || liveDiscussionTimer || liveDiscussionPending) return;
   liveDiscussionTimer = window.setTimeout(async function () {
@@ -544,7 +550,7 @@ function syncLiveDiscussion() {
     var response = await requestForumRead('refresh-discussion', { id: id });
     liveDiscussionPending = false;
     if (liveDiscussionId === id) {
-      liveDiscussionDelay = response.ok ? 30000 : Math.min(liveDiscussionDelay * 2, 120000);
+      liveDiscussionDelay = response.ok ? nextLiveDiscussionDelay() : Math.min(liveDiscussionDelay * 2, 120000);
     }
     syncLiveDiscussion();
   }, liveDiscussionDelay);
