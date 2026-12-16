@@ -3112,3 +3112,11 @@ test('Сталкерская анонимизация привязывает п�
   assert.notEqual(buildZaPersonaKey(43, 'Med0nt'), key, 'перегенерация меняет ключ аккаунта');
   assert.equal(buildZaPersonaKey(0, 'Кто-то'), '0/кто-то');
 });
+
+test('снег падает по времени кадра, а не по числу кадров', () => {
+  const contentSource = bundleSource('src/content.js');
+  assert.ok(contentSource.includes('f.y += f.vy * frameScale'), 'скорость снега должна масштабироваться временем кадра');
+  assert.ok(contentSource.includes('f.phase += 0.018 * frameScale'), 'фаза покачивания тоже зависит от времени кадра');
+  assert.ok(/snowFrameInterval,\s*0\),\s*3\)/.test(contentSource), 'шаг времени ограничен, чтобы хлопья не прыгали после паузы');
+});
+
