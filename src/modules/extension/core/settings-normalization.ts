@@ -137,9 +137,6 @@ function normalizeUiConfig(raw, legacyHighlight) {
     autoOpenSpoilers: typeof input.autoOpenSpoilers === 'boolean'
       ? input.autoOpenSpoilers
       : DEFAULT_UI_CONFIG.autoOpenSpoilers,
-    threadCustomAvatarsEnabled: typeof input.threadCustomAvatarsEnabled === 'boolean'
-      ? input.threadCustomAvatarsEnabled
-      : DEFAULT_UI_CONFIG.threadCustomAvatarsEnabled,
     gifAvatarFreezeOnHover: typeof input.gifAvatarFreezeOnHover === 'boolean'
       ? input.gifAvatarFreezeOnHover
       : DEFAULT_UI_CONFIG.gifAvatarFreezeOnHover,

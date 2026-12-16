@@ -396,7 +396,6 @@ panel.innerHTML = [
   '  <div class="fp-view" data-view="profiles" hidden>',
   '    <div class="qr-section">',
   '      <div class="qr-section-title"><span>Профили и GIF-аватары в темах</span><span data-profile-cache-count style="font-size:11px;color:var(--fp-ext-accent);">0 в кэше</span></div>',
-  '      <div class="qr-line"><label for="fp-thread-avatars">GIF-аватары и рамки профилей в темах<span class="fp-subhint">Ленивая подгрузка с кэшем 15 мин; посещённые профили не запрашиваются повторно</span></label><input id="fp-thread-avatars" class="fp-switch" type="checkbox" data-ui-toggle="threadCustomAvatarsEnabled"></div>',
   '      <div class="qr-line"><label for="fp-gif-freeze-hover">Стоп-кадр GIF-аватара при наведении на пост<span class="fp-subhint">Останавливает гиф-аватар автора на время наведения курсора на сообщение (по умолчанию выкл)</span></label><input id="fp-gif-freeze-hover" class="fp-switch" type="checkbox" data-ui-toggle="gifAvatarFreezeOnHover"></div>',
   '      <p class="fp-catalog-note" style="margin-top:8px;">Если кто-то только что обновил аватар или рамку в своём профиле, сбросьте кэш для мгновенного обновления постов.</p>',
   '      <div class="qr-actions" style="margin-top:8px;">',

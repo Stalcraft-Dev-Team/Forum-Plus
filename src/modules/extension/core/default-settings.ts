@@ -26,7 +26,6 @@ var DEFAULT_UI_CONFIG = {
   longPostMaxHeight: 340,
   collapseOverquotesEnabled: true,
   autoOpenSpoilers: false,
-  threadCustomAvatarsEnabled: true,
   gifAvatarFreezeOnHover: false,
   inlineBadgesEnabled: true,
   showDevBadges: true,

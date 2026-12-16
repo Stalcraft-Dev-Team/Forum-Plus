@@ -153,7 +153,7 @@ function schedulePumpQueue(delayMs) {
 }
 
 function pumpAvatarFetchQueue() {
-  if (!isForumPlusActive() || (settings.ui && settings.ui.threadCustomAvatarsEnabled === false)) return;
+  if (!isForumPlusActive()) return;
   if (!avatarQueue.length) return;
   var now = Date.now();
   if (avatarRateLimitedUntil > now) {
@@ -251,7 +251,7 @@ function runHttpAvatarBatch(list) {
 
 function pumpAvatarHttp() {
   if (!pendingAvatarHttp.length) return;
-  if (!isForumPlusActive() || settings.ui?.threadCustomAvatarsEnabled === false) {
+  if (!isForumPlusActive()) {
     pendingAvatarHttp.splice(0).forEach(function (item) { avatarInflightSet.delete(item.key); });
     return;
   }
@@ -280,7 +280,7 @@ function enqueueAuthorIfNeeded(desc) {
   if (!desc || !desc.key) return;
   if (avatarRetryAt.get(desc.key) > Date.now()) return;
   avatarRetryAt.delete(desc.key);
-  if (!isForumPlusActive() || (settings.ui && settings.ui.threadCustomAvatarsEnabled === false)) return;
+  if (!isForumPlusActive()) return;
   var cachedItem = userProfileCache[desc.key] || (desc.slugKey ? userProfileCache[desc.slugKey] : null);
   if (typeof core.shouldSkipUserProfileFetch === 'function' && core.shouldSkipUserProfileFetch(cachedItem, Date.now(), USER_CACHE_TTL_MS)) {
     return;
@@ -371,7 +371,7 @@ function syncSessionAvatar(active, now) {
 }
 
 function syncThreadAvatars() {
-  var active = isForumPlusActive() && Boolean(settings.ui && settings.ui.threadCustomAvatarsEnabled !== false);
+  var active = isForumPlusActive();
   if (!active) {
     postAvatarObserver?.disconnect();
     avatarQueue.length = 0;

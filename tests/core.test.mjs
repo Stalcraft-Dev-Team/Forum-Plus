@@ -415,7 +415,7 @@ test('disabling forum enhancements preserves saved data and allows individual op
 });
 
 test('starter settings enable exactly the features shown in each preset', () => {
-  const saved = { forumTheme: 'custom', ui: { threadCustomAvatarsEnabled: true, postFontFamily: 'verdana' } };
+  const saved = { forumTheme: 'custom', ui: { postFontFamily: 'verdana' } };
   const off = core.buildStarterForumSettings(saved, 'off');
   const qol = core.buildStarterForumSettings(saved, 'qol');
   const visual = core.buildStarterForumSettings(saved, 'qol-visual');
@@ -424,7 +424,6 @@ test('starter settings enable exactly the features shown in each preset', () => 
   assert.deepEqual(enabledDiff(visual), Object.keys({ ...core.STARTER_QOL_FEATURES, ...core.STARTER_VISUAL_FEATURES }).sort());
   assert.equal(visual.highlightHoveredPost, true);
   assert.equal(qol.highlightHoveredPost, false);
-  assert.equal(qol.ui.threadCustomAvatarsEnabled, false);
   assert.equal(qol.forumTheme, 'default');
 });
 
@@ -560,7 +559,6 @@ test('normalizeSettings applies 8-color defaults and clamps extended UI config c
     longPostMaxHeight: 700,
     collapseOverquotesEnabled: true,
     autoOpenSpoilers: true,
-    threadCustomAvatarsEnabled: false,
     gifAvatarFreezeOnHover: false,
     highlightOp: false,
     vipHighlightEnabled: true,
@@ -2515,8 +2513,7 @@ test('thread custom avatar cache enforces 15-min TTL, visited skip, pruning, and
   assert.ok(bioRec.bioText.includes('FPP2:d:xyz99'));
   assert.equal(bioRec.hrefs[0], 'https://forum.exbo.net/?fpp=FPP2:d:xyz99');
 
-  assert.equal(core.normalizeUiConfig({}).threadCustomAvatarsEnabled, true);
-  assert.equal(core.normalizeUiConfig({ threadCustomAvatarsEnabled: false }).threadCustomAvatarsEnabled, false);
+  assert.equal(Object.hasOwn(core.normalizeUiConfig({ threadCustomAvatarsEnabled: false }), 'threadCustomAvatarsEnabled'), false);
   assert.equal(core.PANEL_LAYOUT_IDS.authorFeatures.includes('threadCustomAvatarsEnabled'), false);
   assert.equal(core.extractFlarumUserBioRecord({ data: { type: 'users', attributes: { username: 'U', bio: null } } }).hasBioField, false);
 });
@@ -2663,7 +2660,7 @@ test('thread custom avatars sit at mountThemeEditor top level and replace post a
       getComputedStyle: () => ({ width: '64px', height: '64px', borderRadius: '50%', position: 'static', backgroundColor: 'rgba(0, 0, 0, 0)' }),
     },
     panel,
-    settings: { enabled: true, ui: { threadCustomAvatarsEnabled: true } },
+    settings: { enabled: true, ui: { threadCustomAvatarsEnabled: false } },
     userProfileCache: {},
     USER_PROFILE_CACHE_KEY: 'forumPlusUserProfileCache',
     isForumPlusActive: () => true,
