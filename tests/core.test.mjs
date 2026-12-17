@@ -3218,6 +3218,16 @@ test('Forum+ avatars reach reply previews, profile post lists and the header; th
   assert.ok(stylesSource.includes('#app-navigation .Button'), 'phone top bar buttons stay unfilled');
 });
 
+test('Forum+ профиль учитывается в окне реакций и на скриншоте поста', () => {
+  const contentSource = bundleSource('src/content.js').replace(/"/g, "'");
+  assert.ok(contentSource.includes("document.querySelectorAll('.ReactionsModal-user')"), 'окно оценок получает аватары Forum+');
+  assert.ok(contentSource.includes('.ReactionsModal, .ReactionsModal-user,'), 'открытие окна реакций запускает синхронизацию');
+  assert.ok(contentSource.includes('.fp-post-avatar-host'), 'шапка PNG-карточки берёт аватар из Forum+ профиля');
+  assert.ok(contentSource.includes('fpAvCrop'), 'PNG-карточка берёт кроп аватара Forum+');
+  assert.ok(contentSource.includes('getBitmap(clean, 0)'), 'GIF-аватар на скриншоте берётся с первого кадра');
+  assert.ok(contentSource.includes('loadPngAvatarImage'), 'загрузка аватара PNG идёт через первый кадр');
+});
+
 test('Сталкерская анонимизация привязывает позывной к аккаунту, а не к теме', async () => {
   const { buildSync } = await import('esbuild');
   const out = buildSync({
