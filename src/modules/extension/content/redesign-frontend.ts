@@ -675,6 +675,29 @@ function createStalzoneRedesignThreadBack() {
   return link;
 }
 
+function createStalzoneRedesignScrollTop() {
+  var btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'fp-rd-scroll-top';
+  btn.setAttribute('data-fpp-plugin-node', 'stalzone-redesign-scroll-top');
+  btn.title = 'В начало темы';
+  btn.setAttribute('aria-label', 'В начало темы');
+  btn.innerHTML = '<span class="fp-rd-scroll-top-glyph" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M6 11l6-6 6 6"/></svg></span>';
+  btn.addEventListener('click', function () {
+    var pathMatch = String(window.location.pathname || '').match(/^(\/d\/[^/]+?)(?:\/\d+)?\/?$/);
+    if (pathMatch) {
+      var firstUrl = pathMatch[1] + '/1';
+      if (window.location.pathname !== firstUrl) {
+        window.location.assign(firstUrl);
+        return;
+      }
+    }
+    try { window.scrollTo({ top: 0, behavior: 'smooth' }); }
+    catch (_e) { window.scrollTo(0, 0); }
+  });
+  return btn;
+}
+
 function stalzoneRedesignSubscriptionLabel(button) {
   if (button.classList.contains('SubscriptionMenu-button--follow')) return 'Вы подписаны';
   if (button.classList.contains('SubscriptionMenu-button--ignore')) return 'Тема скрыта';
@@ -1037,6 +1060,14 @@ function syncStalzoneRedesignFrontend() {
     }
     syncStalzoneRedesignScrubberControls(discussionPage);
     syncStalzoneRedesignThreadControls(discussionPage);
+    var scrollTopBtn = document.querySelector('.fp-rd-scroll-top');
+    if (!scrollTopBtn) {
+      scrollTopBtn = createStalzoneRedesignScrollTop();
+      document.body.appendChild(scrollTopBtn);
+    }
+  } else {
+    var staleScrollTop = document.querySelector('.fp-rd-scroll-top');
+    if (staleScrollTop) staleScrollTop.remove();
   }
   syncStalzoneRedesignComposerPlaceholder();
   syncStalzoneRedesignReplyPlaceholder();
