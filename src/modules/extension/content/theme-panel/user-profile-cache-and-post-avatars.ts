@@ -68,6 +68,7 @@ function applyCachedAvatarToMatchingPosts(targetKey) {
     syncSessionAvatar(false, 0);
     syncPreviewAvatars(false, 0);
     syncNotificationAvatars(false, 0);
+    syncReplyPlaceholderAvatar(false, 0);
   });
 }
 

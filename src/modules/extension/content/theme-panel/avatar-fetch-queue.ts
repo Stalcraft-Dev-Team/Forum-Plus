@@ -370,6 +370,19 @@ function syncSessionAvatar(active, now) {
   if (active && needsAuthorProfileFetch(desc, now)) enqueueAuthorIfNeeded(desc);
 }
 
+// Your own avatar in the "write a reply" placeholder at the end of a thread.
+// It is a full-size post avatar (64 px), so it gets the same frames and crop as avatars in posts.
+function syncReplyPlaceholderAvatar(active, now) {
+  var placeholder = document.querySelector('.ReplyPlaceholder');
+  if (!placeholder) return;
+  var origAv = findOriginalPostAvatar(placeholder, placeholder);
+  if (!origAv) return;
+  var desc = buildMiniAvatarDescriptor(null, getCurrentSessionUsername());
+  if (!desc) return;
+  applyCustomAvatarHost(placeholder, origAv, desc, false);
+  if (active && needsAuthorProfileFetch(desc, now)) enqueueAuthorIfNeeded(desc);
+}
+
 function syncThreadAvatars() {
   var active = isForumPlusActive();
   if (!active) {
@@ -382,6 +395,7 @@ function syncThreadAvatars() {
   syncSessionAvatar(active, now);
   syncPreviewAvatars(active, now);
   syncNotificationAvatars(active, now);
+  syncReplyPlaceholderAvatar(active, now);
   // Posts of a thread and the post list on a profile page share the same post markup.
   var postItems = document.querySelectorAll('.PostStream-item, .PostsUserPage-list > li');
   if (!postItems.length) return;

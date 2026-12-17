@@ -2649,6 +2649,21 @@ test('thread custom avatars sit at mountThemeEditor top level and replace post a
   postItem.appendChild(article);
   doc.appendChild(postItem);
 
+  // The "write a reply" placeholder at the end of a thread: your own 64 px avatar.
+  const placeholderItem = makeEl('div');
+  placeholderItem.classList.add('PostStream-item');
+  const placeholderBtn = makeEl('button');
+  placeholderBtn.classList.add('Post', 'ReplyPlaceholder');
+  const placeholderHeader = makeEl('span');
+  placeholderHeader.classList.add('Post-header');
+  const placeholderAv = makeEl('img');
+  placeholderAv.classList.add('Avatar', 'PostUser-avatar');
+  placeholderAv.setAttribute('src', 'https://forum.exbo.net/assets/avatars/ZyYhSeW8ciHnzRPT.png');
+  placeholderHeader.appendChild(placeholderAv);
+  placeholderBtn.appendChild(placeholderHeader);
+  placeholderItem.appendChild(placeholderBtn);
+  doc.appendChild(placeholderItem);
+
   const rafQueue = [];
   const ctx = {
     core,
@@ -2676,6 +2691,8 @@ test('thread custom avatars sit at mountThemeEditor top level and replace post a
     syncProfileEnhancementsHook: null,
     requestShortProfileResolve: null,
     setStatus: () => {},
+    getCurrentSessionUsername: () => 'NewGrafon',
+    setTimeout, clearTimeout,
     Set,
     Date,
     Promise,
@@ -2712,6 +2729,20 @@ test('thread custom avatars sit at mountThemeEditor top level and replace post a
   const img = host.querySelector('.fp-post-avatar-img');
   assert.ok(img && img.src === 'https://cdn.example.com/anime.gif');
   assert.equal(cacheBadge.textContent, '1 в кэше · 1 оформ.');
+
+  // Your own avatar in the reply placeholder gets the Forum+ avatar like a post avatar.
+  assert.equal(placeholderBtn.querySelector('.fp-post-avatar-host'), null);
+  ctx.recordUserProfileCacheHook('NewGrafon', {
+    avatarUrl: 'https://cdn.example.com/me.png',
+    frameStyle: 'gradient',
+    accentColor: '#f59e0b',
+  }, true);
+  rafQueue.splice(0).forEach((cb) => cb(0));
+  const phHost = placeholderBtn.querySelector('.fp-post-avatar-host');
+  assert.ok(phHost, 'the reply placeholder avatar must be replaced with the Forum+ avatar');
+  assert.equal(phHost.classList.contains('fp-frame-gradient'), true);
+  assert.equal(placeholderAv.style.display, 'none');
+  assert.equal(phHost.querySelector('.fp-post-avatar-img').src, 'https://cdn.example.com/me.png');
 });
 
 
