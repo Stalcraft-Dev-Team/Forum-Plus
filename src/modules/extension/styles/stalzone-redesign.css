@@ -126,6 +126,19 @@ html.fp-stalzone-redesign:not(.exbo-qr-sandbox) .TagHero {
   overflow: hidden;
 }
 
+/* Нативная обложка профиля форума (sycho-profile-cover) задаётся через --background-image
+   на .UserCard, у которого есть класс .Hero. Возвращаем её поверх градиента STALZONE. */
+html.fp-stalzone-redesign:not(.exbo-qr-sandbox) .UserCard.Hero[style*="--background-image"],
+html.fp-stalzone-redesign:not(.exbo-qr-sandbox) .UserCard.Hero.fp-has-forum-cover {
+  background-color: var(--fp-rd-shaded) !important;
+  background-image:
+    linear-gradient(180deg, rgba(5, 10, 7, 0.78) 0%, rgba(5, 10, 7, 0.34) 46%, rgba(5, 10, 7, 0.82) 100%),
+    var(--background-image) !important;
+  background-position: center, center !important;
+  background-size: 100% 100%, cover !important;
+  background-repeat: no-repeat !important;
+}
+
 html.fp-stalzone-redesign:not(.exbo-qr-sandbox) .Hero-title,
 html.fp-stalzone-redesign:not(.exbo-qr-sandbox) .DiscussionHero-title {
   font-size: clamp(26px, 3vw, 40px) !important;
@@ -796,7 +809,7 @@ html.fp-stalzone-redesign:not(.exbo-qr-sandbox) .CommentPost .PostUser {
 
 html.fp-stalzone-redesign:not(.exbo-qr-sandbox) .CommentPost .PostUser-name {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   flex-wrap: wrap;
   gap: 4px 7px;
   margin: 0;
@@ -809,7 +822,7 @@ html.fp-stalzone-redesign:not(.exbo-qr-sandbox) .CommentPost .PostUser-name {
 html.fp-stalzone-redesign:not(.exbo-qr-sandbox) .CommentPost .PostUser-name > a {
   position: relative;
   display: inline-flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 7px;
   min-width: 0;
   color: inherit;
@@ -881,7 +894,7 @@ html.fp-stalzone-redesign:not(.exbo-qr-sandbox) .CommentPost .Post-header time {
 
 /* Бейджи группы/статуса: сбрасываем форумные -80px и перехлёст -10px */
 html.fp-stalzone-redesign:not(.exbo-qr-sandbox) .CommentPost .PostUser-badges.badges {
-  margin: -1px 0 0 0 !important;
+  margin: -2px 0 0 0 !important;
   padding: 0;
   float: none !important;
   width: auto !important;

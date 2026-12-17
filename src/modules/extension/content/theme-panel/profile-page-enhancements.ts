@@ -16,6 +16,40 @@ function isProfileThemesActive() {
   return Boolean(isForumPlusActive() && settings.ui && settings.ui.profileThemesEnabled);
 }
 
+var fpForumCoverCache = {};
+function applyForumCoverToCard(card, username, coverUrl) {
+  if (!card || !coverUrl || !card.isConnected) return;
+  var nameEl = card.querySelector('.UserCard-identity .username, .UserCard-profile .username, .username');
+  var currentName = (nameEl && nameEl.textContent ? nameEl.textContent : '').trim();
+  if (currentName && username && currentName.toLowerCase() !== username.toLowerCase()) return;
+  if (!card.style.getPropertyValue('--background-image')) {
+    card.style.setProperty('--background-image', 'url("' + String(coverUrl).replace(/"/g, '%22') + '")');
+    card.setAttribute('data-fp-forum-cover', '1');
+  }
+  card.classList.add('fp-has-forum-cover');
+}
+function syncForumProfileCover(ctx) {
+  if (!ctx || !ctx.card || !ctx.isProfilePage || !ctx.username) return;
+  if (!isForumPlusActive()) return;
+  var key = String(ctx.username).toLowerCase();
+  var entry = fpForumCoverCache[key];
+  if (entry && entry.pending) return;
+  if (entry && entry.done) {
+    applyForumCoverToCard(ctx.card, ctx.username, entry.cover);
+    return;
+  }
+  if (typeof requestUserBiosFromBridge !== 'function') return;
+  fpForumCoverCache[key] = { pending: true };
+  requestUserBiosFromBridge([ctx.username]).then(function (users) {
+    var rec = users && (users[key] || users[String(ctx.username).toLowerCase()]);
+    var cover = rec && (rec.cover || rec.coverThumbnail) ? (rec.cover || rec.coverThumbnail) : '';
+    fpForumCoverCache[key] = { done: true, cover: cover };
+    if (!cover) return;
+    var card = ctx.card && ctx.card.isConnected ? ctx.card : document.querySelector('.UserCard:not(.UserCard--popover)');
+    applyForumCoverToCard(card, ctx.username, cover);
+  });
+}
+
 function syncProfileNoteButton(ctx) {
   var button = ctx.card.querySelector('.fp-profile-note-btn');
   // Notes are about other people: your own profile gets no note button.
@@ -42,6 +76,7 @@ function syncProfileNoteButton(ctx) {
 function syncSingleProfileCard(ctx, forceReapply) {
   syncProfileNoteButton(ctx);
   if (!ctx || !ctx.card) return;
+  syncForumProfileCover(ctx);
   var existingBtns = ctx.card.querySelectorAll('.fp-profile-edit-btn[data-fp-profile-edit-btn]');
   var bioEl = ctx.card.querySelector('.UserBio') || (!ctx.isPopover && ctx.userPage && ctx.userPage.querySelector('.UserBio'));
   if (!isForumPlusActive()) {
