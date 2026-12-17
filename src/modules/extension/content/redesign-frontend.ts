@@ -98,6 +98,45 @@ function stalzoneRedesignEsc(value) {
     .replace(/'/g, '&#39;');
 }
 
+function stalzoneRedesignForumLogoUrl() {
+  if (window.chrome && chrome.runtime && typeof chrome.runtime.getURL === 'function') {
+    return chrome.runtime.getURL('icons/stalzone-logo.svg');
+  }
+  return '';
+}
+
+function syncStalzoneRedesignForumLogo() {
+  var logoSrc = stalzoneRedesignForumLogoUrl();
+  if (!logoSrc) return;
+  document.querySelectorAll('.App-footer .ThemeBaseFooter-logo img, .Header-logo').forEach(function (img) {
+    if (!img.hasAttribute('data-fp-rd-orig-src')) {
+      img.setAttribute('data-fp-rd-orig-src', img.getAttribute('src') || '');
+      img.setAttribute('data-fp-rd-orig-alt', img.getAttribute('alt') || '');
+    }
+    if (img.getAttribute('src') !== logoSrc) img.setAttribute('src', logoSrc);
+    img.setAttribute('alt', 'Логотип форума');
+    img.classList.add('fp-rd-forum-logo');
+  });
+}
+
+function restoreStalzoneRedesignForumLogo() {
+  document.querySelectorAll('img.fp-rd-forum-logo').forEach(function (img) {
+    if (img.hasAttribute('data-fp-rd-orig-src')) {
+      var src = img.getAttribute('data-fp-rd-orig-src');
+      if (src) img.setAttribute('src', src);
+      else img.removeAttribute('src');
+      img.removeAttribute('data-fp-rd-orig-src');
+    }
+    if (img.hasAttribute('data-fp-rd-orig-alt')) {
+      var alt = img.getAttribute('data-fp-rd-orig-alt');
+      if (alt) img.setAttribute('alt', alt);
+      else img.removeAttribute('alt');
+      img.removeAttribute('data-fp-rd-orig-alt');
+    }
+    img.classList.remove('fp-rd-forum-logo');
+  });
+}
+
 function stalzoneRedesignMenuHtml(menu) {
   return menu.links.map(function (link) {
     var glyph = STALZONE_REDESIGN_MENU_GLYPHS[link[2]] || '';
@@ -392,7 +431,7 @@ function createStalzoneRedesignHero() {
   hero.setAttribute('aria-label', 'Шапка форума');
 
   var headerLogo = document.querySelector('.App-header .Header-logo');
-  var logoSrc = (headerLogo && headerLogo.getAttribute('src')) || '/assets/logo-mc7qzhak.png';
+  var logoSrc = stalzoneRedesignForumLogoUrl() || (headerLogo && headerLogo.getAttribute('src')) || '/assets/logo-mc7qzhak.png';
 
   var menusHtml = STALZONE_REDESIGN_MENUS.map(function (menu) {
     return '<div class="fp-rd-dd" data-fp-rd-dd="' + menu.id + '">' +
@@ -411,8 +450,8 @@ function createStalzoneRedesignHero() {
   hero.innerHTML =
     '<div class="fp-rd-hero-top">' +
       '<div class="fp-rd-hero-left">' +
-        '<a class="fp-rd-brand" href="/" aria-label="EXBO Forum — на главную">' +
-          '<img class="fp-rd-exbo" src="' + stalzoneRedesignEsc(logoSrc) + '" alt="EXBO Forum">' +
+        '<a class="fp-rd-brand" href="/" aria-label="На главную">' +
+          '<img class="fp-rd-exbo" src="' + stalzoneRedesignEsc(logoSrc) + '" alt="Логотип форума">' +
         '</a>' +
         menusHtml +
         '<a class="fp-rd-support" href="https://support.exbo.net/ru" target="_blank" rel="noopener noreferrer">Служба поддержки</a>' +
@@ -913,14 +952,18 @@ function syncStalzoneRedesignFrontend() {
   if (!root) return;
 
   if (!active) {
+    restoreStalzoneRedesignForumLogo();
     removeStalzoneRedesignNodes();
     root.style.removeProperty('--fp-rd-hero-image');
+    root.style.removeProperty('--fp-rd-glyph-pattern');
     return;
   }
 
   if (window.chrome && chrome.runtime && typeof chrome.runtime.getURL === 'function') {
     root.style.setProperty('--fp-rd-hero-image', 'url("' + chrome.runtime.getURL('icons/redesign-hero.jpg') + '")');
+    root.style.setProperty('--fp-rd-glyph-pattern', 'url("' + chrome.runtime.getURL('icons/stalzone-faction-glyphs.svg') + '")');
   }
+  syncStalzoneRedesignForumLogo();
 
   var indexPage = document.querySelector('.IndexPage');
   var discussionPage = document.querySelector('.DiscussionPage');

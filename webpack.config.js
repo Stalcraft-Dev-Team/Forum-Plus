@@ -21,6 +21,8 @@ const assets = {
     'src/icons/albatross.png': 'icons/albatross.png',
     'src/icons/raincoat.png': 'icons/raincoat.png',
     'src/icons/redesign-hero.jpg': 'icons/redesign-hero.jpg',
+    'src/icons/stalzone-faction-glyphs.svg': 'icons/stalzone-faction-glyphs.svg',
+    'src/icons/stalzone-logo.svg': 'icons/stalzone-logo.svg',
     LICENSE: 'LICENSE',
 };
 
