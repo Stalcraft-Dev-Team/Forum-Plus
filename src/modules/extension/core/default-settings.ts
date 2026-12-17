@@ -46,6 +46,7 @@ var DEFAULT_UI_CONFIG = {
   forumShortcutsEnabled: true,
   composerPreviewEnabled: true,
   composerLayoutFixEnabled: true,
+  composerTemplatesEnabled: true,
   postBookmarksEnabled: true,
   postScreenshotEnabled: true,
   opOnlyFilterEnabled: true,
@@ -53,6 +54,8 @@ var DEFAULT_UI_CONFIG = {
   threadGalleryEnabled: true,
   mediaLightboxEnabled: true,
   compactFeedEnabled: false,
+  sidebarCollapseEnabled: true,
+  sidebarCollapsed: false,
   highlightKeywordsEnabled: true,
   highlightKeywords: [],
   hidePinnedEnabled: false,
@@ -112,6 +115,8 @@ var NEW_FEATURE_BADGES = {
   'f-forum-search': { tab: 'features', label: 'Фильтры поиска Forum+' },
   'f-exact-time': { tab: 'features', label: 'Точный формат даты и времени постов' },
   'f-local-time-age': { tab: 'features', label: 'Локальный часовой пояс и возраст темы' },
+  'f-sidebar-collapse': { tab: 'features', label: 'Сворачиваемое меню разделов форума' },
+  'f-composer-templates': { tab: 'features', label: 'Шаблоны сообщений в редакторе' },
   'f-hot-flame': { tab: 'features', label: 'Индикатор «Горячей темы» (огонёк)' },
   'f-activity-stats': { tab: 'stats', label: 'Личная статистика активности' }
 };

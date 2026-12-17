@@ -5,13 +5,18 @@
 function syncComposerLayoutTools() {
   var layoutEnabled = Boolean(isForumPlusActive() && settings.ui.composerLayoutFixEnabled);
   var studioEnabled = Boolean(isForumPlusActive() && settings.ui.composerPreviewEnabled);
+  var templatesEnabled = Boolean(isForumPlusActive() && settings.ui.composerTemplatesEnabled);
   if (!layoutEnabled) {
     document.querySelectorAll('.fp-composer-layout-btn').forEach(function (b) { b.remove(); });
   }
   if (!studioEnabled) {
     document.querySelectorAll('.fp-composer-side-launch-btn').forEach(function (b) { b.remove(); });
   }
-  if (!layoutEnabled && !studioEnabled) {
+  if (!templatesEnabled) {
+    document.querySelectorAll('.fp-composer-templates-btn').forEach(function (b) { b.remove(); });
+    closeComposerTemplatesPopover();
+  }
+  if (!layoutEnabled && !studioEnabled && !templatesEnabled) {
     document.querySelectorAll('.fp-editor-tools').forEach(function (bar) { bar.remove(); });
     return;
   }
@@ -91,7 +96,36 @@ function syncComposerLayoutTools() {
       });
       host.appendChild(stBtn);
     }
+
+    if (templatesEnabled && !host.querySelector('.fp-composer-templates-btn')) {
+      var tplBtn = document.createElement('button');
+      tplBtn.type = 'button';
+      tplBtn.className = 'fp-composer-templates-btn';
+      tplBtn.textContent = 'Шаблоны';
+      tplBtn.title = 'Мои шаблоны сообщений: сохранить фрагмент и вставить в черновик';
+      tplBtn.setAttribute('aria-haspopup', 'dialog');
+      tplBtn.setAttribute('aria-controls', 'forumplus-composer-templates');
+      tplBtn.setAttribute('aria-expanded', 'false');
+      if (!seenFeaturesSet.has('f-composer-templates')) {
+        var tplBang = document.createElement('span');
+        tplBang.className = 'fp-inline-new-bang';
+        tplBang.setAttribute('data-new-badge', 'f-composer-templates');
+        tplBang.textContent = '!';
+        tplBtn.appendChild(tplBang);
+      }
+      tplBtn.addEventListener('mousedown', function (e) { e.preventDefault(); });
+      tplBtn.addEventListener('click', function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        toggleComposerTemplatesPopover(tplBtn);
+      });
+      host.appendChild(tplBtn);
+    }
   });
+
+  if (composerTemplatesPopover && !composerTemplatesPopover.hidden && (!composerTemplatesAnchor || !composerTemplatesAnchor.isConnected)) {
+    closeComposerTemplatesPopover();
+  }
 }
 
 var composerInputSyncTimer = null;

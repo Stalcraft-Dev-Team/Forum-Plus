@@ -220,6 +220,7 @@ test('open forum tabs keep a local settings edit when cloud sync is behind', asy
       chrome, core, SETTINGS_KEY: settingsKey, GRADIENT_KEY: gradientKey, PRESET_KEY: presetKey,
       GLOBAL_ENABLED_KEY: 'globalEnabled', ONBOARDING_KEY: 'onboarding', SEEN_BADGES_KEY: 'badges',
       THREADS_DATA_KEY: 'threads', USER_PROFILE_CACHE_KEY: 'profileCache',
+      COMPOSER_TEMPLATES_KEY: 'templates', composerTemplates: [], refreshComposerTemplatesUiHook: null,
       WRITE_META_KEY: 'forumPlusWriteMeta', TAB_WRITE_TOKEN: id, writeSeqCounter: 0,
       pendingSelfWriteByKey: Object.create(null),
       window: { history: {}, addEventListener() {} },
@@ -574,6 +575,7 @@ test('normalizeSettings applies 8-color defaults and clamps extended UI config c
     forumShortcutsEnabled: true,
     composerPreviewEnabled: false,
     composerLayoutFixEnabled: false,
+    composerTemplatesEnabled: true,
     postBookmarksEnabled: false,
     postScreenshotEnabled: false,
     opOnlyFilterEnabled: false,
@@ -586,6 +588,8 @@ test('normalizeSettings applies 8-color defaults and clamps extended UI config c
     profileThemesEnabled: true,
     profileEditButtonVisible: true,
     compactFeedEnabled: true,
+    sidebarCollapseEnabled: true,
+    sidebarCollapsed: false,
     highlightKeywordsEnabled: false,
     highlightKeywords: ['Патч', 'баг', '[c++]'],
     hidePinnedEnabled: true,
@@ -3209,4 +3213,74 @@ test('автообновление темы опрашивает форум ка
   assert.ok(contentSource.includes('var liveDiscussionMaxDelay = 1e4;'), 'верхняя граница интервала — 10 секунд');
   assert.ok(contentSource.includes('return liveDiscussionMinDelay + Math.floor(Math.random() * (liveDiscussionMaxDelay - liveDiscussionMinDelay + 1));'), 'интервал каждый раз случайный');
   assert.ok(contentSource.includes('liveDiscussionDelay = response.ok ? nextLiveDiscussionDelay() : Math.min(liveDiscussionDelay * 2, 12e4);'), 'после ошибки интервал удваивается до 2 минут');
+});
+
+test('шаблоны сообщений: нормализация, добавление, изменение, удаление и лимит', () => {
+  const plain = (value) => JSON.parse(JSON.stringify(value));
+  assert.deepEqual(plain(core.normalizeComposerTemplates(null)), []);
+  const normalized = core.normalizeComposerTemplates([
+    { id: 'a', name: '  Привет   всем  ', body: 'Первая строка\r\nВторая' },
+    { id: 'a', name: '', body: 'Дубль идентификатора' },
+    { id: 'bad id!', name: 'Имя', body: '   ' },
+    'не объект'
+  ]);
+  assert.equal(normalized.length, 2);
+  assert.equal(normalized[0].name, 'Привет всем');
+  assert.equal(normalized[0].body, 'Первая строка\nВторая');
+  assert.notEqual(normalized[1].id, normalized[0].id, 'повторяющийся идентификатор заменяется');
+  assert.equal(normalized[1].name, 'Шаблон 2', 'пустое название получает номер');
+
+  const added = core.upsertComposerTemplate([], { name: 'Таблица', body: '| a | b |' });
+  assert.equal(added.length, 1);
+  assert.ok(added[0].id);
+  assert.equal(added[0].body, '| a | b |');
+
+  const renamed = core.upsertComposerTemplate(added, { id: added[0].id, name: 'Новое имя', body: 'Другой текст' });
+  assert.equal(renamed.length, 1);
+  assert.equal(renamed[0].id, added[0].id, 'изменение сохраняет идентификатор');
+  assert.equal(renamed[0].name, 'Новое имя');
+  assert.equal(renamed[0].body, 'Другой текст');
+  assert.equal(core.upsertComposerTemplate(added, { name: 'Пустой', body: '   ' }).length, 1, 'пустой текст не добавляется');
+
+  const full = Array.from({ length: core.COMPOSER_TEMPLATES_LIMIT }, (_, i) => ({ name: 'Ш ' + i, body: 'Текст ' + i }));
+  const normalizedFull = core.normalizeComposerTemplates(full);
+  assert.equal(normalizedFull.length, core.COMPOSER_TEMPLATES_LIMIT);
+  assert.equal(normalizedFull[0].id, 't1');
+  assert.equal(core.upsertComposerTemplate(normalizedFull, { name: 'Лишний', body: 'Не влезает' }).length, core.COMPOSER_TEMPLATES_LIMIT, 'сверх лимита шаблон не добавляется');
+  assert.equal(core.upsertComposerTemplate(normalizedFull, { id: 't2', name: 'Правка', body: 'Обновлённый текст' })[1].body, 'Обновлённый текст', 'существующий шаблон меняется и при полном списке');
+
+  assert.deepEqual(plain(core.removeComposerTemplate(renamed, added[0].id)), []);
+  assert.deepEqual(plain(core.filterComposerTemplates(normalized, 'дубль').map((item) => item.id)), [normalized[1].id]);
+  assert.equal(core.filterComposerTemplates(normalized, '').length, 2);
+});
+
+test('шаблоны сообщений входят в полный бэкап и восстанавливаются из него', () => {
+  const plain = (value) => JSON.parse(JSON.stringify(value));
+  const settings = core.normalizeSettings(null);
+  const templates = [{ id: 't1', name: 'Приветствие', body: 'Здравствуйте!' }];
+  const json = core.exportFullBackup(settings, core.normalizeGradient(null), [], templates);
+  const restored = core.parseFullBackup(json);
+  assert.equal(restored.ok, true);
+  assert.deepEqual(plain(restored.backup.templates), templates);
+  assert.deepEqual(plain(core.parseFullBackup(JSON.stringify({ settings: { ui: {} } })).backup.templates), [], 'старый бэкап без шаблонов не ломает импорт');
+});
+
+test('сворачиваемое меню разделов и шаблоны сообщений включаются по умолчанию и выключаются тумблерами', () => {
+  const def = core.normalizeUiConfig({});
+  assert.equal(def.sidebarCollapseEnabled, true);
+  assert.equal(def.sidebarCollapsed, false);
+  assert.equal(def.composerTemplatesEnabled, true);
+  const off = core.normalizeUiConfig({ sidebarCollapseEnabled: false, sidebarCollapsed: true, composerTemplatesEnabled: false });
+  assert.equal(off.sidebarCollapseEnabled, false);
+  assert.equal(off.sidebarCollapsed, true);
+  assert.equal(off.composerTemplatesEnabled, false);
+  assert.equal(core.NEW_FEATURE_BADGES['f-sidebar-collapse'].tab, 'features');
+  assert.equal(core.NEW_FEATURE_BADGES['f-composer-templates'].tab, 'features');
+  assert.ok(core.PANEL_LAYOUT_IDS.postFeatures.includes('sidebarCollapseEnabled'));
+  assert.ok(core.PANEL_LAYOUT_IDS.postFeatures.includes('composerTemplatesEnabled'));
+  const contentSource = bundleSource('src/content.js');
+  assert.match(contentSource, /classList\.toggle\((['"])fp-sidebar-collapsed\1/, 'состояние меню разделов задаёт класс на html');
+  assert.ok(contentSource.includes('data-ct-insert'), 'в панели шаблонов есть кнопка вставки');
+  const stylesSource = bundleSource('src/styles.css');
+  assert.ok(stylesSource.includes('html.fp-sidebar-collapsed .IndexPage-nav.sideNav'), 'свёрнутое меню разделов сжимается в полосу');
 });

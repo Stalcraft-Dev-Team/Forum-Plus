@@ -140,16 +140,17 @@ function normalizePresetsArray(rawPresets) {
   return out;
 }
 
-function exportFullBackup(settingsObj, gradientObj, presetsArr) {
+function exportFullBackup(settingsObj, gradientObj, presetsArr, templatesArr) {
   var backedUpSettings = normalizeSettings(settingsObj);
   if (isLocalFontId(backedUpSettings.ui.postFontFamily)) backedUpSettings.ui.postFontFamily = 'system';
   return JSON.stringify({
     format: 'forum-plus-backup',
-    version: 2,
+    version: 3,
     exportedAt: new Date().toISOString(),
     settings: backedUpSettings,
     gradient: normalizeGradient(gradientObj),
-    presets: normalizePresetsArray(presetsArr)
+    presets: normalizePresetsArray(presetsArr),
+    templates: normalizeComposerTemplates(templatesArr)
   }, null, 2);
 }
 
@@ -186,7 +187,8 @@ function parseFullBackup(rawText) {
     backup: {
       settings: cleanSettings,
       gradient: cleanGradient,
-      presets: cleanPresets
+      presets: cleanPresets,
+      templates: normalizeComposerTemplates(parsed.templates)
     }
   };
 }

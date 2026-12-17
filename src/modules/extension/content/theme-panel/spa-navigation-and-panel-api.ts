@@ -90,6 +90,10 @@ try {
           syncProfileCacheStatsHook();
         }
       }
+      if (area === 'local' && changes[COMPOSER_TEMPLATES_KEY] && !isSelfStorageWrite(area, COMPOSER_TEMPLATES_KEY, changes)) {
+        composerTemplates = core.normalizeComposerTemplates(changes[COMPOSER_TEMPLATES_KEY].newValue);
+        if (typeof refreshComposerTemplatesUiHook === 'function') refreshComposerTemplatesUiHook();
+      }
       var dirty = false;
       if (changes[SETTINGS_KEY] && !isSelfStorageWrite(area, SETTINGS_KEY, changes)) {
         var storedSettings = changes[SETTINGS_KEY].newValue;

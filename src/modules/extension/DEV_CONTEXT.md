@@ -21,7 +21,7 @@
 - **`FPP2:d:<id>`** (`core/profile-short-links.ts`, `src/background.js`): короткий облачный указатель на `https://dpaste.org/<id>/raw`. Для публикации используется `POST https://dpaste.org/api/` с `lexer=_text`, `expires=31536000` (365 дней) и `format=json`. Основной формат публикации профиля, помещается в короткое био Flarum.
 - **`FPP2:b:<id>`** (`core/profile-short-links.ts`, `src/background.js`): резервный короткий указатель на `https://bpa.st` / `bytebin` (fallback при недоступности `dpaste.org`).
 - **`FP1:<b64url>`** (`core/share-codes.ts`, `content/theme-panel/panel-actions-and-backup.ts`): компактный код шеринга темы оформления (палитра + базовые UI-флаги, `rainFps`, `liquidGlassMode`). В конце массива `u` отдельно хранится флаг своего межстрочного интервала. В старых кодах интервал считается включённым.
-- **Полный бэкап (JSON)** (`core/theme-bundle-and-backup.ts`): содержит настройки (`v1.0.0`, `threadSnoozeEnabled`, `rainFps`, `liquidGlassMode`), пресеты, градиент, закладки, историю, заметки и прочитанные бейджи.
+- **Полный бэкап (JSON)** (`core/theme-bundle-and-backup.ts`): содержит настройки (`v1.0.0`, `threadSnoozeEnabled`, `rainFps`, `liquidGlassMode`), пресеты, градиент, закладки, историю, заметки, прочитанные бейджи и шаблоны сообщений (`templates`, формат версии 3).
 
 ## 3. Ключи `chrome.storage` и `localStorage`
 ### `chrome.storage.local` / `chrome.storage.sync` (`content/core-api-and-storage-keys.ts`, `content/storage-access.ts`, `src/background.js`)
@@ -38,6 +38,7 @@
 - `fpShortResolveCache` — кэш разрешённых коротких токенов `FPP2` -> `FPP1:...` в `background.js`.
 - `forumPlusUserProfileCache` — локальный кэш профиля (`avatarUrl`/`frameUrl`/`frameStyle`/`accentColor`/`avatarFreezeFrame`, TTL **15 мин**, лимит **250** записей).
 - `forumPlusComposerSignature` — локальный текст подписи Студии длиной до 500 символов. Читается при открытии формы, записывается по кнопке сохранения, в Chrome Sync не включается (`content/theme-panel/composer-extra-inline-forms.ts`).
+- `forumPlusComposerTemplates` — личные шаблоны сообщений редактора (до 30 записей `{ id, name, body }`, текст до 4000 символов). Читается при загрузке в `content-init.ts`, пишется из всплывающей панели «Шаблоны» (`content/theme-panel/composer-templates.ts`), входит в полный бэкап; список ключей ядра защищён от записи плагинами (`plugins/pluginStorage.ts`). Состояние свёрнутого меню разделов и переключатели новых функций живут в `exboQrSettings.ui`: `sidebarCollapseEnabled`, `sidebarCollapsed`, `composerTemplatesEnabled`.
 - `forumPlusThreadSnooze:<key>` — ключи `chrome.storage.local` со сроком скрытия треда на 7 или 30 дней (`content/thread-snooze.ts`).
 - `fpp_mod_zone-anonymizer_seed` — единый сид `zone-anonymizer` для всего форума: позывной и фракция считаются из сида и ника аккаунта, поэтому одинаковы в ленте, теме, упоминаниях и после перезагрузки (`plugins/zone-anonymizer/`). Прежний ключ `threadSeeds` (сиды по темам) удаляется при запуске модуля.
 
@@ -57,6 +58,7 @@
 ## 5. Flarum DOM, стекинг и `MutationObserver`
 - **Стекинг (`styles/stacking-and-transparency-guards.css`)**: при включённой теме/фоне `.Modal-backdrop` (`1040`) строго ниже `#modal`/`.ModalManager` (`1050`), `.Modal`/`.ReactionsModal` (`1055`) и `.Modal-content` (`1056`); у `#app` в `exbo-qr-bg-image` отключён собственный `z-index` (`z-index: auto`), чтобы не запирать модалки Flarum (реакции) под оверлеем.
 - **Модалки расширения (`content/theme-panel/profile-editor-close-handlers.ts`)**: закрытие по фону срабатывает только если и `pointerdown`, и `click` произошли на оверлее (предотвращает закрытие при drag-выделении текста).
+- **Меню разделов ленты (`content/forum-sidebar-collapse.ts`, `styles/forum-sidebar-collapse.css`)**: кнопка «Свернуть разделы» добавляется в конец `.IndexPage-nav.sideNav > ul` (свой `li.fp-sidenav-toggle-item`), состояние задают классы `fp-sidebar-collapsed` на `<html>`. Свёрнутое меню превращается в полосу 34 px, список разделов скрывается через CSS, а `.IndexPage-results.sideNavOffset` расширяется сам (`.sideNavContainer` — flex, `flex:1`). Действует только на компьютере (`min-width: 992px`), где меню вертикальное.
 - **Observer (`content/theme-panel/spa-navigation-and-panel-api.ts`)**: отслеживает SPA-навигацию и подгрузку постов/карточек Flarum (игнорирует собственные мутации: `forumplus-composer-side`, `fp-expand-quote-btn`, `isApplyingPostEnhancements`, `isRestoringProfileCardStyles`).
 - **Защита стилей профиля (`content/theme-panel/profile-card-application.ts`, `global-toggle-and-profile-style-guard.ts`)**:
   - После резолва `FPP2` и загрузки `chrome.storage` принудительно вызывается повторный ресинк стилей `.UserCard`/`.UserHero`.
