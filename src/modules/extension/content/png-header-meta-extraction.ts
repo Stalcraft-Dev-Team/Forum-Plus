@@ -6,12 +6,53 @@ function extractPostHeaderMetaForPng(postComment, isOp, isVip) {
   var avatarUrl = '';
   var avatarDomImg = null;
   var avatarColor = '';
+  var avatarCrop = null;
+  var avatarFrameUrl = '';
+  var avatarFrameDomImg = null;
+  var avatarFrameStyle = '';
+  var avatarAccent = '';
   var badges = [];
   var seenKeys = new Set();
 
   if (postComment && postComment.querySelector) {
-    var avImg = postComment.querySelector('.Post-header img.Avatar, .PostUser img.Avatar, .Post-header .Avatar img, .PostUser .Avatar img');
-    if (avImg) {
+    // Forum+ replaces the forum avatar with its own host (picture, crop, frame).
+    var fpHost = postComment.querySelector('.Post-header .fp-post-avatar-host, .PostUser .fp-post-avatar-host');
+    if (fpHost) {
+      var hostImg = fpHost.querySelector('img.fp-post-avatar-img');
+      var rawHostAv = fpHost.dataset.fpAvUrl ||
+        (hostImg && (hostImg.currentSrc || (hostImg.getAttribute && hostImg.getAttribute('src')))) || '';
+      avatarUrl = resolvePngImageUrl(rawHostAv);
+      if (avatarUrl && hostImg) {
+        avatarDomImg = hostImg;
+      }
+      var cropParts = String(fpHost.dataset.fpAvCrop || '').split(',');
+      if (cropParts.length === 3) {
+        avatarCrop = {
+          x: core.clampNumber(Number(cropParts[0]), 0, 100, 50),
+          y: core.clampNumber(Number(cropParts[1]), 0, 100, 50),
+          z: core.clampNumber(Number(cropParts[2]), 100, 300, 110)
+        };
+      }
+      var frameImgEl = fpHost.querySelector('img.fp-post-avatar-frame');
+      if (frameImgEl) {
+        var rawFrameSrc = frameImgEl.currentSrc || (frameImgEl.getAttribute && frameImgEl.getAttribute('src')) || '';
+        avatarFrameUrl = resolvePngImageUrl(rawFrameSrc);
+        if (avatarFrameUrl) avatarFrameDomImg = frameImgEl;
+      }
+      ['glow', 'gradient', 'dashed'].forEach(function (styleName) {
+        if (!avatarFrameStyle && fpHost.classList && fpHost.classList.contains('fp-frame-' + styleName)) {
+          avatarFrameStyle = styleName;
+        }
+      });
+      avatarAccent = (fpHost.style && fpHost.style.getPropertyValue('--fp-prof-accent')) || '';
+      if (!avatarColor) {
+        avatarColor = parseCssColorToHex(fpHost.style && fpHost.style.getPropertyValue('--fp-orig-av-bg')) || '';
+      }
+    }
+    var avImg = !avatarUrl
+      ? postComment.querySelector('.Post-header img.Avatar, .PostUser img.Avatar, .Post-header .Avatar img, .PostUser .Avatar img')
+      : null;
+    if (avImg && (!avImg.closest || !avImg.closest('.fp-post-avatar-host'))) {
       var rawAv = avImg.currentSrc || (avImg.getAttribute && (avImg.getAttribute('src') || avImg.getAttribute('data-src'))) || '';
       avatarUrl = resolvePngImageUrl(rawAv);
       if (avatarUrl) {
@@ -175,6 +216,11 @@ function extractPostHeaderMetaForPng(postComment, isOp, isVip) {
     avatarUrl: avatarUrl,
     avatarDomImg: avatarDomImg,
     avatarColor: avatarColor,
+    avatarCrop: avatarCrop,
+    avatarFrameUrl: avatarFrameUrl,
+    avatarFrameDomImg: avatarFrameDomImg,
+    avatarFrameStyle: avatarFrameStyle,
+    avatarAccent: avatarAccent,
     badges: badges
   };
 }

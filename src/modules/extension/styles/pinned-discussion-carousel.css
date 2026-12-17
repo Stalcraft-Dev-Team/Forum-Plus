@@ -47,7 +47,8 @@
 }
 
 .fp-pinned-carousel-card {
-  --fp-pinned-action-size: 34px;
+  --fp-pinned-action-width: 34px;
+  --fp-pinned-action-height: 26px;
   --fp-pinned-action-inset: 5px;
   --fp-pinned-action-edge: 7px;
   position: relative;
@@ -66,7 +67,7 @@
   align-items: center;
   gap: 8px;
   min-width: 0;
-  padding: 8px;
+  padding: 5px 8px;
   color: var(--exbo-qr-theme-text, var(--text-color, inherit));
   background: var(--exbo-qr-theme-surface, var(--control-bg));
   border: 1px solid var(--exbo-qr-theme-border, var(--control-bg));
@@ -85,16 +86,13 @@
 }
 
 .fp-pinned-carousel-card:has(> :is(.fp-pinned-snooze-toggle, .fp-tp-feed-btn)) > .fp-pinned-carousel-link {
-  padding-inline-end: calc(var(--fp-pinned-action-size) + var(--fp-pinned-action-edge) + 5px);
-}
-
-.fp-pinned-carousel-card:has(> .fp-pinned-snooze-toggle) > .fp-pinned-carousel-link {
-  min-block-size: 74px;
+  box-sizing: border-box;
+  min-block-size: calc(var(--fp-pinned-action-height) + 2 * var(--fp-pinned-action-inset));
+  padding-inline-end: calc(var(--fp-pinned-action-width) + var(--fp-pinned-action-edge) + 5px);
 }
 
 .fp-pinned-carousel-card:has(> .fp-pinned-snooze-toggle):has(> .fp-tp-feed-btn) > .fp-pinned-carousel-link {
-  box-sizing: border-box;
-  min-block-size: calc(2 * (var(--fp-pinned-action-size) + var(--fp-pinned-action-inset)) + 4px);
+  min-block-size: calc(2 * (var(--fp-pinned-action-height) + var(--fp-pinned-action-inset)) + 4px);
 }
 
 .fp-pinned-carousel-card > :is(.fp-pinned-snooze-toggle, .fp-tp-feed-btn) {
@@ -103,8 +101,8 @@
   display: grid;
   place-items: center;
   box-sizing: border-box;
-  inline-size: var(--fp-pinned-action-size);
-  block-size: var(--fp-pinned-action-size);
+  inline-size: var(--fp-pinned-action-width);
+  block-size: var(--fp-pinned-action-height);
   padding: 0;
   margin: 0;
   border-radius: 9px;

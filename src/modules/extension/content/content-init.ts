@@ -52,7 +52,7 @@ function restoreCloudSettings(allowFreshRestore) {
 }
 
 // Fast non-blocking boot: apply local settings immediately without awaiting network/sync storage
-safeStorageGet([SETTINGS_KEY, GRADIENT_KEY, PRESET_KEY, ONBOARDING_KEY, THREADS_DATA_KEY, SEEN_BADGES_KEY, GLOBAL_ENABLED_KEY, USER_PROFILE_CACHE_KEY], 'local').then(function (localData) {
+safeStorageGet([SETTINGS_KEY, GRADIENT_KEY, PRESET_KEY, ONBOARDING_KEY, THREADS_DATA_KEY, SEEN_BADGES_KEY, GLOBAL_ENABLED_KEY, USER_PROFILE_CACHE_KEY, COMPOSER_TEMPLATES_KEY], 'local').then(function (localData) {
   var hasLocal = Boolean(localData && localData[SETTINGS_KEY]);
   globalEnabled = (localData && Object.prototype.hasOwnProperty.call(localData, GLOBAL_ENABLED_KEY))
     ? localData[GLOBAL_ENABLED_KEY] !== false
@@ -66,6 +66,9 @@ safeStorageGet([SETTINGS_KEY, GRADIENT_KEY, PRESET_KEY, ONBOARDING_KEY, THREADS_
   userProfileCache = typeof core.pruneUserProfileCacheMap === 'function'
     ? core.pruneUserProfileCacheMap(localData && localData[USER_PROFILE_CACHE_KEY], Date.now())
     : {};
+  composerTemplates = typeof core.normalizeComposerTemplates === 'function'
+    ? core.normalizeComposerTemplates(localData && localData[COMPOSER_TEMPLATES_KEY])
+    : [];
   var FP_OWN_ROOT_IDS = {
     'forumplus-bg-layer': 1, 'exbo-qr-theme-panel': 1, 'exbo-qr-theme-launch': 1,
     'forumplus-onboarding-overlay': 1, 'forumplus-tour-card': 1, 'forumplus-font-preview-popup': 1,
@@ -73,12 +76,13 @@ safeStorageGet([SETTINGS_KEY, GRADIENT_KEY, PRESET_KEY, ONBOARDING_KEY, THREADS_
     'forumplus-layout-editor-modal': 1, 'forumplus-profile-editor-modal': 1, 'forumplus-ny-snow': 1,
     'forumplus-ny-garland': 1, 'forumplus-ambient-canvas': 1, 'forumplus-liquid-glass': 1,
     'forumplus-aurora': 1, 'forumplus-hover-card': 1, 'forumplus-note-popover': 1,
-    'forumplus-composer-side': 1, 'forumplus-topic-preview-above': 1, 'forumplus-plugin-side-panel': 1, 'forumplus-media-lightbox': 1
+    'forumplus-composer-side': 1, 'forumplus-topic-preview-above': 1, 'forumplus-plugin-side-panel': 1, 'forumplus-media-lightbox': 1, 'forumplus-composer-templates': 1
   };
   var FP_OWN_CHILD_CLASSES = [
     'fp-author-badge', 'fp-expand-post-btn', 'fp-expand-quote-btn', 'fp-user-note-badge', 'fp-user-note-btn',
     'fp-post-header-actions', 'fp-post-bookmark-btn', 'fp-post-shot-btn', 'fp-editor-tools',
-    'fp-composer-layout-btn', 'fp-composer-side-launch-btn', 'fp-composer-side', 'fp-topic-preview-above',
+    'fp-composer-layout-btn', 'fp-composer-side-launch-btn', 'fp-composer-templates-btn', 'fp-composer-side', 'fp-topic-preview-above',
+    'fp-sidenav-toggle-item', 'fp-sidenav-toggle',
     'fp-new-bang', 'fp-inline-new-bang', 'fp-tab-bang', 'fp-thread-action-list', 'fp-hero-btn', 'fp-hero-chip',
     'fp-feed-toolbar', 'fp-feed-pinned-btn', 'fp-feed-toolbar-btn', 'fp-hot-flame',
     'fp-thread-age', 'fp-kw-hit', 'fp-profile-edit-btn', 'fp-profile-bg-layer',
@@ -95,7 +99,7 @@ safeStorageGet([SETTINGS_KEY, GRADIENT_KEY, PRESET_KEY, ONBOARDING_KEY, THREADS_
     'fp-post-header-actions', 'fp-post-shot-btn', 'fp-post-bookmark-btn', 'fp-thread-action-slot',
     'fp-author-meta-slot', 'fp-post-avatar-host', 'fp-dev-badges-host', 'fp-dev-badge-item'
   ];
-  var FP_STRUCTURAL_SELECTOR = '.PostStream-item, .CommentPost, .Post-body, .Post-header, .Post-actions, .PostUser, .PostStream, .PostPreview, .DiscussionHero, .DiscussionHero-title, .DiscussionListItem, .DiscussionListItem-controls, .DiscussionListItem-controls > .Dropdown-menu, .IndexPage, .UserPage, .UserCard, .UserCard--popover, .PostUser-card, .UserBio, .UserCard-profile, .UserCard-controls, .DiscussionComposer, .Composer, .ComposerBody, .ComposerBody-editor, .TextEditor, textarea.TextEditor-editor, textarea.Composer-flexible, .SessionDropdown, .NotificationList, .Notification, details, .Spoiler, footer, .App-footer, .Footer';
+  var FP_STRUCTURAL_SELECTOR = '.PostStream-item, .CommentPost, .Post-body, .Post-header, .Post-actions, .PostUser, .PostStream, .PostPreview, .DiscussionHero, .DiscussionHero-title, .DiscussionListItem, .DiscussionListItem-controls, .DiscussionListItem-controls > .Dropdown-menu, .IndexPage, .UserPage, .UserCard, .UserCard--popover, .PostUser-card, .UserBio, .UserCard-profile, .UserCard-controls, .ReactionsModal, .ReactionsModal-user, .DiscussionComposer, .Composer, .ComposerBody, .ComposerBody-editor, .TextEditor, textarea.TextEditor-editor, textarea.Composer-flexible, .SessionDropdown, .NotificationList, .Notification, details, .Spoiler, footer, .App-footer, .Footer';
   var FP_PROFILE_SELECTOR = '.UserPage, .UserCard, .UserCard--popover, .PostUser-card, .UserBio, .UserCard-profile, .UserCard-controls';
 
   function isFpExtensionNode(node) {

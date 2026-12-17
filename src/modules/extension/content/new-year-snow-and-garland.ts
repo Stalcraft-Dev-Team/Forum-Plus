@@ -103,20 +103,26 @@ function startSnowAnimation() {
   var canvas = ensureSnowCanvas();
   if (!canvas || !nySnowCtx) return;
 
-  var step = function () {
+  var snowFrameInterval = 1000 / 60;
+  var lastFrameAt = 0;
+  var step = function (now) {
     if (!settings.enabled || !settings.ui.newYearMode || !settings.ui.newYearSnow || document.hidden) {
       nySnowRaf = 0;
       return;
     }
+    // Скорость зависит от времени кадра, а не от числа кадров: при прокрутке и просадках FPS
+    // снег не ускоряется и не замедляется. Ограничиваем шаг, чтобы после паузы хлопья не прыгали.
+    var frameScale = lastFrameAt ? Math.min(Math.max((now - lastFrameAt) / snowFrameInterval, 0), 3) : 1;
+    lastFrameAt = now;
     resizeSnowCanvas();
     var w = canvas.width;
     var h = canvas.height;
     nySnowCtx.clearRect(0, 0, w, h);
     for (var i = 0; i < nyFlakes.length; i++) {
       var f = nyFlakes[i];
-      f.phase += 0.018;
-      f.y += f.vy;
-      f.x += f.vx + Math.sin(f.phase) * 0.3;
+      f.phase += 0.018 * frameScale;
+      f.y += f.vy * frameScale;
+      f.x += (f.vx + Math.sin(f.phase) * 0.3) * frameScale;
       if (f.y > h + 6) {
         f.y = -6;
         f.x = Math.random() * w;

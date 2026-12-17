@@ -120,7 +120,7 @@ function isProfileCardStylesIntact(card, prof) {
 }
 
 function applyCardPositionAndColorGuard(card, prof) {
-  if (!card || !prof || !isForumPlusActive()) return;
+  if (!card || !prof || !isProfileThemesActive()) return;
   var now = Date.now();
   if (!card._fpRestoreTs || now - card._fpRestoreTs > 500) {
     card._fpRestoreTs = now;
@@ -161,7 +161,7 @@ function applyCardPositionAndColorGuard(card, prof) {
 }
 
 function restoreProfileCardIfReset(cardEl) {
-  if (!cardEl || !cardEl.isConnected || !isForumPlusActive()) return;
+  if (!cardEl || !cardEl.isConnected || !isProfileThemesActive()) return;
   var prof = cardEl._fpAppliedProfile;
   if (!prof) {
     var codeAttr = cardEl.getAttribute('data-fp-profile-code') || '';

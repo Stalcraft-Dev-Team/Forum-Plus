@@ -99,7 +99,7 @@ function updateProfileOutputFields(rawCode, rawLink, origin) {
 var pendingProfileCardReads = new Map();
 function handleBioRemoteExtraction(ctx, bioEl, extracted, forceReapply) {
   var tok = extracted && extracted.remoteToken ? extracted.remoteToken : '';
-  if (!tok || !isForumPlusActive()) return;
+  if (!tok || !isProfileThemesActive()) return;
   var cachedFpp1 = shortResolveCache[tok];
   if (cachedFpp1) {
     var decoded = core.decodeProfileCode(cachedFpp1);
@@ -142,7 +142,7 @@ function handleBioRemoteExtraction(ctx, bioEl, extracted, forceReapply) {
   pendingProfileCardReads.set(tok, pending);
   pending.then(function () {
     pendingProfileCardReads.delete(tok);
-    if (!isForumPlusActive() || !settings.ui.profileThemesEnabled) return;
+    if (!isProfileThemesActive()) return;
     if (typeof syncProfileEnhancementsHook === 'function') {
       syncProfileEnhancementsHook(true);
     }
