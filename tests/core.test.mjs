@@ -2664,6 +2664,35 @@ test('thread custom avatars sit at mountThemeEditor top level and replace post a
   placeholderItem.appendChild(placeholderBtn);
   doc.appendChild(placeholderItem);
 
+  // The opened reply composer: its own 64 px avatar of the current user.
+  const composerBody = makeEl('div');
+  composerBody.classList.add('ComposerBody');
+  const composerAv = makeEl('img');
+  composerAv.classList.add('Avatar', 'ComposerBody-avatar');
+  composerAv.setAttribute('src', 'https://forum.exbo.net/assets/avatars/ZyYhSeW8ciHnzRPT.png');
+  const composerContent = makeEl('div');
+  composerContent.classList.add('ComposerBody-content');
+  composerBody.appendChild(composerAv);
+  composerBody.appendChild(composerContent);
+  doc.appendChild(composerBody);
+
+  // Profile > "Discussions" tab: the topic author's 50 px avatar.
+  const discPage = makeEl('div');
+  discPage.classList.add('DiscussionsUserPage');
+  const discItem = makeEl('div');
+  discItem.classList.add('DiscussionListItem');
+  const discAuthor = makeEl('a');
+  discAuthor.classList.add('DiscussionListItem-author');
+  discAuthor.setAttribute('href', '/u/NewGrafon');
+  const discAv = makeEl('img');
+  discAv.classList.add('Avatar');
+  discAv.setAttribute('alt', 'NewGrafon');
+  discAv.setAttribute('src', 'https://forum.exbo.net/assets/avatars/ZyYhSeW8ciHnzRPT.png');
+  discAuthor.appendChild(discAv);
+  discItem.appendChild(discAuthor);
+  discPage.appendChild(discItem);
+  doc.appendChild(discPage);
+
   const rafQueue = [];
   const ctx = {
     core,
@@ -2743,6 +2772,18 @@ test('thread custom avatars sit at mountThemeEditor top level and replace post a
   assert.equal(phHost.classList.contains('fp-frame-gradient'), true);
   assert.equal(placeholderAv.style.display, 'none');
   assert.equal(phHost.querySelector('.fp-post-avatar-img').src, 'https://cdn.example.com/me.png');
+
+  // Same for the avatar inside the opened reply composer (the same frame refresh covers it).
+  const cHost = composerBody.querySelector('.fp-post-avatar-host');
+  assert.ok(cHost, 'the reply composer avatar must be replaced with the Forum+ avatar');
+  assert.equal(composerAv.style.display, 'none');
+  assert.equal(cHost.querySelector('.fp-post-avatar-img').src, 'https://cdn.example.com/me.png');
+
+  // Same for the topic author avatar in the profile's "Discussions" tab.
+  const dHost = discItem.querySelector('.fp-post-avatar-host');
+  assert.ok(dHost, 'the discussion list author avatar must be replaced with the Forum+ avatar');
+  assert.equal(discAv.style.display, 'none');
+  assert.equal(dHost.querySelector('.fp-post-avatar-img').src, 'https://cdn.example.com/me.png');
 });
 
 

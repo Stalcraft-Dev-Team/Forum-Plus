@@ -383,6 +383,37 @@ function syncReplyPlaceholderAvatar(active, now) {
   if (active && needsAuthorProfileFetch(desc, now)) enqueueAuthorIfNeeded(desc);
 }
 
+// Your own avatar in the opened reply composer (the reply box at the bottom of a thread).
+// Flarum keeps the composer body empty until it is opened, so this runs on every DOM pass.
+function syncComposerAvatar(active, now) {
+  var body = document.querySelector('.ComposerBody');
+  if (!body) return;
+  var origAv = body.querySelector(':scope > .ComposerBody-avatar:not(.fp-post-avatar-host)');
+  if (!origAv) return;
+  var desc = buildMiniAvatarDescriptor(null, getCurrentSessionUsername());
+  if (!desc) return;
+  applyCustomAvatarHost(body, origAv, desc, false);
+  if (active && needsAuthorProfileFetch(desc, now)) enqueueAuthorIfNeeded(desc);
+}
+
+// Профиль → «Темы»: аватар автора темы (владельца профиля) в списке размером 50 px.
+function syncDiscussionListAvatars(active, now) {
+  document.querySelectorAll('.DiscussionsUserPage .DiscussionListItem').forEach(function (itemEl) {
+    var link = itemEl.querySelector('.DiscussionListItem-author');
+    var origAv = (link || itemEl).querySelector('.Avatar:not(.fp-post-avatar-host)');
+    if (!origAv) return;
+    var slug = '';
+    var match = link ? String(link.getAttribute('href') || '').match(/\/u\/([^/?#]+)/i) : null;
+    if (match && match[1]) {
+      try { slug = decodeURIComponent(match[1]); } catch (_error) { slug = match[1]; }
+    }
+    var desc = buildMiniAvatarDescriptor(null, slug || origAv.getAttribute('alt') || '');
+    if (!desc) return;
+    applyCustomAvatarHost(itemEl, origAv, desc, false);
+    if (active && needsAuthorProfileFetch(desc, now)) enqueueAuthorIfNeeded(desc);
+  });
+}
+
 function syncThreadAvatars() {
   var active = isForumPlusActive();
   if (!active) {
@@ -396,6 +427,8 @@ function syncThreadAvatars() {
   syncPreviewAvatars(active, now);
   syncNotificationAvatars(active, now);
   syncReplyPlaceholderAvatar(active, now);
+  syncComposerAvatar(active, now);
+  syncDiscussionListAvatars(active, now);
   // Posts of a thread and the post list on a profile page share the same post markup.
   var postItems = document.querySelectorAll('.PostStream-item, .PostsUserPage-list > li');
   if (!postItems.length) return;
