@@ -2748,7 +2748,9 @@ test('thread custom avatars sit at mountThemeEditor top level and replace post a
     accentColor: '#38bdf8',
   }, true);
   // Posts are updated once per frame for all users whose cache entry changed.
-  assert.equal(postItem.querySelector('.fp-post-avatar-host'), null);
+  // Сравниваем булево, а не сам объект-заглушку с null: при падении node:assert делает
+  // глубокий inspect аргумента, и на циклической заглушке это раздувает память на гигабайты.
+  assert.ok(!postItem.querySelector('.fp-post-avatar-host'), 'no host before the profile arrives');
   rafQueue.splice(0).forEach((cb) => cb(0));
 
   const host = postItem.querySelector('.fp-post-avatar-host');
@@ -2760,7 +2762,7 @@ test('thread custom avatars sit at mountThemeEditor top level and replace post a
   assert.equal(cacheBadge.textContent, '1 в кэше · 1 оформ.');
 
   // Your own avatar in the reply placeholder gets the Forum+ avatar like a post avatar.
-  assert.equal(placeholderBtn.querySelector('.fp-post-avatar-host'), null);
+  assert.ok(!placeholderBtn.querySelector('.fp-post-avatar-host'), 'no host in the reply placeholder before the profile arrives');
   ctx.recordUserProfileCacheHook('NewGrafon', {
     avatarUrl: 'https://cdn.example.com/me.png',
     frameStyle: 'gradient',
@@ -3038,7 +3040,7 @@ test('a media button follows the current player when Flarum reuses its container
   assert.equal(opened, frame.src);
   frame = null;
   context.syncPostMediaPopButtons(host, true);
-  assert.equal(button, null);
+  assert.ok(button === null, 'pop button must be removed when the player is gone');
 });
 
 test('True Ignore keeps ignored users but drops visited profiles and late post lookups on navigation', async () => {
