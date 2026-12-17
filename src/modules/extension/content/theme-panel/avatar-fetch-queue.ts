@@ -317,7 +317,8 @@ function needsAuthorProfileFetch(desc, now) {
 
 // Descriptor for an avatar that has only a nickname next to it (reply previews, the header).
 // A nickname replaced by the stalker anonymizer is skipped: it is not a real user.
-function buildMiniAvatarDescriptor(unameEl, fallbackName) {
+// `slug` is optional: the window with who reacted to a post links to /u/<slug> next to the nickname.
+function buildMiniAvatarDescriptor(unameEl, fallbackName, slug) {
   if (unameEl && unameEl.hasAttribute('data-fp-za-orig')) return null;
   var raw = String((unameEl && unameEl.textContent) || fallbackName || '').replace(/^@+/, '').trim();
   if (!raw) return null;
@@ -325,7 +326,11 @@ function buildMiniAvatarDescriptor(unameEl, fallbackName) {
     ? core.normalizeProfileCacheUsername(raw)
     : raw.toLowerCase();
   if (!key) return null;
-  return { key: key, slugKey: '', username: raw, slug: raw, header: null };
+  var rawSlug = String(slug || '').replace(/^@+/, '').trim();
+  var slugKey = rawSlug
+    ? (typeof core.normalizeProfileCacheUsername === 'function' ? core.normalizeProfileCacheUsername(rawSlug) : rawSlug.toLowerCase())
+    : '';
+  return { key: key, slugKey: slugKey && slugKey !== key ? slugKey : '', username: raw, slug: rawSlug || raw, header: null };
 }
 
 // Reply previews: the hover card of a post mention, the "ответили на это сообщение" list and the
@@ -355,6 +360,25 @@ function syncNotificationAvatars(active, now) {
     var desc = buildMiniAvatarDescriptor(unameEl);
     if (!desc) return;
     applyCustomAvatarHost(notifEl, origAv, desc, true);
+    if (active && needsAuthorProfileFetch(desc, now)) enqueueAuthorIfNeeded(desc);
+  });
+}
+
+// The window "Смотреть реакции": the list of users who reacted to a post.
+// Each row is a link to /u/<slug> with a 24 px avatar and a nickname.
+function syncReactionModalAvatars(active, now) {
+  document.querySelectorAll('.ReactionsModal-user').forEach(function (userEl) {
+    var origAv = userEl.querySelector(':scope > .Avatar:not(.fp-post-avatar-host)');
+    if (!origAv) return;
+    var unameEl = userEl.querySelector('.username');
+    var slug = '';
+    var hrefMatch = String(userEl.getAttribute('href') || '').match(/\/u\/([^/?#]+)/i);
+    if (hrefMatch && hrefMatch[1]) {
+      try { slug = decodeURIComponent(hrefMatch[1]); } catch (_hrefErr) { slug = hrefMatch[1]; }
+    }
+    var desc = buildMiniAvatarDescriptor(unameEl, slug, slug);
+    if (!desc) return;
+    applyCustomAvatarHost(userEl, origAv, desc, true);
     if (active && needsAuthorProfileFetch(desc, now)) enqueueAuthorIfNeeded(desc);
   });
 }
@@ -425,6 +449,7 @@ function syncThreadAvatars() {
   }
   var now = Date.now();
   syncSessionAvatar(active, now);
+  syncReactionModalAvatars(active, now);
   syncPreviewAvatars(active, now);
   syncNotificationAvatars(active, now);
   syncReplyPlaceholderAvatar(active, now);

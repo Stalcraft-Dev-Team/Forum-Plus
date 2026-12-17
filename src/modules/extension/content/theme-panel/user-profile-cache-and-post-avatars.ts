@@ -66,6 +66,7 @@ function applyCachedAvatarToMatchingPosts(targetKey) {
     }
     // Small avatars are cheap to re-check and only apply what is cached (no new requests).
     syncSessionAvatar(false, 0);
+    if (typeof syncReactionModalAvatars === 'function') syncReactionModalAvatars(false, 0);
     syncPreviewAvatars(false, 0);
     syncNotificationAvatars(false, 0);
     syncReplyPlaceholderAvatar(false, 0);

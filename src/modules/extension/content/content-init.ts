@@ -99,7 +99,7 @@ safeStorageGet([SETTINGS_KEY, GRADIENT_KEY, PRESET_KEY, ONBOARDING_KEY, THREADS_
     'fp-post-header-actions', 'fp-post-shot-btn', 'fp-post-bookmark-btn', 'fp-thread-action-slot',
     'fp-author-meta-slot', 'fp-post-avatar-host', 'fp-dev-badges-host', 'fp-dev-badge-item'
   ];
-  var FP_STRUCTURAL_SELECTOR = '.PostStream-item, .CommentPost, .Post-body, .Post-header, .Post-actions, .PostUser, .PostStream, .PostPreview, .DiscussionHero, .DiscussionHero-title, .DiscussionListItem, .DiscussionListItem-controls, .DiscussionListItem-controls > .Dropdown-menu, .IndexPage, .UserPage, .UserCard, .UserCard--popover, .PostUser-card, .UserBio, .UserCard-profile, .UserCard-controls, .DiscussionComposer, .Composer, .ComposerBody, .ComposerBody-editor, .TextEditor, textarea.TextEditor-editor, textarea.Composer-flexible, .SessionDropdown, .NotificationList, .Notification, details, .Spoiler, footer, .App-footer, .Footer';
+  var FP_STRUCTURAL_SELECTOR = '.PostStream-item, .CommentPost, .Post-body, .Post-header, .Post-actions, .PostUser, .PostStream, .PostPreview, .DiscussionHero, .DiscussionHero-title, .DiscussionListItem, .DiscussionListItem-controls, .DiscussionListItem-controls > .Dropdown-menu, .IndexPage, .UserPage, .UserCard, .UserCard--popover, .PostUser-card, .UserBio, .UserCard-profile, .UserCard-controls, .ReactionsModal, .ReactionsModal-user, .DiscussionComposer, .Composer, .ComposerBody, .ComposerBody-editor, .TextEditor, textarea.TextEditor-editor, textarea.Composer-flexible, .SessionDropdown, .NotificationList, .Notification, details, .Spoiler, footer, .App-footer, .Footer';
   var FP_PROFILE_SELECTOR = '.UserPage, .UserCard, .UserCard--popover, .PostUser-card, .UserBio, .UserCard-profile, .UserCard-controls';
 
   function isFpExtensionNode(node) {
