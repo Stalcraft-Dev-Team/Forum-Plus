@@ -796,7 +796,7 @@ html.fp-stalzone-redesign:not(.exbo-qr-sandbox) .CommentPost .PostUser {
 
 html.fp-stalzone-redesign:not(.exbo-qr-sandbox) .CommentPost .PostUser-name {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   flex-wrap: wrap;
   gap: 4px 7px;
   margin: 0;
@@ -809,7 +809,7 @@ html.fp-stalzone-redesign:not(.exbo-qr-sandbox) .CommentPost .PostUser-name {
 html.fp-stalzone-redesign:not(.exbo-qr-sandbox) .CommentPost .PostUser-name > a {
   position: relative;
   display: inline-flex;
-  align-items: flex-start;
+  align-items: center;
   gap: 7px;
   min-width: 0;
   color: inherit;
