@@ -139,7 +139,7 @@ html.fp-stalzone-redesign:not(.exbo-qr-sandbox) .Hero-subtitle {
 }
 
 /* Лента обсуждений: единая панель с тонкими разделителями, компактные строки */
-html.fp-stalzone-redesign:not(.exbo-qr-sandbox) .IndexPage .DiscussionList-discussions {
+html.fp-stalzone-redesign:not(.exbo-qr-sandbox) :is(.IndexPage, .UserPage) .DiscussionList-discussions {
   display: grid !important;
   gap: 1px !important;
   margin: 0 !important;
@@ -151,24 +151,34 @@ html.fp-stalzone-redesign:not(.exbo-qr-sandbox) .IndexPage .DiscussionList-discu
   border-radius: var(--fp-rd-radius-sm) !important;
 }
 
-html.fp-stalzone-redesign:not(.exbo-qr-sandbox) .IndexPage .DiscussionList-discussions > li > .DiscussionListItem.fp-rd-feed-first {
+html.fp-stalzone-redesign:not(.exbo-qr-sandbox) :is(.IndexPage, .UserPage) .DiscussionList-discussions > li > .DiscussionListItem.fp-rd-feed-first {
   border-top-left-radius: var(--fp-rd-radius-sm) !important;
   border-top-right-radius: var(--fp-rd-radius-sm) !important;
 }
 
-html.fp-stalzone-redesign:not(.exbo-qr-sandbox) .IndexPage .DiscussionList-discussions > li > .DiscussionListItem.fp-rd-feed-last {
+html.fp-stalzone-redesign:not(.exbo-qr-sandbox) :is(.IndexPage, .UserPage) .DiscussionList-discussions > li > .DiscussionListItem.fp-rd-feed-last {
   border-bottom-left-radius: var(--fp-rd-radius-sm) !important;
   border-bottom-right-radius: var(--fp-rd-radius-sm) !important;
 }
 
-html.fp-stalzone-redesign:not(.exbo-qr-sandbox) .IndexPage .DiscussionList-discussions > li {
+html.fp-stalzone-redesign:not(.exbo-qr-sandbox) .UserPage .DiscussionList-discussions > li:first-child > .DiscussionListItem {
+  border-top-left-radius: var(--fp-rd-radius-sm) !important;
+  border-top-right-radius: var(--fp-rd-radius-sm) !important;
+}
+
+html.fp-stalzone-redesign:not(.exbo-qr-sandbox) .UserPage .DiscussionList-discussions > li:last-child > .DiscussionListItem {
+  border-bottom-left-radius: var(--fp-rd-radius-sm) !important;
+  border-bottom-right-radius: var(--fp-rd-radius-sm) !important;
+}
+
+html.fp-stalzone-redesign:not(.exbo-qr-sandbox) :is(.IndexPage, .UserPage) .DiscussionList-discussions > li {
   min-width: 0;
   margin: 0 !important;
   padding: 0 !important;
   background: transparent;
 }
 
-html.fp-stalzone-redesign:not(.exbo-qr-sandbox) .IndexPage .DiscussionList-discussions > li > .DiscussionListItem {
+html.fp-stalzone-redesign:not(.exbo-qr-sandbox) :is(.IndexPage, .UserPage) .DiscussionList-discussions > li > .DiscussionListItem {
   position: relative;
   display: flex !important;
   align-items: center;
@@ -182,11 +192,11 @@ html.fp-stalzone-redesign:not(.exbo-qr-sandbox) .IndexPage .DiscussionList-discu
   transition: background 0.18s ease;
 }
 
-html.fp-stalzone-redesign:not(.exbo-qr-sandbox) .IndexPage .DiscussionList-discussions > li > .DiscussionListItem:hover {
+html.fp-stalzone-redesign:not(.exbo-qr-sandbox) :is(.IndexPage, .UserPage) .DiscussionList-discussions > li > .DiscussionListItem:hover {
   background: color-mix(in srgb, var(--fp-rd-surface) 84%, var(--fp-rd-accent) 4%) !important;
 }
 
-html.fp-stalzone-redesign:not(.exbo-qr-sandbox) .IndexPage .DiscussionListItem-content {
+html.fp-stalzone-redesign:not(.exbo-qr-sandbox) :is(.IndexPage, .UserPage) .DiscussionListItem-content {
   order: 1;
   flex: 1 1 auto;
   display: flex !important;
@@ -198,7 +208,7 @@ html.fp-stalzone-redesign:not(.exbo-qr-sandbox) .IndexPage .DiscussionListItem-c
   color: var(--fp-rd-muted) !important;
 }
 
-html.fp-stalzone-redesign:not(.exbo-qr-sandbox) .IndexPage .DiscussionListItem-author-container {
+html.fp-stalzone-redesign:not(.exbo-qr-sandbox) :is(.IndexPage, .UserPage) .DiscussionListItem-author-container {
   order: 0;
   flex: none;
   display: flex !important;
@@ -208,7 +218,7 @@ html.fp-stalzone-redesign:not(.exbo-qr-sandbox) .IndexPage .DiscussionListItem-a
   position: relative;
 }
 
-html.fp-stalzone-redesign:not(.exbo-qr-sandbox) .IndexPage .DiscussionListItem-author {
+html.fp-stalzone-redesign:not(.exbo-qr-sandbox) :is(.IndexPage, .UserPage) .DiscussionListItem-author {
   order: 0;
   flex: none;
   display: block !important;
@@ -218,7 +228,7 @@ html.fp-stalzone-redesign:not(.exbo-qr-sandbox) .IndexPage .DiscussionListItem-a
   line-height: 0;
 }
 
-html.fp-stalzone-redesign:not(.exbo-qr-sandbox) .IndexPage .DiscussionListItem-author .Avatar {
+html.fp-stalzone-redesign:not(.exbo-qr-sandbox) :is(.IndexPage, .UserPage) .DiscussionListItem-author .Avatar {
   --size: 44px;
   width: 44px !important;
   height: 44px !important;
@@ -230,14 +240,14 @@ html.fp-stalzone-redesign:not(.exbo-qr-sandbox) .IndexPage .DiscussionListItem-a
   background: var(--fp-rd-control) !important;
 }
 
-html.fp-stalzone-redesign:not(.exbo-qr-sandbox) .IndexPage .DiscussionListItem-author .Avatar img {
+html.fp-stalzone-redesign:not(.exbo-qr-sandbox) :is(.IndexPage, .UserPage) .DiscussionListItem-author .Avatar img {
   width: 100%;
   height: 100%;
   object-fit: cover;
   border-radius: 50% !important;
 }
 
-html.fp-stalzone-redesign:not(.exbo-qr-sandbox) .IndexPage .DiscussionListItem-badges {
+html.fp-stalzone-redesign:not(.exbo-qr-sandbox) :is(.IndexPage, .UserPage) .DiscussionListItem-badges {
   position: absolute !important;
   top: -4px;
   right: -7px !important;
@@ -252,12 +262,12 @@ html.fp-stalzone-redesign:not(.exbo-qr-sandbox) .IndexPage .DiscussionListItem-b
   pointer-events: none;
 }
 
-html.fp-stalzone-redesign:not(.exbo-qr-sandbox) .IndexPage .DiscussionListItem-badges .Badge {
+html.fp-stalzone-redesign:not(.exbo-qr-sandbox) :is(.IndexPage, .UserPage) .DiscussionListItem-badges .Badge {
   margin-left: 0 !important;
   pointer-events: auto;
 }
 
-html.fp-stalzone-redesign:not(.exbo-qr-sandbox) .IndexPage .DiscussionListItem-main {
+html.fp-stalzone-redesign:not(.exbo-qr-sandbox) :is(.IndexPage, .UserPage) .DiscussionListItem-main {
   order: 1;
   flex: 1 1 auto;
   display: block !important;
@@ -268,7 +278,7 @@ html.fp-stalzone-redesign:not(.exbo-qr-sandbox) .IndexPage .DiscussionListItem-m
   text-decoration: none !important;
 }
 
-html.fp-stalzone-redesign:not(.exbo-qr-sandbox) .IndexPage .DiscussionListItem-title {
+html.fp-stalzone-redesign:not(.exbo-qr-sandbox) :is(.IndexPage, .UserPage) .DiscussionListItem-title {
   margin: 0 0 6px !important;
   font-size: 16px !important;
   font-weight: 620 !important;
@@ -280,7 +290,7 @@ html.fp-stalzone-redesign:not(.exbo-qr-sandbox) .IndexPage .DiscussionListItem-t
   text-overflow: ellipsis;
 }
 
-html.fp-stalzone-redesign:not(.exbo-qr-sandbox) .IndexPage .DiscussionListItem-title .fp-hot-flame {
+html.fp-stalzone-redesign:not(.exbo-qr-sandbox) :is(.IndexPage, .UserPage) .DiscussionListItem-title .fp-hot-flame {
   width: 15px;
   height: 15px;
   margin-right: 4px;
@@ -289,7 +299,7 @@ html.fp-stalzone-redesign:not(.exbo-qr-sandbox) .IndexPage .DiscussionListItem-t
   filter: drop-shadow(0 0 5px rgba(255, 122, 26, 0.42));
 }
 
-html.fp-stalzone-redesign:not(.exbo-qr-sandbox) .IndexPage .DiscussionListItem-info {
+html.fp-stalzone-redesign:not(.exbo-qr-sandbox) :is(.IndexPage, .UserPage) .DiscussionListItem-info {
   min-width: 0;
   width: 100%;
   display: flex !important;
@@ -306,14 +316,14 @@ html.fp-stalzone-redesign:not(.exbo-qr-sandbox) .IndexPage .DiscussionListItem-i
   text-overflow: clip !important;
 }
 
-html.fp-stalzone-redesign:not(.exbo-qr-sandbox) .IndexPage .DiscussionListItem-info > li {
+html.fp-stalzone-redesign:not(.exbo-qr-sandbox) :is(.IndexPage, .UserPage) .DiscussionListItem-info > li {
   display: inline-flex !important;
   align-items: center;
   gap: 5px;
   min-width: 0;
 }
 
-html.fp-stalzone-redesign:not(.exbo-qr-sandbox) .IndexPage .DiscussionListItem-info > .item-tags {
+html.fp-stalzone-redesign:not(.exbo-qr-sandbox) :is(.IndexPage, .UserPage) .DiscussionListItem-info > .item-tags {
   position: static !important;
   top: auto !important;
   right: auto !important;
@@ -328,14 +338,14 @@ html.fp-stalzone-redesign:not(.exbo-qr-sandbox) .IndexPage .DiscussionListItem-i
   transition: none;
 }
 
-html.fp-stalzone-redesign:not(.exbo-qr-sandbox) .IndexPage .DiscussionListItem-info .TagsLabel {
+html.fp-stalzone-redesign:not(.exbo-qr-sandbox) :is(.IndexPage, .UserPage) .DiscussionListItem-info .TagsLabel {
   display: inline-flex;
   align-items: center;
   gap: 4px;
   margin: 0 !important;
 }
 
-html.fp-stalzone-redesign:not(.exbo-qr-sandbox) .IndexPage .DiscussionListItem-info .TagLabel {
+html.fp-stalzone-redesign:not(.exbo-qr-sandbox) :is(.IndexPage, .UserPage) .DiscussionListItem-info .TagLabel {
   display: inline-flex;
   align-items: center;
   padding: 3px 8px !important;
@@ -349,12 +359,12 @@ html.fp-stalzone-redesign:not(.exbo-qr-sandbox) .IndexPage .DiscussionListItem-i
   letter-spacing: 0 !important;
 }
 
-html.fp-stalzone-redesign:not(.exbo-qr-sandbox) .IndexPage .DiscussionListItem-info .TagLabel-icon,
-html.fp-stalzone-redesign:not(.exbo-qr-sandbox) .IndexPage .DiscussionListItem-info .TagLabel .icon {
+html.fp-stalzone-redesign:not(.exbo-qr-sandbox) :is(.IndexPage, .UserPage) .DiscussionListItem-info .TagLabel-icon,
+html.fp-stalzone-redesign:not(.exbo-qr-sandbox) :is(.IndexPage, .UserPage) .DiscussionListItem-info .TagLabel .icon {
   display: none !important;
 }
 
-html.fp-stalzone-redesign:not(.exbo-qr-sandbox) .IndexPage .DiscussionListItem-info > .item-terminalPost {
+html.fp-stalzone-redesign:not(.exbo-qr-sandbox) :is(.IndexPage, .UserPage) .DiscussionListItem-info > .item-terminalPost {
   order: 1;
   max-width: 100%;
   overflow: hidden;
@@ -364,26 +374,26 @@ html.fp-stalzone-redesign:not(.exbo-qr-sandbox) .IndexPage .DiscussionListItem-i
   text-overflow: ellipsis;
 }
 
-html.fp-stalzone-redesign:not(.exbo-qr-sandbox) .IndexPage .DiscussionListItem-info > .item-terminalPost .icon {
+html.fp-stalzone-redesign:not(.exbo-qr-sandbox) :is(.IndexPage, .UserPage) .DiscussionListItem-info > .item-terminalPost .icon {
   display: none !important;
 }
 
-html.fp-stalzone-redesign:not(.exbo-qr-sandbox) .IndexPage .DiscussionListItem-info .username {
+html.fp-stalzone-redesign:not(.exbo-qr-sandbox) :is(.IndexPage, .UserPage) .DiscussionListItem-info .username {
   color: var(--fp-rd-text) !important;
   font-weight: 600 !important;
 }
 
-html.fp-stalzone-redesign:not(.exbo-qr-sandbox) .IndexPage .DiscussionListItem-info time {
+html.fp-stalzone-redesign:not(.exbo-qr-sandbox) :is(.IndexPage, .UserPage) .DiscussionListItem-info time {
   color: var(--fp-rd-muted) !important;
 }
 
-html.fp-stalzone-redesign:not(.exbo-qr-sandbox) .IndexPage .DiscussionListItem .item-excerpt,
-html.fp-stalzone-redesign:not(.exbo-qr-sandbox) .IndexPage .DiscussionListItem .Synopsis-excerpt,
-html.fp-stalzone-redesign:not(.exbo-qr-sandbox) .IndexPage .DiscussionListItem .DiscussionListItem-snippet {
+html.fp-stalzone-redesign:not(.exbo-qr-sandbox) :is(.IndexPage, .UserPage) .DiscussionListItem .item-excerpt,
+html.fp-stalzone-redesign:not(.exbo-qr-sandbox) :is(.IndexPage, .UserPage) .DiscussionListItem .Synopsis-excerpt,
+html.fp-stalzone-redesign:not(.exbo-qr-sandbox) :is(.IndexPage, .UserPage) .DiscussionListItem .DiscussionListItem-snippet {
   display: none !important;
 }
 
-html.fp-stalzone-redesign:not(.exbo-qr-sandbox) .IndexPage .DiscussionListItem-content > .fp-tp-feed-btn {
+html.fp-stalzone-redesign:not(.exbo-qr-sandbox) :is(.IndexPage, .UserPage) .DiscussionListItem-content > .fp-tp-feed-btn {
   position: static !important;
   order: 2;
   flex: none;
@@ -405,23 +415,23 @@ html.fp-stalzone-redesign:not(.exbo-qr-sandbox) .IndexPage .DiscussionListItem-c
   transition: background 0.18s ease, color 0.18s ease, opacity 0.18s ease;
 }
 
-html.fp-stalzone-redesign:not(.exbo-qr-sandbox) .IndexPage .DiscussionListItem-content > .fp-tp-feed-btn .fp-tp-label {
+html.fp-stalzone-redesign:not(.exbo-qr-sandbox) :is(.IndexPage, .UserPage) .DiscussionListItem-content > .fp-tp-feed-btn .fp-tp-label {
   display: none !important;
 }
 
-html.fp-stalzone-redesign:not(.exbo-qr-sandbox) .IndexPage .DiscussionListItem-content > .fp-tp-feed-btn .fp-tp-eye svg {
+html.fp-stalzone-redesign:not(.exbo-qr-sandbox) :is(.IndexPage, .UserPage) .DiscussionListItem-content > .fp-tp-feed-btn .fp-tp-eye svg {
   width: 19px;
   height: 19px;
   display: block;
 }
 
-html.fp-stalzone-redesign:not(.exbo-qr-sandbox) .IndexPage .DiscussionListItem-content > .fp-tp-feed-btn:is(:hover, :focus-visible, .is-active) {
+html.fp-stalzone-redesign:not(.exbo-qr-sandbox) :is(.IndexPage, .UserPage) .DiscussionListItem-content > .fp-tp-feed-btn:is(:hover, :focus-visible, .is-active) {
   opacity: 1 !important;
   color: var(--fp-rd-heading) !important;
   background: var(--fp-rd-raise) !important;
 }
 
-html.fp-stalzone-redesign:not(.exbo-qr-sandbox) .IndexPage .DiscussionListItem-content > .fp-rd-feed-flag {
+html.fp-stalzone-redesign:not(.exbo-qr-sandbox) :is(.IndexPage, .UserPage) .DiscussionListItem-content > .fp-rd-feed-flag {
   order: 3;
   flex: none;
   display: inline-flex;
@@ -440,30 +450,30 @@ html.fp-stalzone-redesign:not(.exbo-qr-sandbox) .IndexPage .DiscussionListItem-c
   transition: background 0.18s ease, color 0.18s ease, border-color 0.18s ease;
 }
 
-html.fp-stalzone-redesign:not(.exbo-qr-sandbox) .IndexPage .DiscussionListItem-content > .fp-rd-feed-flag svg {
+html.fp-stalzone-redesign:not(.exbo-qr-sandbox) :is(.IndexPage, .UserPage) .DiscussionListItem-content > .fp-rd-feed-flag svg {
   display: block;
   width: 18px;
   height: 18px;
 }
 
-html.fp-stalzone-redesign:not(.exbo-qr-sandbox) .IndexPage .DiscussionListItem-content > .fp-rd-feed-flag:hover,
-html.fp-stalzone-redesign:not(.exbo-qr-sandbox) .IndexPage .DiscussionListItem-content > .fp-rd-feed-flag:focus-visible {
+html.fp-stalzone-redesign:not(.exbo-qr-sandbox) :is(.IndexPage, .UserPage) .DiscussionListItem-content > .fp-rd-feed-flag:hover,
+html.fp-stalzone-redesign:not(.exbo-qr-sandbox) :is(.IndexPage, .UserPage) .DiscussionListItem-content > .fp-rd-feed-flag:focus-visible {
   color: #ffd76a;
   background: rgba(240, 199, 94, 0.1);
 }
 
-html.fp-stalzone-redesign:not(.exbo-qr-sandbox) .IndexPage .DiscussionListItem-content > .fp-rd-feed-flag.is-active {
+html.fp-stalzone-redesign:not(.exbo-qr-sandbox) :is(.IndexPage, .UserPage) .DiscussionListItem-content > .fp-rd-feed-flag.is-active {
   color: #f0c75e;
   border-color: rgba(240, 199, 94, 0.38);
   background: rgba(240, 199, 94, 0.13);
 }
 
-html.fp-stalzone-redesign:not(.exbo-qr-sandbox) .IndexPage .DiscussionListItem-content > .fp-rd-feed-flag.is-active svg path {
+html.fp-stalzone-redesign:not(.exbo-qr-sandbox) :is(.IndexPage, .UserPage) .DiscussionListItem-content > .fp-rd-feed-flag.is-active svg path {
   fill: currentColor;
   fill-opacity: 0.22;
 }
 
-html.fp-stalzone-redesign:not(.exbo-qr-sandbox) .IndexPage .DiscussionListItem-content > .DiscussionListItem-stats {
+html.fp-stalzone-redesign:not(.exbo-qr-sandbox) :is(.IndexPage, .UserPage) .DiscussionListItem-content > .DiscussionListItem-stats {
   order: 4;
   flex: none;
   display: inline-flex !important;
@@ -473,7 +483,7 @@ html.fp-stalzone-redesign:not(.exbo-qr-sandbox) .IndexPage .DiscussionListItem-c
   background: transparent !important;
 }
 
-html.fp-stalzone-redesign:not(.exbo-qr-sandbox) .IndexPage .DiscussionListItem-stats .action-wrapper {
+html.fp-stalzone-redesign:not(.exbo-qr-sandbox) :is(.IndexPage, .UserPage) .DiscussionListItem-stats .action-wrapper {
   display: inline-flex !important;
   align-items: center;
   gap: 10px;
@@ -481,20 +491,20 @@ html.fp-stalzone-redesign:not(.exbo-qr-sandbox) .IndexPage .DiscussionListItem-s
   padding: 0 !important;
 }
 
-html.fp-stalzone-redesign:not(.exbo-qr-sandbox) .IndexPage .DiscussionListItem-stats .action-wrapper-viewer {
+html.fp-stalzone-redesign:not(.exbo-qr-sandbox) :is(.IndexPage, .UserPage) .DiscussionListItem-stats .action-wrapper-viewer {
   display: none !important;
 }
 
-html.fp-stalzone-redesign:not(.exbo-qr-sandbox) .IndexPage .DiscussionListItem-stats .action-wrapper-count {
+html.fp-stalzone-redesign:not(.exbo-qr-sandbox) :is(.IndexPage, .UserPage) .DiscussionListItem-stats .action-wrapper-count {
   display: inline-flex;
   align-items: center;
 }
 
-html.fp-stalzone-redesign:not(.exbo-qr-sandbox) .IndexPage .DiscussionListItem-content > .DiscussionListItem-count {
+html.fp-stalzone-redesign:not(.exbo-qr-sandbox) :is(.IndexPage, .UserPage) .DiscussionListItem-content > .DiscussionListItem-count {
   order: 4;
 }
 
-html.fp-stalzone-redesign:not(.exbo-qr-sandbox) .IndexPage .DiscussionListItem-content .DiscussionListItem-count {
+html.fp-stalzone-redesign:not(.exbo-qr-sandbox) :is(.IndexPage, .UserPage) .DiscussionListItem-content .DiscussionListItem-count {
   flex: none;
   display: inline-flex !important;
   align-items: center;
@@ -514,11 +524,11 @@ html.fp-stalzone-redesign:not(.exbo-qr-sandbox) .IndexPage .DiscussionListItem-c
   text-decoration: none;
 }
 
-html.fp-stalzone-redesign:not(.exbo-qr-sandbox) .IndexPage .DiscussionListItem-content.unread .DiscussionListItem-count {
+html.fp-stalzone-redesign:not(.exbo-qr-sandbox) :is(.IndexPage, .UserPage) .DiscussionListItem-content.unread .DiscussionListItem-count {
   color: var(--fp-rd-heading) !important;
 }
 
-html.fp-stalzone-redesign:not(.exbo-qr-sandbox) .IndexPage .DiscussionListItem-count::before {
+html.fp-stalzone-redesign:not(.exbo-qr-sandbox) :is(.IndexPage, .UserPage) .DiscussionListItem-count::before {
   float: none !important;
   margin: 0 !important;
   font-size: 14px !important;
@@ -526,7 +536,7 @@ html.fp-stalzone-redesign:not(.exbo-qr-sandbox) .IndexPage .DiscussionListItem-c
   opacity: 0.85;
 }
 
-html.fp-stalzone-redesign:not(.exbo-qr-sandbox) .IndexPage .DiscussionListItem > .DiscussionListItem-controls {
+html.fp-stalzone-redesign:not(.exbo-qr-sandbox) :is(.IndexPage, .UserPage) .DiscussionListItem > .DiscussionListItem-controls {
   position: relative !important;
   top: 0 !important;
   right: auto !important;
@@ -544,22 +554,22 @@ html.fp-stalzone-redesign:not(.exbo-qr-sandbox) .IndexPage .DiscussionListItem >
   z-index: 2;
 }
 
-html.fp-stalzone-redesign:not(.exbo-qr-sandbox) .IndexPage .DiscussionListItem > .DiscussionListItem-controls.open,
-html.fp-stalzone-redesign:not(.exbo-qr-sandbox) .IndexPage .DiscussionListItem > .DiscussionListItem-controls:focus-within {
+html.fp-stalzone-redesign:not(.exbo-qr-sandbox) :is(.IndexPage, .UserPage) .DiscussionListItem > .DiscussionListItem-controls.open,
+html.fp-stalzone-redesign:not(.exbo-qr-sandbox) :is(.IndexPage, .UserPage) .DiscussionListItem > .DiscussionListItem-controls:focus-within {
   z-index: 20;
 }
 
-html.fp-stalzone-redesign:not(.exbo-qr-sandbox) .IndexPage .DiscussionListItem:hover > .DiscussionListItem-controls,
-html.fp-stalzone-redesign:not(.exbo-qr-sandbox) .IndexPage .DiscussionListItem > .DiscussionListItem-controls.open,
-html.fp-stalzone-redesign:not(.exbo-qr-sandbox) .IndexPage .DiscussionListItem > .DiscussionListItem-controls:focus-within {
+html.fp-stalzone-redesign:not(.exbo-qr-sandbox) :is(.IndexPage, .UserPage) .DiscussionListItem:hover > .DiscussionListItem-controls,
+html.fp-stalzone-redesign:not(.exbo-qr-sandbox) :is(.IndexPage, .UserPage) .DiscussionListItem > .DiscussionListItem-controls.open,
+html.fp-stalzone-redesign:not(.exbo-qr-sandbox) :is(.IndexPage, .UserPage) .DiscussionListItem > .DiscussionListItem-controls:focus-within {
   opacity: 1 !important;
 }
 
-html.fp-stalzone-redesign:not(.exbo-qr-sandbox) .IndexPage .DiscussionListItem-controls .fp-rd-menu-pulled {
+html.fp-stalzone-redesign:not(.exbo-qr-sandbox) :is(.IndexPage, .UserPage) .DiscussionListItem-controls .fp-rd-menu-pulled {
   display: none !important;
 }
 
-html.fp-stalzone-redesign:not(.exbo-qr-sandbox) .IndexPage .DiscussionListItem-controls .Dropdown-toggle {
+html.fp-stalzone-redesign:not(.exbo-qr-sandbox) :is(.IndexPage, .UserPage) .DiscussionListItem-controls .Dropdown-toggle {
   display: inline-flex !important;
   align-items: center;
   justify-content: center;
@@ -574,44 +584,44 @@ html.fp-stalzone-redesign:not(.exbo-qr-sandbox) .IndexPage .DiscussionListItem-c
   box-shadow: none !important;
 }
 
-html.fp-stalzone-redesign:not(.exbo-qr-sandbox) .IndexPage .DiscussionListItem-controls .Dropdown-toggle:hover,
-html.fp-stalzone-redesign:not(.exbo-qr-sandbox) .IndexPage .DiscussionListItem-controls .Dropdown-toggle:focus-visible {
+html.fp-stalzone-redesign:not(.exbo-qr-sandbox) :is(.IndexPage, .UserPage) .DiscussionListItem-controls .Dropdown-toggle:hover,
+html.fp-stalzone-redesign:not(.exbo-qr-sandbox) :is(.IndexPage, .UserPage) .DiscussionListItem-controls .Dropdown-toggle:focus-visible {
   background: var(--fp-rd-raise) !important;
   color: var(--fp-rd-heading) !important;
 }
 
-html.fp-stalzone-redesign:not(.exbo-qr-sandbox) .IndexPage .DiscussionListItem-info .fp-thread-age {
+html.fp-stalzone-redesign:not(.exbo-qr-sandbox) :is(.IndexPage, .UserPage) .DiscussionListItem-info .fp-thread-age {
   display: none !important;
 }
 
 @media (max-width: 600px) {
-  html.fp-stalzone-redesign:not(.exbo-qr-sandbox) .IndexPage .DiscussionListItem-content {
+  html.fp-stalzone-redesign:not(.exbo-qr-sandbox) :is(.IndexPage, .UserPage) .DiscussionListItem-content {
     gap: 10px !important;
     padding: 11px 4px 11px 12px !important;
   }
 
-  html.fp-stalzone-redesign:not(.exbo-qr-sandbox) .IndexPage .DiscussionListItem-author .Avatar {
+  html.fp-stalzone-redesign:not(.exbo-qr-sandbox) :is(.IndexPage, .UserPage) .DiscussionListItem-author .Avatar {
     --size: 38px;
     width: 38px !important;
     height: 38px !important;
     line-height: 38px !important;
   }
 
-  html.fp-stalzone-redesign:not(.exbo-qr-sandbox) .IndexPage .DiscussionListItem-title {
+  html.fp-stalzone-redesign:not(.exbo-qr-sandbox) :is(.IndexPage, .UserPage) .DiscussionListItem-title {
     margin-bottom: 4px !important;
     font-size: 15px !important;
   }
 
-  html.fp-stalzone-redesign:not(.exbo-qr-sandbox) .IndexPage .DiscussionListItem-info > .item-tags {
+  html.fp-stalzone-redesign:not(.exbo-qr-sandbox) :is(.IndexPage, .UserPage) .DiscussionListItem-info > .item-tags {
     display: none !important;
   }
 
-  html.fp-stalzone-redesign:not(.exbo-qr-sandbox) .IndexPage .DiscussionListItem-content > .fp-tp-feed-btn {
+  html.fp-stalzone-redesign:not(.exbo-qr-sandbox) :is(.IndexPage, .UserPage) .DiscussionListItem-content > .fp-tp-feed-btn {
     width: 28px;
     height: 28px;
   }
 
-  html.fp-stalzone-redesign:not(.exbo-qr-sandbox) .IndexPage .DiscussionListItem > .DiscussionListItem-controls {
+  html.fp-stalzone-redesign:not(.exbo-qr-sandbox) :is(.IndexPage, .UserPage) .DiscussionListItem > .DiscussionListItem-controls {
     margin-right: 8px;
   }
 }
@@ -625,6 +635,39 @@ html.fp-stalzone-redesign:not(.exbo-qr-sandbox) :is(.CommentPost, .Post, .ReplyP
   box-shadow: none !important;
   padding: 22px !important;
   overflow: visible;
+}
+
+/* Заглушка ответа: аватар внутри карточки, а не штатным absolute left:-85px */
+html.fp-stalzone-redesign:not(.exbo-qr-sandbox) .ReplyPlaceholder {
+  display: flex !important;
+  align-items: center;
+  justify-content: flex-start;
+  text-align: left;
+  min-height: 0;
+}
+
+html.fp-stalzone-redesign:not(.exbo-qr-sandbox) .ReplyPlaceholder .Post-header {
+  display: inline-flex !important;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 40px;
+  margin: 0 !important;
+  padding: 0 !important;
+  color: var(--fp-rd-heading) !important;
+}
+
+html.fp-stalzone-redesign:not(.exbo-qr-sandbox) .ReplyPlaceholder .PostUser-avatar,
+html.fp-stalzone-redesign:not(.exbo-qr-sandbox) .ReplyPlaceholder .fp-post-avatar-host {
+  position: relative !important;
+  left: auto !important;
+  margin: 0 !important;
+  --size: 40px;
+  width: var(--size) !important;
+  height: var(--size) !important;
+  flex: none;
+  border-radius: 50% !important;
+  box-shadow: none !important;
 }
 
 /* Пост автора темы: левая акцентная полоса 3px, как .post.author */
@@ -684,15 +727,15 @@ html.fp-stalzone-redesign:not(.exbo-qr-sandbox) .CommentPost .Post-header > ul >
 @media (min-width: 768px) {
   html.fp-stalzone-redesign:not(.exbo-qr-sandbox) .CommentPost .Post-header > ul {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-columns: auto auto minmax(0, 1fr);
     grid-template-rows: auto;
     align-items: start;
-    column-gap: 12px;
+    column-gap: 10px;
     row-gap: 0;
   }
 
   html.fp-stalzone-redesign:not(.exbo-qr-sandbox) .CommentPost .Post-header > ul > li.item-user {
-    grid-column: 1;
+    grid-column: 1 / -1;
     grid-row: 1;
   }
 
@@ -713,12 +756,17 @@ html.fp-stalzone-redesign:not(.exbo-qr-sandbox) .CommentPost .Post-header > ul >
   html.fp-stalzone-redesign:not(.exbo-qr-sandbox) .CommentPost .Post-header > ul > li.item-edited {
     grid-column: 2;
     grid-row: 1;
-    align-self: end;
-    justify-self: end;
+    align-self: start;
+    justify-self: start;
+    margin-top: 24px;
+    color: var(--fp-rd-muted) !important;
+    font-size: 11px;
+    line-height: 1.3;
+    white-space: nowrap;
   }
 
   html.fp-stalzone-redesign:not(.exbo-qr-sandbox) .CommentPost .Post-header > ul > li:has(.Reactions) {
-    grid-column: 2;
+    grid-column: 3;
     grid-row: 1;
     justify-self: end;
   }
