@@ -198,21 +198,21 @@
 .fp-dev-badge-item {
   position: relative !important;
   display: inline-block !important;
-  vertical-align: middle !important;
+  /* Как у штатных значков ролей: иначе значок Forum+ съезжает ниже соседних. */
+  vertical-align: baseline !important;
 }
 .fp-dev-badge-item:hover,
 .fp-dev-badge-item:focus-within {
   z-index: 30 !important;
 }
+/* Размер не задаём в пикселях: значок берёт штатный --size у .Badge (22 px на компьютере,
+   20 px в постах на телефоне, 18 px в режиме «Значки за ником»), поэтому всегда одной
+   высоты с соседними значками ролей. */
 .Badge.fp-dev-badge {
   position: relative !important;
   display: inline-flex !important;
   align-items: center !important;
   justify-content: center !important;
-  width: 22px !important;
-  height: 22px !important;
-  min-width: 22px !important;
-  min-height: 22px !important;
   padding: 0 !important;
   border-radius: 50% !important;
   background: #0d1226 !important;
@@ -223,8 +223,8 @@
 }
 .fp-dev-badge-svg {
   display: block !important;
-  width: 22px !important;
-  height: 22px !important;
+  width: 100% !important;
+  height: 100% !important;
   border-radius: 50% !important;
   pointer-events: none !important;
 }
@@ -287,10 +287,4 @@ html.fp-inline-badges .PostUser-badges.badges .Badge {
 }
 html.fp-inline-badges .PostUser-badges.badges .Badge.fp-dev-badge {
   position: relative !important;
-  min-width: 18px !important;
-  min-height: 18px !important;
-}
-html.fp-inline-badges .PostUser-badges.badges .fp-dev-badge-svg {
-  width: 18px !important;
-  height: 18px !important;
 }

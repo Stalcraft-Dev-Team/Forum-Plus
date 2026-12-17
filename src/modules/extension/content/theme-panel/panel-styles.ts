@@ -180,6 +180,7 @@ style.textContent = [
   '#exbo-qr-theme-panel.open{opacity:1;visibility:visible;pointer-events:auto;}',
   '#exbo-qr-theme-panel.fp-panel-genie{visibility:visible;}',
   '#exbo-qr-theme-panel *{box-sizing:border-box;}',
+  '@media(min-width:768px){#exbo-qr-theme-panel{top:calc(var(--header-height, 52px) + 8px);}}',
 
   /* Snowdrift cap + miniature twinkling garland on the panel for New Year extension theme */
   '#exbo-qr-theme-panel .fp-panel-snowcap,#exbo-qr-theme-panel .fp-panel-garland{display:none;pointer-events:none;}',

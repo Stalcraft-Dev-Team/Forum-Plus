@@ -245,19 +245,41 @@ function renderPostCardCanvas(payload) {
   // Avatar circle (real user image or colored initials fallback)
   var avCx = curX + avR;
   var avCy = curY + avR;
+  var avD = avR * 2;
+  var avFrameStyle = payload.avatarFrameStyle || '';
+  var avAccent = payload.avatarAccent || accentHex;
+  if (avFrameStyle === 'gradient') {
+    var ringGrad = ctx.createLinearGradient(avCx - avR - 3, avCy - avR - 3, avCx + avR + 3, avCy + avR + 3);
+    ringGrad.addColorStop(0, avAccent);
+    ringGrad.addColorStop(0.5, '#a855f7');
+    ringGrad.addColorStop(1, '#ec4899');
+    ctx.beginPath();
+    ctx.arc(avCx, avCy, avR + 3, 0, Math.PI * 2);
+    ctx.fillStyle = ringGrad;
+    ctx.fill();
+  }
   if (payload.avatarImg) {
     var avImgEl = payload.avatarImg;
     var avNw = Number(avImgEl.naturalWidth) || Number(avImgEl.width) || 96;
     var avNh = Number(avImgEl.naturalHeight) || Number(avImgEl.height) || 96;
-    var avD = avR * 2;
+    var avCrop = payload.avatarCrop || null;
+    var cropPx = avCrop && typeof avCrop.x === 'number' ? core.clampNumber(avCrop.x, 0, 100, 50) / 100 : 0.5;
+    var cropPy = avCrop && typeof avCrop.y === 'number' ? core.clampNumber(avCrop.y, 0, 100, 50) / 100 : 0.5;
+    var cropZoom = avCrop && typeof avCrop.z === 'number' ? Math.max(1, core.clampNumber(avCrop.z, 100, 300, 100) / 100) : 1;
     var avScale = Math.max(avD / avNw, avD / avNh);
     var avDw = avNw * avScale;
     var avDh = avNh * avScale;
+    var avOx = (avD - avDw) * cropPx;
+    var avOy = (avD - avDh) * cropPy;
+    var avTx = avD * cropPx;
+    var avTy = avD * cropPy;
+    var avDx = avTx + (avOx - avTx) * cropZoom;
+    var avDy = avTy + (avOy - avTy) * cropZoom;
     ctx.save();
     ctx.beginPath();
     ctx.arc(avCx, avCy, avR, 0, Math.PI * 2);
     ctx.clip();
-    ctx.drawImage(avImgEl, avCx - avDw / 2, avCy - avDh / 2, avDw, avDh);
+    ctx.drawImage(avImgEl, avCx - avD / 2 + avDx, avCy - avD / 2 + avDy, avDw * cropZoom, avDh * cropZoom);
     ctx.restore();
 
     ctx.beginPath();
@@ -283,6 +305,35 @@ function renderPostCardCanvas(payload) {
     ctx.fillText(initials, avCx, avCy + 1);
     ctx.textAlign = 'left';
     ctx.textBaseline = 'alphabetic';
+  }
+  if (avFrameStyle === 'glow') {
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(avCx, avCy, avR, 0, Math.PI * 2);
+    ctx.strokeStyle = avAccent;
+    ctx.lineWidth = 2.5;
+    ctx.shadowColor = avAccent;
+    ctx.shadowBlur = 14;
+    ctx.stroke();
+    ctx.restore();
+  } else if (avFrameStyle === 'dashed') {
+    ctx.save();
+    ctx.beginPath();
+    ctx.setLineDash([5, 4]);
+    ctx.arc(avCx, avCy, avR + 3, 0, Math.PI * 2);
+    ctx.strokeStyle = avAccent;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.restore();
+  }
+  if (payload.avatarFrameImg) {
+    var avFrameEl = payload.avatarFrameImg;
+    var avFrameSize = avD * 1.28;
+    try {
+      ctx.drawImage(avFrameEl, avCx - avFrameSize / 2, avCy - avFrameSize / 2, avFrameSize, avFrameSize);
+    } catch (_errFrame) {
+      // ignore frame draw error
+    }
   }
 
   // Forum user circle badges overlapping top-right edge of avatar (original Flarum look)

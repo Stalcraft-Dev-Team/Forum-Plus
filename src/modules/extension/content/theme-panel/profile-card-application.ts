@@ -4,7 +4,7 @@
 
 function applyParsedProfileToCard(ctx, extracted, forceReapply) {
   var card = ctx.card;
-  if (!isForumPlusActive() || !extracted || !extracted.found || !extracted.profile) {
+  if (!isProfileThemesActive() || !extracted || !extracted.found || !extracted.profile) {
     resetProfileCardVisuals(card);
     return;
   }

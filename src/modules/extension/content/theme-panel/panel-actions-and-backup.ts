@@ -279,7 +279,7 @@ var backupFileInput = panel.querySelector('[data-backup-file]');
 
 if (backupExportBtn) {
   backupExportBtn.addEventListener('click', function () {
-    var json = core.exportFullBackup(settings, gradient, presets);
+    var json = core.exportFullBackup(settings, gradient, presets, composerTemplates);
     var blob = new Blob([json], { type: 'application/json;charset=utf-8' });
     var url = URL.createObjectURL(blob);
     var a = document.createElement('a');
@@ -320,6 +320,11 @@ if (backupImportBtn && backupFileInput) {
       gradient = res.backup.gradient;
       presets = res.backup.presets;
       selectedPreset = -1;
+      if (Array.isArray(res.backup.templates)) {
+        composerTemplates = res.backup.templates;
+        safeStorageSet({ [COMPOSER_TEMPLATES_KEY]: composerTemplates }, 'local');
+        if (typeof refreshComposerTemplatesUiHook === 'function') refreshComposerTemplatesUiHook();
+      }
       syncForumThemeRoot();
       syncUiControls();
       syncGradientControls();

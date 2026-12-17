@@ -39,7 +39,7 @@ panel.querySelectorAll('[data-ui-toggle]').forEach(function (input) {
     }));
     syncForumThemeRoot();
     syncUiControls();
-    if ((key === 'gifAvatarFreezeOnHover' || key === 'threadCustomAvatarsEnabled') && !input.checked && typeof clearHoveredGifAvatarFreezeHook === 'function') {
+    if ((key === 'gifAvatarFreezeOnHover' || key === 'profileThemesEnabled') && !input.checked && typeof clearHoveredGifAvatarFreezeHook === 'function') {
       clearHoveredGifAvatarFreezeHook();
     }
     if (key === 'showUserNotes') {

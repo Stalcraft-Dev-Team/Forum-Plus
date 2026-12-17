@@ -30,6 +30,7 @@
 - `core/reading-stats-and-filters.ts` — Время чтения, фильтры закладок и заметок.
 - `core/composer-markup-preview.ts` — Предпросмотр разметки поста и счётчики композитора (`renderComposerMarkupPreview`).
 - `core/composer-text-transforms.ts` — Типограф, очистка пробелов, смена регистра.
+- `core/composer-templates.ts` — Шаблоны сообщений редактора: нормализация, добавление, изменение и удаление (`normalizeComposerTemplates`, `upsertComposerTemplate`).
 - `core/composer-gradient-text.ts` — Цвет и градиент по тексту: разбор, шаги, BBCode (`buildComposerGradientBbcode`).
 - `core/composer-solid-color-and-formatting.ts` — Постоянный цвет, защита упоминаний, снятие форматирования, списки.
 - `core/keyboard-layout-conversion.ts` — Смена раскладки En ⇄ Ru (`convertKeyboardLayout`).
@@ -65,6 +66,7 @@
 - `content/flarum-session-and-payload.ts` — Чтение начальных данных Flarum и имени текущего пользователя (`getCurrentSessionUsername`).
 - `content/thread-tracking-and-timestamps.ts` — Текущая тема, история посещений и точные даты постов (`recordCurrentThreadVisit`, `applyExactTimestamps`).
 - `content/feed-highlights-and-toolbar.ts` — Подсветка ключевых слов, огонёк горячей темы, данные ленты и тулбар ленты (`syncFeedToolbar`).
+- `content/forum-sidebar-collapse.ts` — Сворачиваемое меню разделов форума в ленте тем (`syncForumSidebarCollapse`).
 - `content/pinned-discussion-carousel.ts` — Карточки закреплённых тем над лентой, ссылки и управление прокруткой.
 - `content/thread-snooze.ts` — Временное скрытие тем на 7 и 30 дней (`initThreadSnoozes`).
 - `content/discussion-feed-filter.ts` — Фильтры ленты: стоп-слова, прочитанное, горячие темы; определение автора темы (`applyDiscussionFeedFilter`).
@@ -134,6 +136,7 @@
 - `content/theme-panel/new-topic-preview.ts` — Окно предпросмотра новой темы над композитором (`ensureTopicPreviewAbove`).
 - `content/theme-panel/composer-extra-inline-forms.ts` — Инлайн-формы студии: заголовки, цитаты, спойлеры, код, ссылки, изображения (`openComposerExtraInlineForm`).
 - `content/theme-panel/composer-toolbar-and-sync.ts` — Тулбар поля ответа, наблюдатели и закрытие студии (`syncComposerHelpers`).
+- `content/theme-panel/composer-templates.ts` — Шаблоны сообщений: кнопка в панели редактора и всплывающая панель со списком (`toggleComposerTemplatesPopover`, `renderComposerTemplatesList`).
 - `content/theme-panel/new-feature-badges.ts` — Бейджи новинок «!» (`syncNewFeatureBadges`, `markFeatureSeen`).
 - `content/theme-panel/global-toggle-and-profile-style-guard.ts` — Глобальный выключатель Forum+ и защита стилей карточки профиля (`setGlobalEnabled`).
 - `content/theme-panel/badge-auto-seen-and-hover-card.ts` — Авто-прочтение бейджей и карточка антифишинга при наведении на ссылки (`hideHoverCard`).
@@ -167,9 +170,10 @@
 - `styles/post-header-actions-and-layout-fixer.css` — Кнопки в шапке поста (PNG, закладка) и исправление раскладки в поле ответа.
 - `styles/liquid-glass-and-aurora-enhancements.css` — Усиленный Liquid Glass, взаимодействие с дождём, трёхслойная Aurora.
 - `styles/new-topic-preview-and-feed-filters.css` — Предпросмотр новой темы, фильтр автора, приглушение прочитанного, компактная лента, скрытие закреплённых.
-- `styles/composer-studio.css` — Боковая студия композитора: вкладки, тулбар, формы, предпросмотр.
+- `styles/composer-studio.css` — Боковая студия композитора: вкладки, тулбар, формы, предпросмотр, кнопка и панель шаблонов сообщений.
 - `styles/composer-gradient-builder.css` — Конструктор многоцветного градиента в студии.
 - `styles/feed-toolbar-timestamps-and-hot-flame.css` — Кнопки ленты, точные даты, огонёк горячей темы, начало стилей профиля.
+- `styles/forum-sidebar-collapse.css` — Сворачиваемое меню разделов форума: кнопка под списком и узкая полоса-рельса.
 - `styles/pinned-discussion-carousel.css` — Адаптивные карточки закреплённых тем и горизонтальная прокрутка.
 - `styles/onboarding-tour.css` — Интерфейс и анимации обучения Forum+.
 - `styles/profile-card-styling.css` — Карточка профиля, рамки, ссылки, значки.

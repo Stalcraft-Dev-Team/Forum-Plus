@@ -153,7 +153,7 @@ function schedulePumpQueue(delayMs) {
 }
 
 function pumpAvatarFetchQueue() {
-  if (!isForumPlusActive() || (settings.ui && settings.ui.threadCustomAvatarsEnabled === false)) return;
+  if (!isProfileThemesActive()) return;
   if (!avatarQueue.length) return;
   var now = Date.now();
   if (avatarRateLimitedUntil > now) {
@@ -251,7 +251,7 @@ function runHttpAvatarBatch(list) {
 
 function pumpAvatarHttp() {
   if (!pendingAvatarHttp.length) return;
-  if (!isForumPlusActive() || settings.ui?.threadCustomAvatarsEnabled === false) {
+  if (!isProfileThemesActive()) {
     pendingAvatarHttp.splice(0).forEach(function (item) { avatarInflightSet.delete(item.key); });
     return;
   }
@@ -280,7 +280,7 @@ function enqueueAuthorIfNeeded(desc) {
   if (!desc || !desc.key) return;
   if (avatarRetryAt.get(desc.key) > Date.now()) return;
   avatarRetryAt.delete(desc.key);
-  if (!isForumPlusActive() || (settings.ui && settings.ui.threadCustomAvatarsEnabled === false)) return;
+  if (!isProfileThemesActive()) return;
   var cachedItem = userProfileCache[desc.key] || (desc.slugKey ? userProfileCache[desc.slugKey] : null);
   if (typeof core.shouldSkipUserProfileFetch === 'function' && core.shouldSkipUserProfileFetch(cachedItem, Date.now(), USER_CACHE_TTL_MS)) {
     return;
@@ -317,7 +317,8 @@ function needsAuthorProfileFetch(desc, now) {
 
 // Descriptor for an avatar that has only a nickname next to it (reply previews, the header).
 // A nickname replaced by the stalker anonymizer is skipped: it is not a real user.
-function buildMiniAvatarDescriptor(unameEl, fallbackName) {
+// `slug` is optional: the window with who reacted to a post links to /u/<slug> next to the nickname.
+function buildMiniAvatarDescriptor(unameEl, fallbackName, slug) {
   if (unameEl && unameEl.hasAttribute('data-fp-za-orig')) return null;
   var raw = String((unameEl && unameEl.textContent) || fallbackName || '').replace(/^@+/, '').trim();
   if (!raw) return null;
@@ -325,7 +326,11 @@ function buildMiniAvatarDescriptor(unameEl, fallbackName) {
     ? core.normalizeProfileCacheUsername(raw)
     : raw.toLowerCase();
   if (!key) return null;
-  return { key: key, slugKey: '', username: raw, slug: raw, header: null };
+  var rawSlug = String(slug || '').replace(/^@+/, '').trim();
+  var slugKey = rawSlug
+    ? (typeof core.normalizeProfileCacheUsername === 'function' ? core.normalizeProfileCacheUsername(rawSlug) : rawSlug.toLowerCase())
+    : '';
+  return { key: key, slugKey: slugKey && slugKey !== key ? slugKey : '', username: raw, slug: rawSlug || raw, header: null };
 }
 
 // Reply previews: the hover card of a post mention, the "ответили на это сообщение" list and the
@@ -359,6 +364,25 @@ function syncNotificationAvatars(active, now) {
   });
 }
 
+// The window "Смотреть реакции": the list of users who reacted to a post.
+// Each row is a link to /u/<slug> with a 24 px avatar and a nickname.
+function syncReactionModalAvatars(active, now) {
+  document.querySelectorAll('.ReactionsModal-user').forEach(function (userEl) {
+    var origAv = userEl.querySelector(':scope > .Avatar:not(.fp-post-avatar-host)');
+    if (!origAv) return;
+    var unameEl = userEl.querySelector('.username');
+    var slug = '';
+    var hrefMatch = String(userEl.getAttribute('href') || '').match(/\/u\/([^/?#]+)/i);
+    if (hrefMatch && hrefMatch[1]) {
+      try { slug = decodeURIComponent(hrefMatch[1]); } catch (_hrefErr) { slug = hrefMatch[1]; }
+    }
+    var desc = buildMiniAvatarDescriptor(unameEl, slug, slug);
+    if (!desc) return;
+    applyCustomAvatarHost(userEl, origAv, desc, true);
+    if (active && needsAuthorProfileFetch(desc, now)) enqueueAuthorIfNeeded(desc);
+  });
+}
+
 // Your own avatar on the account button in the forum header.
 function syncSessionAvatar(active, now) {
   var button = document.querySelector('.SessionDropdown .Button--user');
@@ -370,8 +394,53 @@ function syncSessionAvatar(active, now) {
   if (active && needsAuthorProfileFetch(desc, now)) enqueueAuthorIfNeeded(desc);
 }
 
+// Your own avatar in the "write a reply" placeholder at the end of a thread.
+// It is a full-size post avatar (64 px), so it gets the same frames and crop as avatars in posts.
+function syncReplyPlaceholderAvatar(active, now) {
+  var placeholder = document.querySelector('.ReplyPlaceholder');
+  if (!placeholder) return;
+  var origAv = findOriginalPostAvatar(placeholder, placeholder);
+  if (!origAv) return;
+  var desc = buildMiniAvatarDescriptor(null, getCurrentSessionUsername());
+  if (!desc) return;
+  applyCustomAvatarHost(placeholder, origAv, desc, false);
+  if (active && needsAuthorProfileFetch(desc, now)) enqueueAuthorIfNeeded(desc);
+}
+
+// Your own avatar in the opened reply composer (the reply box at the bottom of a thread).
+// Flarum keeps the composer body empty until it is opened, so this runs on every DOM pass.
+function syncComposerAvatar(active, now) {
+  var body = document.querySelector('.ComposerBody');
+  if (!body) return;
+  var origAv = body.querySelector(':scope > .ComposerBody-avatar:not(.fp-post-avatar-host)');
+  if (!origAv) return;
+  var desc = buildMiniAvatarDescriptor(null, getCurrentSessionUsername());
+  if (!desc) return;
+  applyCustomAvatarHost(body, origAv, desc, false);
+  if (active && needsAuthorProfileFetch(desc, now)) enqueueAuthorIfNeeded(desc);
+}
+
+// Аватары авторов в списках тем: лента (все темы, теги, подписки) и «Темы» в профиле — везде 50 px,
+// поэтому аватар автора получает ту же картинку, кроп и обводку Forum+, что и в постах.
+function syncDiscussionListAvatars(active, now) {
+  document.querySelectorAll('.DiscussionListItem').forEach(function (itemEl) {
+    var link = itemEl.querySelector('.DiscussionListItem-author');
+    var origAv = (link || itemEl).querySelector('.Avatar:not(.fp-post-avatar-host)');
+    if (!origAv) return;
+    var slug = '';
+    var match = link ? String(link.getAttribute('href') || '').match(/\/u\/([^/?#]+)/i) : null;
+    if (match && match[1]) {
+      try { slug = decodeURIComponent(match[1]); } catch (_error) { slug = match[1]; }
+    }
+    var desc = buildMiniAvatarDescriptor(null, slug || origAv.getAttribute('alt') || '');
+    if (!desc) return;
+    applyCustomAvatarHost(itemEl, origAv, desc, false);
+    if (active && needsAuthorProfileFetch(desc, now)) enqueueAuthorIfNeeded(desc);
+  });
+}
+
 function syncThreadAvatars() {
-  var active = isForumPlusActive() && Boolean(settings.ui && settings.ui.threadCustomAvatarsEnabled !== false);
+  var active = isProfileThemesActive();
   if (!active) {
     postAvatarObserver?.disconnect();
     avatarQueue.length = 0;
@@ -380,8 +449,12 @@ function syncThreadAvatars() {
   }
   var now = Date.now();
   syncSessionAvatar(active, now);
+  syncReactionModalAvatars(active, now);
   syncPreviewAvatars(active, now);
   syncNotificationAvatars(active, now);
+  syncReplyPlaceholderAvatar(active, now);
+  syncComposerAvatar(active, now);
+  syncDiscussionListAvatars(active, now);
   // Posts of a thread and the post list on a profile page share the same post markup.
   var postItems = document.querySelectorAll('.PostStream-item, .PostsUserPage-list > li');
   if (!postItems.length) return;

@@ -27,6 +27,15 @@ html.exbo-qr-themed .Dropdown-menu {
   z-index: 1020 !important;
 }
 
+@media (min-width: 768px) {
+  html:not(.exbo-qr-sandbox):has(#exbo-qr-theme-panel.open) .App-header:has(
+    .NotificationsDropdown:is(.open, .show, .Dropdown--open),
+    .NotificationsDropdown [aria-expanded="true"]
+  ) {
+    z-index: 2147483002 !important;
+  }
+}
+
 /* Profile reply previews can overlap the next post and its discussion heading. */
 html:not(.exbo-qr-sandbox, .fp-global-disabled) .PostsUserPage-list > li:has(> .Post > .Post-mentionedBy-preview.in) {
   position: relative;

@@ -54,6 +54,7 @@ function applyPostEnhancements(forceAll) {
     try { recordCurrentThreadVisit(); } catch (_e) {}
     try { applyDiscussionFeedFilter(); } catch (_e) {}
     try { syncLiquidNavigation(); } catch (_e) {}
+    try { syncForumSidebarCollapse(); } catch (_e) {}
     try { syncDiscussionHeroBar(); } catch (_e) {}
     try { if (typeof syncStalzoneRedesignFrontendHook === 'function') syncStalzoneRedesignFrontendHook(); } catch (_e) {}
     try { syncFooterWaveCleanup(); } catch (_e) {}

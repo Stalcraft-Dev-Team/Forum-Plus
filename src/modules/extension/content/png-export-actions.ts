@@ -86,7 +86,7 @@ function capturePostAsPng(postComment, postBody, btnEl, rawUsername, postNumber,
   };
 
   var perm = { threadKey: '', path: window.location.pathname };
-  var headerMeta = { avatarUrl: '', avatarDomImg: null, avatarColor: '', badges: [] };
+  var headerMeta = { avatarUrl: '', avatarDomImg: null, avatarColor: '', avatarCrop: null, avatarFrameUrl: '', avatarFrameDomImg: null, avatarFrameStyle: '', avatarAccent: '', badges: [] };
   var rawBlocks = [];
   var extraRevokeBucket = [];
   var threadTitle = '';
@@ -122,7 +122,10 @@ function capturePostAsPng(postComment, postBody, btnEl, rawUsername, postNumber,
       : '';
 
     var avatarPromise = headerMeta.avatarUrl
-      ? loadSinglePngImage(headerMeta.avatarUrl, extraRevokeBucket, headerMeta.avatarDomImg || null)
+      ? loadPngAvatarImage(headerMeta.avatarUrl, extraRevokeBucket, headerMeta.avatarDomImg || null)
+      : Promise.resolve({ img: null });
+    var avatarFramePromise = headerMeta.avatarFrameUrl
+      ? loadSinglePngImage(headerMeta.avatarFrameUrl, extraRevokeBucket, headerMeta.avatarFrameDomImg || null)
       : Promise.resolve({ img: null });
     var bgImagePromise = activeBgUrl
       ? loadSinglePngImage(activeBgUrl, extraRevokeBucket, bgImgEl || null)
@@ -138,17 +141,23 @@ function capturePostAsPng(postComment, postBody, btnEl, rawUsername, postNumber,
     return Promise.all([
       loadPngImagesForBlocks(rawBlocks),
       avatarPromise,
+      avatarFramePromise,
       bgImagePromise,
       Promise.all(badgeIconPromises)
     ]);
   }).then(function (results) {
     var loaded = results[0];
     var loadedAvatar = results[1] && results[1].img ? results[1].img : null;
-    var loadedBg = results[2] && results[2].img ? results[2].img : null;
+    var loadedAvatarFrame = results[2] && results[2].img ? results[2].img : null;
+    var loadedBg = results[3] && results[3].img ? results[3].img : null;
     var basePayload = {
       author: rawUsername || 'Участник',
       avatarImg: loadedAvatar,
       avatarColor: headerMeta.avatarColor,
+      avatarCrop: headerMeta.avatarCrop,
+      avatarFrameImg: loadedAvatarFrame,
+      avatarFrameStyle: headerMeta.avatarFrameStyle,
+      avatarAccent: headerMeta.avatarAccent,
       badges: headerMeta.badges,
       badgeText: isOp ? 'Автор темы' : (isVip ? 'Важный' : ''),
       postNumber: postNumber,
@@ -184,6 +193,7 @@ function capturePostAsPng(postComment, postBody, btnEl, rawUsername, postNumber,
       if (blob) return blob;
       var safePayload = Object.assign({}, basePayload, {
         avatarImg: null,
+        avatarFrameImg: null,
         bgImage: null,
         badges: (headerMeta.badges || []).map(function (b) { return Object.assign({}, b, { loadedIconImg: null }); }),
         blocks: (loaded.blocks || []).map(function (blk) {

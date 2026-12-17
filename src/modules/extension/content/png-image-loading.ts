@@ -109,6 +109,26 @@ function extractUrlHostLabel(url) {
   }
 }
 
+function isGifImageUrl(url) {
+  var raw = String(url || '');
+  return /^data:image\/gif/i.test(raw) || /\.gif([?#]|$)/i.test(raw);
+}
+
+// Animated GIF avatars in the card are always the first frame: ImageDecoder takes frame 0 explicitly,
+// the DOM snapshot and a fresh image can catch a random animation frame.
+function loadPngAvatarImage(src, revokeBucket, domImg) {
+  var clean = String(src || '').trim();
+  if (!clean) return Promise.resolve({ img: null });
+  if (/^data:|^blob:/i.test(clean)) return loadSinglePngImage(clean, revokeBucket, domImg);
+  var firstFrame = (typeof fpGifDecodeTool !== 'undefined' && fpGifDecodeTool && typeof fpGifDecodeTool.getBitmap === 'function')
+    ? Promise.resolve(fpGifDecodeTool.getBitmap(clean, 0)).catch(function () { return null; })
+    : Promise.resolve(null);
+  return firstFrame.then(function (bmp) {
+    if (bmp) return { img: bmp, failedCors: false, host: '' };
+    return loadSinglePngImage(clean, revokeBucket, isGifImageUrl(clean) ? null : domImg);
+  });
+}
+
 function loadSinglePngImage(src, revokeBucket, domImg) {
   var clean = String(src || '').trim();
   if (!clean) return Promise.resolve({ img: null, failedCors: false, host: '' });
@@ -119,7 +139,7 @@ function loadSinglePngImage(src, revokeBucket, domImg) {
     });
   }
 
-  var snapDataUrl = domImg ? trySnapshotDomImage(domImg) : '';
+  var snapDataUrl = (domImg && !isGifImageUrl(clean)) ? trySnapshotDomImage(domImg) : '';
   if (snapDataUrl) {
     return loadImageElementFromUrl(snapDataUrl, false).then(function (snapImg) {
       if (snapImg) return { img: snapImg, failedCors: false, host: '' };

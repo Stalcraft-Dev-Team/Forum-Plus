@@ -66,8 +66,12 @@ function applyCachedAvatarToMatchingPosts(targetKey) {
     }
     // Small avatars are cheap to re-check and only apply what is cached (no new requests).
     syncSessionAvatar(false, 0);
+    if (typeof syncReactionModalAvatars === 'function') syncReactionModalAvatars(false, 0);
     syncPreviewAvatars(false, 0);
     syncNotificationAvatars(false, 0);
+    syncReplyPlaceholderAvatar(false, 0);
+    syncComposerAvatar(false, 0);
+    syncDiscussionListAvatars(false, 0);
   });
 }
 
@@ -203,7 +207,7 @@ function applyAvatarToPostItem(postItem, descInput) {
 // what was applied. A mini avatar (reply previews, the header) gets only the picture: frames and
 // the GIF stop-frame are made for the big avatar of a post.
 function applyCustomAvatarHost(sigEl, origAv, desc, mini) {
-  var active = isForumPlusActive() && Boolean(settings.ui && settings.ui.threadCustomAvatarsEnabled !== false);
+  var active = isProfileThemesActive();
   var entry = userProfileCache[desc.key] || (desc.slugKey ? userProfileCache[desc.slugKey] : null);
   var avUrl = entry && entry.avatarUrl && !failedPostAvatarUrls.has(entry.avatarUrl) ? entry.avatarUrl : '';
   var ax = entry && entry.avatarPosX != null ? core.clampNumber(entry.avatarPosX, 0, 100, 50) : 50;

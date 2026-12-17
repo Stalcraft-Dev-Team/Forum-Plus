@@ -51,6 +51,8 @@ function syncUiClassesAndVars() {
   root.classList.toggle('exbo-qr-custom-feed-width', Boolean(active && ui.feedWidthEnabled));
   root.classList.toggle('fp-dim-read-threads', Boolean(active && ui.dimReadThreadsEnabled));
   root.classList.toggle('fp-compact-feed', Boolean(active && ui.compactFeedEnabled));
+  root.classList.toggle('fp-sidebar-collapse-on', Boolean(active && ui.sidebarCollapseEnabled));
+  root.classList.toggle('fp-sidebar-collapsed', Boolean(active && ui.sidebarCollapseEnabled && ui.sidebarCollapsed));
   root.classList.toggle('fp-media-lightbox-on', Boolean(active && ui.mediaLightboxEnabled !== false));
   root.classList.toggle('fp-inline-badges', Boolean(active && ui.inlineBadgesEnabled !== false));
   root.classList.toggle('fp-hide-region-badges', active && ui.hideRegionBadges);

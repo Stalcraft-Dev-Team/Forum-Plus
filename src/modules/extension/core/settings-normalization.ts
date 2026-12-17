@@ -137,9 +137,6 @@ function normalizeUiConfig(raw, legacyHighlight) {
     autoOpenSpoilers: typeof input.autoOpenSpoilers === 'boolean'
       ? input.autoOpenSpoilers
       : DEFAULT_UI_CONFIG.autoOpenSpoilers,
-    threadCustomAvatarsEnabled: typeof input.threadCustomAvatarsEnabled === 'boolean'
-      ? input.threadCustomAvatarsEnabled
-      : DEFAULT_UI_CONFIG.threadCustomAvatarsEnabled,
     gifAvatarFreezeOnHover: typeof input.gifAvatarFreezeOnHover === 'boolean'
       ? input.gifAvatarFreezeOnHover
       : DEFAULT_UI_CONFIG.gifAvatarFreezeOnHover,
@@ -192,6 +189,9 @@ function normalizeUiConfig(raw, legacyHighlight) {
     composerLayoutFixEnabled: typeof input.composerLayoutFixEnabled === 'boolean'
       ? input.composerLayoutFixEnabled
       : DEFAULT_UI_CONFIG.composerLayoutFixEnabled,
+    composerTemplatesEnabled: typeof input.composerTemplatesEnabled === 'boolean'
+      ? input.composerTemplatesEnabled
+      : DEFAULT_UI_CONFIG.composerTemplatesEnabled,
     postBookmarksEnabled: typeof input.postBookmarksEnabled === 'boolean'
       ? input.postBookmarksEnabled
       : DEFAULT_UI_CONFIG.postBookmarksEnabled,
@@ -213,6 +213,12 @@ function normalizeUiConfig(raw, legacyHighlight) {
     compactFeedEnabled: typeof input.compactFeedEnabled === 'boolean'
       ? input.compactFeedEnabled
       : DEFAULT_UI_CONFIG.compactFeedEnabled,
+    sidebarCollapseEnabled: typeof input.sidebarCollapseEnabled === 'boolean'
+      ? input.sidebarCollapseEnabled
+      : DEFAULT_UI_CONFIG.sidebarCollapseEnabled,
+    sidebarCollapsed: typeof input.sidebarCollapsed === 'boolean'
+      ? input.sidebarCollapsed
+      : DEFAULT_UI_CONFIG.sidebarCollapsed,
     highlightKeywordsEnabled: typeof input.highlightKeywordsEnabled === 'boolean'
       ? input.highlightKeywordsEnabled
       : DEFAULT_UI_CONFIG.highlightKeywordsEnabled,
@@ -349,7 +355,9 @@ var STARTER_QOL_FEATURES = {
   safeLinksEnabled: 'Проверка замаскированных ссылок',
   threadSnoozeEnabled: 'Временное скрытие тем',
   postBookmarksEnabled: 'Закладки на любые сообщения',
-  threadHistoryEnabled: 'История посещённых тем'
+  threadHistoryEnabled: 'История посещённых тем',
+  sidebarCollapseEnabled: 'Сворачиваемое меню разделов форума',
+  composerTemplatesEnabled: 'Шаблоны сообщений в редакторе'
 };
 
 var STARTER_VISUAL_FEATURES = {

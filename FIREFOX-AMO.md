@@ -1,10 +1,10 @@
 # Forum+ в Firefox Add-ons (AMO)
 
-> Рабочая версия 1.0.6. Подробное описание, обоснование прав и графика общие с [CHROMEWEBSTORE.md](CHROMEWEBSTORE.md).
+> Рабочая версия 1.0.7. Подробное описание, обоснование прав и графика общие с [CHROMEWEBSTORE.md](CHROMEWEBSTORE.md).
 
 ## Пакет
 
-- Файл: `build-firefox/forum-plus-v1.0.6-firefox.zip`, собирается командой `npm run buildFirefox`.
+- Файл: `build-firefox/forum-plus-v1.0.7-firefox.zip`, собирается командой `npm run buildFirefox`.
 - ID дополнения: `forum-plus@stalcraft-dev-team`. Переопределяется переменной `AMO_ID`.
 - Минимальные версии: Firefox 140, Firefox для Android 142.
 - Согласие на передачу данных (`data_collection_permissions`): `websiteContent` и `personallyIdentifyingInfo`, обязательные. Firefox спросит его при установке.
@@ -80,7 +80,7 @@ AMO требует исходники, если код в пакете собр�
 После создания и проверки тега архив исходников для поля «Source code» собирается из закоммиченного состояния. В него попадает только то, что лежит в git, без `node_modules`, `build*` и `.env`:
 
 ```sh
-git archive --format=zip -o forum-plus-v1.0.6-source.zip v1.0.6
+git archive --format=zip -o forum-plus-v1.0.7-source.zip v1.0.7
 ```
 
 - [x] TypeScript-исходники модулей получены и встроены в репозиторий.

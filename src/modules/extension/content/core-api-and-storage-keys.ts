@@ -13,3 +13,4 @@ var THREADS_DATA_KEY = 'forumPlusThreadsData';
 var SEEN_BADGES_KEY = 'forumPlusSeenBadges';
 var GLOBAL_ENABLED_KEY = 'fpp_global_enabled';
 var USER_PROFILE_CACHE_KEY = 'forumPlusUserProfileCache';
+var COMPOSER_TEMPLATES_KEY = 'forumPlusComposerTemplates';

@@ -118,7 +118,7 @@ test('avatar queue prefers bridge and initial IDs even without bio and keeps pen
   const urls = [], saved = [];
   const tasks = ['One', 'Two', 'Three'].map(username => ({ username, key: username.toLowerCase(), slug: username }));
   const ctx = {
-    core, AbortSignal, isForumPlusActive: () => true, settings: { ui: {} }, detectSandboxEnv: () => false,
+    core, AbortSignal, isForumPlusActive: () => true, isProfileThemesActive: () => true, settings: { ui: {} }, detectSandboxEnv: () => false,
     window: { setTimeout: fn => setTimeout(fn, 0) }, avatarRateLimitedUntil: 0,
     userProfileCache: {}, USER_CACHE_TTL_MS: 900000, avatarQueue: tasks.slice(0, 2),
     avatarQueuedSet: new Set(), avatarInflightSet: new Set(), activeAvatarRequests: 0,
@@ -220,6 +220,7 @@ test('open forum tabs keep a local settings edit when cloud sync is behind', asy
       chrome, core, SETTINGS_KEY: settingsKey, GRADIENT_KEY: gradientKey, PRESET_KEY: presetKey,
       GLOBAL_ENABLED_KEY: 'globalEnabled', ONBOARDING_KEY: 'onboarding', SEEN_BADGES_KEY: 'badges',
       THREADS_DATA_KEY: 'threads', USER_PROFILE_CACHE_KEY: 'profileCache',
+      COMPOSER_TEMPLATES_KEY: 'templates', composerTemplates: [], refreshComposerTemplatesUiHook: null,
       WRITE_META_KEY: 'forumPlusWriteMeta', TAB_WRITE_TOKEN: id, writeSeqCounter: 0,
       pendingSelfWriteByKey: Object.create(null),
       window: { history: {}, addEventListener() {} },
@@ -415,7 +416,7 @@ test('disabling forum enhancements preserves saved data and allows individual op
 });
 
 test('starter settings enable exactly the features shown in each preset', () => {
-  const saved = { forumTheme: 'custom', ui: { threadCustomAvatarsEnabled: true, postFontFamily: 'verdana' } };
+  const saved = { forumTheme: 'custom', ui: { postFontFamily: 'verdana' } };
   const off = core.buildStarterForumSettings(saved, 'off');
   const qol = core.buildStarterForumSettings(saved, 'qol');
   const visual = core.buildStarterForumSettings(saved, 'qol-visual');
@@ -424,7 +425,6 @@ test('starter settings enable exactly the features shown in each preset', () => 
   assert.deepEqual(enabledDiff(visual), Object.keys({ ...core.STARTER_QOL_FEATURES, ...core.STARTER_VISUAL_FEATURES }).sort());
   assert.equal(visual.highlightHoveredPost, true);
   assert.equal(qol.highlightHoveredPost, false);
-  assert.equal(qol.ui.threadCustomAvatarsEnabled, false);
   assert.equal(qol.forumTheme, 'default');
 });
 
@@ -561,7 +561,6 @@ test('normalizeSettings applies 8-color defaults and clamps extended UI config c
     longPostMaxHeight: 700,
     collapseOverquotesEnabled: true,
     autoOpenSpoilers: true,
-    threadCustomAvatarsEnabled: false,
     gifAvatarFreezeOnHover: false,
     highlightOp: false,
     vipHighlightEnabled: true,
@@ -577,6 +576,7 @@ test('normalizeSettings applies 8-color defaults and clamps extended UI config c
     forumShortcutsEnabled: true,
     composerPreviewEnabled: false,
     composerLayoutFixEnabled: false,
+    composerTemplatesEnabled: true,
     postBookmarksEnabled: false,
     postScreenshotEnabled: false,
     opOnlyFilterEnabled: false,
@@ -589,6 +589,8 @@ test('normalizeSettings applies 8-color defaults and clamps extended UI config c
     profileThemesEnabled: true,
     profileEditButtonVisible: true,
     compactFeedEnabled: true,
+    sidebarCollapseEnabled: true,
+    sidebarCollapsed: false,
     highlightKeywordsEnabled: false,
     highlightKeywords: ['Патч', 'баг', '[c++]'],
     hidePinnedEnabled: true,
@@ -2521,8 +2523,7 @@ test('thread custom avatar cache enforces 15-min TTL, visited skip, pruning, and
   assert.ok(bioRec.bioText.includes('FPP2:d:xyz99'));
   assert.equal(bioRec.hrefs[0], 'https://forum.exbo.net/?fpp=FPP2:d:xyz99');
 
-  assert.equal(core.normalizeUiConfig({}).threadCustomAvatarsEnabled, true);
-  assert.equal(core.normalizeUiConfig({ threadCustomAvatarsEnabled: false }).threadCustomAvatarsEnabled, false);
+  assert.equal(Object.hasOwn(core.normalizeUiConfig({ threadCustomAvatarsEnabled: false }), 'threadCustomAvatarsEnabled'), false);
   assert.equal(core.PANEL_LAYOUT_IDS.authorFeatures.includes('threadCustomAvatarsEnabled'), false);
   assert.equal(core.extractFlarumUserBioRecord({ data: { type: 'users', attributes: { username: 'U', bio: null } } }).hasBioField, false);
 });
@@ -2658,6 +2659,64 @@ test('thread custom avatars sit at mountThemeEditor top level and replace post a
   postItem.appendChild(article);
   doc.appendChild(postItem);
 
+  // The "write a reply" placeholder at the end of a thread: your own 64 px avatar.
+  const placeholderItem = makeEl('div');
+  placeholderItem.classList.add('PostStream-item');
+  const placeholderBtn = makeEl('button');
+  placeholderBtn.classList.add('Post', 'ReplyPlaceholder');
+  const placeholderHeader = makeEl('span');
+  placeholderHeader.classList.add('Post-header');
+  const placeholderAv = makeEl('img');
+  placeholderAv.classList.add('Avatar', 'PostUser-avatar');
+  placeholderAv.setAttribute('src', 'https://forum.exbo.net/assets/avatars/ZyYhSeW8ciHnzRPT.png');
+  placeholderHeader.appendChild(placeholderAv);
+  placeholderBtn.appendChild(placeholderHeader);
+  placeholderItem.appendChild(placeholderBtn);
+  doc.appendChild(placeholderItem);
+
+  // The opened reply composer: its own 64 px avatar of the current user.
+  const composerBody = makeEl('div');
+  composerBody.classList.add('ComposerBody');
+  const composerAv = makeEl('img');
+  composerAv.classList.add('Avatar', 'ComposerBody-avatar');
+  composerAv.setAttribute('src', 'https://forum.exbo.net/assets/avatars/ZyYhSeW8ciHnzRPT.png');
+  const composerContent = makeEl('div');
+  composerContent.classList.add('ComposerBody-content');
+  composerBody.appendChild(composerAv);
+  composerBody.appendChild(composerContent);
+  doc.appendChild(composerBody);
+
+  // Profile > "Discussions" tab: the topic author's 50 px avatar.
+  const discPage = makeEl('div');
+  discPage.classList.add('DiscussionsUserPage');
+  const discItem = makeEl('div');
+  discItem.classList.add('DiscussionListItem');
+  const discAuthor = makeEl('a');
+  discAuthor.classList.add('DiscussionListItem-author');
+  discAuthor.setAttribute('href', '/u/NewGrafon');
+  const discAv = makeEl('img');
+  discAv.classList.add('Avatar');
+  discAv.setAttribute('alt', 'NewGrafon');
+  discAv.setAttribute('src', 'https://forum.exbo.net/assets/avatars/ZyYhSeW8ciHnzRPT.png');
+  discAuthor.appendChild(discAv);
+  discItem.appendChild(discAuthor);
+  discPage.appendChild(discItem);
+  doc.appendChild(discPage);
+
+  // Main page feed: the topic author's 50 px avatar inside the author link.
+  const feedItem = makeEl('div');
+  feedItem.classList.add('DiscussionListItem');
+  const feedAuthor = makeEl('a');
+  feedAuthor.classList.add('DiscussionListItem-author');
+  feedAuthor.setAttribute('href', '/u/Arti_Mnstr');
+  const feedAv = makeEl('img');
+  feedAv.classList.add('Avatar');
+  feedAv.setAttribute('alt', 'Arti_Mnstr');
+  feedAv.setAttribute('src', 'https://forum.exbo.net/assets/avatars/default.png');
+  feedAuthor.appendChild(feedAv);
+  feedItem.appendChild(feedAuthor);
+  doc.appendChild(feedItem);
+
   const rafQueue = [];
   const ctx = {
     core,
@@ -2669,10 +2728,11 @@ test('thread custom avatars sit at mountThemeEditor top level and replace post a
       getComputedStyle: () => ({ width: '64px', height: '64px', borderRadius: '50%', position: 'static', backgroundColor: 'rgba(0, 0, 0, 0)' }),
     },
     panel,
-    settings: { enabled: true, ui: { threadCustomAvatarsEnabled: true } },
+    settings: { enabled: true, ui: { profileThemesEnabled: true } },
     userProfileCache: {},
     USER_PROFILE_CACHE_KEY: 'forumPlusUserProfileCache',
     isForumPlusActive: () => true,
+    isProfileThemesActive: () => Boolean(ctx.settings.ui && ctx.settings.ui.profileThemesEnabled),
     safeStorageSet: () => {},
     detectSandboxEnv: () => false,
     readFlarumInitialPayload: () => null,
@@ -2685,6 +2745,8 @@ test('thread custom avatars sit at mountThemeEditor top level and replace post a
     syncProfileEnhancementsHook: null,
     requestShortProfileResolve: null,
     setStatus: () => {},
+    getCurrentSessionUsername: () => 'NewGrafon',
+    setTimeout, clearTimeout,
     Set,
     Date,
     Promise,
@@ -2711,7 +2773,9 @@ test('thread custom avatars sit at mountThemeEditor top level and replace post a
     accentColor: '#38bdf8',
   }, true);
   // Posts are updated once per frame for all users whose cache entry changed.
-  assert.equal(postItem.querySelector('.fp-post-avatar-host'), null);
+  // Сравниваем булево, а не сам объект-заглушку с null: при падении node:assert делает
+  // глубокий inspect аргумента, и на циклической заглушке это раздувает память на гигабайты.
+  assert.ok(!postItem.querySelector('.fp-post-avatar-host'), 'no host before the profile arrives');
   rafQueue.splice(0).forEach((cb) => cb(0));
 
   const host = postItem.querySelector('.fp-post-avatar-host');
@@ -2721,6 +2785,60 @@ test('thread custom avatars sit at mountThemeEditor top level and replace post a
   const img = host.querySelector('.fp-post-avatar-img');
   assert.ok(img && img.src === 'https://cdn.example.com/anime.gif');
   assert.equal(cacheBadge.textContent, '1 в кэше · 1 оформ.');
+
+  // Your own avatar in the reply placeholder gets the Forum+ avatar like a post avatar.
+  assert.ok(!placeholderBtn.querySelector('.fp-post-avatar-host'), 'no host in the reply placeholder before the profile arrives');
+  ctx.recordUserProfileCacheHook('NewGrafon', {
+    avatarUrl: 'https://cdn.example.com/me.png',
+    frameStyle: 'gradient',
+    accentColor: '#f59e0b',
+  }, true);
+  rafQueue.splice(0).forEach((cb) => cb(0));
+  const phHost = placeholderBtn.querySelector('.fp-post-avatar-host');
+  assert.ok(phHost, 'the reply placeholder avatar must be replaced with the Forum+ avatar');
+  assert.equal(phHost.classList.contains('fp-frame-gradient'), true);
+  assert.equal(placeholderAv.style.display, 'none');
+  assert.equal(phHost.querySelector('.fp-post-avatar-img').src, 'https://cdn.example.com/me.png');
+
+  // Same for the avatar inside the opened reply composer (the same frame refresh covers it).
+  const cHost = composerBody.querySelector('.fp-post-avatar-host');
+  assert.ok(cHost, 'the reply composer avatar must be replaced with the Forum+ avatar');
+  assert.equal(composerAv.style.display, 'none');
+  assert.equal(cHost.querySelector('.fp-post-avatar-img').src, 'https://cdn.example.com/me.png');
+
+  // Same for the topic author avatar in the profile's "Discussions" tab.
+  const dHost = discItem.querySelector('.fp-post-avatar-host');
+  assert.ok(dHost, 'the discussion list author avatar must be replaced with the Forum+ avatar');
+  assert.equal(discAv.style.display, 'none');
+  assert.equal(dHost.querySelector('.fp-post-avatar-img').src, 'https://cdn.example.com/me.png');
+
+  // And the author avatar in the main page feed (not only the profile's "Discussions" tab).
+  const fHost = feedItem.querySelector('.fp-post-avatar-host');
+  assert.ok(fHost, 'аватар автора в ленте тем тоже получает аватар Forum+');
+  assert.equal(feedAv.style.display, 'none');
+  assert.equal(fHost.querySelector('.fp-post-avatar-img').src, 'https://cdn.example.com/anime.gif');
+
+  // Тумблер «Показывать оформление профилей Forum+» выключает аватары Forum+ везде и возвращает штатные.
+  ctx.settings.ui.profileThemesEnabled = false;
+  ctx.syncThreadAvatarsHook();
+  assert.ok(!postItem.querySelector('.fp-post-avatar-host'), 'пост: аватар Forum+ убирается при выключенном оформлении');
+  assert.ok(!origAv.style.display, 'пост: возвращается штатный аватар');
+  assert.ok(!placeholderBtn.querySelector('.fp-post-avatar-host'), 'кнопка «Написать ответ…»: возвращается штатный аватар');
+  assert.ok(!placeholderAv.style.display, 'кнопка «Написать ответ…»: штатный аватар виден');
+  assert.ok(!composerBody.querySelector('.fp-post-avatar-host'), 'редактор ответа: возвращается штатный аватар');
+  assert.ok(!composerAv.style.display, 'редактор ответа: штатный аватар виден');
+  assert.ok(!discItem.querySelector('.fp-post-avatar-host'), 'список «Темы» профиля: возвращается штатный аватар');
+  assert.ok(!discAv.style.display, 'список «Темы» профиля: штатный аватар виден');
+  assert.ok(!feedItem.querySelector('.fp-post-avatar-host'), 'лента тем: возвращается штатный аватар');
+  assert.ok(!feedAv.style.display, 'лента тем: штатный аватар виден');
+
+  // Включили обратно — аватары Forum+ возвращаются.
+  ctx.settings.ui.profileThemesEnabled = true;
+  ctx.syncThreadAvatarsHook();
+  rafQueue.splice(0).forEach((cb) => cb(0));
+  assert.ok(postItem.querySelector('.fp-post-avatar-host'), 'после включения аватар Forum+ возвращается в пост');
+  assert.ok(composerBody.querySelector('.fp-post-avatar-host'), 'после включения аватар Forum+ возвращается в редактор ответа');
+  assert.ok(feedItem.querySelector('.fp-post-avatar-host'), 'после включения аватар Forum+ возвращается в ленту тем');
 });
 
 
@@ -2975,7 +3093,7 @@ test('a media button follows the current player when Flarum reuses its container
   assert.equal(opened, frame.src);
   frame = null;
   context.syncPostMediaPopButtons(host, true);
-  assert.equal(button, null);
+  assert.ok(button === null, 'pop button must be removed when the player is gone');
 });
 
 test('True Ignore keeps ignored users but drops visited profiles and late post lookups on navigation', async () => {
@@ -3108,6 +3226,16 @@ test('Forum+ avatars reach reply previews, profile post lists and the header; th
   assert.ok(stylesSource.includes('#app-navigation .Button'), 'phone top bar buttons stay unfilled');
 });
 
+test('Forum+ профиль учитывается в окне реакций и на скриншоте поста', () => {
+  const contentSource = bundleSource('src/content.js').replace(/"/g, "'");
+  assert.ok(contentSource.includes("document.querySelectorAll('.ReactionsModal-user')"), 'окно оценок получает аватары Forum+');
+  assert.ok(contentSource.includes('.ReactionsModal, .ReactionsModal-user,'), 'открытие окна реакций запускает синхронизацию');
+  assert.ok(contentSource.includes('.fp-post-avatar-host'), 'шапка PNG-карточки берёт аватар из Forum+ профиля');
+  assert.ok(contentSource.includes('fpAvCrop'), 'PNG-карточка берёт кроп аватара Forum+');
+  assert.ok(contentSource.includes('getBitmap(clean, 0)'), 'GIF-аватар на скриншоте берётся с первого кадра');
+  assert.ok(contentSource.includes('loadPngAvatarImage'), 'загрузка аватара PNG идёт через первый кадр');
+});
+
 test('Сталкерская анонимизация привязывает позывной к аккаунту, а не к теме', async () => {
   const { buildSync } = await import('esbuild');
   const out = buildSync({
@@ -3122,4 +3250,113 @@ test('Сталкерская анонимизация привязывает п�
   assert.equal(buildZaPersonaKey(42, 'Med0nt'), key, 'сид один на весь форум — ключ не зависит от темы');
   assert.notEqual(buildZaPersonaKey(43, 'Med0nt'), key, 'перегенерация меняет ключ аккаунта');
   assert.equal(buildZaPersonaKey(0, 'Кто-то'), '0/кто-то');
+});
+
+test('снег падает по времени кадра, а не по числу кадров', () => {
+  const contentSource = bundleSource('src/content.js');
+  assert.ok(contentSource.includes('f.y += f.vy * frameScale'), 'скорость снега должна масштабироваться временем кадра');
+  assert.ok(contentSource.includes('f.phase += 0.018 * frameScale'), 'фаза покачивания тоже зависит от времени кадра');
+  assert.ok(/snowFrameInterval,\s*0\),\s*3\)/.test(contentSource), 'шаг времени ограничен, чтобы хлопья не прыгали после паузы');
+});
+
+test('значок forum+ dev стоит на одном уровне со штатными значками и берёт их размер', () => {
+  const stylesSource = bundleSource('src/styles.css').replace(/\/\*[\s\S]*?\*\//g, '');
+  assert.match(stylesSource, /\.fp-dev-badge-item\s*\{[^}]*vertical-align:\s*baseline/, 'значок forum+ dev выравнивается как штатные значки');
+  const devBadge = stylesSource.match(/\.Badge\.fp-dev-badge\s*\{([^}]*)\}/);
+  assert.ok(devBadge, 'есть правило .Badge.fp-dev-badge');
+  assert.ok(!/(^|[;\s])(min-)?(width|height)\s*:/.test(devBadge[1]), 'размер значка наследуется у штатного .Badge (--size), а не задаётся в пикселях');
+  assert.match(stylesSource, /\.fp-dev-badge-svg\s*\{[^}]*width:\s*100%\s*!important/, 'SVG растягивается на весь значок');
+});
+
+test('автообновление темы опрашивает форум каждые 5–10 секунд со случайным разбросом', () => {
+  const contentSource = bundleSource('src/content.js');
+  assert.ok(contentSource.includes('var liveDiscussionMinDelay = 5e3;'), 'нижняя граница интервала — 5 секунд');
+  assert.ok(contentSource.includes('var liveDiscussionMaxDelay = 1e4;'), 'верхняя граница интервала — 10 секунд');
+  assert.ok(contentSource.includes('return liveDiscussionMinDelay + Math.floor(Math.random() * (liveDiscussionMaxDelay - liveDiscussionMinDelay + 1));'), 'интервал каждый раз случайный');
+  assert.ok(contentSource.includes('liveDiscussionDelay = response.ok ? nextLiveDiscussionDelay() : Math.min(liveDiscussionDelay * 2, 12e4);'), 'после ошибки интервал удваивается до 2 минут');
+});
+
+test('шаблоны сообщений: нормализация, добавление, изменение, удаление и лимит', () => {
+  const plain = (value) => JSON.parse(JSON.stringify(value));
+  assert.deepEqual(plain(core.normalizeComposerTemplates(null)), []);
+  const normalized = core.normalizeComposerTemplates([
+    { id: 'a', name: '  Привет   всем  ', body: 'Первая строка\r\nВторая' },
+    { id: 'a', name: '', body: 'Дубль идентификатора' },
+    { id: 'bad id!', name: 'Имя', body: '   ' },
+    'не объект'
+  ]);
+  assert.equal(normalized.length, 2);
+  assert.equal(normalized[0].name, 'Привет всем');
+  assert.equal(normalized[0].body, 'Первая строка\nВторая');
+  assert.notEqual(normalized[1].id, normalized[0].id, 'повторяющийся идентификатор заменяется');
+  assert.equal(normalized[1].name, 'Шаблон 2', 'пустое название получает номер');
+
+  const added = core.upsertComposerTemplate([], { name: 'Таблица', body: '| a | b |' });
+  assert.equal(added.length, 1);
+  assert.ok(added[0].id);
+  assert.equal(added[0].body, '| a | b |');
+
+  const renamed = core.upsertComposerTemplate(added, { id: added[0].id, name: 'Новое имя', body: 'Другой текст' });
+  assert.equal(renamed.length, 1);
+  assert.equal(renamed[0].id, added[0].id, 'изменение сохраняет идентификатор');
+  assert.equal(renamed[0].name, 'Новое имя');
+  assert.equal(renamed[0].body, 'Другой текст');
+  assert.equal(core.upsertComposerTemplate(added, { name: 'Пустой', body: '   ' }).length, 1, 'пустой текст не добавляется');
+
+  const full = Array.from({ length: core.COMPOSER_TEMPLATES_LIMIT }, (_, i) => ({ name: 'Ш ' + i, body: 'Текст ' + i }));
+  const normalizedFull = core.normalizeComposerTemplates(full);
+  assert.equal(normalizedFull.length, core.COMPOSER_TEMPLATES_LIMIT);
+  assert.equal(normalizedFull[0].id, 't1');
+  assert.equal(core.upsertComposerTemplate(normalizedFull, { name: 'Лишний', body: 'Не влезает' }).length, core.COMPOSER_TEMPLATES_LIMIT, 'сверх лимита шаблон не добавляется');
+  assert.equal(core.upsertComposerTemplate(normalizedFull, { id: 't2', name: 'Правка', body: 'Обновлённый текст' })[1].body, 'Обновлённый текст', 'существующий шаблон меняется и при полном списке');
+
+  assert.deepEqual(plain(core.removeComposerTemplate(renamed, added[0].id)), []);
+  assert.deepEqual(plain(core.filterComposerTemplates(normalized, 'дубль').map((item) => item.id)), [normalized[1].id]);
+  assert.equal(core.filterComposerTemplates(normalized, '').length, 2);
+});
+
+test('шаблоны сообщений входят в полный бэкап и восстанавливаются из него', () => {
+  const plain = (value) => JSON.parse(JSON.stringify(value));
+  const settings = core.normalizeSettings(null);
+  const templates = [{ id: 't1', name: 'Приветствие', body: 'Здравствуйте!' }];
+  const json = core.exportFullBackup(settings, core.normalizeGradient(null), [], templates);
+  const restored = core.parseFullBackup(json);
+  assert.equal(restored.ok, true);
+  assert.deepEqual(plain(restored.backup.templates), templates);
+  assert.deepEqual(plain(core.parseFullBackup(JSON.stringify({ settings: { ui: {} } })).backup.templates), [], 'старый бэкап без шаблонов не ломает импорт');
+});
+
+test('сворачиваемое меню разделов и шаблоны сообщений включаются по умолчанию и выключаются тумблерами', () => {
+  const def = core.normalizeUiConfig({});
+  assert.equal(def.sidebarCollapseEnabled, true);
+  assert.equal(def.sidebarCollapsed, false);
+  assert.equal(def.composerTemplatesEnabled, true);
+  const off = core.normalizeUiConfig({ sidebarCollapseEnabled: false, sidebarCollapsed: true, composerTemplatesEnabled: false });
+  assert.equal(off.sidebarCollapseEnabled, false);
+  assert.equal(off.sidebarCollapsed, true);
+  assert.equal(off.composerTemplatesEnabled, false);
+  assert.equal(core.NEW_FEATURE_BADGES['f-sidebar-collapse'].tab, 'features');
+  assert.equal(core.NEW_FEATURE_BADGES['f-composer-templates'].tab, 'features');
+  assert.ok(core.PANEL_LAYOUT_IDS.postFeatures.includes('sidebarCollapseEnabled'));
+  assert.ok(core.PANEL_LAYOUT_IDS.postFeatures.includes('composerTemplatesEnabled'));
+  const contentSource = bundleSource('src/content.js');
+  assert.match(contentSource, /classList\.toggle\((['"])fp-sidebar-collapsed\1/, 'состояние меню разделов задаёт класс на html');
+  assert.ok(contentSource.includes('data-ct-insert'), 'в панели шаблонов есть кнопка вставки');
+  const stylesSource = bundleSource('src/styles.css');
+  assert.ok(stylesSource.includes('html.fp-sidebar-collapsed .IndexPage-nav.sideNav'), 'свёрнутое меню разделов сжимается в полосу');
+});
+
+test('оформление профилей Forum+ везде зависит от тумблера profileThemesEnabled', () => {
+  const read = (name) => fs.readFileSync(path.resolve(__dirname, '../src/modules/extension/content/theme-panel/' + name + '.ts'), 'utf8');
+  assert.match(read('profile-page-enhancements'), /function isProfileThemesActive\(\)\s*\{[^}]*profileThemesEnabled/);
+  assert.ok(read('profile-card-application').includes('if (!isProfileThemesActive() || !extracted'));
+  assert.ok(read('profile-editor-output').includes('if (!tok || !isProfileThemesActive()) return;'));
+  assert.ok(read('profile-editor-output').includes('if (!isProfileThemesActive()) return;'), 'отложенный ответ FPP2 не применяется при выключенном оформлении');
+  const guard = read('global-toggle-and-profile-style-guard');
+  assert.ok(guard.includes('if (!card || !prof || !isProfileThemesActive()) return;'));
+  assert.ok(guard.includes('if (!cardEl || !cardEl.isConnected || !isProfileThemesActive()) return;'));
+  const queue = read('avatar-fetch-queue');
+  assert.equal((queue.match(/isForumPlusActive\(\)/g) || []).length, 0, 'очередь аватаров не должна смотреть только на общий выключатель');
+  assert.ok(queue.includes('var active = isProfileThemesActive();'));
+  assert.ok(read('user-profile-cache-and-post-avatars').includes('var active = isProfileThemesActive();'));
 });
