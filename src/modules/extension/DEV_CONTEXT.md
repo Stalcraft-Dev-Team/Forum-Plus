@@ -63,6 +63,7 @@
 - **Защита стилей профиля (`content/theme-panel/profile-card-application.ts`, `global-toggle-and-profile-style-guard.ts`)**:
   - После резолва `FPP2` и загрузки `chrome.storage` принудительно вызывается повторный ресинк стилей `.UserCard`/`.UserHero`.
   - Observer + `applyCardPositionAndColorGuard` отслеживают затирание атрибута `style` Flarum'ом (позиция баннера `bx`/`by` и цвета текста) и восстанавливают их без рекурсивного цикла.
+  - Всё оформление профилей Forum+ включает один тумблер `ui.profileThemesEnabled` через `isProfileThemesActive()` (`profile-page-enhancements.ts`): карточка `.UserCard` (баннер, фон, аватар, рамка, статус, ссылки, чип в био), аватары и обводки в постах, на кнопке «Написать ответ…», в редакторе ответа, в превью, уведомлениях, меню аккаунта, списке «Темы» профиля и страж стилей. Очередь загрузки профилей (`avatar-fetch-queue.ts`) при выключенном тумблере не делает запросов.
 
 ## 6. Изолированная система модулей и плагинов (`plugins/`)
 - **Реестр (`plugins/registry.ts`)**: `ForumPlusPlugin` содержит `id`, `name`, `author`, `description`, `version`, `status` (`'active' | 'soon'`), `enabledByDefault`, `init(ctx)`, `destroy?()`. Активные модули: `exbo-quick-reaction` (`artimnstr`), `thread-preview` (`tплюсТет`), `true-ignore` (`Nikita Bezrukov · Stalcraft Lab`), `zone-anonymizer` (`Med0nt · Forum+`, по умолчанию выкл.).

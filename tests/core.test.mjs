@@ -118,7 +118,7 @@ test('avatar queue prefers bridge and initial IDs even without bio and keeps pen
   const urls = [], saved = [];
   const tasks = ['One', 'Two', 'Three'].map(username => ({ username, key: username.toLowerCase(), slug: username }));
   const ctx = {
-    core, AbortSignal, isForumPlusActive: () => true, settings: { ui: {} }, detectSandboxEnv: () => false,
+    core, AbortSignal, isForumPlusActive: () => true, isProfileThemesActive: () => true, settings: { ui: {} }, detectSandboxEnv: () => false,
     window: { setTimeout: fn => setTimeout(fn, 0) }, avatarRateLimitedUntil: 0,
     userProfileCache: {}, USER_CACHE_TTL_MS: 900000, avatarQueue: tasks.slice(0, 2),
     avatarQueuedSet: new Set(), avatarInflightSet: new Set(), activeAvatarRequests: 0,
@@ -2708,10 +2708,11 @@ test('thread custom avatars sit at mountThemeEditor top level and replace post a
       getComputedStyle: () => ({ width: '64px', height: '64px', borderRadius: '50%', position: 'static', backgroundColor: 'rgba(0, 0, 0, 0)' }),
     },
     panel,
-    settings: { enabled: true, ui: { threadCustomAvatarsEnabled: false } },
+    settings: { enabled: true, ui: { profileThemesEnabled: true } },
     userProfileCache: {},
     USER_PROFILE_CACHE_KEY: 'forumPlusUserProfileCache',
     isForumPlusActive: () => true,
+    isProfileThemesActive: () => Boolean(ctx.settings.ui && ctx.settings.ui.profileThemesEnabled),
     safeStorageSet: () => {},
     detectSandboxEnv: () => false,
     readFlarumInitialPayload: () => null,
@@ -2790,6 +2791,25 @@ test('thread custom avatars sit at mountThemeEditor top level and replace post a
   assert.ok(dHost, 'the discussion list author avatar must be replaced with the Forum+ avatar');
   assert.equal(discAv.style.display, 'none');
   assert.equal(dHost.querySelector('.fp-post-avatar-img').src, 'https://cdn.example.com/me.png');
+
+  // Тумблер «Показывать оформление профилей Forum+» выключает аватары Forum+ везде и возвращает штатные.
+  ctx.settings.ui.profileThemesEnabled = false;
+  ctx.syncThreadAvatarsHook();
+  assert.ok(!postItem.querySelector('.fp-post-avatar-host'), 'пост: аватар Forum+ убирается при выключенном оформлении');
+  assert.ok(!origAv.style.display, 'пост: возвращается штатный аватар');
+  assert.ok(!placeholderBtn.querySelector('.fp-post-avatar-host'), 'кнопка «Написать ответ…»: возвращается штатный аватар');
+  assert.ok(!placeholderAv.style.display, 'кнопка «Написать ответ…»: штатный аватар виден');
+  assert.ok(!composerBody.querySelector('.fp-post-avatar-host'), 'редактор ответа: возвращается штатный аватар');
+  assert.ok(!composerAv.style.display, 'редактор ответа: штатный аватар виден');
+  assert.ok(!discItem.querySelector('.fp-post-avatar-host'), 'список «Темы» профиля: возвращается штатный аватар');
+  assert.ok(!discAv.style.display, 'список «Темы» профиля: штатный аватар виден');
+
+  // Включили обратно — аватары Forum+ возвращаются.
+  ctx.settings.ui.profileThemesEnabled = true;
+  ctx.syncThreadAvatarsHook();
+  rafQueue.splice(0).forEach((cb) => cb(0));
+  assert.ok(postItem.querySelector('.fp-post-avatar-host'), 'после включения аватар Forum+ возвращается в пост');
+  assert.ok(composerBody.querySelector('.fp-post-avatar-host'), 'после включения аватар Forum+ возвращается в редактор ответа');
 });
 
 
@@ -3283,4 +3303,19 @@ test('сворачиваемое меню разделов и шаблоны с�
   assert.ok(contentSource.includes('data-ct-insert'), 'в панели шаблонов есть кнопка вставки');
   const stylesSource = bundleSource('src/styles.css');
   assert.ok(stylesSource.includes('html.fp-sidebar-collapsed .IndexPage-nav.sideNav'), 'свёрнутое меню разделов сжимается в полосу');
+});
+
+test('оформление профилей Forum+ везде зависит от тумблера profileThemesEnabled', () => {
+  const read = (name) => fs.readFileSync(path.resolve(__dirname, '../src/modules/extension/content/theme-panel/' + name + '.ts'), 'utf8');
+  assert.match(read('profile-page-enhancements'), /function isProfileThemesActive\(\)\s*\{[^}]*profileThemesEnabled/);
+  assert.ok(read('profile-card-application').includes('if (!isProfileThemesActive() || !extracted'));
+  assert.ok(read('profile-editor-output').includes('if (!tok || !isProfileThemesActive()) return;'));
+  assert.ok(read('profile-editor-output').includes('if (!isProfileThemesActive()) return;'), 'отложенный ответ FPP2 не применяется при выключенном оформлении');
+  const guard = read('global-toggle-and-profile-style-guard');
+  assert.ok(guard.includes('if (!card || !prof || !isProfileThemesActive()) return;'));
+  assert.ok(guard.includes('if (!cardEl || !cardEl.isConnected || !isProfileThemesActive()) return;'));
+  const queue = read('avatar-fetch-queue');
+  assert.equal((queue.match(/isForumPlusActive\(\)/g) || []).length, 0, 'очередь аватаров не должна смотреть только на общий выключатель');
+  assert.ok(queue.includes('var active = isProfileThemesActive();'));
+  assert.ok(read('user-profile-cache-and-post-avatars').includes('var active = isProfileThemesActive();'));
 });

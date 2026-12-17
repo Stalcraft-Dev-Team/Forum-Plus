@@ -195,7 +195,7 @@ function clearHoveredGifAvatarFreeze() {
 clearHoveredGifAvatarFreezeHook = clearHoveredGifAvatarFreeze;
 
 function applyHoverGifFreezeToPost(postItem) {
-  if (!isForumPlusActive() || !settings.ui || !settings.ui.gifAvatarFreezeOnHover) {
+  if (!isForumPlusActive() || !isProfileThemesActive() || !settings.ui || !settings.ui.gifAvatarFreezeOnHover) {
     clearHoveredGifAvatarFreeze();
     return;
   }

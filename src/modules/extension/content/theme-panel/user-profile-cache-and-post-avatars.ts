@@ -208,7 +208,7 @@ function applyAvatarToPostItem(postItem, descInput) {
 // what was applied. A mini avatar (reply previews, the header) gets only the picture: frames and
 // the GIF stop-frame are made for the big avatar of a post.
 function applyCustomAvatarHost(sigEl, origAv, desc, mini) {
-  var active = isForumPlusActive();
+  var active = isProfileThemesActive();
   var entry = userProfileCache[desc.key] || (desc.slugKey ? userProfileCache[desc.slugKey] : null);
   var avUrl = entry && entry.avatarUrl && !failedPostAvatarUrls.has(entry.avatarUrl) ? entry.avatarUrl : '';
   var ax = entry && entry.avatarPosX != null ? core.clampNumber(entry.avatarPosX, 0, 100, 50) : 50;

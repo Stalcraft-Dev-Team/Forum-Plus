@@ -10,6 +10,12 @@ if (profilePhoneLayoutQuery && typeof profilePhoneLayoutQuery.addEventListener =
   });
 }
 
+// Forum+ оформление профилей: карточка, аватары и обводки в темах, уведомлениях, превью и шапке.
+// Всё это включает один тумблер profileThemesEnabled («Показывать оформление профилей Forum+»).
+function isProfileThemesActive() {
+  return Boolean(isForumPlusActive() && settings.ui && settings.ui.profileThemesEnabled);
+}
+
 function syncProfileNoteButton(ctx) {
   var button = ctx.card.querySelector('.fp-profile-note-btn');
   // Notes are about other people: your own profile gets no note button.
@@ -79,7 +85,7 @@ function syncSingleProfileCard(ctx, forceReapply) {
     });
   }
 
-  if (!settings.ui.profileThemesEnabled || !bioEl || typeof core.extractProfileCodeFromBio !== 'function') {
+  if (!isProfileThemesActive() || !bioEl || typeof core.extractProfileCodeFromBio !== 'function') {
     resetProfileCardVisuals(ctx.card);
     if (bioEl) restoreBioTokenChips(bioEl);
     ctx.card.querySelectorAll('.fp-profile-bio-warn').forEach(function (w) { w.remove(); });
