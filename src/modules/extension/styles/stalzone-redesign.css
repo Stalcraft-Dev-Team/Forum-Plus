@@ -78,6 +78,31 @@ html.fp-stalzone-redesign:not(.exbo-qr-sandbox) .UserPage {
   color: var(--fp-rd-text) !important;
 }
 
+/* STALZONE сохраняет свой фон и прозрачные контейнеры поверх общих правил темы,
+   градиента и эффектов — иначе глифы и палитра слетают при включении своей темы. */
+html:root.fp-stalzone-redesign:not(.exbo-qr-sandbox),
+html:root.fp-stalzone-redesign.exbo-qr-themed:not(.exbo-qr-sandbox):not(.exbo-qr-bg-image),
+html:root.fp-stalzone-redesign.exbo-qr-themed.exbo-qr-gradient-enabled:not(.exbo-qr-sandbox):not(.exbo-qr-bg-image) {
+  background:
+    radial-gradient(1100px 520px at 12% -8%, rgba(255, 255, 255, 0.045), transparent 62%),
+    radial-gradient(900px 520px at 92% 104%, rgba(156, 207, 143, 0.05), transparent 60%),
+    var(--fp-rd-glyph-pattern, none) center top / 480px 480px repeat,
+    var(--fp-rd-bg) !important;
+}
+
+html:root.fp-stalzone-redesign.exbo-qr-themed:not(.exbo-qr-sandbox):not(.exbo-qr-bg-image) body,
+html:root.fp-stalzone-redesign.exbo-qr-themed:not(.exbo-qr-sandbox):not(.exbo-qr-bg-image) #app,
+html:root.fp-stalzone-redesign.exbo-qr-themed:not(.exbo-qr-sandbox):not(.exbo-qr-bg-image) .App,
+html:root.fp-stalzone-redesign.exbo-qr-themed:not(.exbo-qr-sandbox):not(.exbo-qr-bg-image) .App-content,
+html:root.fp-stalzone-redesign.exbo-qr-themed:not(.exbo-qr-sandbox):not(.exbo-qr-bg-image) .IndexPage,
+html:root.fp-stalzone-redesign.exbo-qr-themed:not(.exbo-qr-sandbox):not(.exbo-qr-bg-image) .DiscussionPage,
+html:root.fp-stalzone-redesign.exbo-qr-themed:not(.exbo-qr-sandbox):not(.exbo-qr-bg-image) .TagsPage,
+html:root.fp-stalzone-redesign.exbo-qr-themed:not(.exbo-qr-sandbox):not(.exbo-qr-bg-image) .UserPage {
+  background: transparent !important;
+  background-color: transparent !important;
+  background-image: none !important;
+}
+
 html.fp-stalzone-redesign:not(.exbo-qr-sandbox) * {
   scrollbar-width: thin;
   scrollbar-color: #5d7563 #17211a;

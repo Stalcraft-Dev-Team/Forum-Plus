@@ -124,7 +124,22 @@ function clone(v) {
   return JSON.parse(JSON.stringify(v));
 }
 
+var STALZONE_REDESIGN_FALLBACK_THEME = {
+  bg: '#0f1512',
+  surface: '#161e19',
+  text: '#eef1e7',
+  accent: '#ffffff',
+  header: '#121814',
+  control: '#1e2821',
+  border: '#2f4036',
+  muted: '#a3ad9f'
+};
+
 function getTheme() {
+  if (settings.forumTheme !== 'custom' &&
+      settings.ui && settings.ui.redesignStalzoneEnabled) {
+    return core.normalizeCustomTheme(STALZONE_REDESIGN_FALLBACK_THEME);
+  }
   return core.normalizeCustomTheme(settings.customTheme);
 }
 
@@ -170,7 +185,10 @@ function syncContrastIndicator() {
   if (!pill || !sub) {
     return;
   }
-  var palette = settings.forumTheme === 'custom' ? getTheme() : core.DEFAULT_CUSTOM_THEME;
+  var palette = settings.forumTheme === 'custom' ||
+    (settings.ui && settings.ui.redesignStalzoneEnabled)
+    ? getTheme()
+    : core.DEFAULT_CUSTOM_THEME;
   var info = core.getThemeContrastSummary(palette);
   pill.classList.remove('is-aaa', 'is-aa', 'is-low');
   if (info.level === 'AAA') {
