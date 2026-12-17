@@ -71,8 +71,6 @@ function applyCachedAvatarToMatchingPosts(targetKey) {
     syncReplyPlaceholderAvatar(false, 0);
     syncComposerAvatar(false, 0);
     syncDiscussionListAvatars(false, 0);
-    syncComposerAvatar(false, 0);
-    syncDiscussionListAvatars(false, 0);
   });
 }
 

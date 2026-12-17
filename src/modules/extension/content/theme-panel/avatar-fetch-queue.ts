@@ -396,9 +396,10 @@ function syncComposerAvatar(active, now) {
   if (active && needsAuthorProfileFetch(desc, now)) enqueueAuthorIfNeeded(desc);
 }
 
-// Профиль → «Темы»: аватар автора темы (владельца профиля) в списке размером 50 px.
+// Аватары авторов в списках тем: лента (все темы, теги, подписки) и «Темы» в профиле — везде 50 px,
+// поэтому аватар автора получает ту же картинку, кроп и обводку Forum+, что и в постах.
 function syncDiscussionListAvatars(active, now) {
-  document.querySelectorAll('.DiscussionsUserPage .DiscussionListItem').forEach(function (itemEl) {
+  document.querySelectorAll('.DiscussionListItem').forEach(function (itemEl) {
     var link = itemEl.querySelector('.DiscussionListItem-author');
     var origAv = (link || itemEl).querySelector('.Avatar:not(.fp-post-avatar-host)');
     if (!origAv) return;

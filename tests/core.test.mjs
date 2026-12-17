@@ -2697,6 +2697,20 @@ test('thread custom avatars sit at mountThemeEditor top level and replace post a
   discPage.appendChild(discItem);
   doc.appendChild(discPage);
 
+  // Main page feed: the topic author's 50 px avatar inside the author link.
+  const feedItem = makeEl('div');
+  feedItem.classList.add('DiscussionListItem');
+  const feedAuthor = makeEl('a');
+  feedAuthor.classList.add('DiscussionListItem-author');
+  feedAuthor.setAttribute('href', '/u/Arti_Mnstr');
+  const feedAv = makeEl('img');
+  feedAv.classList.add('Avatar');
+  feedAv.setAttribute('alt', 'Arti_Mnstr');
+  feedAv.setAttribute('src', 'https://forum.exbo.net/assets/avatars/default.png');
+  feedAuthor.appendChild(feedAv);
+  feedItem.appendChild(feedAuthor);
+  doc.appendChild(feedItem);
+
   const rafQueue = [];
   const ctx = {
     core,
@@ -2792,6 +2806,12 @@ test('thread custom avatars sit at mountThemeEditor top level and replace post a
   assert.equal(discAv.style.display, 'none');
   assert.equal(dHost.querySelector('.fp-post-avatar-img').src, 'https://cdn.example.com/me.png');
 
+  // And the author avatar in the main page feed (not only the profile's "Discussions" tab).
+  const fHost = feedItem.querySelector('.fp-post-avatar-host');
+  assert.ok(fHost, 'аватар автора в ленте тем тоже получает аватар Forum+');
+  assert.equal(feedAv.style.display, 'none');
+  assert.equal(fHost.querySelector('.fp-post-avatar-img').src, 'https://cdn.example.com/anime.gif');
+
   // Тумблер «Показывать оформление профилей Forum+» выключает аватары Forum+ везде и возвращает штатные.
   ctx.settings.ui.profileThemesEnabled = false;
   ctx.syncThreadAvatarsHook();
@@ -2803,6 +2823,8 @@ test('thread custom avatars sit at mountThemeEditor top level and replace post a
   assert.ok(!composerAv.style.display, 'редактор ответа: штатный аватар виден');
   assert.ok(!discItem.querySelector('.fp-post-avatar-host'), 'список «Темы» профиля: возвращается штатный аватар');
   assert.ok(!discAv.style.display, 'список «Темы» профиля: штатный аватар виден');
+  assert.ok(!feedItem.querySelector('.fp-post-avatar-host'), 'лента тем: возвращается штатный аватар');
+  assert.ok(!feedAv.style.display, 'лента тем: штатный аватар виден');
 
   // Включили обратно — аватары Forum+ возвращаются.
   ctx.settings.ui.profileThemesEnabled = true;
@@ -2810,6 +2832,7 @@ test('thread custom avatars sit at mountThemeEditor top level and replace post a
   rafQueue.splice(0).forEach((cb) => cb(0));
   assert.ok(postItem.querySelector('.fp-post-avatar-host'), 'после включения аватар Forum+ возвращается в пост');
   assert.ok(composerBody.querySelector('.fp-post-avatar-host'), 'после включения аватар Forum+ возвращается в редактор ответа');
+  assert.ok(feedItem.querySelector('.fp-post-avatar-host'), 'после включения аватар Forum+ возвращается в ленту тем');
 });
 
 
