@@ -13,6 +13,7 @@ export interface PreviewCardController {
   isPinned: () => boolean;
   isHovered: () => boolean;
   isVisible: () => boolean;
+  isAnchor: (node: HTMLElement) => boolean;
   getActiveDiscussionId: () => string;
   destroy: () => void;
 }
@@ -42,7 +43,7 @@ export function createPreviewCardController(options: {
   let hovered = false;
   let pickerOpen = false;
   let hideTimer = 0;
-  let reactingBusy = false;
+  const pendingReactions = new Set<string>();
 
   const cancelHide = () => {
     if (hideTimer) {
@@ -229,6 +230,8 @@ export function createPreviewCardController(options: {
             const idx = Number(imgBtn.getAttribute('data-tp-img-idx') || 0);
             const openLb = (window as unknown as Record<string, any>).__FPP_OPEN_LIGHTBOX__;
             if (typeof openLb === 'function' && data.images.length) {
+              const masked = card.querySelector('.fp-tp-meta [data-fp-za-orig]')?.textContent;
+              const author = masked?.replace(/^@/, '').split(' · ')[0] || data.authorName;
               const lbItems = data.images.map((im) => ({
                 kind: 'image',
                 src: im.src,
@@ -236,7 +239,7 @@ export function createPreviewCardController(options: {
                 href: im.src,
                 postId: data.firstPostId,
                 postNumber: 1,
-                author: data.authorName,
+                author,
                 alt: im.alt,
               }));
               openLb(lbItems, idx);
@@ -250,13 +253,17 @@ export function createPreviewCardController(options: {
         const foot = renderPreviewReactionsFooter({
           data,
           pickerOpen,
-          reactingBusy,
+          reactingBusy: pendingReactions.has(data.discussionId),
           onPickerToggle: (next) => { pickerOpen = next; },
           onReact: (reactionId) => {
-            if (reactingBusy || !data.firstPostId) return;
-            reactingBusy = true;
+            const id = data.discussionId;
+            if (id !== activeId || pendingReactions.has(id) || !data.firstPostId) return;
+            pendingReactions.add(id);
             void options.onToggleReaction(data, reactionId).finally(() => {
-              reactingBusy = false;
+              pendingReactions.delete(id);
+              if (id === activeId) {
+                card.querySelectorAll<HTMLButtonElement>('.fp-tp-foot button').forEach((btn) => { btn.disabled = false; });
+              }
             });
           },
         });
@@ -265,6 +272,7 @@ export function createPreviewCardController(options: {
 
       if (!card.isConnected) (document.documentElement || document.body).appendChild(card);
       card.hidden = false;
+      document.dispatchEvent(new Event('fpp-thread-preview-render'));
       if (currentAnchor) positionCard(currentAnchor);
     },
 
@@ -287,6 +295,7 @@ export function createPreviewCardController(options: {
     isPinned: () => pinned,
     isHovered: () => hovered,
     isVisible: () => !card.hidden,
+    isAnchor: (node) => currentAnchor === node,
     getActiveDiscussionId: () => activeId,
     destroy() {
       hide(true);

@@ -167,7 +167,7 @@ html.fp-ambient-liquid-glass.exbo-qr-theme-light:not(.fp-ambient-liquid-glass-li
 }
 
 html.fp-ambient-liquid-glass:not(.fp-ambient-liquid-glass-light)
-  :is(.Button:not(.Reactions--react *, .Button-emoji-parent), .sideNav .Dropdown-menu > li > a, .fp-feed-toolbar-btn, .fp-feed-pinned-btn, .fp-tp-feed-btn, :where(#exbo-qr-theme-launch, #exbo-qr-theme-panel button:not(.fp-swatch-btn, [data-cp-swatch], .fp-cs-swatch), #exbo-qr-theme-panel .fp-switch)) {
+  :is(.Button:not(.Post-likedBy *, .Reactions--react *, .Button-emoji-parent), .sideNav .Dropdown-menu > li > a, .fp-feed-toolbar-btn, .fp-feed-pinned-btn, .fp-tp-feed-btn, :where(#exbo-qr-theme-launch, #exbo-qr-theme-panel button:not(.fp-swatch-btn, [data-cp-swatch], .fp-cs-swatch), #exbo-qr-theme-panel .fp-switch)) {
   --fp-liquid-backdrop: initial;
   background-color: var(--fp-lg-control-tint) !important;
   background-image: linear-gradient(155deg, rgba(255, 255, 255, 0.21), transparent 54%, rgba(255, 255, 255, 0.09)) !important;
@@ -183,12 +183,12 @@ html.fp-ambient-liquid-glass:not(.fp-ambient-liquid-glass-light)
 }
 
 html.fp-ambient-liquid-glass:not(.fp-ambient-liquid-glass-light)
-  :is(.Button:not(.Reactions--react *, .Button-emoji-parent), .sideNav .Dropdown-menu > li > a, .fp-feed-toolbar-btn, .fp-feed-pinned-btn, .fp-tp-feed-btn, :where(#exbo-qr-theme-launch, #exbo-qr-theme-panel button)):not(:disabled, .disabled, [aria-disabled="true"]):hover {
+  :is(.Button:not(.Post-likedBy *, .Reactions--react *, .Button-emoji-parent), .sideNav .Dropdown-menu > li > a, .fp-feed-toolbar-btn, .fp-feed-pinned-btn, .fp-tp-feed-btn, :where(#exbo-qr-theme-launch, #exbo-qr-theme-panel button)):not(:disabled, .disabled, [aria-disabled="true"]):hover {
   box-shadow: var(--fp-lg-rim), inset 0 0 15px rgba(214, 239, 255, 0.16), 0 4px 12px rgba(0, 0, 0, 0.2) !important;
 }
 
 html.fp-ambient-liquid-glass:not(.fp-ambient-liquid-glass-light)
-  :is(.Button:not(.Reactions--react *, .Button-emoji-parent), .fp-feed-toolbar-btn, .fp-feed-pinned-btn, .fp-tp-feed-btn, :where(#exbo-qr-theme-launch, #exbo-qr-theme-panel button)):not(:disabled, .disabled, [aria-disabled="true"]):active {
+  :is(.Button:not(.Post-likedBy *, .Reactions--react *, .Button-emoji-parent), .fp-feed-toolbar-btn, .fp-feed-pinned-btn, .fp-tp-feed-btn, :where(#exbo-qr-theme-launch, #exbo-qr-theme-panel button)):not(:disabled, .disabled, [aria-disabled="true"]):active {
   scale: .96;
 }
 
@@ -385,13 +385,13 @@ html.fp-ambient-liquid-glass.exbo-qr-theme-light:not(.fp-ambient-liquid-glass-li
 
 /* The label and arrow keep independent hit targets on one shared surface. */
 html.fp-ambient-liquid-glass:not(.fp-ambient-liquid-glass-light) .App-header
-  :is(.ButtonGroup, .Dropdown):has(> .Button:not(.Dropdown-toggle) ~ .Button.Dropdown-toggle) {
+  :is(.ButtonGroup, .Dropdown).fp-liquid-split {
   border-radius: var(--exbo-qr-card-radius, 14px);
   background: linear-gradient(170deg, rgba(255, 255, 255, .09), transparent 58%), var(--fp-lg-control-tint);
   box-shadow: var(--fp-lg-rim);
 }
 html.fp-ambient-liquid-glass:not(.fp-ambient-liquid-glass-light) .App-header
-  :is(.ButtonGroup, .Dropdown):has(> .Button:not(.Dropdown-toggle) ~ .Button.Dropdown-toggle) > .Button {
+  :is(.ButtonGroup, .Dropdown).fp-liquid-split > .Button {
   background: transparent !important;
   border-color: transparent !important;
   box-shadow: none !important;
@@ -400,7 +400,7 @@ html.fp-ambient-liquid-glass:not(.fp-ambient-liquid-glass-light) .App-header
   scale: none !important;
 }
 html.fp-ambient-liquid-glass:not(.fp-ambient-liquid-glass-light) .App-header
-  :is(.ButtonGroup, .Dropdown):has(> .Button:not(.Dropdown-toggle) ~ .Button.Dropdown-toggle) > .Button:not(:disabled, .disabled):is(:hover, :focus-visible) {
+  :is(.ButtonGroup, .Dropdown).fp-liquid-split > .Button:not(:disabled, .disabled):is(:hover, :focus-visible) {
   background: rgba(255, 255, 255, .08) !important;
 }
 

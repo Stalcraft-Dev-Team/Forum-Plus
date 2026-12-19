@@ -54,6 +54,8 @@ function parseUserListInput(raw, maxItems) {
   return normalizeUserList(String(raw || ''), maxItems);
 }
 
+var MAX_USER_NOTES = 100;
+
 function normalizeUserNotesMap(raw) {
   var out = {};
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
@@ -61,7 +63,7 @@ function normalizeUserNotesMap(raw) {
   }
   var keys = Object.keys(raw);
   var count = 0;
-  for (var i = 0; i < keys.length && count < 100; i++) {
+  for (var i = 0; i < keys.length && count < MAX_USER_NOTES; i++) {
     var cleanKey = String(keys[i] || '').trim().replace(/^@+/, '').toLowerCase().slice(0, 48);
     if (!cleanKey) continue;
     var val = typeof raw[keys[i]] === 'string' ? raw[keys[i]].trim().replace(/\s+/g, ' ').slice(0, 80) : '';

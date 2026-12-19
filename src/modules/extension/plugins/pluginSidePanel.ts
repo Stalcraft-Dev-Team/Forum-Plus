@@ -2,6 +2,7 @@ import { SIDE_PANEL_ID, type ActiveRuntimeEntry } from './pluginSandbox';
 
 let anchorPanelEl: HTMLElement | null = null;
 let openPanelPluginId = '';
+let onPanelClose: (() => void) | undefined;
 let resizeBound = false;
 
 export function setSidePanelAnchor(anchor?: HTMLElement | null): void {
@@ -129,9 +130,13 @@ export function closeSidePanel(): void {
     ? host?.querySelector<HTMLElement>('.fp-view:not([hidden]) .fp-mod-card.is-open .fp-mod-open-btn')
     : null;
   openPanelPluginId = '';
+  const cleanup = onPanelClose;
+  onPanelClose = undefined;
+  cleanup?.();
   if (sideEl) {
     sideEl.hidden = true;
     sideEl.removeAttribute('data-plugin-id');
+    sideEl.querySelector('[data-plug-panel-body]')?.replaceChildren();
   }
   host?.querySelectorAll('.fp-mod-card.is-open').forEach((card) => {
     card.classList.remove('is-open');
@@ -156,6 +161,8 @@ export function renderSidePanelForPlugin(
 ): boolean {
   const entry = activePlugins.get(pluginId);
   if (!entry?.panel) return false;
+  if (openPanelPluginId && openPanelPluginId !== pluginId) closeSidePanel();
+  onPanelClose = entry.panel.onClose;
   const sideEl = ensureSidePanelEl();
   sideEl.setAttribute('data-plugin-id', pluginId);
   const titleEl = sideEl.querySelector<HTMLElement>('[data-plug-panel-title]');

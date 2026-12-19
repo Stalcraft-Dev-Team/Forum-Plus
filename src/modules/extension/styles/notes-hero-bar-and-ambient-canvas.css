@@ -157,7 +157,7 @@
 }
 .fp-thread-action-dock[hidden],
 .fp-thread-action-slot:has(> .fp-thread-action-dock[hidden]),
-body:has(#exbo-qr-theme-panel.open, .Composer:is(.normal, .fullScreen)) :is(.fp-thread-action-slot, .fp-thread-action-dock) {
+html:is(.fp-panel-open, .fp-composer-open) :is(.fp-thread-action-slot, .fp-thread-action-dock) {
   display: none;
 }
 .fp-thread-action-list {

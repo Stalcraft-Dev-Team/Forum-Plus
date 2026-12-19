@@ -236,6 +236,7 @@ function syncComposerFloatingPositions(event) {
 }
 
 function syncComposerHelpers() {
+  syncComposerOpenClass();
   document.querySelectorAll('.fp-composer-bar[data-fp-composer-helper]').forEach(function (oldEl) { oldEl.remove(); });
   syncComposerLayoutTools();
   ensureComposerAutoGradSubmitHooks();

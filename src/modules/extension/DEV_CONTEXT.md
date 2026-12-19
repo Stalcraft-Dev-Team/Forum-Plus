@@ -21,7 +21,7 @@
 - **`FPP2:d:<id>`** (`core/profile-short-links.ts`, `src/background.js`): короткий облачный указатель на `https://dpaste.org/<id>/raw`. Для публикации используется `POST https://dpaste.org/api/` с `lexer=_text`, `expires=31536000` (365 дней) и `format=json`. Основной формат публикации профиля, помещается в короткое био Flarum.
 - **`FPP2:b:<id>`** (`core/profile-short-links.ts`, `src/background.js`): резервный короткий указатель на `https://bpa.st` / `bytebin` (fallback при недоступности `dpaste.org`).
 - **`FP1:<b64url>`** (`core/share-codes.ts`, `content/theme-panel/panel-actions-and-backup.ts`): компактный код шеринга темы оформления (палитра + базовые UI-флаги, `rainFps`, `liquidGlassMode`). В конце массива `u` отдельно хранится флаг своего межстрочного интервала. В старых кодах интервал считается включённым.
-- **Полный бэкап (JSON)** (`core/theme-bundle-and-backup.ts`): содержит настройки (`v1.0.0`, `threadSnoozeEnabled`, `rainFps`, `liquidGlassMode`), пресеты, градиент, закладки, историю, заметки, прочитанные бейджи и шаблоны сообщений (`templates`, формат версии 3).
+- **Резервная копия (JSON)** (`core/theme-bundle-and-backup.ts`) содержит настройки с заметками и списками, пресеты, градиент и шаблоны сообщений (`templates`, формат версии 3). Закладки, историю и настройки отдельных модулей экспорт не переносит.
 
 ## 3. Ключи `chrome.storage` и `localStorage`
 ### `chrome.storage.local` / `chrome.storage.sync` (`content/core-api-and-storage-keys.ts`, `content/storage-access.ts`, `src/background.js`)
@@ -69,6 +69,8 @@
 - **Реестр (`plugins/registry.ts`)**: `ForumPlusPlugin` содержит `id`, `name`, `author`, `description`, `version`, `status` (`'active' | 'soon'`), `enabledByDefault`, `init(ctx)`, `destroy?()`. Активные модули: `exbo-quick-reaction` (`artimnstr`), `thread-preview` (`tплюсТет`), `true-ignore` (`Nikita Bezrukov · Stalcraft Lab`), `zone-anonymizer` (`Med0nt · Forum+`, по умолчанию выкл.).
 - **Песочница (`plugins/pluginSandbox.ts`, `plugins/pluginLoader.ts`)**:
   - Состояние тумблеров хранится в `chrome.storage.local['fpp_enabled_modules']`.
+  - Главный выключатель передаёт `globalEnabled` в загрузчик. Пауза останавливает модули без записи в карту выбора. При снятии паузы загружается актуальный выбор. Одиночные и групповые изменения сериализуются через Web Locks, когда они доступны.
+  - Превью вызывает анонимизацию синхронно при отрисовке карточки. Реакция проходит через `react`. После потери ответа состояние уточняется чтением, повторять переключение через запасной PATCH нельзя.
   - Storage каждого модуля строго префиксован `fpp_mod_<pluginId>_` (запись в ключи ядра заблокирована; `readLegacy()` только читает старые внешние ключи для миграции, например `exboQrSnowmanMisses` или ключи `true-ignore`).
   - Стили модуля помечаются `<style data-fpp-plugin="<id>">` и автоматически удаляются при выключении; общий `MutationObserver` игнорирует `#forumplus-plugin-side-panel` и `[data-fpp-plugin-node]`.
   - Все вызовы `init`, `destroy`, `render` и `observeDom` обёрнуты в `try/catch` (`[Forum+ Isolated Plugin Error]`) чтобы падение модуля не ломало Forum+. Если `destroy` отсутствует, UI выводит «Обновите страницу для применения».

@@ -121,8 +121,25 @@ function mountLiquidNavigation(menu) {
   };
 }
 
+function syncLiquidHeaderGroups() {
+  var root = document.documentElement;
+  // Условие группы проверяем только в шапке. Глобальный :has() заставлял
+  // Chromium пересчитывать стили кнопок постов на каждом шаге скроллера.
+  var glass = root.classList.contains('fp-ambient-liquid-glass') && !root.classList.contains('fp-ambient-liquid-glass-light');
+  var changed = false;
+  document.querySelectorAll(glass ? '.App-header :is(.ButtonGroup, .Dropdown), .fp-liquid-split' : '.fp-liquid-split').forEach(function (group) {
+    var paired = Boolean(glass && group.closest('.App-header') &&
+      group.matches('.ButtonGroup, .Dropdown') && group.querySelector(':scope > .Button:not(.Dropdown-toggle) ~ .Button.Dropdown-toggle'));
+    if (group.classList.contains('fp-liquid-split') === paired) return;
+    group.classList.toggle('fp-liquid-split', paired);
+    changed = true;
+  });
+  if (changed && liquidRefractionState) scheduleLiquidSurfaceScan(liquidRefractionState);
+}
+
 function syncLiquidNavigation() {
   var root = document.documentElement;
+  syncLiquidHeaderGroups();
   var active = liquidNavDesktop?.matches && root.classList.contains('fp-ambient-liquid-glass') &&
     !root.classList.contains('fp-ambient-liquid-glass-light');
   var menus = new Set(active ? Array.from(document.querySelectorAll(liquidNavMenuSelector)).filter(function (menu) {

@@ -220,6 +220,25 @@ async function handleThreadPostJump(payload) {
   return { ok: true };
 }
 
+function handleFeedDiscussionDates(payload) {
+  var store = window.app?.store;
+  if (typeof store?.getById !== 'function' || !Array.isArray(payload?.ids)) return { ok: false };
+  var rows = {};
+  payload.ids.slice(0, 60).forEach(function (id) {
+    if (typeof id !== 'string' || !/^\d+$/.test(id)) return;
+    try {
+      var discussion = store.getById('discussions', id);
+      var value = discussion?.data?.attributes?.createdAt || discussion?.createdAt?.();
+      if (!value) return;
+      var date = new Date(value);
+      if (Number.isFinite(date.getTime())) rows[id] = date.toISOString();
+    } catch (_error) {
+      // One incomplete model should not hide the rest of the batch.
+    }
+  });
+  return { ok: true, rows: rows };
+}
+
 function handlePinnedDiscussionDetails(payload) {
   var store = window.app?.store;
   var ids = Array.isArray(payload?.ids) ? payload.ids.slice(0, 60) : [];

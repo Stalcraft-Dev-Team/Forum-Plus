@@ -103,6 +103,7 @@ notePopover.setAttribute('aria-label', 'Заметка об авторе');
 notePopover.innerHTML = [
   '<div class="fp-np-head"><span data-np-title>Заметка об авторе</span><button type="button" data-np-cancel aria-label="Закрыть">✕</button></div>',
   '<input type="text" maxlength="80" placeholder="Личная заметка (видна только вам)" data-np-input aria-label="Текст личной заметки">',
+  '<div data-np-error role="alert" hidden></div>',
   '<div class="fp-np-actions">',
   '  <button type="button" data-np-delete>Удалить</button>',
   '  <button type="button" class="fp-np-save" data-np-save>Сохранить</button>',

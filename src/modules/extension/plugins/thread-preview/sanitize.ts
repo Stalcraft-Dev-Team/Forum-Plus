@@ -23,7 +23,7 @@ function isEmojiNode(el: Element): boolean {
   return /\b(?:emoji|twemoji|Reaction-image)\b/i.test(cls) || /\/twemoji\/|\/emoji\//i.test(src);
 }
 
-export function extractThreadRefFromItem(itemEl: Element | null): { id: string; title: string; url: string } | null {
+export function extractThreadRefFromItem(itemEl: Element | null, withTitle = true): { id: string; title: string; url: string } | null {
   if (!itemEl) return null;
   const link = (itemEl.querySelector('a.DiscussionListItem-main[href*="/d/"]') ||
     itemEl.querySelector('a[href*="/d/"]')) as HTMLAnchorElement | null;
@@ -33,6 +33,7 @@ export function extractThreadRefFromItem(itemEl: Element | null): { id: string; 
   if (idx === -1) return null;
   const parsedId = parseInt(href.slice(idx + 3), 10);
   if (!Number.isFinite(parsedId) || parsedId <= 0) return null;
+  if (!withTitle) return { id: String(parsedId), title: '', url: href };
 
   const titleEl = itemEl.querySelector('.DiscussionListItem-title, .fp-pinned-carousel-name');
   let title = '';
@@ -115,9 +116,11 @@ export function sanitizePostHtmlForPreview(rawHtml: string): {
         nextEl.setAttribute('target', '_blank');
         nextEl.setAttribute('rel', 'noopener noreferrer');
       }
-      if (el.classList.contains('PostMention') || el.classList.contains('UserMention') || el.classList.contains('GroupMention')) {
+      if (el.classList.contains('PostMention') || el.classList.contains('UserMention')) {
         nextEl.className = 'fp-tp-mention';
       }
+    } else if (el.classList.contains('username') && el.closest('a.PostMention, a.UserMention')) {
+      nextEl.className = 'fp-tp-username';
     } else if (outTag === 'blockquote') {
       nextEl.className = 'fp-tp-quote';
     } else if (outTag === 'details') {

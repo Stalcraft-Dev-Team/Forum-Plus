@@ -156,6 +156,7 @@ export function createQrController(host: QrControllerHost) {
 
     try {
       const res = await callBridge('react', { postId, reactionId: targetReactionId, trigger }, 15000);
+      if (host.isDestroyed()) return;
       if (!res?.ok) {
         setPostStatus(postId, 'error', 'Ошибка', 3000);
         showPostToast(descriptor, String(res?.error || 'Не удалось поставить реакцию.'), 'error');
@@ -171,6 +172,7 @@ export function createQrController(host: QrControllerHost) {
       if (shouldIncrementCounter(res as { ok?: boolean })) {
         const usedId = String(res.targetReactionId || targetReactionId);
         try { await host.onCounterIncrement(usedId); if (usedId === SNOWMAN_REACTION_ID) void host.onSnowmanTrigger(); } catch { /* post-react counter error ignored */ }
+        if (host.isDestroyed()) return;
         setPostStatus(postId, 'success', 'Готово', 1800);
       } else if (res.action === 'already_set') {
         setPostStatus(postId, 'info', 'Уже стоит', 1800);
@@ -179,12 +181,15 @@ export function createQrController(host: QrControllerHost) {
         setPostStatus(postId, 'success', 'Готово', 1800);
       }
     } catch (err) {
+      if (host.isDestroyed()) return;
       setPostStatus(postId, 'error', 'Ошибка', 3000);
       showPostToast(descriptor, (err as Error)?.message || 'Ошибка при отправке реакции.', 'error');
     } finally {
       inFlightPosts.delete(postId);
-      renderPostActions(descriptor, postStateMap.get(postId), getDeps());
-      scheduleSync();
+      if (!host.isDestroyed()) {
+        renderPostActions(descriptor, postStateMap.get(postId), getDeps());
+        scheduleSync();
+      }
     }
   };
 
@@ -195,9 +200,9 @@ export function createQrController(host: QrControllerHost) {
     if (state && (state.isOwn || state.canReply === false)) return;
     try {
       const res = await callBridge('quick-reply', { postId: descriptor.postId, text: s.quickReplyText }, 6000);
-      if (!res?.ok) showPostToast(descriptor, String(res?.error || 'Не удалось вставить быстрый ответ.'), 'error');
+      if (!host.isDestroyed() && !res?.ok) showPostToast(descriptor, String(res?.error || 'Не удалось вставить быстрый ответ.'), 'error');
     } catch (err) {
-      showPostToast(descriptor, (err as Error)?.message || 'Ошибка открытия формы ответа.', 'error');
+      if (!host.isDestroyed()) showPostToast(descriptor, (err as Error)?.message || 'Ошибка открытия формы ответа.', 'error');
     }
   };
 
@@ -214,9 +219,9 @@ export function createQrController(host: QrControllerHost) {
     onPointerOver: (event: PointerEvent) => {
       // The post under the cursor is the target of the hotkey. Highlighting it is Forum+'s own
       // "Подсветка поста под курсором" setting, not this module's.
-      const itemEl = resolveHoveredPostItem(event.target);
-      if (itemEl) lastHoveredItemEl = itemEl;
+      lastHoveredItemEl = resolveHoveredPostItem(event.target);
     },
+    clearHoveredPost: () => { lastHoveredItemEl = null; },
     onDocClick: (event: MouseEvent) => {
       const s = host.getSettings();
       if (!s.enabled) return;
@@ -281,10 +286,8 @@ export function createQrController(host: QrControllerHost) {
       }
       const s = host.getSettings();
       if (!s.enabled || !s.hotkey || !matchesHotkey(event, s.hotkey)) return;
-      const targetEl = lastHoveredItemEl && document.contains(lastHoveredItemEl)
-        ? lastHoveredItemEl
-        : (document.activeElement as HTMLElement | null)?.closest<HTMLElement>('.PostStream-item[data-id], .PostsUserPage-list > li[data-fp-post-id]') || null;
-      const descriptor = targetEl ? extractPostDescriptor(targetEl) : null;
+      if (!lastHoveredItemEl?.isConnected || !lastHoveredItemEl.matches(':hover')) return;
+      const descriptor = extractPostDescriptor(lastHoveredItemEl);
       if (!descriptor) return;
       event.preventDefault();
       event.stopPropagation();

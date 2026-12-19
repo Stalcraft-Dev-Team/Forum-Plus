@@ -3,7 +3,7 @@ export const ZONE_ANONYMIZER_CSS = `
 .fp-tp-meta.fp-za-has-avatar .fp-tp-avatar:not(.fp-za-avatar-wrap),
 .PostUser.fp-za-has-avatar .Avatar:not(.fp-za-avatar-wrap),
 .PostUser.fp-za-has-avatar .PostUser-avatar:not(.fp-za-avatar-wrap),
-.PostUser.fp-za-has-avatar .fp-post-avatar-host,
+.fp-za-has-avatar .fp-post-avatar-host,
 .PostUser.fp-za-has-avatar .fp-post-avatar-native-freeze,
 .exbo-post-head.fp-za-has-avatar .exbo-avatar:not(.fp-za-avatar-wrap),
 .PostPreview-content.fp-za-has-avatar .Avatar:not(.fp-za-avatar-wrap),
@@ -16,7 +16,7 @@ export const ZONE_ANONYMIZER_CSS = `
   height: 24px !important;
   vertical-align: top;
 }
-.fp-za-avatar-wrap {
+.fp-za-has-avatar .fp-za-avatar-wrap[data-fpp-plugin-node] {
   display: inline-flex !important;
   align-items: center !important;
   justify-content: center !important;

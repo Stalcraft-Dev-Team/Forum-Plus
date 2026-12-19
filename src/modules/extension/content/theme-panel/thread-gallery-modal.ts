@@ -21,6 +21,7 @@ var galleryActiveIdx = -1;
 var galleryThreadIndex = null;
 var galleryRefreshTimer = 0;
 var galleryRenderedItems = null;
+var galleryCards = new Map();
 var galleryLightboxItems = null;
 
 function galleryImageKey(item) {
@@ -109,8 +110,9 @@ function renderThreadGalleryModal() {
   galGridEl.hidden = false;
   if (galleryRenderedItems === galleryItemsList && galleryItemsList.length) return;
   galleryRenderedItems = galleryItemsList;
-  galGridEl.innerHTML = '';
   if (!galleryItemsList.length) {
+    galleryCards.clear();
+    galGridEl.innerHTML = '';
     var emptyGal = document.createElement('div');
     emptyGal.style.cssText = 'grid-column:1/-1;padding:28px;text-align:center;color:var(--fp-ext-muted);';
     emptyGal.textContent = loading ? 'Ищем изображения по теме…'
@@ -119,7 +121,28 @@ function renderThreadGalleryModal() {
     return;
   }
 
+  // Pages arrive in front of already visible images too. Keep their thumbnails and focus.
+  if (!galleryCards.size) galGridEl.innerHTML = '';
+  var remaining = new Set(galleryItemsList.map(galleryImageKey));
+  galleryCards.forEach(function (entry, key) {
+    if (remaining.has(key)) return;
+    entry.node.remove();
+    galleryCards.delete(key);
+  });
   galleryItemsList.forEach(function (item, idx) {
+    var key = galleryImageKey(item);
+    var entry = galleryCards.get(key);
+    if (entry) {
+      if (entry.index !== idx && !item.alt) {
+        entry.thumb.title = 'Открыть изображение #' + (idx + 1);
+        entry.image.alt = 'Изображение #' + (idx + 1);
+      }
+      entry.index = idx;
+      if (galGridEl.children[idx] !== entry.node) {
+        galGridEl.insertBefore(entry.node, galGridEl.children[idx] || null);
+      }
+      return;
+    }
     var card = document.createElement('div');
     card.className = 'fp-gal-card';
 
@@ -128,19 +151,21 @@ function renderThreadGalleryModal() {
     thumbBtn.className = 'fp-gal-thumb-btn';
     thumbBtn.title = item.alt || ('Открыть изображение #' + (idx + 1));
     var img = document.createElement('img');
-    img.src = item.src;
     img.alt = item.alt || ('Изображение #' + (idx + 1));
     img.loading = 'lazy';
     img.decoding = 'async';
     img.referrerPolicy = 'no-referrer';
+    img.src = item.src;
     thumbBtn.appendChild(img);
+    entry = { node: card, index: idx, thumb: thumbBtn, image: img };
+    galleryCards.set(key, entry);
     thumbBtn.addEventListener('click', function () {
       if (settings.ui.mediaLightboxEnabled !== false && typeof openMediaLightboxHook === 'function') {
-        openMediaLightboxHook(threadGalleryLightboxItems(), idx);
+        openMediaLightboxHook(threadGalleryLightboxItems(), entry.index);
         galleryLightboxItems = mlbItems;
         return;
       }
-      galleryActiveIdx = idx;
+      galleryActiveIdx = entry.index;
       renderThreadGalleryModal();
     });
 
@@ -159,7 +184,7 @@ function renderThreadGalleryModal() {
     jump.type = 'button';
     jump.textContent = 'Пост #' + item.postNumber;
     jump.addEventListener('click', function () {
-      jumpToGalleryPost(item);
+      jumpToGalleryPost(galleryItemsList[entry.index]);
     });
     acts.appendChild(jump);
     if (item.href) {
@@ -172,7 +197,8 @@ function renderThreadGalleryModal() {
     }
 
     card.append(thumbBtn, meta, acts);
-    galGridEl.appendChild(card);
+    if (galGridEl.children[idx]) galGridEl.insertBefore(card, galGridEl.children[idx]);
+    else galGridEl.appendChild(card);
   });
 }
 
@@ -188,7 +214,7 @@ function openThreadGalleryModal(items, index) {
 }
 
 function updateThreadGalleryIndex(index) {
-  if (galleryModal.hidden || galleryThreadIndex !== index) return;
+  if (document.hidden || galleryModal.hidden || galleryThreadIndex !== index) return;
   var images = threadGalleryImages(index);
   if (images.length !== galleryItemsList.length || images.some(function (item, i) {
     return galleryImageKey(item) !== galleryImageKey(galleryItemsList[i]);
@@ -233,6 +259,7 @@ function closeThreadGalleryModal() {
   galleryLightboxItems = null;
   galleryItemsList = [];
   galleryRenderedItems = null;
+  galleryCards.clear();
   galGridEl.innerHTML = '';
   galStageImg.removeAttribute('src');
   galOrigLink.removeAttribute('href');

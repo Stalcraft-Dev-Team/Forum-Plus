@@ -26,44 +26,78 @@ function updateMlbDimLabel(w, h) {
   }
 }
 
+var mlbStripSource = null;
+var mlbStripEntries = new Map();
+var mlbStripActive = null;
+
+function createMlbThumb(item) {
+  var btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'fp-mlb-thumb';
+  var thumbUrl = item.thumbSrc || (item.kind === 'image' ? item.src : '');
+  if (thumbUrl) {
+    var tImg = document.createElement('img');
+    tImg.src = thumbUrl;
+    tImg.alt = '';
+    tImg.loading = 'lazy';
+    tImg.decoding = 'async';
+    tImg.referrerPolicy = 'no-referrer';
+    btn.appendChild(tImg);
+  }
+  if (item.kind === 'video' || item.kind === 'youtube' || item.kind === 'embed') {
+    var badge = document.createElement('span');
+    badge.className = 'fp-mlb-thumb-badge';
+    badge.textContent = '▶';
+    btn.appendChild(badge);
+  }
+  var entry = { button: btn, index: 0 };
+  btn.addEventListener('click', function () {
+    if (entry.index === mlbIndex) return;
+    mlbIndex = entry.index;
+    renderMlbItem();
+  });
+  return entry;
+}
+
 function renderMlbStrip() {
   if (!mlbStripEl) return;
   if (mlbItems.length <= 1) {
     mlbStripEl.hidden = true;
     mlbStripEl.innerHTML = '';
+    mlbStripSource = mlbStripActive = null;
+    mlbStripEntries.clear();
     return;
   }
   mlbStripEl.hidden = false;
-  mlbStripEl.innerHTML = '';
-  mlbItems.forEach(function (item, idx) {
-    var btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'fp-mlb-thumb' + (idx === mlbIndex ? ' is-active' : '');
-    btn.title = item.alt || ('Медиа #' + (idx + 1));
-    var thumbUrl = item.thumbSrc || (item.kind === 'image' ? item.src : '');
-    if (thumbUrl) {
-      var tImg = document.createElement('img');
-      tImg.src = thumbUrl;
-      tImg.alt = '';
-      tImg.loading = 'lazy';
-      tImg.decoding = 'async';
-      tImg.referrerPolicy = 'no-referrer';
-      btn.appendChild(tImg);
-    }
-    if (item.kind === 'video' || item.kind === 'youtube' || item.kind === 'embed') {
-      var badge = document.createElement('span');
-      badge.className = 'fp-mlb-thumb-badge';
-      badge.textContent = '▶';
-      btn.appendChild(badge);
-    }
-    btn.addEventListener('click', function () {
-      if (idx === mlbIndex) return;
-      mlbIndex = idx;
-      renderMlbItem();
+  // При перелистывании меняется только выбранная кнопка. Галерея может
+  // подгрузить ещё одну страницу перед уже открытым изображением.
+  if (mlbStripSource !== mlbItems) {
+    var next = new Map();
+    var occurrences = new Map();
+    mlbItems.forEach(function (item, idx) {
+      var media = JSON.stringify([item.postNumber, item.kind, item.thumbSrc || item.src]);
+      var count = occurrences.get(media) || 0;
+      occurrences.set(media, count + 1);
+      var key = media + ':' + count;
+      var entry = mlbStripEntries.get(key) || createMlbThumb(item);
+      entry.index = idx;
+      entry.button.title = item.alt || ('Медиа #' + (idx + 1));
+      next.set(key, entry);
+      var current = mlbStripEl.children[idx];
+      if (current !== entry.button) mlbStripEl.insertBefore(entry.button, current || null);
     });
-    mlbStripEl.appendChild(btn);
-  });
-  var activeThumb = mlbStripEl.querySelector('.fp-mlb-thumb.is-active');
+    mlbStripEntries.forEach(function (entry, key) {
+      if (!next.has(key)) entry.button.remove();
+    });
+    mlbStripSource = mlbItems;
+    mlbStripEntries = next;
+  }
+  var activeThumb = mlbStripEl.children[mlbIndex];
+  if (mlbStripActive !== activeThumb) {
+    mlbStripActive?.classList.remove('is-active');
+    activeThumb?.classList.add('is-active');
+    mlbStripActive = activeThumb;
+  }
   if (activeThumb && typeof activeThumb.scrollIntoView === 'function') {
     activeThumb.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' });
   }

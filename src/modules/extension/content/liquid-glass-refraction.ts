@@ -2,7 +2,7 @@
 // Преломление живого фона по скруглённому краю стеклянных поверхностей.
 // Часть общей области видимости content-скрипта: имена из других файлов видны без import, порядок файлов задаёт bundles.json.
 
-var liquidControlSelector = '.Button:not(.Reactions--react *, .Button-emoji-parent, .App-header :is(.ButtonGroup, .Dropdown):has(> .Button:not(.Dropdown-toggle) ~ .Button.Dropdown-toggle) > .Button), .sideNav .Dropdown-menu > li > a, .fp-feed-toolbar-btn, .fp-feed-pinned-btn, .fp-tp-feed-btn, #exbo-qr-theme-launch, #exbo-qr-theme-panel button:not(.fp-swatch-btn, [data-cp-swatch], .fp-cs-swatch), #exbo-qr-theme-panel .fp-switch, .PostStreamScrubber .Scrubber-bar';
+var liquidControlSelector = '.Button:not(.Post-likedBy *, .Reactions--react *, .Button-emoji-parent, .App-header :is(.ButtonGroup, .Dropdown).fp-liquid-split > .Button), .sideNav .Dropdown-menu > li > a, .fp-feed-toolbar-btn, .fp-feed-pinned-btn, .fp-tp-feed-btn, #exbo-qr-theme-launch, #exbo-qr-theme-panel button:not(.fp-swatch-btn, [data-cp-swatch], .fp-cs-swatch), #exbo-qr-theme-panel .fp-switch, .PostStreamScrubber .Scrubber-bar';
 var liquidRefractionSelector = '.CommentPost, .Post:not(.EventPost), .DiscussionListItem, .ReplyPlaceholder, .DiscussionHero, .TagHero, .Hero, .UserCard, .Composer, .Modal-content, .fp-liquid-nav-block, ' + liquidControlSelector;
 var liquidRefractionNamespace = 'http://www.w3.org/2000/svg';
 var liquidRefractionState = null;
@@ -120,6 +120,10 @@ function refreshLiquidRefractionSurface(state, element) {
   applyLiquidRefraction(state, element, getLiquidRefractionFilter(state, width, height, radius, compact));
 }
 
+function scheduleLiquidSurfaceScan(state) {
+  if (!state.frame) state.frame = window.requestAnimationFrame(function () { scanLiquidRefractionSurfaces(state); });
+}
+
 function scanLiquidRefractionSurfaces(state) {
   state.frame = 0;
   if (state !== liquidRefractionState) return;
@@ -206,7 +210,7 @@ function syncLiquidRefraction(layer, intensity) {
         return node.nodeType === 1 && (node.matches(liquidRefractionSelector) || node.querySelector(liquidRefractionSelector));
       });
     });
-    if (changed && !state.frame) state.frame = window.requestAnimationFrame(function () { scanLiquidRefractionSurfaces(state); });
+    if (changed) scheduleLiquidSurfaceScan(state);
   });
   state.mutations.observe(host, { childList: true, subtree: true });
   liquidRefractionState = state;

@@ -91,17 +91,22 @@ export const threadPreviewPlugin: ForumPlusPlugin = {
         cardCtrl.showData({ ...data, reactionCounts: optimisticCounts, userReaction: next }, settings);
 
         const res = await togglePreviewPostReaction(data.firstPostId, reactionId);
-        if (destroyed) return;
-        if (!res.ok) {
-          updateCachedPreviewReaction(data.discussionId, next, prev);
+        invalidatePreviewCache(data.discussionId);
+        const isCurrent = () => !destroyed && cardCtrl.getActiveDiscussionId() === data.discussionId;
+        if (!isCurrent()) return;
+        if (!res.ok && !res.uncertain) {
           cardCtrl.showData(data, settings);
           cardCtrl.showError(res.error || 'Не удалось поставить реакцию.');
           return;
         }
-        invalidatePreviewCache(data.discussionId);
-        const fresh = await fetchThreadPreview(data.discussionId, data.title, data.url, true);
-        if (!destroyed && fresh && cardCtrl.getActiveDiscussionId() === data.discussionId) {
-          cardCtrl.showData(fresh, settings);
+        const fresh = await fetchThreadPreview(data.discussionId, data.title, data.url, true).catch(() => null);
+        if (!isCurrent()) return;
+        if (fresh) cardCtrl.showData(fresh, settings);
+        if (res.uncertain && (!fresh || fresh.userReaction !== next)) {
+          if (!fresh) cardCtrl.showData(data, settings);
+          cardCtrl.showError(res.error || 'Не удалось подтвердить реакцию.');
+        } else if (!fresh) {
+          cardCtrl.showError('Реакция отправлена, но обновить превью не удалось.');
         }
       },
     });
@@ -124,14 +129,12 @@ export const threadPreviewPlugin: ForumPlusPlugin = {
     };
 
     const previewRowSelector = '.DiscussionListItem, .exbo-row, .fp-pinned-carousel-card';
-    const injectButtons = () => {
+    const injectButtons = (rows: Iterable<HTMLElement> = document.querySelectorAll(previewRowSelector)) => {
       if (destroyed || !settings.enabled) return;
-      const rows = document.querySelectorAll<HTMLElement>(previewRowSelector);
-      rows.forEach((item) => {
-        if (!item.classList.contains('DiscussionListItem') && item.querySelector('.DiscussionListItem')) return;
-        if (item.querySelector('.fp-tp-feed-btn')) return;
-        const ref = extractThreadRefFromItem(item);
-        if (!ref) return;
+      for (const item of rows) {
+        if (!item.classList.contains('DiscussionListItem') && item.querySelector('.DiscussionListItem')) continue;
+        if (item.querySelector('.fp-tp-feed-btn')) continue;
+        if (!extractThreadRefFromItem(item, false)) continue;
 
         const contentRow = item.querySelector('.DiscussionListItem-content') || item;
         const btn = document.createElement('button');
@@ -145,6 +148,7 @@ export const threadPreviewPlugin: ForumPlusPlugin = {
         btn.addEventListener('click', (e) => {
           e.preventDefault();
           e.stopPropagation();
+          clearHoverTimer();
           openedBy = 'button';
           void openPreviewForItem(item);
         });
@@ -152,7 +156,25 @@ export const threadPreviewPlugin: ForumPlusPlugin = {
         const anchor = contentRow.querySelector('.DiscussionListItem-count');
         if (anchor && anchor.parentElement === contentRow) contentRow.insertBefore(btn, anchor);
         else contentRow.appendChild(btn);
-      });
+      }
+    };
+
+    const syncChangedRows = (mutations: MutationRecord[]) => {
+      if (destroyed || !settings.enabled) return;
+      // Общий наблюдатель может обрезать большую пачку мутаций.
+      if (mutations.length >= 300) return injectButtons();
+      const rows = new Set<HTMLElement>();
+      for (const m of mutations) {
+        if (!(m.target instanceof Element) || !m.target.isConnected) continue;
+        const row = m.target.closest<HTMLElement>(previewRowSelector);
+        if (row) rows.add(row);
+        for (const node of m.addedNodes) {
+          if (!(node instanceof HTMLElement) || !node.isConnected) continue;
+          if (node.matches(previewRowSelector)) rows.add(node);
+          else if (node.childElementCount) node.querySelectorAll<HTMLElement>(previewRowSelector).forEach((el) => rows.add(el));
+        }
+      }
+      if (rows.size) injectButtons(rows);
     };
 
     const scheduleAutoHideIfNeeded = () => {
@@ -162,10 +184,11 @@ export const threadPreviewPlugin: ForumPlusPlugin = {
     };
 
     const onMouseMove = (e: MouseEvent) => {
-      if (destroyed || !settings.enabled) return;
+      if (destroyed || !settings.enabled || (settings.triggerMode === 'button' && !cardCtrl.isVisible())) return;
       const target = e.target as Node | null;
       if (!target) return;
       if (cardCtrl.containsNode(target)) {
+        clearHoverTimer();
         cardCtrl.setHovered(true);
         cardCtrl.cancelHide();
         return;
@@ -183,22 +206,18 @@ export const threadPreviewPlugin: ForumPlusPlugin = {
         return;
       }
 
-      const ref = extractThreadRefFromItem(row);
-      if (!ref) {
-        scheduleAutoHideIfNeeded();
-        return;
-      }
-      if (cardCtrl.getActiveDiscussionId() === ref.id) {
+      if (cardCtrl.isAnchor(row)) {
         cardCtrl.cancelHide();
         return;
       }
       if (settings.triggerMode !== 'hover' || cardCtrl.isPinned()) return;
-      if (el.closest?.('button')) return;
+      if (el.closest?.('button')) { clearHoverTimer(); return; }
 
       clearHoverTimer();
       const targetRow = row;
       hoverTimer = window.setTimeout(() => {
-        if (destroyed || hoveredRow !== targetRow || settings.triggerMode !== 'hover') return;
+        hoverTimer = 0;
+        if (destroyed || !targetRow.isConnected || hoveredRow !== targetRow || settings.triggerMode !== 'hover' || cardCtrl.isPinned()) return;
         openedBy = 'hover';
         void openPreviewForItem(targetRow);
       }, settings.hoverDelayMs);
@@ -263,10 +282,9 @@ export const threadPreviewPlugin: ForumPlusPlugin = {
     addListener(document, 'click', onDocClick);
     addListener(document, 'keydown', onKeyDown);
     addListener(document, 'fpp-qr:route-change', onRouteChange);
-    addListener(document, 'fpp-pinned-cards-change', injectButtons);
+    addListener(document, 'fpp-pinned-cards-change', () => injectButtons(document.querySelectorAll('.fp-pinned-carousel-card')));
     addListener(window, 'popstate', onRouteChange);
-    disposables.push(ctx.observeDom(() => injectButtons()));
-    injectButtons();
+    disposables.push(ctx.observeDom(syncChangedRows));
     disposables.push(addChromeStorageChangeListener((changes, area) => {
       if (destroyed || area !== 'local') return;
       const fullKey = ctx.storage.prefix + KEY_SETTINGS;

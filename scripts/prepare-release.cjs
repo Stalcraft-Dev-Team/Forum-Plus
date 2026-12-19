@@ -63,6 +63,16 @@ function prepareRelease(root, next) {
     if (!text.includes(start) || text.includes('class="card-title">V' + target + '<')) {
       throw new Error('Проверьте карточки в whats-new.html.');
     }
+    // При выпуске сохраняем подготовленную карточку целиком, включая ручные правки.
+    const draft = '    <section class="card" data-upcoming="' + target + '">';
+    if (text.includes(draft)) {
+      const title = 'class="card-title">V' + target + ' · В разработке<';
+      if (!text.includes(title) || text.indexOf(draft) > text.indexOf(start)) {
+        throw new Error('Проверьте черновик патчноута V' + target + '.');
+      }
+      return text.replace(start, '    <section class="card">')
+        .replace(draft, start).replace(title, 'class="card-title">V' + target + '<');
+    }
     const card = [
       start,
       '      <div class="card-head">',

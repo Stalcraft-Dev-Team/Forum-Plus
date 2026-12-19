@@ -115,48 +115,55 @@ function recordCurrentThreadVisit() {
   }
 }
 
+var initialDiscussionDatesIndexed = false;
+var feedDateRequests = new Map();
+var feedDateQueue = [];
+
+// Newly loaded rows are absent from the initial payload. Ask the page for a batch
+// of creation dates from its existing store, without issuing any network requests.
+async function flushDiscussionDates() {
+  var ids = feedDateQueue;
+  feedDateQueue = [];
+  var changed = false;
+  for (var start = 0; start < ids.length; start += 60) {
+    var batch = ids.slice(start, start + 60);
+    var response = await requestForumRead('feed-discussion-dates', { ids: batch }).catch(function () { return null; });
+    batch.forEach(function (id) {
+      var iso = response?.ok && response.rows?.[id];
+      if (typeof iso === 'string' && Number.isFinite(Date.parse(iso))) {
+        threadCreatedCache[id] = iso;
+        feedDateRequests.delete(id);
+        changed = true;
+      } else {
+        // The Flarum model can lag behind a newly inserted row.
+        feedDateRequests.set(id, Date.now() + 3000);
+      }
+    });
+  }
+  if (changed && isForumPlusActive()) {
+    applyDiscussionFeedFilter();
+    var current = getCurrentThreadInfo();
+    if (current && ids.includes(current.key)) syncDiscussionHeroBar(false);
+  }
+}
+
 function getDiscussionCreatedIso(key) {
-  if (!key) return '';
-  if (threadCreatedCache[key]) {
-    return threadCreatedCache[key];
+  if (!key || !/^\d+$/.test(key)) return '';
+  if (!initialDiscussionDatesIndexed) {
+    var doc = readFlarumInitialPayload()?.apiDocument;
+    var items = Array.isArray(doc?.data) ? doc.data : (doc?.data ? [doc.data] : []);
+    items.concat(Array.isArray(doc?.included) ? doc.included : []).forEach(function (res) {
+      if (res?.type === 'discussions' && /^\d+$/.test(res.id) && res.attributes?.createdAt) {
+        threadCreatedCache[res.id] = String(res.attributes.createdAt);
+      }
+    });
+    initialDiscussionDatesIndexed = true;
   }
-  var storeDisc = readDiscussionModelFromStore(key);
-  if (storeDisc) {
-    try {
-      if (typeof storeDisc.createdAt === 'function') {
-        var cAt = storeDisc.createdAt();
-        if (cAt) {
-          var cIso = cAt instanceof Date ? cAt.toISOString() : String(cAt);
-          threadCreatedCache[key] = cIso;
-          return cIso;
-        }
-      }
-      var sPosts = typeof storeDisc.posts === 'function' ? storeDisc.posts() : null;
-      if (Array.isArray(sPosts) && sPosts[0]) {
-        var p0Iso = typeof sPosts[0].isoDate === 'function' ? sPosts[0].isoDate() : (sPosts[0].isoDate || '');
-        if (p0Iso) {
-          threadCreatedCache[key] = String(p0Iso);
-          return String(p0Iso);
-        }
-      }
-    } catch (_err) {
-      // ignore store shape error
-    }
-  }
-  var payload = readFlarumInitialPayload();
-  if (payload && payload.apiDocument) {
-    var doc = payload.apiDocument;
-    var items = Array.isArray(doc.data) ? doc.data : (doc.data ? [doc.data] : []);
-    var included = Array.isArray(doc.included) ? doc.included : [];
-    var allDiscs = items.concat(included);
-    for (var i = 0; i < allDiscs.length; i++) {
-      var res = allDiscs[i];
-      if (res && res.type === 'discussions' && String(res.id) === String(key) && res.attributes && res.attributes.createdAt) {
-        var payloadIso = String(res.attributes.createdAt);
-        threadCreatedCache[key] = payloadIso;
-        return payloadIso;
-      }
-    }
+  if (threadCreatedCache[key]) return threadCreatedCache[key];
+  if (!(feedDateRequests.get(key) > Date.now()) && (settings.ui.localTimeAndAgeEnabled || settings.ui.hotThreadIndicatorEnabled)) {
+    feedDateRequests.set(key, Infinity);
+    if (!feedDateQueue.length) queueMicrotask(flushDiscussionDates);
+    feedDateQueue.push(key);
   }
   return '';
 }

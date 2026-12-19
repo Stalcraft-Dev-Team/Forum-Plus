@@ -27,16 +27,28 @@ test('release preparation preserves history and manual notes on repeat', t => {
   const next = old.replace(/\d+$/, n => String(Number(n) + 1));
   const notes = path.join(dir, 'src/pages/whats-new.html');
   const read = () => fs.readFileSync(notes, 'utf8');
-  const history = read().slice(read().indexOf('class="card-title"'));
+  const history = read().slice(read().indexOf('class="card-title">V' + old + '<'));
+  const draft = read().includes('data-upcoming="' + next + '"');
+  const lead = read().match(/<p class="lead">.*?<\/p>/)?.[0];
   prepareRelease(dir, next);
   assert.equal(prepareRelease(dir), next);
+  if (draft) {
+    assert.ok(!read().includes('data-upcoming="' + next + '"'));
+    assert.equal(read().match(/<p class="lead">.*?<\/p>/)?.[0], lead);
+    assert.equal(read().split('class="card is-release"').length, 2);
+  }
   assert.ok(read().endsWith(history));
   assert.equal(read().split('class="card-title">V' + next + '<').length, 2);
-  fs.writeFileSync(notes, read().replace('Список изменений готовится.', 'Описание новой версии.'));
+  fs.writeFileSync(notes, read().replace(/<p class="lead">.*?<\/p>/, '<p class="lead">Описание новой версии.</p>'));
   const snapshot = files.map(file => fs.readFileSync(path.join(dir, file), 'utf8'));
   prepareRelease(dir, next);
   assert.deepEqual(files.map(file => fs.readFileSync(path.join(dir, file), 'utf8')), snapshot);
   assert.throws(() => prepareRelease(dir, old), /понизить/);
+  const following = next.replace(/\d+$/, n => String(Number(n) + 1));
+  prepareRelease(dir, following);
+  assert.equal(prepareRelease(dir), following);
+  assert.ok(read().includes('Список изменений готовится.'));
+  assert.ok(read().includes('Описание новой версии.'));
 });
 
 test('release preparation rejects invalid versions and inconsistent files before writing', t => {

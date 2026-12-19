@@ -2,6 +2,10 @@
 // Обновление постов: бейджи, заметки, сворачивание длинных постов и цитат (`applyPostEnhancements`).
 // Часть общей области видимости content-скрипта: имена из других файлов видны без import, порядок файлов задаёт bundles.json.
 
+// The shared DOM gets only a marker. Signatures include personal notes, lists and bookmarks.
+var postEnhancementSignatures = new WeakMap();
+var postKeywordSignatures = new WeakMap();
+
 // Notes are a plain object keyed by nickname: an own-property check keeps names such as
 // `constructor` from reading Object.prototype.
 function readUserNoteText(notesMap, lowerUsername) {
@@ -160,12 +164,12 @@ function applyPostEnhancements(forceAll) {
         (expNoteBtn && !comment.querySelector('.fp-user-note-btn')) ||
         (expNoteBadge && !comment.querySelector('.fp-user-note-badge'))
       );
-      var needKwTest = Boolean(kwActive && kwRegex && itemBody && item.dataset.fpKwSig !== kwSig && !itemBody.querySelector('.fp-kw-hit'));
+      var needKwTest = Boolean(kwActive && kwRegex && itemBody && postKeywordSignatures.get(itemBody) !== kwSig && !itemBody.querySelector('.fp-kw-hit'));
       var hasKwMatch = false;
       if (needKwTest) {
         kwRegex.lastIndex = 0;
         hasKwMatch = kwRegex.test(itemBody.textContent || '');
-        if (!hasKwMatch) item.dataset.fpKwSig = kwSig;
+        if (!hasKwMatch) postKeywordSignatures.set(itemBody, kwSig);
       }
       var missingBodyState = Boolean(
         itemBody && (
@@ -176,7 +180,8 @@ function applyPostEnhancements(forceAll) {
             !itemBody.classList.contains('fp-post-collapsed') && itemBody.dataset.fpUserExpanded !== '1')
         )
       );
-      if (!forceAll && item.dataset.fpSig === configSig && !missingHeaderActions && !missingAuthorMeta && !missingBodyState) {
+      if (!forceAll && item.dataset.fpSig && postEnhancementSignatures.get(item) === configSig &&
+          !missingHeaderActions && !missingAuthorMeta && !missingBodyState) {
         continue;
       }
       staleItems.push({ item: item, comment: comment, body: itemBody });
@@ -434,7 +439,7 @@ function enhanceSingleStalePost(entry, ctx, toMeasure, quotesToMeasure) {
 
   if (postBody && postBody.isConnected && postBody.parentElement) {
     applyKeywordHighlights(postBody, ctx.kwRegex);
-    if (ctx.kwRegex) postItem.dataset.fpKwSig = ctx.kwSig;
+    if (ctx.kwRegex) postKeywordSignatures.set(postBody, ctx.kwSig);
     if (typeof syncPostMediaPopButtons === 'function') {
       syncPostMediaPopButtons(postBody, Boolean(fpActive && ui.mediaLightboxEnabled !== false));
     }
@@ -476,7 +481,9 @@ function enhanceSingleStalePost(entry, ctx, toMeasure, quotesToMeasure) {
       }
     }
   }
-  postItem.dataset.fpSig = ctx.configSig;
+  postEnhancementSignatures.set(postItem, ctx.configSig);
+  postItem.dataset.fpSig = '1';
+  if (postItem.dataset.fpKwSig != null) delete postItem.dataset.fpKwSig;
 }
 function runPostEnhancementSlice(batch, ctx) {
   var toMeasure = [];

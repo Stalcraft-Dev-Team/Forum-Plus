@@ -35,6 +35,19 @@ function requestUserBiosFromBridge(usernames) {
 
 // A failed transport says nothing about the user's bio. Keep it out of the 15-minute cache.
 var avatarRetryAt = new Map();
+// Ответ от старой очереди не должен запускать новый запрос или затирать свежий кэш.
+var avatarRequestEpoch = 0;
+var pendingAvatarHttp = [];
+function resetAvatarFetchQueue() {
+  avatarRequestEpoch++;
+  if (avatarQueueTimer) clearTimeout(avatarQueueTimer);
+  avatarQueueTimer = null;
+  avatarQueue.length = 0;
+  pendingAvatarHttp.length = 0;
+  avatarQueuedSet.clear();
+  avatarInflightSet.clear();
+}
+
 function deferAvatarFetch(key) {
   if (avatarRetryAt.size >= 250) avatarRetryAt.delete(avatarRetryAt.keys().next().value);
   avatarRetryAt.set(key, Date.now() + 30000);
@@ -51,7 +64,9 @@ function resolveExtractedBioAndCache(userKey, bioText, hrefs) {
     return Promise.resolve();
   }
   if (extracted && extracted.needsRemote && extracted.remoteToken && typeof requestShortProfileResolve === 'function') {
-    return requestShortProfileResolve(extracted.remoteToken).then(function (res) {
+    var epoch = avatarRequestEpoch;
+    return requestShortProfileResolve(extracted.remoteToken, true).then(function (res) {
+      if (epoch !== avatarRequestEpoch) return;
       if (res && res.ok && res.payload && typeof core.decodeProfileCode === 'function') {
         var dec = core.decodeProfileCode(res.payload);
         if (dec && dec.ok && dec.profile) {
@@ -61,7 +76,7 @@ function resolveExtractedBioAndCache(userKey, bioText, hrefs) {
       }
       deferAvatarFetch(userKey);
     }).catch(function () {
-      deferAvatarFetch(userKey);
+      if (epoch === avatarRequestEpoch) deferAvatarFetch(userKey);
     });
   }
   recordUserProfileCacheEntry(userKey, null, false);
@@ -109,6 +124,7 @@ async function readAvatarApi(path) {
 
 async function fetchSingleUserProfileViaApi(task) {
   if (typeof fetch !== 'function') return;
+  var epoch = avatarRequestEpoch;
   try {
     var slug = String(task.slug || task.username || '').trim();
     var id = task.userId || (typeof resolveVerifiedUserId === 'function' && resolveVerifiedUserId(task.username, slug));
@@ -116,9 +132,11 @@ async function fetchSingleUserProfileViaApi(task) {
     var json;
     if (!id && slug && slug !== '.' && slug !== '..') {
       json = await readAvatarApi('/' + encodeURIComponent(slug) + '?bySlug=true');
+      if (epoch !== avatarRequestEpoch) return;
       if (!json) {
         // Some installations reject bySlug. Never pick a fuzzy match or an arbitrary first result.
         var list = await readAvatarApi('?filter[q]=' + encodeURIComponent(slug) + '&page[limit]=10');
+        if (epoch !== avatarRequestEpoch) return;
         var exact = Array.isArray(list?.data) && list.data.filter(function (user) {
           return user?.type === 'users' && /^\d+$/.test(user.id) &&
             [user.attributes?.username, user.attributes?.slug].some(function (name) {
@@ -129,6 +147,7 @@ async function fetchSingleUserProfileViaApi(task) {
       }
     }
     if (id) json = await readAvatarApi('/' + id);
+    if (epoch !== avatarRequestEpoch) return;
     var rec = core.extractFlarumUserBioRecord(json);
     if (!rec || !rec.hasBioField || (id && rec.userId !== String(id))) {
       deferAvatarFetch(task.key);
@@ -139,7 +158,7 @@ async function fetchSingleUserProfileViaApi(task) {
     }
     return await resolveExtractedBioAndCache(task.key, rec.bioText, rec.hrefs);
   } catch (_err) {
-    deferAvatarFetch(task.key);
+    if (epoch === avatarRequestEpoch) deferAvatarFetch(task.key);
   }
 }
 
@@ -212,8 +231,11 @@ function pumpAvatarFetchQueue() {
   // While the bridge answers (up to 600 ms) these users are already out of the queue: mark them in
   // flight, otherwise every post sync in that window queues them again and repeats the requests.
   bridgeCandidates.forEach(function (cand) { avatarInflightSet.add(cand.key); });
+  var epoch = avatarRequestEpoch;
   requestUserBiosFromBridge(bridgeLookupNames).then(function (bridgeUsers) {
+    if (epoch !== avatarRequestEpoch) return;
     bridgeCandidates.forEach(function (cand) { avatarInflightSet.delete(cand.key); });
+    if (!isProfileThemesActive()) return;
     bridgeCandidates.forEach(function (cand) {
       var hit = bridgeUsers[cand.slug.toLowerCase()] || bridgeUsers[cand.key];
       if (hit && /^\d+$/.test(hit.id)) {
@@ -234,12 +256,14 @@ function pumpAvatarFetchQueue() {
 }
 
 function loadKnownAvatarBio(key, text, hrefs) {
+  var epoch = avatarRequestEpoch;
   avatarInflightSet.add(key);
-  resolveExtractedBioAndCache(key, text, hrefs).finally(function () { avatarInflightSet.delete(key); });
+  resolveExtractedBioAndCache(key, text, hrefs).finally(function () {
+    if (epoch === avatarRequestEpoch) avatarInflightSet.delete(key);
+  });
 }
 
 // Keep one queue across successive bridge replies, including while both HTTP slots are busy.
-var pendingAvatarHttp = [];
 function runHttpAvatarBatch(list) {
   list.forEach(function (item) {
     if (avatarInflightSet.has(item.key)) return;
@@ -267,8 +291,9 @@ function pumpAvatarHttp() {
     }
     activeAvatarRequests++;
     (function (task) {
+      var epoch = avatarRequestEpoch;
       fetchSingleUserProfileViaApi(task).finally(function () {
-        avatarInflightSet.delete(task.key);
+        if (epoch === avatarRequestEpoch) avatarInflightSet.delete(task.key);
         activeAvatarRequests--;
         window.setTimeout(pumpAvatarHttp, 120);
       });
@@ -292,12 +317,23 @@ function enqueueAuthorIfNeeded(desc) {
   schedulePumpQueue(50);
 }
 
+var visibleDiscussionAvatars = new WeakSet();
 function ensurePostAvatarObserver() {
   if (postAvatarObserver || typeof IntersectionObserver !== 'function') return postAvatarObserver;
   postAvatarObserver = new IntersectionObserver(function (entries) {
+    if (!isProfileThemesActive()) return;
     for (var i = 0; i < entries.length; i++) {
-      if (!entries[i].isIntersecting) continue;
       var itemEl = entries[i].target;
+      if (itemEl.classList.contains('DiscussionListItem')) {
+        if (entries[i].isIntersecting && itemEl.isConnected) {
+          visibleDiscussionAvatars.add(itemEl);
+          syncDiscussionAvatar(itemEl, true, Date.now());
+        } else {
+          visibleDiscussionAvatars.delete(itemEl);
+        }
+        continue;
+      }
+      if (!entries[i].isIntersecting) continue;
       postAvatarObserver.unobserve(itemEl);
       var desc = getPostAuthorDescriptor(itemEl);
       if (desc) enqueueAuthorIfNeeded(desc);
@@ -422,30 +458,41 @@ function syncComposerAvatar(active, now) {
 
 // Аватары авторов в списках тем: лента (все темы, теги, подписки) и «Темы» в профиле — везде 50 px,
 // поэтому аватар автора получает ту же картинку, кроп и обводку Forum+, что и в постах.
+function syncDiscussionAvatar(itemEl, active, now) {
+  var link = itemEl.querySelector('.DiscussionListItem-author');
+  var origAv = (link || itemEl).querySelector('.Avatar:not(.fp-post-avatar-host):not(.fp-za-avatar-wrap)');
+  if (!origAv) return;
+  var slug = '';
+  var match = link ? String(link.getAttribute('href') || '').match(/\/u\/([^/?#]+)/i) : null;
+  if (match && match[1]) {
+    try { slug = decodeURIComponent(match[1]); } catch (_error) { slug = match[1]; }
+  }
+  var desc = buildMiniAvatarDescriptor(null, slug || origAv.getAttribute('alt') || '');
+  if (!desc) return;
+  applyCustomAvatarHost(itemEl, origAv, desc, false);
+  if (active && needsAuthorProfileFetch(desc, now)) enqueueAuthorIfNeeded(desc);
+}
+
 function syncDiscussionListAvatars(active, now) {
+  // Ограничиваем и запрос профиля, и загрузку уже известной картинки. При выключении чистим всю ленту.
+  var lazy = isProfileThemesActive() && typeof IntersectionObserver === 'function';
+  var obs = lazy && active ? ensurePostAvatarObserver() : null;
   document.querySelectorAll('.DiscussionListItem').forEach(function (itemEl) {
-    var link = itemEl.querySelector('.DiscussionListItem-author');
-    var origAv = (link || itemEl).querySelector('.Avatar:not(.fp-post-avatar-host)');
-    if (!origAv) return;
-    var slug = '';
-    var match = link ? String(link.getAttribute('href') || '').match(/\/u\/([^/?#]+)/i) : null;
-    if (match && match[1]) {
-      try { slug = decodeURIComponent(match[1]); } catch (_error) { slug = match[1]; }
-    }
-    var desc = buildMiniAvatarDescriptor(null, slug || origAv.getAttribute('alt') || '');
-    if (!desc) return;
-    applyCustomAvatarHost(itemEl, origAv, desc, false);
-    if (active && needsAuthorProfileFetch(desc, now)) enqueueAuthorIfNeeded(desc);
+    if (obs) obs.observe(itemEl);
+    if (lazy && !visibleDiscussionAvatars.has(itemEl)) return;
+    syncDiscussionAvatar(itemEl, active, now);
   });
 }
 
 function syncThreadAvatars() {
   var active = isProfileThemesActive();
   if (!active) {
-    postAvatarObserver?.disconnect();
-    avatarQueue.length = 0;
-    avatarQueuedSet.clear();
-    pumpAvatarHttp();
+    if (postAvatarObserver) {
+      postAvatarObserver.disconnect();
+      postAvatarObserver = null;
+      visibleDiscussionAvatars = new WeakSet();
+    }
+    if (avatarQueue.length || avatarInflightSet.size || avatarQueueTimer) resetAvatarFetchQueue();
   }
   var now = Date.now();
   syncSessionAvatar(active, now);
