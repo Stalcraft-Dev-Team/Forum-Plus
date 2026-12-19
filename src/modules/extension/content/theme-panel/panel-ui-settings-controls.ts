@@ -104,7 +104,14 @@ if (resetUiBtn) {
     resetUiBtn.disabled = true;
     var nextSettings = core.normalizeSettings(Object.assign({}, settings, {
       highlightHoveredPost: core.DEFAULT_UI_CONFIG.hoverHighlight,
-      ui: clone(core.DEFAULT_UI_CONFIG)
+      // Reset the controls without deleting saved lists and personal notes.
+      ui: Object.assign({}, core.DEFAULT_UI_CONFIG, {
+        userNotes: settings.ui.userNotes,
+        vipUsers: settings.ui.vipUsers,
+        feedStopWords: settings.ui.feedStopWords,
+        highlightKeywords: settings.ui.highlightKeywords,
+        installedCatalogFonts: settings.ui.installedCatalogFonts
+      })
     }));
     clearTimeout(saveTimer);
     try {
