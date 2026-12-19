@@ -80,7 +80,11 @@ function syncForumThemeRoot() {
     return;
   }
 
+  var pluginApi = window.__FPP_PLUGIN_SYSTEM__;
+  var wasEnabled = !root.classList.contains('fp-global-disabled');
+  if (typeof pluginApi?.setGlobalEnabled === 'function') pluginApi.setGlobalEnabled(Boolean(globalEnabled));
   syncUiClassesAndVars();
+  if (wasEnabled !== Boolean(globalEnabled) && typeof syncModulesUiHook === 'function') syncModulesUiHook();
 
   var palette = isForumPlusActive() && typeof core.resolveForumTheme === 'function'
     ? core.resolveForumTheme(settings)

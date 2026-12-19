@@ -55,7 +55,8 @@ export interface PluginSnapshot {
 
 export interface PluginLoaderApi {
   readonly STORAGE_KEY: 'fpp_enabled_modules';
-  initAll: (options?: { onStatus?: (msg: string) => void; anchorPanel?: HTMLElement | null }) => Promise<void>;
+  initAll: (options?: { onStatus?: (msg: string) => void; anchorPanel?: HTMLElement | null; globalEnabled?: boolean }) => Promise<void>;
+  setGlobalEnabled: (enabled: boolean) => void;
   getSnapshots: () => PluginSnapshot[];
   setModuleEnabled: (pluginId: string, enabled: boolean) => Promise<{ ok: boolean; needsReload?: boolean }>;
   setModuleSelection: (enabledIds: string[], persist: (enabled: Record<string, boolean>) => Promise<boolean>, changedIds?: string[]) => Promise<boolean>;

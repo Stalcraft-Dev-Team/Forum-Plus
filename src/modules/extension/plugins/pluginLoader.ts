@@ -5,6 +5,7 @@ import {
   createPluginContext,
   rawLocalGet,
   rawLocalSet,
+  releaseIdleObserver,
   type ActiveRuntimeEntry,
 } from './pluginSandbox';
 import {
@@ -22,20 +23,53 @@ const toggleQueueByPlugin = new Map<string, Promise<unknown>>();
 let storageWriteQueue: Promise<boolean> = Promise.resolve(true);
 let moduleSelectionQueue: Promise<void> = Promise.resolve();
 let enabledStateMap: Record<string, boolean> = Object.create(null);
+let globallyEnabled = true;
+let initialized = false;
+let selectionRevision = 0;
 let statusHandler: (msg: string) => void = () => {};
 let unsubscribeStorageListener: (() => void) | null = null;
 
+// Локальные очереди должны завершиться до захвата общей для вкладок блокировки.
+async function withModuleWriteLock(write: (locked: boolean) => Promise<boolean>): Promise<boolean> {
+  let entered = false;
+  const run = () => {
+    entered = true;
+    return write(true);
+  };
+  try {
+    if (typeof navigator !== 'undefined' && navigator.locks?.request) {
+      if (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) {
+        return await navigator.locks.request(ENABLED_MODULES_KEY, { signal: AbortSignal.timeout(6000) }, run);
+      }
+      return await navigator.locks.request(ENABLED_MODULES_KEY, run);
+    }
+  } catch (error) {
+    // При сбое самой записи или таймауте не повторяем её вне блокировки.
+    if (entered || ['TimeoutError', 'AbortError'].includes((error as Error)?.name)) return false;
+  }
+  // В некоторых браузерах Web Locks недоступны из content script.
+  return write(false);
+}
+
+async function readModuleSelection(): Promise<Record<string, boolean> | null> {
+  const saved = await rawLocalGet([ENABLED_MODULES_KEY], null);
+  if (!saved) return null;
+  const latest = saved[ENABLED_MODULES_KEY];
+  return latest && typeof latest === 'object' ? { ...latest } as Record<string, boolean> : {};
+}
+
 function persistPluginEnabledState(pluginId: string, enabled: boolean): Promise<boolean> {
-  const nextWrite = storageWriteQueue
-    .catch(() => false)
-    .then(async () => {
-      const saved = await rawLocalGet([ENABLED_MODULES_KEY]);
-      const latest = saved[ENABLED_MODULES_KEY];
-      const base = latest && typeof latest === 'object' ? (latest as Record<string, boolean>) : {};
-      const merged = { ...base, [pluginId]: enabled };
-      enabledStateMap = { ...enabledStateMap, ...merged };
-      return rawLocalSet({ [ENABLED_MODULES_KEY]: merged });
-    });
+  const nextWrite = storageWriteQueue.catch(() => false).then(() => withModuleWriteLock(async locked => {
+    const base = await readModuleSelection();
+    if (!base) return false;
+    const saved = await rawLocalSet({ [ENABLED_MODULES_KEY]: { ...base, [pluginId]: enabled } });
+    if (!saved || locked) return saved;
+    // Без Web Locks при пересечении с другим изменением повторно объединяем выбор один раз.
+    const latest = await readModuleSelection();
+    if (!latest || latest[pluginId] === enabled) return saved;
+    if (!Object.keys(latest).some(id => id !== pluginId && latest[id] !== base[id])) return saved;
+    return rawLocalSet({ [ENABLED_MODULES_KEY]: { ...latest, [pluginId]: enabled } });
+  }));
   storageWriteQueue = nextWrite;
   return nextWrite;
 }
@@ -100,6 +134,7 @@ function stopPlugin(plugin: ForumPlusPlugin): boolean {
   }
   document.querySelectorAll('style[data-fpp-plugin="' + plugin.id + '"]').forEach((s) => s.remove());
   activePlugins.delete(plugin.id);
+  releaseIdleObserver(activePlugins);
   if (typeof plugin.destroy === 'function') {
     try {
       plugin.destroy();
@@ -112,6 +147,7 @@ function stopPlugin(plugin: ForumPlusPlugin): boolean {
 }
 
 function syncFromExternalEnabledMap(rawMap: unknown, skipPending = true): void {
+  selectionRevision++;
   const nextMap = rawMap && typeof rawMap === 'object' ? (rawMap as Record<string, boolean>) : {};
   for (const plugin of PLUGIN_REGISTRY) {
     if (plugin.status === 'soon') continue;
@@ -120,12 +156,17 @@ function syncFromExternalEnabledMap(rawMap: unknown, skipPending = true): void {
       : plugin.enabledByDefault;
     if (skipPending && toggleQueueByPlugin.has(plugin.id)) continue;
     enabledStateMap[plugin.id] = isEnabled;
-    const isRunning = activePlugins.has(plugin.id);
-    if (isEnabled && !isRunning) {
-      if (!startPlugin(plugin)) enabledStateMap[plugin.id] = false;
-    } else if (!isEnabled && isRunning) {
-      stopPlugin(plugin);
-    }
+  }
+  syncPluginRuntime();
+}
+
+// Глобальная пауза меняет только запущенные модули. Выбор пользователя не трогаем.
+function syncPluginRuntime(): void {
+  if (!initialized) return;
+  for (const plugin of PLUGIN_REGISTRY) {
+    if (plugin.status === 'soon') continue;
+    if (globallyEnabled && enabledStateMap[plugin.id]) startPlugin(plugin);
+    else if (activePlugins.has(plugin.id)) stopPlugin(plugin);
   }
 }
 
@@ -135,19 +176,7 @@ export const pluginLoader: PluginLoaderApi = {
   async initAll(options) {
     if (options?.onStatus) statusHandler = options.onStatus;
     if (options?.anchorPanel) setSidePanelAnchor(options.anchorPanel);
-    const saved = await rawLocalGet([ENABLED_MODULES_KEY]);
-    const map = saved[ENABLED_MODULES_KEY];
-    enabledStateMap = map && typeof map === 'object' ? { ...(map as Record<string, boolean>) } : {};
-
-    for (const plugin of PLUGIN_REGISTRY) {
-      if (plugin.status === 'soon') continue;
-      const isEnabled = Object.prototype.hasOwnProperty.call(enabledStateMap, plugin.id)
-        ? Boolean(enabledStateMap[plugin.id])
-        : plugin.enabledByDefault;
-      enabledStateMap[plugin.id] = isEnabled;
-      if (isEnabled) startPlugin(plugin);
-    }
-
+    if (options?.globalEnabled !== undefined) globallyEnabled = options.globalEnabled;
     if (!unsubscribeStorageListener) {
       unsubscribeStorageListener = addChromeStorageChangeListener((changes, area) => {
         if (area === 'local' && changes[ENABLED_MODULES_KEY]) {
@@ -155,6 +184,17 @@ export const pluginLoader: PluginLoaderApi = {
         }
       });
     }
+    const revision = selectionRevision;
+    const saved = await rawLocalGet([ENABLED_MODULES_KEY]);
+    initialized = true;
+    if (revision === selectionRevision) syncFromExternalEnabledMap(saved[ENABLED_MODULES_KEY]);
+    else syncPluginRuntime();
+  },
+
+  setGlobalEnabled(enabled) {
+    if (globallyEnabled === enabled) return;
+    globallyEnabled = enabled;
+    syncPluginRuntime();
   },
 
   getSnapshots(): PluginSnapshot[] {
@@ -186,22 +226,20 @@ export const pluginLoader: PluginLoaderApi = {
       const plugin = getPluginById(pluginId);
       if (!plugin || plugin.status === 'soon') return { ok: false };
 
-      if (enabled) {
-        enabledStateMap[pluginId] = true;
-        const started = startPlugin(plugin);
-        const finalEnabled = started ? true : false;
-        enabledStateMap[pluginId] = finalEnabled;
-        await persistPluginEnabledState(pluginId, finalEnabled);
-        if (!started) {
-          statusHandler('Ошибка запуска модуля «' + plugin.name + '»');
-          return { ok: false, needsReload: false };
-        }
-        return { ok: true, needsReload: false };
+      const previous = enabledStateMap[pluginId] ?? plugin.enabledByDefault;
+      const started = !enabled || !globallyEnabled || startPlugin(plugin);
+      enabledStateMap[pluginId] = enabled && started;
+      const cleanlyStopped = enabled || !activePlugins.has(plugin.id) || stopPlugin(plugin);
+      if (!await persistPluginEnabledState(pluginId, enabledStateMap[pluginId])) {
+        enabledStateMap[pluginId] = previous;
+        syncPluginRuntime();
+        statusHandler('Не удалось сохранить выбор модуля «' + plugin.name + '»');
+        return { ok: false, needsReload: false };
       }
-
-      enabledStateMap[pluginId] = false;
-      const cleanlyStopped = stopPlugin(plugin);
-      await persistPluginEnabledState(pluginId, false);
+      if (!started) {
+        statusHandler('Ошибка запуска модуля «' + plugin.name + '»');
+        return { ok: false, needsReload: false };
+      }
       if (!cleanlyStopped) statusHandler('Обновите страницу для применения');
       return { ok: true, needsReload: !cleanlyStopped };
     });
@@ -211,20 +249,20 @@ export const pluginLoader: PluginLoaderApi = {
     const pending = Array.from(toggleQueueByPlugin.values());
     const selection = moduleSelectionQueue.then(async () => {
       await Promise.all(pending);
-      const saved = await rawLocalGet([ENABLED_MODULES_KEY], null);
-      if (!saved) return false;
-      const existing = saved[ENABLED_MODULES_KEY];
-      const enabled = existing && typeof existing === 'object' ? { ...existing } as Record<string, boolean> : {};
-      const selected = new Set(enabledIds);
-      const changed = changedIds && new Set(changedIds);
-      for (const plugin of PLUGIN_REGISTRY) {
-        if (plugin.status !== 'soon' && (!changed || changed.has(plugin.id))) {
-          enabled[plugin.id] = selected.has(plugin.id);
+      return withModuleWriteLock(async () => {
+        const enabled = await readModuleSelection();
+        if (!enabled) return false;
+        const selected = new Set(enabledIds);
+        const changed = changedIds && new Set(changedIds);
+        for (const plugin of PLUGIN_REGISTRY) {
+          if (plugin.status !== 'soon' && (!changed || changed.has(plugin.id))) {
+            enabled[plugin.id] = selected.has(plugin.id);
+          }
         }
-      }
-      const persisted = await persist(enabled);
-      if (persisted) syncFromExternalEnabledMap(enabled, false);
-      return persisted;
+        const persisted = await persist(enabled);
+        if (persisted) syncFromExternalEnabledMap(enabled, false);
+        return persisted;
+      });
     });
     moduleSelectionQueue = selection.then(() => undefined, () => undefined);
     return selection;
