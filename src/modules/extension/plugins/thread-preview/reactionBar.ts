@@ -63,7 +63,7 @@ export function renderPreviewReactionsFooter(options: {
     pill.addEventListener('click', (e) => {
       e.preventDefault();
       e.stopPropagation();
-      if (!reactingBusy && data.firstPostId) onReact(String(rId));
+      if (!pill.disabled) onReact(String(rId));
     });
     row.appendChild(pill);
   });
@@ -72,6 +72,7 @@ export function renderPreviewReactionsFooter(options: {
     const addBtn = document.createElement('button');
     addBtn.type = 'button';
     addBtn.className = 'fp-tp-add-btn';
+    addBtn.disabled = reactingBusy;
     addBtn.textContent = '+';
     addBtn.title = 'Поставить реакцию не входя в тему';
     addBtn.setAttribute('aria-label', 'Выбрать реакцию');
@@ -83,6 +84,7 @@ export function renderPreviewReactionsFooter(options: {
     catalog.filter((r) => r.enabled).forEach((r) => {
       const pick = document.createElement('button');
       pick.type = 'button';
+      pick.disabled = reactingBusy;
       pick.className = 'fp-tp-pick-btn' + (data.userReaction === String(r.id) ? ' is-active' : '');
       pick.title = `:${r.identifier}:`;
       pick.appendChild(buildReactionIconEl(r));
@@ -91,7 +93,7 @@ export function renderPreviewReactionsFooter(options: {
         e.stopPropagation();
         onPickerToggle(false);
         picker.hidden = true;
-        if (!reactingBusy) onReact(String(r.id));
+        if (!pick.disabled) onReact(String(r.id));
       });
       picker.appendChild(pick);
     });

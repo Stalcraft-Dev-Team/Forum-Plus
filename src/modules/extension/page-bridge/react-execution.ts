@@ -308,6 +308,7 @@ function executeDirectApiReact(postId, targetReactionId, trigger, existingPost, 
       ok: false,
       code: 'REQUEST_FAILED',
       status: status,
+      uncertain: !status || status >= 500,
       error: formatFlarumError(err)
     };
   });
@@ -380,21 +381,20 @@ function executeReactSave(post, postId, targetReactionId, trigger, allowRetry) {
     }
 
     var storeFind = window.app && window.app.store && typeof window.app.store.find === 'function'
-      ? Promise.resolve(window.app.store.find('posts', postId)).catch(function () { return null; })
+      ? Promise.resolve().then(function () { return window.app.store.find('posts', postId); }).catch(function () { return null; })
       : Promise.resolve(null);
 
     return storeFind.then(function (freshPost) {
       if (didReactionPersist(freshPost)) {
         return buildReactSuccess(freshPost);
       }
-      if (!err || !err.status) {
-        return executeDirectApiReact(postId, targetReactionId, trigger, freshPost || post);
-      }
+      // Потеря ответа не означает отказ. Повторный PATCH переключил бы реакцию ещё раз.
       safeRedraw();
       return {
         ok: false,
         code: 'REQUEST_FAILED',
-        status: err && err.status ? err.status : null,
+        status: status,
+        uncertain: !status || status >= 500,
         error: formatFlarumError(err)
       };
     });
