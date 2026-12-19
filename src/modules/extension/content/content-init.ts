@@ -93,6 +93,7 @@ safeStorageGet([SETTINGS_KEY, GRADIENT_KEY, PRESET_KEY, ONBOARDING_KEY, THREADS_
     'fp-post-avatar-native-freeze', 'fp-profile-copy-btn', 'fp-media-pop-btn', 'fp-media-pop-wrap',
     'fp-dev-badge', 'fp-dev-badge-item', 'fp-dev-badges-host', 'fp-author-meta-slot', 'fp-post-expand-slot',
     'fp-quote-expand-slot', 'fp-dev-tooltip', 'item-exbo-qr', 'item-exbo-qr-reply', 'exbo-qr-toast',
+    'fp-qr-reactions-quick', 'fp-qr-quick-item', 'fp-qr-quick-settings', 'fp-qr-quick-empty', 'fp-qr-all-title',
     'fp-tp-feed-btn', 'fp-thread-snooze-action', 'fp-za-avatar-wrap', 'fp-za-sig', 'trueIgnore-profile-overlay'
   ];
   var FP_POST_UI_RECOVER_CLASSES = [

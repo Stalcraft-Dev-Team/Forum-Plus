@@ -56,6 +56,7 @@ function applyPostEnhancements(forceAll) {
     try { syncLiquidNavigation(); } catch (_e) {}
     try { syncForumSidebarCollapse(); } catch (_e) {}
     try { syncDiscussionHeroBar(); } catch (_e) {}
+    try { if (typeof syncStalzoneRedesignFrontendHook === 'function') syncStalzoneRedesignFrontendHook(); } catch (_e) {}
     try { syncFooterWaveCleanup(); } catch (_e) {}
     try { if (typeof syncProfileEnhancementsHook === 'function') syncProfileEnhancementsHook(); } catch (_e) {}
     try { if (typeof syncThreadAvatarsHook === 'function') syncThreadAvatarsHook(); } catch (_e) {}
@@ -253,6 +254,21 @@ function enhanceSingleStalePost(entry, ctx, toMeasure, quotesToMeasure) {
   postItem.classList.toggle('fp-op-only-hidden', Boolean(ctx.opFilterOn && lowerUsername !== ctx.opUsername));
 
   var outsideUserAnchor = usernameNode ? (usernameNode.closest('a') || usernameNode) : null;
+  if (outsideUserAnchor && usernameNode && usernameNode.parentNode === outsideUserAnchor) {
+    var conceptActive = document.documentElement.classList.contains('fp-stalzone-redesign');
+    var onlineNode = outsideUserAnchor.querySelector('.UserOnline:not(.fp-rd-user-offline)');
+    var offlineNode = outsideUserAnchor.querySelector('.fp-rd-user-offline');
+    if (!conceptActive || onlineNode) {
+      if (offlineNode) offlineNode.remove();
+    } else if (!offlineNode) {
+      offlineNode = document.createElement('span');
+      offlineNode.className = 'UserOnline fp-rd-user-offline';
+      offlineNode.title = 'Не в сети';
+      offlineNode.setAttribute('aria-label', 'Не в сети');
+      offlineNode.innerHTML = '<i class="icon fas fa-circle" aria-hidden="true"></i>';
+      outsideUserAnchor.insertBefore(offlineNode, usernameNode);
+    }
+  }
   var badgeContainer = (outsideUserAnchor && outsideUserAnchor.parentElement && outsideUserAnchor.parentElement.isConnected)
     ? outsideUserAnchor.parentElement
     : null;
@@ -309,7 +325,7 @@ function enhanceSingleStalePost(entry, ctx, toMeasure, quotesToMeasure) {
       noteBtn.type = 'button';
       noteBtn.className = 'fp-user-note-btn';
       noteBtn.title = noteText ? ('Изменить заметку о ' + rawUsername) : ('Добавить заметку о ' + rawUsername);
-      noteBtn.textContent = '✎';
+      noteBtn.innerHTML = '<svg class="fp-user-note-glyph" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4H4v16h16v-8M9 15l1-4L19 2l3 3-9 9z"/></svg>';
       metaSlot.appendChild(noteBtn);
       (function (uname) {
         metaSlot.querySelectorAll('.fp-user-note-badge, .fp-user-note-btn').forEach(function (el) {
@@ -333,7 +349,7 @@ function enhanceSingleStalePost(entry, ctx, toMeasure, quotesToMeasure) {
     header.querySelectorAll('.fp-post-header-actions, .fp-post-bookmark-btn, .fp-post-shot-btn').forEach(function (btn) { btn.remove(); });
     header.classList.remove('fp-has-post-actions', 'fp-has-post-bookmark');
   }
-  if ((ctx.showShotBtn || ctx.showBookmarkBtn) && header && header.isConnected && header.parentElement) {
+  if ((ctx.showShotBtn || ctx.showBookmarkBtn || canNote) && header && header.isConnected && header.parentElement) {
     var rawPostId = String(postItem.getAttribute('data-id') || '').trim();
     var rawPostNum = parseInt(postItem.getAttribute('data-number') || '', 10);
     var postNumber = Number.isFinite(rawPostNum) && rawPostNum >= 1 ? rawPostNum : 1;
@@ -383,9 +399,10 @@ function enhanceSingleStalePost(entry, ctx, toMeasure, quotesToMeasure) {
         ? ('Убрать сообщение #' + postNumber + ' из ленты закладок')
         : ('Добавить сообщение #' + postNumber + ' в ленту закладок (' + perm.originalUrl + ')');
       pBmBtn.setAttribute('aria-pressed', String(isSavedPost));
-      var starSpan = document.createElement('span');
-      starSpan.textContent = isSavedPost ? '★' : '☆';
-      pBmBtn.appendChild(starSpan);
+      var bookmarkGlyph = document.createElement('span');
+      bookmarkGlyph.className = 'fp-post-bookmark-glyph';
+      bookmarkGlyph.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 4.5h11a1 1 0 0 1 1 1V20l-6.5-4L5.5 20V5.5a1 1 0 0 1 1-1Z"/></svg>';
+      pBmBtn.appendChild(bookmarkGlyph);
       if (!seenFeaturesSet.has('f-post-bookmarks')) {
         var bangSpan = document.createElement('span');
         bangSpan.className = 'fp-inline-new-bang';
@@ -424,6 +441,10 @@ function enhanceSingleStalePost(entry, ctx, toMeasure, quotesToMeasure) {
       var btnNode = actId === 'postShot' ? buildShotBtn() : actId === 'postBookmark' ? buildBookmarkBtn() : null;
       if (btnNode) postActionsWrap.appendChild(btnNode);
     });
+    if (canNote) {
+      var headerNoteBtn = postComment.querySelector('.fp-author-meta-slot .fp-user-note-btn');
+      if (headerNoteBtn) postActionsWrap.appendChild(headerNoteBtn);
+    }
     if (postActionsWrap.childNodes.length && header && header.isConnected && header.parentElement) {
       header.classList.add('fp-has-post-actions');
       header.appendChild(postActionsWrap);

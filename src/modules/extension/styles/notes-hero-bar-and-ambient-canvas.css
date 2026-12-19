@@ -132,7 +132,7 @@
   inline-size: auto;
   block-size: auto;
   min-block-size: 28px;
-  margin-inline-start: 8px;
+  margin: 10px 0 0 0;
   padding: 3px 8px;
   border-color: var(--exbo-qr-theme-border, var(--border-color, currentColor));
   color: var(--exbo-qr-theme-text, var(--text-color, currentColor));

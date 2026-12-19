@@ -526,7 +526,9 @@ function syncDiscussionHeroBar(forceRebuild) {
     if (timeBtnEl) {
       timeBtnEl.classList.toggle('is-active', nextExact);
       timeBtnEl.setAttribute('aria-pressed', String(nextExact));
-      timeBtnEl.textContent = nextExact ? 'Точн. время: вкл' : 'Точн. время';
+      var timeLblEl = timeBtnEl.querySelector('.fp-hero-row-label');
+      if (timeLblEl) timeLblEl.textContent = nextExact ? 'Точное время: вкл' : 'Точное время';
+      else timeBtnEl.textContent = nextExact ? 'Точное время: вкл' : 'Точное время';
     }
     bar.dataset.fpHeroSig = '';
     var panelEl = document.getElementById('exbo-qr-theme-panel');
@@ -541,6 +543,36 @@ function syncDiscussionHeroBar(forceRebuild) {
     safeStorageSet({ [SETTINGS_KEY]: settings }, 'local');
   }
 
+  function heroRowIconSvg(iconId) {
+    var bodies = {
+      bookmark: '<path d="M6 4h12v16l-6-4-6 4Z"/>',
+      jumpMy: '<path d="M9 14 4 9l5-5"/><path d="M4 9h9a7 7 0 0 1 0 14h-3"/>',
+      opOnly: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
+      gallery: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="m21 15-5-5L5 20"/>',
+      age: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+      exactTime: '<path d="M12 3a9 9 0 1 0 9 9"/><path d="M12 7v5l3 2"/><path d="M17 3v4h4"/>'
+    };
+    return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (bodies[iconId] || '') + '</svg>';
+  }
+
+  function fillHeroRowButton(btn, opts) {
+    btn.textContent = '';
+    var ico = document.createElement('span');
+    ico.className = 'fp-hero-row-ico';
+    ico.innerHTML = heroRowIconSvg(opts.icon);
+    var label = document.createElement('span');
+    label.className = 'fp-hero-row-label';
+    label.textContent = opts.label || '';
+    btn.appendChild(ico);
+    btn.appendChild(label);
+    if (opts.value !== undefined && opts.value !== null && opts.value !== '') {
+      var val = document.createElement('span');
+      val.className = 'fp-hero-row-val';
+      val.textContent = String(opts.value);
+      btn.appendChild(val);
+    }
+  }
+
   var heroFactories = {
     bookmark: function () {
       if (!info || !ui.forumShortcutsEnabled) return null;
@@ -548,7 +580,7 @@ function syncDiscussionHeroBar(forceRebuild) {
       bmBtn.type = 'button';
       bmBtn.dataset.heroId = 'bookmark';
       bmBtn.className = 'fp-hero-chip fp-hero-btn' + (isBookmarked ? ' is-active' : '');
-      bmBtn.textContent = isBookmarked ? 'В закладках ★' : 'В закладки ☆';
+      fillHeroRowButton(bmBtn, { icon: 'bookmark', label: isBookmarked ? 'В закладках' : 'В закладки' });
       bmBtn.onclick = function (e) {
         e.stopPropagation();
         var exists = (threadsData.bookmarks || []).some(function (b) { return b && b.key === info.key; });
@@ -570,7 +602,9 @@ function syncDiscussionHeroBar(forceRebuild) {
       jumpBtn.className = 'fp-hero-chip fp-hero-btn';
       jumpBtn.disabled = !me || !index || index.jumpPending === true || (index.done && !metrics.myCount);
       jumpBtn.title = me ? 'Перейти к следующему вашему сообщению или ответу вам' : 'Войдите на форум, чтобы искать свои сообщения и ответы';
-      jumpBtn.textContent = index?.jumpPending ? 'Ищем ответы…' : index?.jumpNotice || 'Мои и ответы (' + countLabel(metrics.myCount) + ')';
+      if (index?.jumpPending) fillHeroRowButton(jumpBtn, { icon: 'jumpMy', label: 'Ищем ответы…' });
+      else if (index?.jumpNotice) fillHeroRowButton(jumpBtn, { icon: 'jumpMy', label: index.jumpNotice });
+      else fillHeroRowButton(jumpBtn, { icon: 'jumpMy', label: 'Мои и ответы', value: countLabel(metrics.myCount) });
       jumpBtn.onclick = async function (e) {
         e.stopPropagation();
         index.jumpNotice = '';
@@ -614,9 +648,9 @@ function syncDiscussionHeroBar(forceRebuild) {
       opBtn.title = opName
         ? ('Показать только сообщения автора темы (@' + opName + ')')
         : 'Найти сообщения автора темы';
-      var opLbl = document.createElement('span');
-      opLbl.textContent = index?.opPending ? 'Ищем автора…' : index?.opNotice || 'Только OP (' + countLabel(metrics.opCount) + ')';
-      opBtn.appendChild(opLbl);
+      if (index?.opPending) fillHeroRowButton(opBtn, { icon: 'opOnly', label: 'Ищем автора…' });
+      else if (index?.opNotice) fillHeroRowButton(opBtn, { icon: 'opOnly', label: index.opNotice });
+      else fillHeroRowButton(opBtn, { icon: 'opOnly', label: 'Только OP', value: countLabel(metrics.opCount) });
       if (!seenFeaturesSet.has('f-op-only')) {
         var opBang = document.createElement('span');
         opBang.className = 'fp-inline-new-bang';
@@ -677,7 +711,7 @@ function syncDiscussionHeroBar(forceRebuild) {
         nextOpBtn.dataset.heroId = 'nextOp';
         nextOpBtn.className = 'fp-hero-chip fp-hero-btn';
         nextOpBtn.disabled = Boolean(index.opJumpPending);
-        nextOpBtn.textContent = index.opJumpPending ? 'Ищем пост OP…' : 'След. пост OP';
+        fillHeroRowButton(nextOpBtn, { icon: 'jumpMy', label: index.opJumpPending ? 'Ищем пост OP…' : 'След. пост OP' });
         nextOpBtn.setAttribute('aria-label', 'Следующее сообщение автора темы');
         nextOpBtn.onclick = async function (event) {
           event.stopPropagation();
@@ -715,9 +749,7 @@ function syncDiscussionHeroBar(forceRebuild) {
       galBtn.dataset.heroId = 'gallery';
       galBtn.className = 'fp-hero-chip fp-hero-btn';
       galBtn.title = 'Открыть галерею всей темы';
-      var galLbl = document.createElement('span');
-      galLbl.textContent = 'Галерея (' + countLabel(metrics.galCount) + ')';
-      galBtn.appendChild(galLbl);
+      fillHeroRowButton(galBtn, { icon: 'gallery', label: 'Галерея', value: countLabel(metrics.galCount) });
       if (!seenFeaturesSet.has('f-thread-gallery')) {
         var galBang = document.createElement('span');
         galBang.className = 'fp-inline-new-bang';
@@ -745,9 +777,8 @@ function syncDiscussionHeroBar(forceRebuild) {
       ageBtn.dataset.heroId = 'age';
       ageBtn.className = 'fp-hero-chip fp-hero-btn' + (exactActive ? ' is-active' : '');
       ageBtn.setAttribute('aria-pressed', String(exactActive));
-      ageBtn.textContent = heroAge
-        ? ('🕒 Возраст: ' + heroAge.label + ' · ' + heroAge.tz)
-        : ('🕒 Пояс: ' + tzLabel);
+      if (heroAge) fillHeroRowButton(ageBtn, { icon: 'age', label: 'Возраст темы', value: heroAge.label });
+      else fillHeroRowButton(ageBtn, { icon: 'age', label: 'Часовой пояс', value: tzLabel });
       ageBtn.title = heroAge
         ? ('Тема создана: ' + heroAge.fullDate + ' (' + heroAge.tz + '). Нажмите, чтобы переключить время постов на локальное.')
         : ('Ваш локальный часовой пояс: ' + tzLabel + '. Нажмите, чтобы переключить время постов.');
@@ -764,7 +795,7 @@ function syncDiscussionHeroBar(forceRebuild) {
       timeBtn.className = 'fp-hero-chip fp-hero-btn' + (exactActive ? ' is-active' : '');
       timeBtn.setAttribute('aria-pressed', String(exactActive));
       timeBtn.title = 'Переключить точный формат времени постов в локальном поясе (ДД.ММ.ГГГГ ЧЧ:ММ)';
-      timeBtn.textContent = exactActive ? 'Точн. время: вкл' : 'Точн. время';
+      fillHeroRowButton(timeBtn, { icon: 'exactTime', label: exactActive ? 'Точное время: вкл' : 'Точное время' });
       timeBtn.onclick = function (e) {
         e.stopPropagation();
         toggleExactPostTimeSetting('f-exact-time');

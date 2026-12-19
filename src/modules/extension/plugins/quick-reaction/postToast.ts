@@ -41,6 +41,13 @@ export function findActionsList(descriptor: PostDescriptor): HTMLElement | null 
   );
 }
 
+export function findReactionsMenu(descriptor: PostDescriptor): HTMLElement | null {
+  return (
+    descriptor.postEl.querySelector<HTMLElement>('.Reactions .CommentPost--Reactions') ||
+    descriptor.postEl.querySelector<HTMLElement>('.CommentPost--Reactions')
+  );
+}
+
 export function showPostToast(descriptor: PostDescriptor, message: string, variant?: string): void {
   const itemEl = descriptor.itemEl;
   const existing = itemEl.querySelector<HTMLElement & { _dismissTimer?: number }>('.exbo-qr-toast');

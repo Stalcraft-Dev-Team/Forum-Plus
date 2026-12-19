@@ -35,10 +35,13 @@ var fastThemeBtn = panel.querySelector('[data-fast-forum-theme]');
 if (fastThemeBtn) {
   fastThemeBtn.addEventListener('click', function () {
     var nextMode = settings.forumTheme === 'custom' ? 'default' : 'custom';
+    var nextExtra = nextMode === 'custom' && settings.ui && settings.ui.redesignStalzoneEnabled
+      ? { customTheme: clone(getTheme()) }
+      : {};
     settings = core.normalizeSettings(Object.assign({}, settings, {
       forumTheme: nextMode,
       enabled: true
-    }));
+    }, nextExtra));
     syncForumThemeRoot();
     syncUiControls();
     applyPostEnhancements(true);

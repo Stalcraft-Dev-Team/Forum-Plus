@@ -31,11 +31,15 @@ function handleGetUserBios(payload) {
     var hasBioField = typeof rawBio === 'string' || typeof rawBioHtml === 'string';
     if (!hasBioField && !strId) continue;
 
+    var rawCover = typeof u.cover === 'function' ? u.cover() : attrs.cover;
+    var rawCoverThumbnail = typeof u.cover_thumbnail === 'function' ? u.cover_thumbnail() : attrs.cover_thumbnail;
     var rec = {
       id: strId,
       hasBioField: hasBioField,
       bio: typeof rawBio === 'string' ? rawBio : '',
-      bioHtml: typeof rawBioHtml === 'string' ? rawBioHtml : ''
+      bioHtml: typeof rawBioHtml === 'string' ? rawBioHtml : '',
+      cover: typeof rawCover === 'string' ? rawCover : '',
+      coverThumbnail: typeof rawCoverThumbnail === 'string' ? rawCoverThumbnail : ''
     };
     if (keyName && wanted[keyName]) out[keyName] = rec;
     if (keySlug && wanted[keySlug]) out[keySlug] = rec;

@@ -514,6 +514,7 @@ test('normalizeSettings applies 8-color defaults and clamps extended UI config c
       liquidGlassMode: 'light',
       cloudSyncEnabled: true,
       extensionTheme: 'newyear',
+      redesignStalzoneEnabled: false,
       installedCatalogFonts: ['gf-rubik', 'gf-rubik', 'unknown-font', 'gf-fira-code'],
       newYearMode: true,
       newYearSnow: false,
@@ -611,6 +612,7 @@ test('normalizeSettings applies 8-color defaults and clamps extended UI config c
     liquidGlassMode: 'light',
     cloudSyncEnabled: true,
     extensionTheme: 'newyear',
+    redesignStalzoneEnabled: false,
     installedCatalogFonts: ['gf-rubik', 'gf-fira-code'],
     newYearMode: true,
     newYearSnow: false,
@@ -771,8 +773,8 @@ test('exportThemeBundle, parseImportedThemeBundle, and full backup export/import
 
 test('extension themes, lazy free font catalog, and New Year Jan 11 countdown behave cleanly', () => {
   assert.ok(Array.isArray(core.EXTENSION_THEMES));
-  assert.equal(core.EXTENSION_THEMES.length, 9);
-  for (const id of ['classic', 'midnight', 'graphite', 'light', 'newyear', 'sakura', 'zone', 'sunset', 'cyberpunk']) {
+  assert.equal(core.EXTENSION_THEMES.length, 10);
+  for (const id of ['classic', 'midnight', 'graphite', 'light', 'newyear', 'sakura', 'zone', 'sunset', 'cyberpunk', 'stalzone']) {
     assert.ok(core.EXTENSION_THEMES.some((t) => t.id === id));
   }
   assert.ok(Array.isArray(core.AMBIENT_EFFECTS));
@@ -1513,6 +1515,10 @@ test('media URL inspection and cursor-anchored zoom/pan math work cleanly', () =
 
   assert.equal(core.normalizeUiConfig({}).mediaLightboxEnabled, true);
   assert.equal(core.normalizeUiConfig({ mediaLightboxEnabled: false }).mediaLightboxEnabled, false);
+  assert.equal(core.normalizeUiConfig({}).redesignStalzoneEnabled, false);
+  assert.equal(core.normalizeUiConfig({ redesignStalzoneEnabled: true }).redesignStalzoneEnabled, true);
+  assert.equal(core.normalizeUiConfig({ extensionTheme: 'stalzone' }).extensionTheme, 'stalzone');
+  assert.equal(core.normalizeUiConfig({ extensionTheme: 'unknown-theme' }).extensionTheme, 'classic');
   assert.ok(core.NEW_FEATURE_BADGES['f-media-lightbox']);
   assert.ok(core.PANEL_LAYOUT_IDS.postFeatures.includes('mediaLightboxEnabled'));
 
@@ -3183,6 +3189,8 @@ test('Quick Reaction ignores editor updates and recovers removed actions and new
   assert.equal(sync('Post-body', ['UserMention', 'iframe']), false);
   assert.equal(sync('Post-actions', ['item-exbo-qr']), false);
   assert.equal(sync('Post-actions', [], ['item-exbo-qr']), true);
+  assert.equal(sync('Reactions', ['fp-qr-reactions-quick']), false);
+  assert.equal(sync('CommentPost--Reactions', [], ['fp-qr-reactions-quick']), true);
   assert.equal(sync('PostStream', ['PostStream-item']), true);
   assert.equal(sync('Reactions', ['Reaction']), true);
 });

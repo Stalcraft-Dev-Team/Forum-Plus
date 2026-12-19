@@ -140,6 +140,11 @@ function createProfileActionButton(lnk) {
 
 function resetProfileCardVisuals(card) {
   if (!card) return;
+  if (card.getAttribute('data-fp-forum-cover') === '1') {
+    card.style.removeProperty('--background-image');
+    card.removeAttribute('data-fp-forum-cover');
+    card.classList.remove('fp-has-forum-cover');
+  }
   card.classList.remove('fp-profile-customized', 'fp-has-profile-banner');
   card.removeAttribute('data-fp-profile-code');
   card.removeAttribute('data-fp-profile-sig'); delete card._fpAppliedProfile;

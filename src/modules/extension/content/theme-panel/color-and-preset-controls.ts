@@ -208,14 +208,19 @@ function renderBuiltins() {
 
     b.append(sw, n);
     b.addEventListener('click', function () {
+      var nextUi = p.ui && typeof p.ui === 'object'
+        ? Object.assign({}, settings.ui, p.ui)
+        : settings.ui;
       settings = core.normalizeSettings(Object.assign({}, settings, {
         forumTheme: 'custom',
         customTheme: clone(p.theme),
+        ui: nextUi,
         enabled: true
       }));
       gradient = core.normalizeGradient(p.gradient);
       syncForumThemeRoot();
       syncLauncherAndPanelLayout();
+      if (typeof syncUiControls === 'function') syncUiControls();
       syncGradientControls();
       saveStorage();
       renderColorControls();

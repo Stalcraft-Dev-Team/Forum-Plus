@@ -23,6 +23,42 @@ var activeTab = 'appearance';
 
 var builtins = [
   {
+    name: 'STALZONE · Сумерки',
+    theme: { bg: '#0f1a15', surface: '#1d3026', text: '#eef1e7', accent: '#ffffff', header: '#0f1a15', control: '#2d4436', border: '#3f5a48', muted: '#a3ad9f' },
+    gradient: { enabled: true, color: '#1c2b23', angle: 145, intensity: 65 },
+    ui: { redesignStalzoneEnabled: true, extensionTheme: 'stalzone' }
+  },
+  {
+    name: 'STALZONE · Тайга',
+    theme: { bg: '#0a1712', surface: '#142a22', text: '#eef1e7', accent: '#a9d0a6', header: '#0a1712', control: '#1e3b30', border: '#2c5041', muted: '#9fbd9f' },
+    gradient: { enabled: true, color: '#0f2420', angle: 145, intensity: 65 },
+    ui: { redesignStalzoneEnabled: true, extensionTheme: 'stalzone' }
+  },
+  {
+    name: 'STALZONE · Янтарь',
+    theme: { bg: '#1c140c', surface: '#332416', text: '#eef1e7', accent: '#f0b45c', header: '#1c140c', control: '#4a3520', border: '#6b4f2e', muted: '#c9b08a' },
+    gradient: { enabled: true, color: '#33261a', angle: 145, intensity: 65 },
+    ui: { redesignStalzoneEnabled: true, extensionTheme: 'stalzone' }
+  },
+  {
+    name: 'STALZONE · Полночь',
+    theme: { bg: '#0a1410', surface: '#12221c', text: '#eef1e7', accent: '#9fc0a8', header: '#0a1410', control: '#1a3028', border: '#264237', muted: '#9fb8ab' },
+    gradient: { enabled: true, color: '#10201c', angle: 145, intensity: 65 },
+    ui: { redesignStalzoneEnabled: true, extensionTheme: 'stalzone' }
+  },
+  {
+    name: 'STALZONE · Иней',
+    theme: { bg: '#101c18', surface: '#1d2e28', text: '#eef1e7', accent: '#bcd6c2', header: '#101c18', control: '#2a4038', border: '#3a554b', muted: '#a9c1b6' },
+    gradient: { enabled: true, color: '#1c2a28', angle: 145, intensity: 65 },
+    ui: { redesignStalzoneEnabled: true, extensionTheme: 'stalzone' }
+  },
+  {
+    name: 'STALZONE · Радиоволна',
+    theme: { bg: '#170d09', surface: '#2a1812', text: '#eef1e7', accent: '#dc9a6e', header: '#170d09', control: '#3d231b', border: '#543126', muted: '#c2a38f' },
+    gradient: { enabled: true, color: '#2a1d17', angle: 145, intensity: 65 },
+    ui: { redesignStalzoneEnabled: true, extensionTheme: 'stalzone' }
+  },
+  {
     name: 'Лавандовое утро',
     theme: { bg: '#eee9fa', surface: '#faf7ff', text: '#272034', accent: '#613a96', header: '#f2ebff', control: '#e8def6', border: '#cbbce0', muted: '#5d506f' },
     gradient: { enabled: true, color: '#dac9f4', angle: 150, intensity: 65 }
@@ -88,7 +124,22 @@ function clone(v) {
   return JSON.parse(JSON.stringify(v));
 }
 
+var STALZONE_REDESIGN_FALLBACK_THEME = {
+  bg: '#0f1512',
+  surface: '#161e19',
+  text: '#eef1e7',
+  accent: '#ffffff',
+  header: '#121814',
+  control: '#1e2821',
+  border: '#2f4036',
+  muted: '#a3ad9f'
+};
+
 function getTheme() {
+  if (settings.forumTheme !== 'custom' &&
+      settings.ui && settings.ui.redesignStalzoneEnabled) {
+    return core.normalizeCustomTheme(STALZONE_REDESIGN_FALLBACK_THEME);
+  }
   return core.normalizeCustomTheme(settings.customTheme);
 }
 
@@ -134,7 +185,10 @@ function syncContrastIndicator() {
   if (!pill || !sub) {
     return;
   }
-  var palette = settings.forumTheme === 'custom' ? getTheme() : core.DEFAULT_CUSTOM_THEME;
+  var palette = settings.forumTheme === 'custom' ||
+    (settings.ui && settings.ui.redesignStalzoneEnabled)
+    ? getTheme()
+    : core.DEFAULT_CUSTOM_THEME;
   var info = core.getThemeContrastSummary(palette);
   pill.classList.remove('is-aaa', 'is-aa', 'is-low');
   if (info.level === 'AAA') {

@@ -74,7 +74,7 @@ function addPinnedSnoozeMenu(row, card, track) {
   if (!('popoverTargetElement' in toggle)) return;
   toggle.type = 'button';
   toggle.className = 'fp-pinned-snooze-toggle';
-  toggle.textContent = '⋮';
+  toggle.innerHTML = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="12" cy="5" r="2.2" fill="currentColor"/><circle cx="12" cy="12" r="2.2" fill="currentColor"/><circle cx="12" cy="19" r="2.2" fill="currentColor"/></svg>';
   toggle.title = 'Действия темы';
   toggle.setAttribute('aria-label', 'Действия темы «' + card.title + '»');
 
@@ -198,7 +198,8 @@ function animatePinnedCarouselTitle(link, viewport, title) {
   var reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 
   function sync() {
-    if (!(pointerInside || link.matches(':focus-visible')) || reduceMotion.matches) {
+    if (!(pointerInside || link.matches(':focus-visible')) || reduceMotion.matches ||
+        document.documentElement.classList.contains('fp-stalzone-redesign')) {
       movement?.cancel();
       movement = null;
       viewport.removeAttribute('data-title-moving');

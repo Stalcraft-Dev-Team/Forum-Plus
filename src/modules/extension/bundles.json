@@ -85,6 +85,7 @@
       "content/pinned-discussion-carousel.ts",
       "content/discussion-feed-filter.ts",
       "content/thread-posts-and-hero-bar.ts",
+      "content/redesign-frontend.ts",
       "content/canvas-drawing-utils.ts",
       "content/png-node-text-and-media.ts",
       "content/png-post-blocks.ts",
@@ -188,7 +189,8 @@
       "styles/profile-card-styling.css",
       "styles/avatar-crop-and-profile-editor.css",
       "styles/media-lightbox.css",
-      "styles/media-lightbox-controls.css"
+      "styles/media-lightbox-controls.css",
+      "styles/stalzone-redesign.css"
     ]
   }
 }

@@ -454,6 +454,7 @@ panel.innerHTML = [
   '    <div class="qr-section">',
   '      <div class="qr-section-title"><span>Тема оформления расширения</span></div>',
   '      <div class="fp-ext-theme-grid" data-ext-themes></div>',
+  '      <div class="qr-line"><label for="fp-stalzone-redesign">Концепт STALZONE<span class="fp-subhint">Хвойная палитра, стеклянные карточки и крупные скругления форума</span></label><input id="fp-stalzone-redesign" class="fp-switch" type="checkbox" data-ui-toggle="redesignStalzoneEnabled"></div>',
   '    </div>',
   '    <div class="qr-section">',
   '      <div class="qr-section-title"><span>Новогодний режим (до 11 января)</span></div>',

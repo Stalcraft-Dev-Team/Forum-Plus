@@ -11,8 +11,8 @@ import {
 import {
   appendReactionIcon,
   findActionsList,
+  findReactionsMenu,
   getFavoriteReactions,
-  getReactionById,
 } from './postToast';
 import { resolveProfileHoveredPostItem } from './profilePosts';
 
@@ -28,149 +28,136 @@ export interface RenderDeps {
   settings: QrSettings;
   reactionMap: Map<string, ReactionCatalogItem>;
   inFlightPosts: Set<string>;
+  inFlightReactionIds: Map<string, string>;
   postStatusMap: Map<string, PostStatusEntry>;
-  openFavPostId: string | null;
 }
 
-function updateReactionGroupVisuals(
-  li: HTMLElement,
-  postId: string,
-  reaction: ReactionCatalogItem,
+function removeQuickMenuSection(postEl: HTMLElement): void {
+  postEl.querySelectorAll('.fp-qr-reactions-quick').forEach((n) => n.remove());
+}
+
+function renderQuickMenuSection(
+  descriptor: PostDescriptor,
   modelState: PostModelState,
   deps: RenderDeps
 ): void {
-  const isLoading = deps.inFlightPosts.has(postId);
-  const isActive = Boolean(
-    modelState && modelState.userReaction != null && String(modelState.userReaction) === String(reaction.id)
-  );
-  const btn = li.querySelector<HTMLButtonElement>('.exbo-qr-btn');
-  if (!btn) return;
-  const label = formatReactionLabel(reaction);
-
-  btn.dataset.postId = postId;
-  btn.dataset.reactionId = String(reaction.id);
-  btn.classList.toggle('is-active', isActive);
-  btn.classList.toggle('is-loading', isLoading);
-  btn.disabled = isLoading;
-  btn.setAttribute('aria-pressed', isActive ? 'true' : 'false');
-  btn.title = isLoading
-    ? 'Отправляется реакция...'
-    : isActive
-      ? 'Убрать быструю реакцию: ' + label
-      : 'Быстрая реакция: ' + label;
-  btn.setAttribute('aria-label', btn.title);
-
-  const iconSig = `${isLoading ? 1 : 0}:${reaction.id}:${reaction.url || ''}:${reaction.uc || ''}`;
-  let iconWrap = btn.querySelector<HTMLElement>(':scope > .exbo-qr-btn__icon');
-  let textSpan = btn.querySelector<HTMLElement>(':scope > .exbo-qr-btn__label');
-  if (!iconWrap || !textSpan || btn.dataset.fpQrIconSig !== iconSig) {
-    while (btn.firstChild) btn.removeChild(btn.firstChild);
-    iconWrap = document.createElement('span');
-    iconWrap.className = 'exbo-qr-btn__icon';
-    if (isLoading) {
-      const spinner = document.createElement('span');
-      spinner.className = 'exbo-qr-spinner';
-      spinner.setAttribute('aria-hidden', 'true');
-      iconWrap.appendChild(spinner);
-    } else {
-      appendReactionIcon(iconWrap, reaction, 'exbo-qr-btn');
-    }
-    textSpan = document.createElement('span');
-    textSpan.className = 'Button-label exbo-qr-btn__label';
-    btn.append(iconWrap, textSpan);
-    btn.dataset.fpQrIconSig = iconSig;
+  const menu = findReactionsMenu(descriptor);
+  if (!menu) {
+    removeQuickMenuSection(descriptor.postEl);
+    return;
   }
-  textSpan.textContent = isLoading ? 'Отправка' : isActive ? 'Снять' : 'Быстро';
 
-  const favToggle = li.querySelector<HTMLButtonElement>('.exbo-qr-fav-toggle');
-  const favMenu = li.querySelector<HTMLElement>('.exbo-qr-fav-menu');
+  const postId = descriptor.postId;
   const favorites = getFavoriteReactions(deps.settings, deps.reactionMap);
-  const menuOpen = deps.openFavPostId === postId;
+  const isLoading = deps.inFlightPosts.has(postId);
+  const pendingRid = deps.inFlightReactionIds.get(postId) || '';
+  const activeRid = modelState && modelState.userReaction != null ? String(modelState.userReaction) : '';
+  const statusInfo = deps.postStatusMap.get(postId);
+  const signature = favorites
+    .map((fav) => `${fav.id}:${fav.url || ''}:${fav.uc || ''}:${activeRid === String(fav.id) ? 1 : 0}:${pendingRid === String(fav.id) ? 1 : 0}`)
+    .join(',') + '|' + (isLoading ? 1 : 0) + '|' + (statusInfo ? `${statusInfo.kind}:${statusInfo.text}` : '');
 
-  if (favToggle) {
-    favToggle.disabled = isLoading;
-    favToggle.dataset.postId = postId;
-    favToggle.setAttribute('aria-expanded', menuOpen ? 'true' : 'false');
+  descriptor.postEl.querySelectorAll<HTMLElement>('.fp-qr-reactions-quick').forEach((el) => {
+    if (el.parentElement !== menu) el.remove();
+  });
+
+  let sections = Array.from(menu.querySelectorAll<HTMLElement>(':scope > .fp-qr-reactions-quick'));
+  for (let i = 1; i < sections.length; i++) sections[i].remove();
+  let section = sections[0] || null;
+  const list = menu.querySelector<HTMLElement>(':scope > .Reactions--Ul');
+
+  if (!section) {
+    section = document.createElement('div');
+    section.className = 'fp-qr-reactions-quick';
+    section.setAttribute('data-fpp-plugin-node', 'exbo-quick-reaction');
+    section.setAttribute('role', 'group');
+    section.setAttribute('aria-label', 'Быстрые реакции');
+    if (list) menu.insertBefore(section, list);
+    else menu.insertBefore(section, menu.firstChild);
+  } else if (list && section.nextElementSibling !== list) {
+    menu.insertBefore(section, list);
   }
 
-  if (favMenu) {
-    favMenu.classList.toggle('is-hidden', !menuOpen);
-    const activeRid = modelState && modelState.userReaction != null ? String(modelState.userReaction) : '';
-    const menuSig = menuOpen ? favorites.map((f) => `${f.id}:${activeRid === String(f.id) ? 1 : 0}`).join(',') : 'closed';
-    if (favMenu.dataset.fpQrMenuSig !== menuSig) {
-      while (favMenu.firstChild) favMenu.removeChild(favMenu.firstChild);
-      if (menuOpen) {
-        favorites.forEach((fav) => {
-          const opt = document.createElement('button');
-          opt.type = 'button';
-          opt.className = 'exbo-qr-fav-option';
-          if (activeRid && activeRid === String(fav.id)) opt.classList.add('is-active');
-          opt.dataset.postId = postId;
-          opt.dataset.reactionId = String(fav.id);
-          opt.title = formatReactionLabel(fav);
-          opt.setAttribute('aria-label', 'Избранная реакция: ' + opt.title);
-          appendReactionIcon(opt, fav, 'exbo-qr-fav-option');
-          favMenu.appendChild(opt);
-        });
-        const settingsButton = document.createElement('button');
-        settingsButton.type = 'button';
-        settingsButton.className = 'exbo-qr-fav-option exbo-qr-fav-settings';
-        settingsButton.title = 'Настроить избранные реакции';
-        settingsButton.setAttribute('aria-label', settingsButton.title);
-        settingsButton.textContent = '⚙︎';
-        favMenu.appendChild(settingsButton);
-      }
-      favMenu.dataset.fpQrMenuSig = menuSig;
-    }
-  }
+  if (section.dataset.fpQrMenuSig === signature && section.querySelector(':scope > .fp-qr-quick-head')) return;
+  section.dataset.fpQrMenuSig = signature;
+  while (section.firstChild) section.removeChild(section.firstChild);
 
-  const statusEl = li.querySelector<HTMLElement>('.exbo-qr-status');
-  if (statusEl) {
-    const statusInfo = deps.postStatusMap.get(postId);
-    if (statusInfo) {
-      statusEl.textContent = statusInfo.text;
-      statusEl.className = 'exbo-qr-status exbo-qr-status--' + statusInfo.kind;
-      statusEl.style.display = '';
-    } else {
-      statusEl.textContent = '';
-      statusEl.className = 'exbo-qr-status';
-      statusEl.style.display = 'none';
-    }
-  }
-}
+  const head = document.createElement('div');
+  head.className = 'fp-qr-quick-head';
 
-function createReactionGroupElement(): HTMLLIElement {
-  const li = document.createElement('li');
-  li.className = 'item-exbo-qr';
-  li.setAttribute('data-fpp-plugin-node', 'exbo-quick-reaction');
-  const group = document.createElement('div');
-  group.className = 'exbo-qr-group';
-
-  const btn = document.createElement('button');
-  btn.type = 'button';
-  btn.className = 'Button Button--link exbo-qr-btn';
-
-  const favToggle = document.createElement('button');
-  favToggle.type = 'button';
-  favToggle.className = 'Button Button--link exbo-qr-fav-toggle';
-  favToggle.title = 'Выбрать из избранных реакций';
-  favToggle.setAttribute('aria-label', 'Избранные реакции');
-  favToggle.textContent = '▾';
-
-  const favMenu = document.createElement('div');
-  favMenu.className = 'exbo-qr-fav-menu is-hidden';
-  favMenu.setAttribute('role', 'group');
-  favMenu.setAttribute('aria-label', 'Избранные реакции');
-
-  group.append(btn, favToggle, favMenu);
-  li.appendChild(group);
+  const title = document.createElement('span');
+  title.className = 'fp-qr-quick-title';
+  title.textContent = 'Быстрые реакции';
 
   const statusEl = document.createElement('span');
-  statusEl.className = 'exbo-qr-status';
+  statusEl.className = 'exbo-qr-status fp-qr-quick-status';
   statusEl.setAttribute('role', 'status');
-  statusEl.style.display = 'none';
-  li.appendChild(statusEl);
-  return li;
+  if (statusInfo) {
+    statusEl.textContent = statusInfo.text;
+    statusEl.classList.add('exbo-qr-status--' + statusInfo.kind);
+  } else {
+    statusEl.style.display = 'none';
+  }
+
+  const settingsButton = document.createElement('button');
+  settingsButton.type = 'button';
+  settingsButton.className = 'fp-qr-quick-settings';
+  settingsButton.title = 'Настроить быстрые реакции';
+  settingsButton.setAttribute('aria-label', settingsButton.title);
+  settingsButton.textContent = '⚙︎';
+
+  head.append(title, statusEl, settingsButton);
+
+  const grid = document.createElement('div');
+  grid.className = 'fp-qr-quick-grid';
+  grid.setAttribute('role', 'group');
+  grid.setAttribute('aria-label', 'Избранные реакции');
+
+  if (!favorites.length) {
+    const empty = document.createElement('button');
+    empty.type = 'button';
+    empty.className = 'fp-qr-quick-empty';
+    empty.title = 'Настроить быстрые реакции';
+    empty.setAttribute('aria-label', empty.title);
+    empty.textContent = 'Добавить быстрые реакции';
+    grid.appendChild(empty);
+  } else {
+    favorites.forEach((fav) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'fp-qr-quick-item';
+      btn.dataset.postId = postId;
+      btn.dataset.reactionId = String(fav.id);
+      const isActive = Boolean(activeRid && activeRid === String(fav.id));
+      const tileLoading = Boolean(isLoading && pendingRid === String(fav.id));
+      btn.classList.toggle('is-active', isActive);
+      btn.classList.toggle('is-loading', tileLoading);
+      btn.disabled = isLoading;
+      const label = formatReactionLabel(fav);
+      btn.title = tileLoading
+        ? 'Отправляется реакция...'
+        : isActive
+          ? 'Убрать реакцию: ' + label
+          : 'Быстрая реакция: ' + label;
+      btn.setAttribute('aria-label', btn.title);
+      btn.setAttribute('aria-pressed', isActive ? 'true' : 'false');
+      if (tileLoading) {
+        const spinner = document.createElement('span');
+        spinner.className = 'exbo-qr-spinner';
+        spinner.setAttribute('aria-hidden', 'true');
+        btn.appendChild(spinner);
+      } else {
+        appendReactionIcon(btn, fav, 'fp-qr-quick-item');
+      }
+      grid.appendChild(btn);
+    });
+  }
+
+  const allTitle = document.createElement('div');
+  allTitle.className = 'fp-qr-all-title';
+  allTitle.textContent = 'Все реакции';
+
+  section.append(head, grid, allTitle);
 }
 
 function createQuickReplyButtonElement(postId: string, quickReplyText: string): HTMLLIElement {
@@ -199,11 +186,11 @@ function createQuickReplyButtonElement(postId: string, quickReplyText: string): 
 }
 
 export function removeAllExtensionNodesFromRoot(root?: ParentNode): void {
-  (root || document).querySelectorAll('.item-exbo-qr, .item-exbo-qr-reply, .exbo-qr-toast').forEach((n) => n.remove());
+  (root || document).querySelectorAll('.item-exbo-qr, .item-exbo-qr-reply, .fp-qr-reactions-quick, .exbo-qr-toast').forEach((n) => n.remove());
 }
 
 export function removeButtonFromPost(itemEl: Element): void {
-  itemEl.querySelectorAll('.item-exbo-qr, .item-exbo-qr-reply').forEach((n) => n.remove());
+  itemEl.querySelectorAll('.item-exbo-qr, .item-exbo-qr-reply, .fp-qr-reactions-quick').forEach((n) => n.remove());
 }
 
 export function renderPostActions(
@@ -216,31 +203,15 @@ export function renderPostActions(
     return;
   }
   const actionsUl = findActionsList(descriptor);
-  if (!actionsUl) return;
+  descriptor.postEl.querySelectorAll('.item-exbo-qr').forEach((n) => n.remove());
 
-  if (!shouldShowQuickReactionButton(deps.settings, modelState)) {
-    actionsUl.querySelectorAll(':scope > .item-exbo-qr').forEach((n) => n.remove());
+  if (!shouldShowQuickReactionButton(deps.settings, modelState) || modelState.canReact === false) {
+    removeQuickMenuSection(descriptor.postEl);
   } else {
-    const reaction = getReactionById(deps.reactionMap, deps.settings.reactionId);
-    const existingItems = Array.from(actionsUl.querySelectorAll<HTMLElement>(':scope > .item-exbo-qr'));
-    for (let i = 1; i < existingItems.length; i++) existingItems[i].remove();
-    let existingLi = existingItems[0];
-    if (
-      !existingLi ||
-      !existingLi.querySelector('.exbo-qr-btn') ||
-      !existingLi.querySelector('.exbo-qr-fav-toggle') ||
-      !existingLi.querySelector('.exbo-qr-status') ||
-      !existingLi.querySelector('.exbo-qr-fav-menu')
-    ) {
-      existingLi?.remove();
-      existingLi = createReactionGroupElement();
-      const reactLi = actionsUl.querySelector(':scope > .item-react');
-      if (reactLi && reactLi.nextSibling) actionsUl.insertBefore(existingLi, reactLi.nextSibling);
-      else if (reactLi) actionsUl.appendChild(existingLi);
-      else actionsUl.insertBefore(existingLi, actionsUl.firstChild);
-    }
-    updateReactionGroupVisuals(existingLi, descriptor.postId, reaction, modelState, deps);
+    renderQuickMenuSection(descriptor, modelState, deps);
   }
+
+  if (!actionsUl) return;
 
   const hasNativeReplyAction = Boolean(actionsUl.querySelector('.item-reply'));
   const showReplyButton = shouldShowQuickReplyButton(deps.settings, modelState, hasNativeReplyAction);
@@ -263,9 +234,10 @@ export function renderPostActions(
     }
     if (!replyLi) {
       const newReplyLi = createQuickReplyButtonElement(descriptor.postId, deps.settings.quickReplyText);
-      const anchor = actionsUl.querySelector(':scope > .item-exbo-qr') || actionsUl.querySelector(':scope > .item-react');
+      const anchor = actionsUl.querySelector(':scope > .item-react');
       if (anchor && anchor.nextSibling) actionsUl.insertBefore(newReplyLi, anchor.nextSibling);
-      else actionsUl.appendChild(newReplyLi);
+      else if (anchor) actionsUl.appendChild(newReplyLi);
+      else actionsUl.insertBefore(newReplyLi, actionsUl.firstChild);
     }
   }
 }

@@ -111,6 +111,7 @@
 - `content/theme-panel/layout-editor-labels.ts` — Ссылки на элементы и подписи пунктов конструктора раскладки (`LE_LABELS`).
 - `content/theme-panel/media-lightbox-dom-and-zoom.ts` — Просмотрщик медиа: DOM, масштаб и перетаскивание (`zoomMlbAt`).
 - `content/theme-panel/media-lightbox-rendering.ts` — Просмотрщик медиа: миниатюры, показ картинки и видео, открытие и закрытие (`openMediaLightbox`).
+- `content/redesign-frontend.ts` — Концепт STALZONE: hero-шапка ленты, заголовок секции обсуждений и ссылка возврата к ленте в теме.
 - `content/theme-panel/media-lightbox-controls.ts` — Просмотрщик медиа: кнопки, горячие клавиши и перехват кликов по медиа.
 - `content/theme-panel/layout-editor.ts` — Конструктор раскладки вкладок, кнопок и секций панели (`openLayoutEditorModal`).
 - `content/theme-panel/profile-draft-and-short-codes.ts` — Черновик профиля и запросы коротких кодов `FPP2` (`requestShortProfilePublish`).
@@ -179,6 +180,7 @@
 - `styles/avatar-crop-and-profile-editor.css` — Обрезка аватара, стоп-кадр GIF, кнопки копирования, блок обрезки в редакторе.
 - `styles/media-lightbox.css` — Полноэкранный просмотрщик медиа: верхняя панель, сцена, кнопка на видео.
 - `styles/media-lightbox-controls.css` — Стрелки, нижняя панель зума и поворота, миниатюры, мобильная версия.
+- `styles/stalzone-redesign.css` — Концепт STALZONE: палитра, поверхности, карточки, шапка, кнопки и панель Forum+ без круглых подложек.
 
 ## Plugins (`src/modules/extension/plugins/` -> IIFE в `src/content.js`)
 - `plugins/types.ts` / `plugins/registry.ts` — Контракты (`ForumPlusPlugin`, `PluginContext`) и реестр (`exbo-quick-reaction`, `thread-preview`, `true-ignore`, `zone-anonymizer`).

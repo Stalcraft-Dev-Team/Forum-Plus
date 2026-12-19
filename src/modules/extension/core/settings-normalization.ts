@@ -277,6 +277,9 @@ function normalizeUiConfig(raw, legacyHighlight) {
     extensionTheme: VALID_EXTENSION_THEMES.has(input.extensionTheme)
       ? input.extensionTheme
       : DEFAULT_UI_CONFIG.extensionTheme,
+    redesignStalzoneEnabled: typeof input.redesignStalzoneEnabled === 'boolean'
+      ? input.redesignStalzoneEnabled
+      : DEFAULT_UI_CONFIG.redesignStalzoneEnabled,
     installedCatalogFonts: normalizeCatalogFontList(input.installedCatalogFonts),
     panelLayout: normalizePanelLayout(input.panelLayout),
     newYearMode: typeof input.newYearMode === 'boolean'
@@ -304,6 +307,13 @@ function normalizeSettings(raw) {
     ? input.forumTheme
     : DEFAULT_SETTINGS.forumTheme;
   var customTheme = normalizeCustomTheme(input.customTheme);
+  if (forumTheme === 'custom' &&
+      customTheme.bg === '#0f1a15' && customTheme.surface === '#1d3026' &&
+      customTheme.header === '#0f1a15' && customTheme.control === '#2d4436' &&
+      customTheme.border === '#3f5a48' && customTheme.muted === '#a3ad9f' &&
+      customTheme.accent === '#e2b978') {
+    customTheme.accent = '#ffffff';
+  }
   var ui = normalizeUiConfig(input.ui, input.highlightHoveredPost);
   var highlightHoveredPost = typeof input.highlightHoveredPost === 'boolean'
     ? input.highlightHoveredPost

@@ -112,6 +112,13 @@
   inset-block-end: var(--fp-pinned-action-inset);
 }
 
+.fp-pinned-carousel-card > :is(.fp-pinned-snooze-toggle, .fp-tp-feed-btn) > svg {
+  display: block;
+  width: 20px;
+  height: 20px;
+  flex: none;
+}
+
 .fp-pinned-snooze-toggle {
   inset-block-start: var(--fp-pinned-action-inset);
   border: 1px solid var(--exbo-qr-theme-border, var(--control-bg));

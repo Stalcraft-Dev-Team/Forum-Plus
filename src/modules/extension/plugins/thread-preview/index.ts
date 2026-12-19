@@ -138,7 +138,10 @@ export const threadPreviewPlugin: ForumPlusPlugin = {
         btn.type = 'button';
         btn.className = 'fp-tp-feed-btn';
         const carouselCard = item.classList.contains('fp-pinned-carousel-card');
-        btn.textContent = carouselCard ? '👁' : '👁 Превью';
+        const eyeSvg = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M2.5 12s3.5-6.5 9.5-6.5S21.5 12 21.5 12s-3.5 6.5-9.5 6.5S2.5 12 2.5 12Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><circle cx="12" cy="12" r="2.8" fill="none" stroke="currentColor" stroke-width="1.7"/></svg>';
+        btn.innerHTML = carouselCard
+          ? eyeSvg
+          : '<span class="fp-tp-eye" aria-hidden="true">' + eyeSvg + '</span><span class="fp-tp-label">Превью</span>';
         btn.setAttribute('aria-label', 'Превью темы');
         btn.title = 'Превью темы и реакции';
         btn.setAttribute('data-fpp-plugin-node', 'thread-preview');
