@@ -139,6 +139,10 @@ safeStorageGet([SETTINGS_KEY, GRADIENT_KEY, PRESET_KEY, ONBOARDING_KEY, THREADS_
     var needsPostSync = false;
     var needsProfileSync = false;
     var needsComposerSync = false;
+    var composerClassChanged = false;
+    var needsLiquidHeaderSync = false;
+    var watchHeader = document.documentElement.classList.contains('fp-ambient-liquid-glass') &&
+      !document.documentElement.classList.contains('fp-ambient-liquid-glass-light');
 
     for (var i = 0; i < mutations.length; i++) {
       var mut = mutations[i];
@@ -147,6 +151,10 @@ safeStorageGet([SETTINGS_KEY, GRADIENT_KEY, PRESET_KEY, ONBOARDING_KEY, THREADS_
         if (!attrEl) continue;
         if (mut.attributeName === 'data-id' || mut.attributeName === 'data-type') {
           if (attrEl.classList.contains('PostStream-item')) needsPostSync = true;
+          continue;
+        }
+        if (mut.attributeName === 'class' && attrEl.classList.contains('Composer')) {
+          composerClassChanged = true;
           continue;
         }
         // Flarum can reuse the same post element when it leaves edit mode.
@@ -178,6 +186,7 @@ safeStorageGet([SETTINGS_KEY, GRADIENT_KEY, PRESET_KEY, ONBOARDING_KEY, THREADS_
       var inPostPreview = Boolean(mutEl && mutEl.closest && mutEl.closest('.PostPreview'));
       var added = mut.addedNodes;
       var removed = mut.removedNodes;
+      var inHeader = watchHeader && !needsLiquidHeaderSync && mutEl?.closest?.('.App-header');
       var mediaBody = inStream && mutEl.closest('.Post-body');
       if (mediaBody && mediaBody.isConnected && !changedMediaBodies.has(mediaBody) &&
           (hasPostMedia(added) || hasPostMedia(removed))) changedMediaBodies.add(mediaBody);
@@ -185,6 +194,10 @@ safeStorageGet([SETTINGS_KEY, GRADIENT_KEY, PRESET_KEY, ONBOARDING_KEY, THREADS_
       for (var j = 0; j < added.length; j++) {
         var node = added[j];
         if (!node || node.nodeType !== 1 || isFpExtensionNode(node)) continue;
+        if (watchHeader && (node.matches?.('.App-header') || (inHeader &&
+            (node.matches?.('.Button, .Dropdown, .ButtonGroup') || node.querySelector?.('.Dropdown, .ButtonGroup'))))) {
+          needsLiquidHeaderSync = true;
+        }
         if (inStream || inProfileBox || inPostPreview) {
           if (inStream && node.matches('.Post-body, .CommentPost')) {
             var replacedItem = node.closest('.PostStream-item');
@@ -212,6 +225,7 @@ safeStorageGet([SETTINGS_KEY, GRADIENT_KEY, PRESET_KEY, ONBOARDING_KEY, THREADS_
       for (var r = 0; r < removed.length; r++) {
         var rNode = removed[r];
         if (!rNode || rNode.nodeType !== 1) continue;
+        if (inHeader && rNode.matches?.('.Button')) needsLiquidHeaderSync = true;
         if (inStream && isRecoverableUiMissingFromHost(mutEl, rNode)) {
           needsPostSync = true;
           continue;
@@ -237,6 +251,8 @@ safeStorageGet([SETTINGS_KEY, GRADIENT_KEY, PRESET_KEY, ONBOARDING_KEY, THREADS_
     if (needsProfileSync && isForumPlusActive() && typeof syncProfileEnhancementsHook === 'function' && !isRestoringProfileCardStyles) {
       syncProfileEnhancementsHook(false);
     }
+    if (needsLiquidHeaderSync && !needsPostSync) syncLiquidHeaderGroups();
+    if (composerClassChanged && !needsComposerSync && !needsPostSync) syncComposerOpenClass();
     if (needsPostSync) {
       schedulePostEnhancements(false);
     } else if (needsComposerSync && typeof syncComposerHelpersHook === 'function') {
