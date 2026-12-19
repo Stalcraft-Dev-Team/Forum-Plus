@@ -12,6 +12,7 @@ export interface PluginPanelRegistration {
   title: string;
   subtitle?: string;
   render: (container: HTMLElement) => void;
+  onClose?: () => void;
 }
 
 export interface PluginContext {

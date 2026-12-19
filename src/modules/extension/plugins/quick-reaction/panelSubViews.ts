@@ -53,8 +53,9 @@ export function renderChancesSubView(
   stage.appendChild(card);
   container.appendChild(stage);
 
-  requestAnimationFrame(() => {
-    requestAnimationFrame(() => {
+  let revealRaf = requestAnimationFrame(() => {
+    revealRaf = requestAnimationFrame(() => {
+      revealRaf = 0;
       card.classList.add('is-revealed');
     });
   });
@@ -80,6 +81,7 @@ export function renderChancesSubView(
   }
 
   return () => {
+    if (revealRaf) cancelAnimationFrame(revealRaf);
     if (activeRafId) {
       cancelAnimationFrame(activeRafId);
       activeRafId = 0;

@@ -37,6 +37,7 @@ type SubView = 'main' | 'chances' | 'whats-new';
 export function createQrPanelRenderer(callbacks: QrPanelCallbacks): {
   render: (container: HTMLElement) => void;
   cleanup: () => void;
+  isRecordingHotkey: () => boolean;
   requestFavoritesFocus: () => void;
 } {
   let activeSubView: SubView = 'main';
@@ -91,6 +92,8 @@ export function createQrPanelRenderer(callbacks: QrPanelCallbacks): {
   function cleanup(): void {
     stopChancesAnim();
     recordingHotkey = false;
+    activeSubView = 'main';
+    focusFavorites = false;
     confirmingReset = false;
     didInitialScroll = false;
     clearTimeout(confirmResetTimer);
@@ -292,6 +295,7 @@ export function createQrPanelRenderer(callbacks: QrPanelCallbacks): {
 
   return {
     render, cleanup,
+    isRecordingHotkey: () => recordingHotkey,
     requestFavoritesFocus: () => { activeSubView = 'main'; focusFavorites = true; },
   };
 }
