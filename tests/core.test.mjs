@@ -2290,7 +2290,10 @@ test('content.js captures rich post as PNG (clipboard, download & toDataURL fall
 
   let shouldRejectClipboard = false;
   const clipboardWrites = [];
-  const storage = {};
+  const storage = {
+    forumPlusOnboardingPending: 'complete',
+    fpp_enabled_modules: { 'true-ignore': false, 'thread-preview': false, 'exbo-quick-reaction': false },
+  };
   const win = {
     location: { host: 'forum.exbo.net', origin: 'https://forum.exbo.net', pathname: '/d/198484-test/12', href: 'https://forum.exbo.net/d/198484-test/12' },
     history: { pushState() {}, replaceState() {} },
@@ -2320,8 +2323,8 @@ test('content.js captures rich post as PNG (clipboard, download & toDataURL fall
     chrome: {
       runtime: { id: 'test-ext', getURL: (p) => 'chrome-extension://test/' + p, sendMessage: (_m, cb) => cb && cb(null), lastError: null },
       storage: {
-        local: { get: (_k, cb) => cb(storage), set: (v, cb) => { Object.assign(storage, v); cb && cb(); } },
-        sync: { get: (_k, cb) => cb({}), set: (_v, cb) => cb && cb() },
+        local: { get: async () => storage, set: (v, cb) => { Object.assign(storage, v); cb && cb(); } },
+        sync: { get: async () => ({}), set: (_v, cb) => cb && cb() },
         onChanged: { addListener() {} },
       },
     },
@@ -2419,6 +2422,11 @@ test('content.js captures rich post as PNG (clipboard, download & toDataURL fall
   postItem.appendChild(article);
   stream.appendChild(postItem);
   doc.body.appendChild(stream);
+
+  // Панель уже смонтирована. Заглушка DOM для PNG не разбирает её HTML.
+  const launch = makeEl('button');
+  launch.id = 'exbo-qr-theme-launch';
+  doc.documentElement.appendChild(launch);
 
   vm.runInNewContext(coreSource, ctx);
   ctx.window.EXBO_QR_CORE = ctx.EXBO_QR_CORE;
