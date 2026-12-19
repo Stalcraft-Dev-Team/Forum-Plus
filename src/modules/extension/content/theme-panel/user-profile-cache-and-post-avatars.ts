@@ -112,12 +112,11 @@ if (panel && typeof panel.querySelector === 'function') {
     clearProfCacheBtn.addEventListener('click', function () {
       userProfileCache = {};
       avatarRetryAt.clear();
+      failedPostAvatarUrls.clear();
+      failedProfileBanners = new WeakMap();
       shortResolveRetryAt = {};
       profileWorkerRetryAt = 0;
-      avatarQueue.length = 0;
-      pendingAvatarHttp.length = 0;
-      avatarQueuedSet.clear();
-      avatarInflightSet.clear();
+      resetAvatarFetchQueue();
       if (saveUserCacheTimer) {
         clearTimeout(saveUserCacheTimer);
         saveUserCacheTimer = null;
@@ -296,13 +295,19 @@ function applyCustomAvatarHost(sigEl, origAv, desc, mini) {
     avImg.alt = desc.username;
     avImg.referrerPolicy = 'no-referrer';
     avImg.addEventListener('error', function () {
+      var parent = host.parentElement;
+      if (!host.isConnected || !parent || parent.querySelector(':scope > .fp-post-avatar-host') !== host) return;
+      // Flarum может заменить только исходный аватар, оставив наш узел на месте.
+      var currentAvatar = origAv.parentElement === parent ? origAv : parent.querySelector(
+        ':scope > :is(.PostUser-avatar, .Avatar, .ComposerBody-avatar):not(.fp-post-avatar-host):not(.fp-za-avatar-wrap)'
+      );
       // Remember the broken URL: without this every later post sync would rebuild the avatar
       // and request the same image again.
       if (failedPostAvatarUrls.size >= 300) failedPostAvatarUrls.clear();
       failedPostAvatarUrls.add(avUrl);
       host.remove();
-      origAv.style.removeProperty('display');
-      sigEl.dataset.fpPostAvatarSig = 'err';
+      currentAvatar?.style.removeProperty('display');
+      if (sigEl.dataset.fpPostAvatarSig === sig) sigEl.dataset.fpPostAvatarSig = 'err';
     });
     avClip.appendChild(avImg);
     host.appendChild(avClip);

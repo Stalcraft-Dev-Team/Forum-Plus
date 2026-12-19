@@ -108,7 +108,7 @@ function isProfileCardStylesIntact(card, prof) {
   if (normalizeCssPosPair(card.style.getPropertyValue('background-position')) !== spec.posStr) {
     return false;
   }
-  if (prof.bannerUrl) {
+  if (profileBannerNeedsLayer(card, prof)) {
     if (!card.classList.contains('fp-has-profile-banner')) return false;
     var bannerImg = card.querySelector('.fp-profile-banner img');
     if (!bannerImg) return false;
@@ -176,7 +176,7 @@ function restoreProfileCardIfReset(cardEl) {
   if (!prof) {
     return;
   }
-  var hasLayers = Boolean(cardEl.querySelector('.fp-profile-bg-layer')) && (!prof.bannerUrl || Boolean(cardEl.querySelector('.fp-profile-banner img')));
+  var hasLayers = Boolean(cardEl.querySelector('.fp-profile-bg-layer')) && (!profileBannerNeedsLayer(cardEl, prof) || Boolean(cardEl.querySelector('.fp-profile-banner img')));
   if (!hasLayers) {
     if (typeof syncProfileEnhancementsHook === 'function') {
       syncProfileEnhancementsHook(false);

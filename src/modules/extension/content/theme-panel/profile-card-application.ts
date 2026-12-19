@@ -2,6 +2,12 @@
 // Применение кода профиля к карточке `.UserCard` (`applyParsedProfileToCard`).
 // Часть общей области видимости content-скрипта: имена из других файлов видны без import, порядок файлов задаёт bundles.json.
 
+// Не путать ошибку загрузки со сбросом DOM со стороны Flarum. Смена URL или сброс кэша разрешают повтор.
+var failedProfileBanners = new WeakMap();
+function profileBannerNeedsLayer(card, prof) {
+  return Boolean(prof.bannerUrl && failedProfileBanners.get(card) !== prof.bannerUrl);
+}
+
 function applyParsedProfileToCard(ctx, extracted, forceReapply) {
   var card = ctx.card;
   if (!isProfileThemesActive() || !extracted || !extracted.found || !extracted.profile) {
@@ -14,7 +20,7 @@ function applyParsedProfileToCard(ctx, extracted, forceReapply) {
   if (!forceReapply && sigMatch) {
     var intact = typeof isProfileCardStylesIntactHook === 'function' ? isProfileCardStylesIntactHook(card, prof) : true;
     if (intact) return;
-    var hasLayers = Boolean(card.querySelector('.fp-profile-bg-layer')) && (!prof.bannerUrl || Boolean(card.querySelector('.fp-profile-banner img')));
+    var hasLayers = Boolean(card.querySelector('.fp-profile-bg-layer')) && (!profileBannerNeedsLayer(card, prof) || Boolean(card.querySelector('.fp-profile-banner img')));
     if (hasLayers && typeof syncProfileCardStyleGuardHook === 'function') {
       card._fpAppliedProfile = prof;
       syncProfileCardStyleGuardHook(card, prof);
@@ -46,7 +52,8 @@ function applyParsedProfileToCard(ctx, extracted, forceReapply) {
   bgLayer.appendChild(bgTint);
   card.insertBefore(bgLayer, card.firstChild);
 
-  if (prof.bannerUrl) {
+  if (profileBannerNeedsLayer(card, prof)) {
+    failedProfileBanners.delete(card);
     card.classList.add('fp-has-profile-banner');
     var bannerDiv = document.createElement('div');
     bannerDiv.className = 'fp-profile-banner';
@@ -55,6 +62,8 @@ function applyParsedProfileToCard(ctx, extracted, forceReapply) {
     bannerImg.alt = 'Обложка профиля';
     bannerImg.referrerPolicy = 'no-referrer';
     bannerImg.addEventListener('error', function () {
+      if (bannerDiv.parentNode !== card) return;
+      failedProfileBanners.set(card, prof.bannerUrl);
       bannerDiv.remove();
       card.classList.remove('fp-has-profile-banner');
     });
