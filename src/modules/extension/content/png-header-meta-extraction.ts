@@ -15,8 +15,16 @@ function extractPostHeaderMetaForPng(postComment, isOp, isVip) {
   var seenKeys = new Set();
 
   if (postComment && postComment.querySelector) {
+    // Анонимизатор скрывает штатную картинку и аватар Forum+ через CSS. Если эмблема ещё
+    // не готова, используем инициалы текущего позывного, не подставляя скрытый оригинал.
+    var aliasAvatarHost = postComment.querySelector('.Post-header .fp-za-has-avatar, .PostUser.fp-za-has-avatar');
+    if (aliasAvatarHost) {
+      var aliasAvatarImg = aliasAvatarHost.querySelector('.fp-za-avatar-wrap .fp-za-avatar-img');
+      avatarUrl = resolvePngImageUrl(aliasAvatarImg?.currentSrc || aliasAvatarImg?.getAttribute('src') || '');
+      if (avatarUrl) avatarDomImg = aliasAvatarImg;
+    }
     // Forum+ replaces the forum avatar with its own host (picture, crop, frame).
-    var fpHost = postComment.querySelector('.Post-header .fp-post-avatar-host, .PostUser .fp-post-avatar-host');
+    var fpHost = !aliasAvatarHost && postComment.querySelector('.Post-header .fp-post-avatar-host, .PostUser .fp-post-avatar-host');
     if (fpHost) {
       var hostImg = fpHost.querySelector('img.fp-post-avatar-img');
       var rawHostAv = fpHost.dataset.fpAvUrl ||
@@ -49,7 +57,7 @@ function extractPostHeaderMetaForPng(postComment, isOp, isVip) {
         avatarColor = parseCssColorToHex(fpHost.style && fpHost.style.getPropertyValue('--fp-orig-av-bg')) || '';
       }
     }
-    var avImg = !avatarUrl
+    var avImg = !aliasAvatarHost && !avatarUrl
       ? postComment.querySelector('.Post-header img.Avatar, .PostUser img.Avatar, .Post-header .Avatar img, .PostUser .Avatar img')
       : null;
     if (avImg && (!avImg.closest || !avImg.closest('.fp-post-avatar-host'))) {
@@ -59,7 +67,7 @@ function extractPostHeaderMetaForPng(postComment, isOp, isVip) {
         avatarDomImg = avImg;
       }
     }
-    var avBox = postComment.querySelector('.Post-header .Avatar, .PostUser .Avatar');
+    var avBox = !aliasAvatarHost && postComment.querySelector('.Post-header .Avatar, .PostUser .Avatar');
     if (avBox) {
       try {
         var avCs = window.getComputedStyle(avBox);

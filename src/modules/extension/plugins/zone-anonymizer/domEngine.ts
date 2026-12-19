@@ -52,6 +52,8 @@ export function createZoneAnonymizerEngine(initialSettings: ZaSettings): ZoneAno
   const personas = new Map<string, ZaPersona>();
   const avatarCache = new Map<string, string>();
   const draftMentions = new Map<string, string>();
+  const aliases = new Map<string, string>();
+  const postAuthors = new Map<string, string>();
   const replyInputSelector = '.Composer textarea, textarea.TextEditor-editor';
   const postSelector = '.PostStream .CommentPost, .exbo-thread-posts .exbo-post';
   const userSelector = '.PostUser-name .username, .exbo-post-author';
@@ -184,8 +186,8 @@ export function createZoneAnonymizerEngine(initialSettings: ZaSettings): ZoneAno
   function applyNow() {
     if (destroyed || !ready || !settings.enabled) return;
 
-    const aliases = new Map<string, string>();
-    const postAuthors = new Map<string, string>();
+    aliases.clear();
+    postAuthors.clear();
     const rememberAlias = (name: string, link: Element | null | undefined) => {
       const slug = extractSlugFromHref(link?.getAttribute('href'));
       if (slug && name) aliases.set(norm(slug), name);
@@ -238,28 +240,33 @@ export function createZoneAnonymizerEngine(initialSettings: ZaSettings): ZoneAno
         replaceName(user, original, getPersona(name));
       });
 
-    document.querySelectorAll<HTMLElement>(mentionsSelector).forEach((mention) => {
-      const label = mention.querySelector<HTMLElement>('.username') || mention;
-      const original = getRawTargetText(label);
-      const parts = /^(@?)(.+?)(\s+(?:писал(?:\(а\)|а)?|wrote|said)\s*:?)?$/i.exec(original.trim());
-      if (!parts) return;
-      const [, prefix, nickname, attribution = ''] = parts;
-      const fromPost = mention.classList.contains('PostMention')
-        ? postAuthors.get(mention.getAttribute('data-id') || '')
-        : '';
-      const name = fromPost || aliases.get(norm(nickname)) || nickname;
-      const persona = getPersona(name);
-      replaceName(label, original, persona, prefix + persona.fakeName + attribution);
-      syncNameAttributes(mention, nickname, persona.fakeName);
-      if (label !== mention) syncNameAttributes(label, nickname, persona.fakeName);
-      // A reply preview shows the author's avatar next to the nickname: it is replaced as well.
-      const preview = persona ? mention.closest<HTMLElement>('.PostPreview') : null;
-      if (preview) replaceAvatar(preview.querySelector<HTMLElement>('.PostPreview-content') || preview, persona);
-    });
-
+    document.querySelectorAll<HTMLElement>(mentionsSelector).forEach(maskMention);
     syncReplyMentions(settings.replaceNames);
+    applyPreview();
+  }
 
+  function maskMention(mention: HTMLElement) {
+    const label = mention.querySelector<HTMLElement>('.username, .fp-tp-username') || mention;
+    const original = getRawTargetText(label);
+    const parts = /^(@?)(.+?)(\s+(?:писал(?:\(а\)|а)?|wrote|said)\s*:?)?$/i.exec(original.trim());
+    if (!parts) return;
+    const [, prefix, nickname, attribution = ''] = parts;
+    const fromPost = mention.classList.contains('PostMention')
+      ? postAuthors.get(mention.getAttribute('data-id') || '')
+      : '';
+    const name = fromPost || aliases.get(norm(nickname)) || nickname;
+    const persona = getPersona(name);
+    replaceName(label, original, persona, prefix + persona.fakeName + attribution);
+    syncNameAttributes(mention, nickname, persona.fakeName);
+    if (label !== mention) syncNameAttributes(label, nickname, persona.fakeName);
+    const preview = mention.closest<HTMLElement>('.PostPreview');
+    if (preview) replaceAvatar(preview.querySelector<HTMLElement>('.PostPreview-content') || preview, persona);
+  }
+
+  function applyPreview() {
+    if (destroyed || !ready || !settings.enabled) return;
     const preview = document.querySelector<HTMLElement>('#fp-thread-preview-card');
+    preview?.querySelectorAll<HTMLElement>('.fp-tp-mention').forEach(maskMention);
     const previewMeta = preview?.querySelector<HTMLElement>('.fp-tp-meta') || null;
     const previewAuthor = previewMeta?.querySelector<HTMLElement>('span:last-child') || null;
     const previewText = getRawTargetText(previewAuthor);
@@ -271,6 +278,9 @@ export function createZoneAnonymizerEngine(initialSettings: ZaSettings): ZoneAno
       replaceAvatar(previewMeta, persona);
     }
   }
+
+  // Карточка находится вне body. Подменяем имя и аватар до первого кадра.
+  document.addEventListener('fpp-thread-preview-render', applyPreview);
 
   function scheduleApply() {
     if (destroyed || !ready || !settings.enabled || rafId) return;
@@ -325,6 +335,7 @@ export function createZoneAnonymizerEngine(initialSettings: ZaSettings): ZoneAno
       if (rafId) window.cancelAnimationFrame(rafId);
       characterObserver.disconnect();
       document.removeEventListener('input', onReplyInput, true);
+      document.removeEventListener('fpp-thread-preview-render', applyPreview);
       restoreAllDom();
       personas.clear();
       avatarCache.clear();
