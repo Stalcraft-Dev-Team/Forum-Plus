@@ -187,6 +187,39 @@ function setTabHidden(ctx, hidden) {
   ctx.document.dispatchEvent(new Event('visibilitychange'));
 }
 
+test('Отложенная биография не затирает свежий кэш из другой вкладки', async () => {
+  for (const stage of ['bridge', 'api', '404', 'FPP2']) {
+    const calls = [];
+    let reply;
+    const ctx = profileContext({ fetch() {}, readFlarumInitialPayload: () => null });
+    const task = { username: 'One', key: 'one', slug: 'alias', slugKey: 'alias' };
+    const bio = { hasBioField: true, bioText: 'old', bio: 'old' };
+    ctx.core.shouldSkipUserProfileFetch = entry => entry?.ts === 2;
+    ctx.core.extractFlarumUserBioRecord = data => data;
+    ctx.core.extractProfileCodeFromBio = () => stage === 'FPP2'
+      ? { needsRemote: true, remoteToken: 'd:example' } : { found: true, profile: {} };
+    ctx.core.decodeProfileCode = () => ({ ok: true, profile: {} });
+    ctx.requestShortProfileResolve = () => new Promise(resolve => { reply = resolve; });
+    ctx.requestUserBiosFromBridge = async () => ({ alias: bio });
+    ctx.readAvatarApi = async path => { calls.push(path); return stage === '404' ? null : bio; };
+    ctx.recordUserProfileCacheEntry = () => calls.push('write');
+    if (stage === 'bridge') {
+      ctx.avatarQueue.push(task);
+      ctx.pumpAvatarFetchQueue();
+    } else ctx.runHttpAvatarBatch([task]);
+    if (stage === 'FPP2') await tick();
+    setTabHidden(ctx, true);
+    await tick();
+    ctx.userProfileCache[stage === 'api' || stage === '404' ? task.key : task.slugKey] = { ts: 2 };
+    setTabHidden(ctx, false);
+    if (stage === 'FPP2') reply({ ok: true, payload: 'old' });
+    await tick();
+    assert.deepEqual(calls, stage === 'bridge' ? [] : ['/alias?bySlug=true'], stage);
+    assert.equal(ctx.avatarInflightSet.size, 0);
+    assert.equal(ctx.activeAvatarRequests, 0);
+  }
+});
+
 test('Оформление уведомлений и обе очереди аватаров ждут видимости, сохраняя лимит запросов (#116)', async () => {
   const timers = new Map(), lookups = [];
   let id = 0, rows = 0;

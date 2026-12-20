@@ -80,7 +80,14 @@ function deferAvatarFetch(key) {
   avatarRetryAt.set(key, Date.now() + 30000);
 }
 
-function resolveExtractedBioAndCache(userKey, bioText, hrefs) {
+// Пока вкладка скрыта или запрос в пути, другая вкладка может обновить профиль через storage.
+function hasFreshAvatarProfile(key, slugKey, now) {
+  if (typeof userProfileCache === 'undefined' || typeof core.shouldSkipUserProfileFetch !== 'function') return false;
+  var entry = userProfileCache[key] || (slugKey ? userProfileCache[slugKey] : null);
+  return core.shouldSkipUserProfileFetch(entry, now, USER_CACHE_TTL_MS);
+}
+
+function resolveExtractedBioAndCache(userKey, bioText, hrefs, slugKey) {
   if (typeof core.extractProfileCodeFromBio !== 'function') {
     recordUserProfileCacheEntry(userKey, null, false);
     return Promise.resolve();
@@ -93,7 +100,7 @@ function resolveExtractedBioAndCache(userKey, bioText, hrefs) {
   if (extracted && extracted.needsRemote && extracted.remoteToken && typeof requestShortProfileResolve === 'function') {
     var epoch = avatarRequestEpoch;
     return requestShortProfileResolve(extracted.remoteToken, true).then(function (res) {
-      if (epoch !== avatarRequestEpoch) return;
+      if (epoch !== avatarRequestEpoch || hasFreshAvatarProfile(userKey, slugKey)) return;
       if (res && res.ok && res.payload && typeof core.decodeProfileCode === 'function') {
         var dec = core.decodeProfileCode(res.payload);
         if (dec && dec.ok && dec.profile) {
@@ -103,7 +110,7 @@ function resolveExtractedBioAndCache(userKey, bioText, hrefs) {
       }
       deferAvatarFetch(userKey);
     }).catch(function () {
-      if (epoch === avatarRequestEpoch) deferAvatarFetch(userKey);
+      if (epoch === avatarRequestEpoch && !hasFreshAvatarProfile(userKey, slugKey)) deferAvatarFetch(userKey);
     });
   }
   recordUserProfileCacheEntry(userKey, null, false);
@@ -152,6 +159,9 @@ async function readAvatarApi(path) {
 async function fetchSingleUserProfileViaApi(task) {
   if (typeof fetch !== 'function') return;
   var epoch = avatarRequestEpoch;
+  function obsolete() {
+    return epoch !== avatarRequestEpoch || hasFreshAvatarProfile(task.key, task.slugKey);
+  }
   async function readVisibleAvatar(path) {
     var result = await readAvatarApi(path);
     if (epoch === avatarRequestEpoch && document.hidden) await waitForAvatarVisibility();
@@ -164,11 +174,11 @@ async function fetchSingleUserProfileViaApi(task) {
     var json;
     if (!id && slug && slug !== '.' && slug !== '..') {
       json = await readVisibleAvatar('/' + encodeURIComponent(slug) + '?bySlug=true');
-      if (epoch !== avatarRequestEpoch) return;
+      if (obsolete()) return;
       if (!json) {
         // Some installations reject bySlug. Never pick a fuzzy match or an arbitrary first result.
         var list = await readVisibleAvatar('?filter[q]=' + encodeURIComponent(slug) + '&page[limit]=10');
-        if (epoch !== avatarRequestEpoch) return;
+        if (obsolete()) return;
         var exact = Array.isArray(list?.data) && list.data.filter(function (user) {
           return user?.type === 'users' && /^\d+$/.test(user.id) &&
             [user.attributes?.username, user.attributes?.slug].some(function (name) {
@@ -179,7 +189,7 @@ async function fetchSingleUserProfileViaApi(task) {
       }
     }
     if (id) json = await readVisibleAvatar('/' + id);
-    if (epoch !== avatarRequestEpoch) return;
+    if (obsolete()) return;
     var rec = core.extractFlarumUserBioRecord(json);
     if (!rec || !rec.hasBioField || (id && rec.userId !== String(id))) {
       deferAvatarFetch(task.key);
@@ -188,9 +198,9 @@ async function fetchSingleUserProfileViaApi(task) {
     if (rec.userId && typeof recordVerifiedUserIdHook === 'function') {
       recordVerifiedUserIdHook(rec.username, rec.slug, rec.userId);
     }
-    return await resolveExtractedBioAndCache(task.key, rec.bioText, rec.hrefs);
+    return await resolveExtractedBioAndCache(task.key, rec.bioText, rec.hrefs, task.slugKey);
   } catch (_err) {
-    if (epoch === avatarRequestEpoch) deferAvatarFetch(task.key);
+    if (!obsolete()) deferAvatarFetch(task.key);
   }
 }
 
@@ -225,7 +235,7 @@ function pumpAvatarFetchQueue() {
       var sbTask = avatarQueue.shift();
       avatarQueuedSet.delete(sbTask.key);
       var rawBio = lowerBioMap[sbTask.key] || '';
-      resolveExtractedBioAndCache(sbTask.key, rawBio, []);
+      resolveExtractedBioAndCache(sbTask.key, rawBio, [], sbTask.slugKey);
     }
     return;
   }
@@ -238,15 +248,12 @@ function pumpAvatarFetchQueue() {
   while (avatarQueue.length) {
     var t = avatarQueue.shift();
     avatarQueuedSet.delete(t.key);
-    var cachedItem = userProfileCache[t.key] || (t.slugKey ? userProfileCache[t.slugKey] : null);
-    if (typeof core.shouldSkipUserProfileFetch === 'function' && core.shouldSkipUserProfileFetch(cachedItem, Date.now(), USER_CACHE_TTL_MS)) {
-      continue;
-    }
+    if (hasFreshAvatarProfile(t.key, t.slugKey, now)) continue;
     var pRec = payloadBios[t.slug.toLowerCase()] || payloadBios[t.key];
     if (pRec && /^\d+$/.test(pRec.userId)) t.userId = pRec.userId;
     var pHasContent = Boolean(pRec && pRec.hasBioField && ((pRec.bioText && pRec.bioText.trim()) || (pRec.hrefs && pRec.hrefs.length)));
     if (pHasContent) {
-      loadKnownAvatarBio(t.key, pRec.bioText, pRec.hrefs);
+      loadKnownAvatarBio(t, pRec.bioText, pRec.hrefs);
     } else {
       bridgeCandidates.push(t);
       [t.username, t.slug].forEach(function (n) {
@@ -270,6 +277,7 @@ function pumpAvatarFetchQueue() {
     bridgeCandidates.forEach(function (cand) { avatarInflightSet.delete(cand.key); });
     if (!isProfileThemesActive()) return;
     bridgeCandidates.forEach(function (cand) {
+      if (hasFreshAvatarProfile(cand.key, cand.slugKey)) return;
       var hit = bridgeUsers[cand.slug.toLowerCase()] || bridgeUsers[cand.key];
       if (hit && /^\d+$/.test(hit.id)) {
         cand.userId = String(hit.id);
@@ -279,7 +287,7 @@ function pumpAvatarFetchQueue() {
       if (hitHasContent) {
         var htmlInfo = typeof core.extractBioLinksFromHtml === 'function' ? core.extractBioLinksFromHtml(hit.bioHtml || '') : { plainText: '', hrefs: [] };
         var combined = [hit.bio || '', htmlInfo.plainText].filter(Boolean).join(' ').trim();
-        loadKnownAvatarBio(cand.key, combined, htmlInfo.hrefs);
+        loadKnownAvatarBio(cand, combined, htmlInfo.hrefs);
       } else if (!avatarInflightSet.has(cand.key)) {
         remaining.push(cand);
       }
@@ -288,11 +296,11 @@ function pumpAvatarFetchQueue() {
   });
 }
 
-function loadKnownAvatarBio(key, text, hrefs) {
+function loadKnownAvatarBio(task, text, hrefs) {
   var epoch = avatarRequestEpoch;
-  avatarInflightSet.add(key);
-  resolveExtractedBioAndCache(key, text, hrefs).finally(function () {
-    if (epoch === avatarRequestEpoch) avatarInflightSet.delete(key);
+  avatarInflightSet.add(task.key);
+  resolveExtractedBioAndCache(task.key, text, hrefs, task.slugKey).finally(function () {
+    if (epoch === avatarRequestEpoch) avatarInflightSet.delete(task.key);
   });
 }
 
@@ -319,7 +327,7 @@ function pumpAvatarHttp() {
   }
   while (activeAvatarRequests < 2 && pendingAvatarHttp.length) {
     var item = pendingAvatarHttp.shift();
-    if (core.shouldSkipUserProfileFetch(userProfileCache[item.key], Date.now(), USER_CACHE_TTL_MS)) {
+    if (hasFreshAvatarProfile(item.key, item.slugKey)) {
       avatarInflightSet.delete(item.key);
       continue;
     }
@@ -340,10 +348,7 @@ function enqueueAuthorIfNeeded(desc) {
   if (avatarRetryAt.get(desc.key) > Date.now()) return;
   avatarRetryAt.delete(desc.key);
   if (!isProfileThemesActive()) return;
-  var cachedItem = userProfileCache[desc.key] || (desc.slugKey ? userProfileCache[desc.slugKey] : null);
-  if (typeof core.shouldSkipUserProfileFetch === 'function' && core.shouldSkipUserProfileFetch(cachedItem, Date.now(), USER_CACHE_TTL_MS)) {
-    return;
-  }
+  if (hasFreshAvatarProfile(desc.key, desc.slugKey)) return;
   if (avatarQueuedSet.has(desc.key) || avatarInflightSet.has(desc.key)) return;
   avatarQueuedSet.add(desc.key);
   // The queue can outlive a whole discussion during a rate limit. Keep only lookup data.
@@ -379,11 +384,7 @@ function ensurePostAvatarObserver() {
 
 function needsAuthorProfileFetch(desc, now) {
   if (avatarRetryAt.get(desc.key) > now) return false;
-  var cacheHit = userProfileCache[desc.key] || (desc.slugKey ? userProfileCache[desc.slugKey] : null);
-  var fresh = typeof core.shouldSkipUserProfileFetch === 'function'
-    ? core.shouldSkipUserProfileFetch(cacheHit, now, USER_CACHE_TTL_MS)
-    : false;
-  return !fresh && !avatarQueuedSet.has(desc.key) && !avatarInflightSet.has(desc.key);
+  return !hasFreshAvatarProfile(desc.key, desc.slugKey, now) && !avatarQueuedSet.has(desc.key) && !avatarInflightSet.has(desc.key);
 }
 
 // Descriptor for an avatar that has only a nickname next to it (reply previews, the header).

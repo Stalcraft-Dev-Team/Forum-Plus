@@ -46,6 +46,42 @@ test('Общая подложка для пары кнопок шапки сни
   assert.ok(!active.has('fp-liquid-split'));
 });
 
+test('Смена class в шапке восстанавливает подложку только у затронутой группы без цикла', () => {
+  let paired = true, scans = 0, writes = 0;
+  const classes = new Set(['Dropdown']);
+  const group = {
+    nodeType: 1, closest: selector => selector === '.App-header',
+    matches: selector => selector.includes('.Dropdown'),
+    querySelector() { scans++; return paired; },
+    classList: {
+      contains: key => classes.has(key),
+      toggle(key, on) { writes++; if (on) classes.add(key); else classes.delete(key); }
+    }
+  };
+  const button = { nodeType: 1, classList: { contains: () => false }, matches: () => false, parentElement: group };
+  const ctx = vm.createContext({ window: { addEventListener() {} }, isForumPlusActive: () => true, document: {
+    documentElement: { classList: { contains: key => key === 'fp-ambient-liquid-glass' } },
+    querySelectorAll: () => assert.fail('общий обход при локальной смене класса')
+  } });
+  run(ctx, 'content/liquid-glass-refraction', 'content/liquid-glass-navigation');
+  const init = read('content/content-init.ts');
+  vm.runInContext(init.slice(init.indexOf('function processMutationBatch('), init.indexOf('var observer = new MutationObserver(')), ctx);
+  const change = (...nodes) => ctx.processMutationBatch(nodes.map(target => ({ type: 'attributes', attributeName: 'class', target })));
+  change({ ...button, parentElement: null });
+  assert.equal(scans, 0);
+  change(group, button, group);
+  assert.equal(scans, 1);
+  assert.ok(classes.has('fp-liquid-split'));
+  change(group);
+  assert.equal(writes, 1, 'обработка своей мутации не пишет класс повторно');
+  classes.delete('fp-liquid-split');
+  change(group);
+  assert.ok(classes.has('fp-liquid-split'));
+  paired = false;
+  change(button);
+  assert.ok(!classes.has('fp-liquid-split'));
+});
+
 test('Скрытая вкладка ставит оформление на паузу и объединяет обновления стекла (#116)', () => {
   const classes = new Set(), frames = new Map();
   let serial = 0, scans = 0;
@@ -239,14 +275,15 @@ test('the feed batches newly loaded IDs over the isolated/page bridge and reuses
   assert.equal(calls.length, 2);
 });
 
-test('gallery renders only new thumbnails, pauses hidden scans and resumes from the next page', async () => {
+function galleryContext() {
   class Element extends EventTarget {
     children = [];
     classList = { add() {}, remove() {} };
     style = { setProperty() {}, removeProperty() {} };
     set innerHTML(value) { this.children = []; }
     append(...children) { this.children.push(...children); }
-    appendChild(child) { this.append(child); }
+    appendChild(child) { this.append(child); child.parentElement = this; }
+    remove() { this.parentElement.children = this.parentElement.children.filter(node => node !== this); }
     insertBefore(child, before) {
       if (before) this.children.splice(this.children.indexOf(before), 0, child);
       else this.append(child);
@@ -280,6 +317,44 @@ test('gallery renders only new thumbnails, pauses hidden scans and resumes from 
     ctx.renderMlbStrip();
   };
   ctx.syncDiscussionHeroBar = () => {};
+  return { ctx, galleryModal, document, requests, countThumbs: () => thumbnails };
+}
+
+test('Галерея обновляет автора, описание и оригинал, сохраняя карточку и миниатюру', () => {
+  const { ctx, countThumbs } = galleryContext();
+  const index = ctx.galleryThreadIndex = {};
+  const first = { postNumber: 1, src: 'first', author: 'first' };
+  const last = { postNumber: 2, src: 'thumb', author: 'old', alt: 'old', href: 'https://example.org/old.jpg' };
+  let items = [last], displayed;
+  ctx.threadGalleryImages = () => items;
+  ctx.renderMlbItem = () => { displayed = ctx.mlbItems[ctx.mlbIndex]; ctx.renderMlbStrip(); };
+  ctx.updateThreadGalleryIndex(index);
+  const card = ctx.galGridEl.children[0];
+  const [button, meta, actions] = card.children;
+  const image = button.children[0];
+  button.dispatchEvent(new Event('click'));
+  items = [first, { ...last, author: 'new', alt: 'new', href: 'https://example.org/new.jpg' }];
+  ctx.updateThreadGalleryIndex(index);
+  assert.equal(ctx.galGridEl.children[1], card);
+  assert.equal(button.children[0], image);
+  assert.equal(button.title, 'new');
+  assert.equal(image.alt, 'new');
+  assert.equal(meta.children[0].textContent, '@new');
+  assert.equal(actions.children[1].href, items[1].href);
+  assert.equal(displayed.href, items[1].href);
+  items = [first, { ...last, alt: '', href: '' }];
+  ctx.updateThreadGalleryIndex(index);
+  assert.equal(actions.children.length, 1);
+  assert.equal(meta.children[0].textContent, '@old');
+  assert.equal(image.alt, 'Изображение #2');
+  items = [first, last];
+  ctx.updateThreadGalleryIndex(index);
+  assert.equal(actions.children[1].href, last.href);
+  assert.equal(countThumbs(), 4, 'две карточки и две миниатюры в просмотрщике');
+});
+
+test('gallery renders only new thumbnails, pauses hidden scans and resumes from the next page', async () => {
+  const { ctx, galleryModal, document, requests, countThumbs } = galleryContext();
   ctx.collectThreadGalleryImages = () => [{ postNumber: 1001, src: 'last' }];
   ctx.collectPostGalleryImages = (_, post) => [{ ...post, src: String(post.postNumber) }];
   const index = ctx.threadPostIndex = { id: '32', offset: 0, scanned: 0, posts: new Map() };
@@ -298,20 +373,20 @@ test('gallery renders only new thumbnails, pauses hidden scans and resumes from 
   document.dispatchEvent(new Event('visibilitychange'));
   await respond(0);
   assert.equal(requests.length, 1);
-  assert.equal(thumbnails, 1);
+  assert.equal(countThumbs(), 1);
   document.hidden = false;
   document.dispatchEvent(new Event('visibilitychange'));
   const firstThumb = ctx.mlbStripEl.children[0];
   for (let n = 1; n < 20; n++) await respond(n);
   // 1001 в сетке и столько же в ленте открытого просмотрщика.
-  assert.equal(thumbnails, 2002);
+  assert.equal(countThumbs(), 2002);
   assert.equal(ctx.mlbIndex, 1000);
   assert.equal(ctx.mlbItems[ctx.mlbIndex].src, 'last');
   assert.ok(ctx.mlbStripEl.children[0] === firstThumb);
   ctx.renderMlbItem = () => ctx.renderMlbStrip();
   firstThumb.dispatchEvent(new Event('click'));
   assert.equal(ctx.mlbIndex, 0);
-  assert.equal(thumbnails, 2002);
+  assert.equal(countThumbs(), 2002);
   assert.equal(ctx.galGridEl.children.length, 1001);
   assert.ok(ctx.galGridEl.children.at(-1) === last);
   last.children[0].dispatchEvent(new Event('click'));

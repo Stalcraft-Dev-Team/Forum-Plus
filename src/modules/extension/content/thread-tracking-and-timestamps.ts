@@ -121,9 +121,29 @@ var feedDateQueue = [];
 
 // Newly loaded rows are absent from the initial payload. Ask the page for a batch
 // of creation dates from its existing store, without issuing any network requests.
-async function flushDiscussionDates() {
-  var ids = feedDateQueue;
-  feedDateQueue = [];
+async function flushDiscussionDates(retryIds, resumed) {
+  if (document.hidden) {
+    document.addEventListener('visibilitychange', function () { void flushDiscussionDates(retryIds, true); }, { once: true });
+    return;
+  }
+  var ids = retryIds || feedDateQueue;
+  if (!retryIds) feedDateQueue = [];
+  if (retryIds || resumed) {
+    // За время ожидания пользователь мог сменить ленту, открыть другую тему или отключить модуль.
+    var active = new Set();
+    if (isForumPlusActive() && (settings.ui.localTimeAndAgeEnabled || settings.ui.hotThreadIndicatorEnabled)) {
+      document.querySelectorAll?.('.DiscussionListItem, .DiscussionList > li').forEach(function (item) {
+        active.add(getFeedItemMeta(item)?.key);
+      });
+      active.add(getCurrentThreadInfo()?.key);
+    }
+    ids = ids.filter(function (id) {
+      if (active.has(id) && !threadCreatedCache[id]) return true;
+      feedDateRequests.delete(id);
+      return false;
+    });
+  }
+  var missing = [];
   var changed = false;
   for (var start = 0; start < ids.length; start += 60) {
     var batch = ids.slice(start, start + 60);
@@ -134,12 +154,15 @@ async function flushDiscussionDates() {
         threadCreatedCache[id] = iso;
         feedDateRequests.delete(id);
         changed = true;
-      } else {
-        // The Flarum model can lag behind a newly inserted row.
+      } else if (retryIds) {
         feedDateRequests.set(id, Date.now() + 3000);
+      } else {
+        // Модель Flarum иногда появляется чуть позже строки. До единственного повтора ID остаётся в работе.
+        missing.push(id);
       }
     });
   }
+  if (missing.length) window.setTimeout(function () { void flushDiscussionDates(missing); }, 750);
   if (changed && isForumPlusActive()) {
     applyDiscussionFeedFilter();
     var current = getCurrentThreadInfo();

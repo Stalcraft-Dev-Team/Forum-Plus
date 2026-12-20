@@ -171,17 +171,25 @@ var forumSearchPages = new Map();
 
 async function readForumSearchPage(app, endpoint, params) {
   var account = app.session?.user?.id?.() || '';
+  var allAuthors = endpoint === 'posts' && !params.filter.author;
+  var firstPage = allAuthors && params.page.offset === 0 && params.page.limit > 1;
   var key = JSON.stringify([account, endpoint, params]);
   var cached = forumSearchPages.get(key);
-  if (cached && Date.now() - cached.at < 5 * 60 * 1000) {
+  if (cached && Date.now() - cached.at < (firstPage ? 15000 : 5 * 60 * 1000)) {
     forumSearchPages.delete(key);
     forumSearchPages.set(key, cached);
     return cached.result;
   }
   var result = await readPacedForumPage(app, endpoint, params);
   if (result.ok) {
+    // Новые сообщения сдвигают смещения следующих страниц и проб по датам.
+    if (firstPage) {
+      for (var [pageKey, page] of forumSearchPages) {
+        if (page.allAuthorsAccount === account) forumSearchPages.delete(pageKey);
+      }
+    }
     if (forumSearchPages.size >= 48) forumSearchPages.delete(forumSearchPages.keys().next().value);
-    forumSearchPages.set(key, { at: Date.now(), result: result });
+    forumSearchPages.set(key, { at: Date.now(), result: result, allAuthorsAccount: allAuthors ? account : null });
   }
   return result;
 }

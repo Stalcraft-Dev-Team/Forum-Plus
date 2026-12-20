@@ -1791,10 +1791,63 @@ test('Подсказки ников используют локальные им
   assert.equal(calls.length, 2, 'при ограничении частоты запросов используем загруженные имена');
 });
 
+test('Лента повторно запрашивает запоздавшие даты один раз и только для оставшихся строк на видимой вкладке', async () => {
+  const document = new EventTarget();
+  document.querySelector = () => null;
+  document.querySelectorAll = () => [{ key: '1' }, { key: '2' }, { key: '3' }];
+  const timers = [];
+  const requests = [];
+  const iso = '2026-12-01T10:00:00Z';
+  let updates = 0;
+  const ctx = vm.createContext({
+    document, queueMicrotask, window: { setTimeout: fn => timers.push(fn) },
+    settings: { ui: { localTimeAndAgeEnabled: true } }, isForumPlusActive: () => true,
+    threadCreatedCache: {}, readFlarumInitialPayload: () => null, getFeedItemMeta: item => item,
+    applyDiscussionFeedFilter: () => { updates++; },
+    requestForumRead: async (action, { ids }) => {
+      assert.equal(action, 'feed-discussion-dates');
+      requests.push([...ids]);
+      return { ok: true, rows: requests.length === 2 ? { 1: iso } : {} };
+    },
+  });
+  vm.runInContext(fs.readFileSync(new URL('../src/modules/extension/content/thread-tracking-and-timestamps.ts', import.meta.url), 'utf8'), ctx);
+  for (const id of ['1', '2', '3', '4']) ctx.getDiscussionCreatedIso(id);
+  await new Promise(setImmediate);
+  assert.equal(timers.length, 1);
+  ctx.getDiscussionCreatedIso('1');
+  ctx.threadCreatedCache['3'] = iso;
+  document.hidden = true;
+  timers.shift()();
+  await new Promise(setImmediate);
+  assert.deepEqual(requests, [['1', '2', '3', '4']]);
+  document.hidden = false;
+  document.dispatchEvent(new Event('visibilitychange'));
+  await new Promise(setImmediate);
+  assert.deepEqual(requests[1], ['1', '2']);
+  assert.equal(ctx.getDiscussionCreatedIso('1'), iso);
+  assert.equal(ctx.getDiscussionCreatedIso('2'), '');
+  assert.equal(updates, 1);
+  await new Promise(setImmediate);
+  assert.equal(requests.length, 2);
+  assert.equal(timers.length, 0, 'отсутствие модели не запускает бесконечные повторы');
+  document.hidden = true;
+  document.querySelectorAll = () => [{ key: '5' }];
+  ctx.getDiscussionCreatedIso('5');
+  await new Promise(setImmediate);
+  assert.equal(requests.length, 2, 'скрытая вкладка не запрашивает новые даты');
+  ctx.settings.ui.localTimeAndAgeEnabled = false;
+  document.hidden = false;
+  document.dispatchEvent(new Event('visibilitychange'));
+  await new Promise(setImmediate);
+  assert.equal(requests.length, 2, 'отложенная работа отменяется после отключения модуля');
+});
+
 // Все сообщения принадлежат одной теме. Тест передаёт структуру фрагмента
 // отдельно от HTML, чтобы не подменять браузерный парсер регулярными выражениями.
 function forumPostSearchFixture(rows, pageSize = rows.length) {
   const document = new EventTarget();
+  let now = Date.now();
+  class SearchClock extends Date { static now() { return now; } }
   const fragments = new Map();
   document.createElement = () => ({
     set innerHTML(html) { this.content = fragments.get(html); },
@@ -1834,7 +1887,7 @@ function forumPostSearchFixture(rows, pageSize = rows.length) {
     },
   };
   vm.runInNewContext(bundleSource('src/page-bridge.js'), {
-    document, location, URL, CustomEvent, window: { app, history: {}, addEventListener() {}, setTimeout: fn => fn() },
+    document, location, URL, CustomEvent, Date: SearchClock, window: { app, history: {}, addEventListener() {}, setTimeout: fn => fn() },
   });
   const search = payload => new Promise(resolve => {
     document.addEventListener('fpp-qr:response', ({ detail }) => resolve(JSON.parse(detail).result), { once: true });
@@ -1842,8 +1895,35 @@ function forumPostSearchFixture(rows, pageSize = rows.length) {
       detail: JSON.stringify({ requestId: 'filter', action: 'forum-search', payload }),
     }));
   });
-  return { search, calls };
+  return { search, calls, posts, advance(ms) { now += ms; } };
 }
+
+test('Обновление общего поиска учитывает новые сообщения и сбрасывает старые смещения страниц и дат', async () => {
+  const { search, calls, posts, advance } = forumPostSearchFixture([
+    { number: 4, text: 'Новый пост', day: 14 },
+    { number: 3, text: 'Пост с фото', image: true, day: 13 },
+    { number: 2, text: 'Второй пост', day: 12 },
+    { number: 1, text: 'Первый пост', day: 11 },
+  ], 2);
+  const fresh = posts.shift();
+  const filters = { keywords: 'пост' };
+  const probe = { ...filters, until: Date.parse('2026-12-14'), probe: true, offset: 2 };
+  const numbers = async payload => (await search(payload)).rows.map(row => row.number);
+  assert.deepEqual(await numbers(filters), [3, 2]);
+  assert.deepEqual(await numbers({ ...filters, offset: 2 }), [1]);
+  assert.equal((await search(probe)).date, Date.parse('2026-12-11'));
+  await search({ author: 'Tester' });
+  advance(1000);
+  assert.deepEqual(await numbers({ ...filters, images: true }), [3]);
+  assert.equal(calls.length, 4, 'быстрая смена фильтров повторно использует первую страницу');
+  posts.unshift(fresh);
+  advance(15000);
+  assert.deepEqual(await numbers({ keywords: 'новый' }), [4]);
+  assert.deepEqual(await numbers({ ...filters, offset: 2 }), [2, 1]);
+  assert.equal((await search(probe)).date, Date.parse('2026-12-12'));
+  await search({ author: 'Tester' });
+  assert.equal(calls.length, 7, 'обновление общего поиска сохраняет кеш поиска по автору');
+});
 
 test('Поиск проверяет ключевые слова и вложения в одном сообщении при всех комбинациях И и ИЛИ', async () => {
   const { search, calls } = forumPostSearchFixture([

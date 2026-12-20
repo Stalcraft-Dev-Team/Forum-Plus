@@ -141,6 +141,7 @@ safeStorageGet([SETTINGS_KEY, GRADIENT_KEY, PRESET_KEY, ONBOARDING_KEY, THREADS_
     var needsComposerSync = false;
     var composerClassChanged = false;
     var needsLiquidHeaderSync = false;
+    var changedLiquidHeaderGroups = null;
     var watchHeader = document.documentElement.classList.contains('fp-ambient-liquid-glass') &&
       !document.documentElement.classList.contains('fp-ambient-liquid-glass-light');
 
@@ -156,6 +157,14 @@ safeStorageGet([SETTINGS_KEY, GRADIENT_KEY, PRESET_KEY, ONBOARDING_KEY, THREADS_
         if (mut.attributeName === 'class' && attrEl.classList.contains('Composer')) {
           composerClassChanged = true;
           continue;
+        }
+        // Mithril может заменить className группы или её кнопки без замены узла.
+        if (watchHeader && !needsLiquidHeaderSync && mut.attributeName === 'class') {
+          var group = attrEl.matches(liquidHeaderGroupSelector) ? attrEl : attrEl.parentElement;
+          if (group && (group === attrEl || group.matches(liquidHeaderGroupSelector))) {
+            if (!changedLiquidHeaderGroups) changedLiquidHeaderGroups = new Set();
+            changedLiquidHeaderGroups.add(group);
+          }
         }
         // Flarum can reuse the same post element when it leaves edit mode.
         if (mut.attributeName === 'class' && attrEl.classList.contains('CommentPost')) {
@@ -251,7 +260,9 @@ safeStorageGet([SETTINGS_KEY, GRADIENT_KEY, PRESET_KEY, ONBOARDING_KEY, THREADS_
     if (needsProfileSync && isForumPlusActive() && typeof syncProfileEnhancementsHook === 'function' && !isRestoringProfileCardStyles) {
       syncProfileEnhancementsHook(false);
     }
-    if (needsLiquidHeaderSync && !needsPostSync) syncLiquidHeaderGroups();
+    if (!needsPostSync && (needsLiquidHeaderSync || changedLiquidHeaderGroups)) {
+      syncLiquidHeaderGroups(needsLiquidHeaderSync ? null : changedLiquidHeaderGroups);
+    }
     if (composerClassChanged && !needsComposerSync && !needsPostSync) syncComposerOpenClass();
     if (needsPostSync) {
       schedulePostEnhancements(false);
