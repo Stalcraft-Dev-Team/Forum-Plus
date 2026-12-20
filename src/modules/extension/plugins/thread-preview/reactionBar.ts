@@ -22,6 +22,10 @@ function buildReactionIconEl(r: ReactionInfo): HTMLElement {
   return span;
 }
 
+export function canReactToPreview(data: ThreadPreviewData): boolean {
+  return Boolean(data.firstPostId) && data.canReact !== false;
+}
+
 export function renderPreviewReactionsFooter(options: {
   data: ThreadPreviewData;
   pickerOpen: boolean;
@@ -30,6 +34,7 @@ export function renderPreviewReactionsFooter(options: {
   onReact: (reactionId: string) => void;
 }): HTMLElement {
   const { data, pickerOpen, reactingBusy, onPickerToggle, onReact } = options;
+  const allowed = canReactToPreview(data);
   const foot = document.createElement('div');
   foot.className = 'fp-tp-foot';
 
@@ -54,7 +59,7 @@ export function renderPreviewReactionsFooter(options: {
     const pill = document.createElement('button');
     pill.type = 'button';
     pill.className = 'fp-tp-react-pill' + (data.userReaction === String(rId) ? ' is-active' : '');
-    pill.disabled = reactingBusy || !data.firstPostId;
+    pill.disabled = reactingBusy || !allowed;
     pill.title = `Реакция :${def.identifier}: (${count})`;
     pill.appendChild(buildReactionIconEl(def));
     const num = document.createElement('span');
@@ -63,15 +68,16 @@ export function renderPreviewReactionsFooter(options: {
     pill.addEventListener('click', (e) => {
       e.preventDefault();
       e.stopPropagation();
-      if (!reactingBusy && data.firstPostId) onReact(String(rId));
+      if (!pill.disabled) onReact(String(rId));
     });
     row.appendChild(pill);
   });
 
-  if (data.firstPostId && data.canReact) {
+  if (allowed) {
     const addBtn = document.createElement('button');
     addBtn.type = 'button';
     addBtn.className = 'fp-tp-add-btn';
+    addBtn.disabled = reactingBusy;
     addBtn.textContent = '+';
     addBtn.title = 'Поставить реакцию не входя в тему';
     addBtn.setAttribute('aria-label', 'Выбрать реакцию');
@@ -83,6 +89,7 @@ export function renderPreviewReactionsFooter(options: {
     catalog.filter((r) => r.enabled).forEach((r) => {
       const pick = document.createElement('button');
       pick.type = 'button';
+      pick.disabled = reactingBusy;
       pick.className = 'fp-tp-pick-btn' + (data.userReaction === String(r.id) ? ' is-active' : '');
       pick.title = `:${r.identifier}:`;
       pick.appendChild(buildReactionIconEl(r));
@@ -91,7 +98,7 @@ export function renderPreviewReactionsFooter(options: {
         e.stopPropagation();
         onPickerToggle(false);
         picker.hidden = true;
-        if (!reactingBusy) onReact(String(r.id));
+        if (!pick.disabled) onReact(String(r.id));
       });
       picker.appendChild(pick);
     });

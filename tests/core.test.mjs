@@ -119,7 +119,7 @@ test('avatar queue prefers bridge and initial IDs even without bio and keeps pen
   const tasks = ['One', 'Two', 'Three'].map(username => ({ username, key: username.toLowerCase(), slug: username }));
   const ctx = {
     core, AbortSignal, isForumPlusActive: () => true, isProfileThemesActive: () => true, settings: { ui: {} }, detectSandboxEnv: () => false,
-    window: { setTimeout: fn => setTimeout(fn, 0) }, avatarRateLimitedUntil: 0,
+    document: new EventTarget(), window: { setTimeout: fn => setTimeout(fn, 0) }, avatarRateLimitedUntil: 0,
     userProfileCache: {}, USER_CACHE_TTL_MS: 900000, avatarQueue: tasks.slice(0, 2),
     avatarQueuedSet: new Set(), avatarInflightSet: new Set(), activeAvatarRequests: 0,
     readFlarumInitialPayload: () => ({ apiDocument: { included: [{ id: '2', type: 'users', attributes: { username: 'Two' } }] } }),
@@ -147,7 +147,7 @@ test('avatar 404 fallback requires one exact match, respects 429 and never cache
   const user = { type: 'users', id: '42', attributes: { username: 'Трава', bioHtml: '' } };
   const matches = [{ type: 'users', id: '43', attributes: { username: 'Трава2' } }, user];
   const ctx = {
-    core, AbortSignal, avatarRateLimitedUntil: 0,
+    core, AbortSignal, document: new EventTarget(), avatarRateLimitedUntil: 0,
     getForumOrigin: () => 'https://forum.exbo.net', recordUserProfileCacheEntry: (...args) => entries.push(args),
     fetch: async url => {
       urls.push(url);
@@ -1724,6 +1724,7 @@ test('forum search uses server relevance and filters author posts by an inclusiv
   });
   const general = await request({ query: 'запрос' });
   assert.equal(general.rows[0].path, '/d/32');
+  assert.equal(calls[0].url, 'https://forum.exbo.net/api/discussions');
   assert.equal(calls[0].params.filter.q, 'запрос');
   const byAuthor = await request({
     author: '@user', query: 'поиска', from: Date.parse('2026-12-11'), until: Date.parse('2026-12-12'),
@@ -1747,6 +1748,276 @@ test('forum search uses server relevance and filters author posts by an inclusiv
   assert.equal(typeof calls[3].errorHandler, 'function');
   assert.equal((await request({ author: 'user', offset: 50 })).retryAt, limited.retryAt);
   assert.equal(calls.length, 4);
+});
+
+test('Подсказки ников используют локальные имена для гостя и учитывают лимит каталога после входа', async () => {
+  const document = new EventTarget();
+  const calls = [];
+  const app = {
+    session: {},
+    forum: { attribute: () => '/api' },
+    store: { all: () => ['Other', 'Test', 'myTester'].map(username => ({ data: { attributes: { username } } })) },
+    request: async request => {
+      calls.push(request);
+      if (calls.length > 1) {
+        request.config({ getResponseHeader: () => '30' });
+        throw { status: 429 };
+      }
+      const users = ['Tester', 'test', 'bad test', 'unrelated', 'Test1', 'Test2', 'Test3', 'Test4', 'Test5'];
+      return { data: users.map(username => ({ type: 'users', attributes: { username } })) };
+    },
+  };
+  vm.runInNewContext(bundleSource('src/page-bridge.js'), {
+    document, location: new URL('https://forum.exbo.net/'), URL, CustomEvent,
+    window: { app, history: {}, addEventListener() {} },
+  });
+  const suggest = prefix => new Promise(resolve => {
+    document.addEventListener('fpp-qr:response', ({ detail }) => resolve(JSON.parse(detail).result), { once: true });
+    document.dispatchEvent(new CustomEvent('fpp-qr:request', {
+      detail: JSON.stringify({ requestId: 'nick', action: 'forum-search-users', payload: { prefix } }),
+    }));
+  });
+  assert.deepEqual((await suggest('@Te')).rows.map(row => row.author), ['Test', 'myTester']);
+  app.session.user = { id: () => '1' };
+  for (const prefix of ['@T', 'T e', 'T,e', '@@Test']) assert.equal((await suggest(prefix)).ok, false);
+  assert.equal(calls.length, 0);
+  const signedIn = await suggest('@TEST');
+  assert.deepEqual(signedIn.rows.map(row => row.author), ['test', 'Tester', 'Test1', 'Test2', 'Test3', 'Test4']);
+  assert.equal(calls[0].method, 'GET');
+  assert.equal(calls[0].url, 'https://forum.exbo.net/api/users');
+  assert.equal(calls[0].params.filter.q, 'TEST');
+  assert.equal((await suggest('Tes')).local, true);
+  assert.deepEqual((await suggest('Test')).rows.map(row => row.author), ['Test', 'myTester']);
+  assert.equal(calls.length, 2, 'при ограничении частоты запросов используем загруженные имена');
+});
+
+test('Лента повторно запрашивает запоздавшие даты один раз и только для оставшихся строк на видимой вкладке', async () => {
+  const document = new EventTarget();
+  document.querySelector = () => null;
+  document.querySelectorAll = () => [{ key: '1' }, { key: '2' }, { key: '3' }];
+  const timers = [];
+  const requests = [];
+  const iso = '2026-12-01T10:00:00Z';
+  let updates = 0;
+  const ctx = vm.createContext({
+    document, queueMicrotask, window: { setTimeout: fn => timers.push(fn) },
+    settings: { ui: { localTimeAndAgeEnabled: true } }, isForumPlusActive: () => true,
+    threadCreatedCache: {}, readFlarumInitialPayload: () => null, getFeedItemMeta: item => item,
+    applyDiscussionFeedFilter: () => { updates++; },
+    requestForumRead: async (action, { ids }) => {
+      assert.equal(action, 'feed-discussion-dates');
+      requests.push([...ids]);
+      return { ok: true, rows: requests.length === 2 ? { 1: iso } : {} };
+    },
+  });
+  vm.runInContext(fs.readFileSync(new URL('../src/modules/extension/content/thread-tracking-and-timestamps.ts', import.meta.url), 'utf8'), ctx);
+  for (const id of ['1', '2', '3', '4']) ctx.getDiscussionCreatedIso(id);
+  await new Promise(setImmediate);
+  assert.equal(timers.length, 1);
+  ctx.getDiscussionCreatedIso('1');
+  ctx.threadCreatedCache['3'] = iso;
+  document.hidden = true;
+  timers.shift()();
+  await new Promise(setImmediate);
+  assert.deepEqual(requests, [['1', '2', '3', '4']]);
+  document.hidden = false;
+  document.dispatchEvent(new Event('visibilitychange'));
+  await new Promise(setImmediate);
+  assert.deepEqual(requests[1], ['1', '2']);
+  assert.equal(ctx.getDiscussionCreatedIso('1'), iso);
+  assert.equal(ctx.getDiscussionCreatedIso('2'), '');
+  assert.equal(updates, 1);
+  await new Promise(setImmediate);
+  assert.equal(requests.length, 2);
+  assert.equal(timers.length, 0, 'отсутствие модели не запускает бесконечные повторы');
+  document.hidden = true;
+  document.querySelectorAll = () => [{ key: '5' }];
+  ctx.getDiscussionCreatedIso('5');
+  await new Promise(setImmediate);
+  assert.equal(requests.length, 2, 'скрытая вкладка не запрашивает новые даты');
+  ctx.settings.ui.localTimeAndAgeEnabled = false;
+  document.hidden = false;
+  document.dispatchEvent(new Event('visibilitychange'));
+  await new Promise(setImmediate);
+  assert.equal(requests.length, 2, 'отложенная работа отменяется после отключения модуля');
+});
+
+// Все сообщения принадлежат одной теме. Тест передаёт структуру фрагмента
+// отдельно от HTML, чтобы не подменять браузерный парсер регулярными выражениями.
+function forumPostSearchFixture(rows, pageSize = rows.length) {
+  const document = new EventTarget();
+  let now = Date.now();
+  class SearchClock extends Date { static now() { return now; } }
+  const fragments = new Map();
+  document.createElement = () => ({
+    set innerHTML(html) { this.content = fragments.get(html); },
+  });
+  const imageSrc = 'https://forum-cdn.exbo.net/shot.png';
+  const linkHref = 'https://example.org/';
+  const img = { className: 'FoFUpload--Upl-Image-Preview', closest: () => null, getAttribute: key => key === 'src' ? imageSrc : null };
+  const link = { className: '', textContent: 'Источник', closest: () => null, getAttribute: key => key === 'href' ? linkHref : null };
+  const posts = rows.map(({ number, text, image, url, hidden, other, day = 12 }, i) => {
+    const contentHtml = '<p data-post="' + i + '">' + text +
+      (image ? '<img class="' + img.className + '" src="' + imageSrc + '">' : '') +
+      (url ? ' <a href="' + linkHref + '">Источник</a>' : '') + '</p>';
+    fragments.set(contentHtml, {
+      textContent: text + (url ? ' Источник' : ''),
+      querySelectorAll: selector => selector === 'img' && image ? [img] : selector === 'a[href]' && url ? [link] : [],
+    });
+    return {
+      type: 'posts', id: String(100 + i),
+      attributes: { number, contentHtml, isHidden: Boolean(hidden), createdAt: '2026-12-' + day + 'T00:00:00Z' },
+      relationships: { discussion: { data: { id: '32' } }, user: { data: { id: other ? '2' : '1' } } },
+    };
+  });
+  const included = [
+    { type: 'discussions', id: '32', attributes: { title: 'Новая броня' } },
+    { type: 'users', id: '1', attributes: { username: 'Tester' } },
+    { type: 'users', id: '2', attributes: { username: 'Other' } },
+  ];
+  const calls = [];
+  const location = new URL('https://forum.exbo.net/');
+  const app = {
+    forum: { attribute: () => '/api' },
+    request: async request => {
+      calls.push(request);
+      const { offset, limit } = request.params.page;
+      const data = posts.slice(offset, offset + Math.min(limit, pageSize));
+      return { data, included, links: { next: offset + data.length < posts.length ? 'next' : null } };
+    },
+  };
+  vm.runInNewContext(bundleSource('src/page-bridge.js'), {
+    document, location, URL, CustomEvent, Date: SearchClock, window: { app, history: {}, addEventListener() {}, setTimeout: fn => fn() },
+  });
+  const search = payload => new Promise(resolve => {
+    document.addEventListener('fpp-qr:response', ({ detail }) => resolve(JSON.parse(detail).result), { once: true });
+    document.dispatchEvent(new CustomEvent('fpp-qr:request', {
+      detail: JSON.stringify({ requestId: 'filter', action: 'forum-search', payload }),
+    }));
+  });
+  return { search, calls, posts, advance(ms) { now += ms; } };
+}
+
+test('Обновление общего поиска учитывает новые сообщения и сбрасывает старые смещения страниц и дат', async () => {
+  const { search, calls, posts, advance } = forumPostSearchFixture([
+    { number: 4, text: 'Новый пост', day: 14 },
+    { number: 3, text: 'Пост с фото', image: true, day: 13 },
+    { number: 2, text: 'Второй пост', day: 12 },
+    { number: 1, text: 'Первый пост', day: 11 },
+  ], 2);
+  const fresh = posts.shift();
+  const filters = { keywords: 'пост' };
+  const probe = { ...filters, until: Date.parse('2026-12-14'), probe: true, offset: 2 };
+  const numbers = async payload => (await search(payload)).rows.map(row => row.number);
+  assert.deepEqual(await numbers(filters), [3, 2]);
+  assert.deepEqual(await numbers({ ...filters, offset: 2 }), [1]);
+  assert.equal((await search(probe)).date, Date.parse('2026-12-11'));
+  await search({ author: 'Tester' });
+  advance(1000);
+  assert.deepEqual(await numbers({ ...filters, images: true }), [3]);
+  assert.equal(calls.length, 4, 'быстрая смена фильтров повторно использует первую страницу');
+  posts.unshift(fresh);
+  advance(15000);
+  assert.deepEqual(await numbers({ keywords: 'новый' }), [4]);
+  assert.deepEqual(await numbers({ ...filters, offset: 2 }), [2, 1]);
+  assert.equal((await search(probe)).date, Date.parse('2026-12-12'));
+  await search({ author: 'Tester' });
+  assert.equal(calls.length, 7, 'обновление общего поиска сохраняет кеш поиска по автору');
+});
+
+test('Поиск проверяет ключевые слова и вложения в одном сообщении при всех комбинациях И и ИЛИ', async () => {
+  const { search, calls } = forumPostSearchFixture([
+    { number: 11, text: 'Новая броня и перезарядка', image: true, url: true },
+    { number: 10, text: 'Перезарядил. НОВАЯ БРОНЯ', image: true },
+    { number: 9, text: 'Новая броня при ПЕРЕЗАРЯДКЕ' },
+    { number: 8, text: 'Перезарядка', image: true, url: true },
+    { number: 7, text: 'Новая броня', image: true },
+    { number: 6, text: 'перезарядил', url: true },
+    { number: 5, text: 'НОВАЯ БРОНЯ' },
+    { number: 4, text: 'Описание', image: true, url: true },
+    { number: 3, text: 'Снимок', image: true },
+    { number: 2, text: 'Инструкция', url: true },
+    { number: 1, text: 'Броня новая' },
+  ]);
+  const keywords = ' переЗАРЯ, новая   броня , , перезаря, НОВАЯ БРОНЯ,';
+  const media = { images: true, links: true };
+  const both = { keywords, ...media };
+  for (const [filters, expected] of [
+    [{ keywords }, [11, 10, 9, 8, 7, 6, 5]],
+    [{ keywords, keywordMode: 'and' }, [11, 10, 9]],
+    [{ keywords, keywordMode: 'and', contentMode: 'and', filterMode: 'or' }, [11, 10, 9]],
+    [{ images: true }, [11, 10, 8, 7, 4, 3]],
+    [{ links: true }, [11, 8, 6, 4, 2]],
+    [media, [11, 10, 8, 7, 6, 4, 3, 2]],
+    [{ ...media, contentMode: 'and' }, [11, 8, 4]],
+    [{ ...media, keywords: ' , , ', keywordMode: 'or', filterMode: 'and' }, [11, 10, 8, 7, 6, 4, 3, 2]],
+    [{ ...media, keywords: ' , , ', keywordMode: 'and', filterMode: 'or' }, [11, 10, 8, 7, 6, 4, 3, 2]],
+    [both, [11, 10, 8, 7, 6]],
+    [{ ...both, keywordMode: 'or',  contentMode: 'or',  filterMode: 'and' }, [11, 10, 8, 7, 6]],
+    [{ ...both, keywordMode: 'or',  contentMode: 'and', filterMode: 'and' }, [11, 8]],
+    [{ ...both, keywordMode: 'and', contentMode: 'or',  filterMode: 'and' }, [11, 10]],
+    [{ ...both, keywordMode: 'and', contentMode: 'and', filterMode: 'and' }, [11]],
+    [{ ...both, keywordMode: 'or',  contentMode: 'or',  filterMode: 'or' }, [11, 10, 9, 8, 7, 6, 5, 4, 3, 2]],
+    [{ ...both, keywordMode: 'or',  contentMode: 'and', filterMode: 'or' }, [11, 10, 9, 8, 7, 6, 5, 4]],
+    [{ ...both, keywordMode: 'and', contentMode: 'or',  filterMode: 'or' }, [11, 10, 9, 8, 7, 6, 4, 3, 2]],
+    [{ ...both, keywordMode: 'and', contentMode: 'and', filterMode: 'or' }, [11, 10, 9, 8, 4]],
+  ]) {
+    const page = await search(filters);
+    assert.equal(page.ok, true, JSON.stringify(filters));
+    assert.deepEqual(page.rows.map(row => row.path), expected.map(number => '/d/32/' + number), JSON.stringify(filters));
+  }
+  assert.equal((await search({ keywords: ', , ', keywordMode: 'and' })).ok, false);
+  assert.equal(calls.length, 1, 'режимы меняются локально на той же странице сообщений');
+  assert.equal(calls[0].method, 'GET');
+  assert.equal(calls[0].url, 'https://forum.exbo.net/api/posts');
+  assert.equal(calls[0].params.sort, '-createdAt');
+  assert.deepEqual({ ...calls[0].params.filter }, { type: 'comment' });
+});
+
+test('Поиск с ИЛИ сохраняет автора, даты и основной запрос, не возвращает скрытые посты и ссылки на тему', async () => {
+  const { search, calls } = forumPostSearchFixture([
+    { number: 9, text: 'Ствол', url: true, day: 13 },
+    { number: 8, text: 'Ствол', url: true, other: true },
+    { number: 7, text: 'Ствол', url: true, hidden: true },
+    { text: 'Ствол', url: true },
+    { number: 6, text: 'Огонь', url: true },
+    { number: 5, text: 'Ствол и огонь' },
+    { number: 4, text: 'Ствол и огонь на поражение' },
+    { number: 3, text: 'Ствол', url: true },
+    { number: 2, text: 'Ствол и огонь на поражение', day: 11 },
+  ]);
+  for (const author of ['Tester', '@Tester']) {
+    const page = await search({
+      author, query: 'ствол', keywords: 'огонь, на поражение', keywordMode: 'and', links: true, filterMode: 'or',
+      from: Date.parse('2026-12-12'), until: Date.parse('2026-12-13'),
+    });
+    assert.equal(page.ok, true);
+    assert.deepEqual(page.rows.map(row => row.path), ['/d/32/4', '/d/32/3']);
+  }
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].params.filter.author, 'Tester');
+  assert.equal(calls[0].params.filter.q, undefined);
+});
+
+test('Поиск без автора учитывает период и продолжает с позиции в исходной выдаче после пустой страницы', async () => {
+  const { search, calls } = forumPostSearchFixture([
+    { number: 5, text: 'Детали', day: 14 },
+    { number: 4, text: 'Пример', day: 13 },
+    { number: 3, text: 'Деталь', day: 12 },
+    { number: 2, text: 'Детали', day: 11 },
+    { number: 1, text: 'Детали', day: 10 },
+  ], 2);
+  const filters = { keywords: 'детал', from: Date.parse('2026-12-12'), until: Date.parse('2026-12-14') };
+  const first = await search(filters);
+  assert.deepEqual(first.rows, []);
+  assert.equal(first.next, 2);
+  const last = await search({ ...filters, offset: first.next });
+  assert.deepEqual(last.rows.map(row => row.path), ['/d/32/3']);
+  assert.equal(last.next, null, 'достигнута нижняя граница дат');
+  const probe = await search({ ...filters, offset: 2, probe: true });
+  assert.equal(probe.date, Date.parse('2026-12-12'));
+  assert.equal(calls.at(-1).params.page.limit, 1);
+  assert.ok(calls.every(call => call.url.endsWith('/posts') && call.params.filter.author === undefined));
 });
 
 test('forum date search jumps over newer pages, resumes long searches and stops when cancelled', async () => {
@@ -1775,6 +2046,14 @@ test('forum date search jumps over newer pages, resumes long searches and stops 
   assert.ok(probes.length <= 14);
   assert.equal(results.rows[0].path, '/d/32/5');
   assert.equal(results.next, null);
+
+  ctx.requestForumRead = async (_action, { offset }) => offset
+    ? { ok: true, rows: [{ path: '/d/32/22' }], next: null }
+    : { ok: true, rows: [], next: 50 };
+  for (const filters of [{ keywords: 'образец' }, { images: true }, { links: true }]) {
+    const found = await ctx.findForumSearchPage(filters, { offset: 0, scanned: 0 }, () => true, () => {});
+    assert.equal(found.rows[0].path, '/d/32/22', 'поиск без автора пропускает пустую страницу');
+  }
 
   ctx.requestForumRead = async (_action, { offset }) => ({ ok: true, rows: [], next: offset + 50 });
   const paused = await ctx.findForumSearchPage(query, { offset: 0 }, () => true, () => {});
@@ -2290,7 +2569,10 @@ test('content.js captures rich post as PNG (clipboard, download & toDataURL fall
 
   let shouldRejectClipboard = false;
   const clipboardWrites = [];
-  const storage = {};
+  const storage = {
+    forumPlusOnboardingPending: 'complete',
+    fpp_enabled_modules: { 'true-ignore': false, 'thread-preview': false, 'exbo-quick-reaction': false },
+  };
   const win = {
     location: { host: 'forum.exbo.net', origin: 'https://forum.exbo.net', pathname: '/d/198484-test/12', href: 'https://forum.exbo.net/d/198484-test/12' },
     history: { pushState() {}, replaceState() {} },
@@ -2320,8 +2602,8 @@ test('content.js captures rich post as PNG (clipboard, download & toDataURL fall
     chrome: {
       runtime: { id: 'test-ext', getURL: (p) => 'chrome-extension://test/' + p, sendMessage: (_m, cb) => cb && cb(null), lastError: null },
       storage: {
-        local: { get: (_k, cb) => cb(storage), set: (v, cb) => { Object.assign(storage, v); cb && cb(); } },
-        sync: { get: (_k, cb) => cb({}), set: (_v, cb) => cb && cb() },
+        local: { get: async () => storage, set: (v, cb) => { Object.assign(storage, v); cb && cb(); } },
+        sync: { get: async () => ({}), set: (_v, cb) => cb && cb() },
         onChanged: { addListener() {} },
       },
     },
@@ -2419,6 +2701,11 @@ test('content.js captures rich post as PNG (clipboard, download & toDataURL fall
   postItem.appendChild(article);
   stream.appendChild(postItem);
   doc.body.appendChild(stream);
+
+  // Панель уже смонтирована. Заглушка DOM для PNG не разбирает её HTML.
+  const launch = makeEl('button');
+  launch.id = 'exbo-qr-theme-launch';
+  doc.documentElement.appendChild(launch);
 
   vm.runInNewContext(coreSource, ctx);
   ctx.window.EXBO_QR_CORE = ctx.EXBO_QR_CORE;

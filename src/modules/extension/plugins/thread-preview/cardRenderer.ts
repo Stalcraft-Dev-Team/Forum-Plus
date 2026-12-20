@@ -1,4 +1,4 @@
-import { renderPreviewReactionsFooter } from './reactionBar';
+import { canReactToPreview, renderPreviewReactionsFooter } from './reactionBar';
 import type { ThreadPreviewData, ThreadPreviewSettings } from './types';
 
 export interface PreviewCardController {
@@ -13,6 +13,7 @@ export interface PreviewCardController {
   isPinned: () => boolean;
   isHovered: () => boolean;
   isVisible: () => boolean;
+  isAnchor: (node: HTMLElement) => boolean;
   getActiveDiscussionId: () => string;
   destroy: () => void;
 }
@@ -37,12 +38,13 @@ export function createPreviewCardController(options: {
   card.setAttribute('aria-label', 'Превью темы');
 
   let activeId = '';
+  let reactionPostId = '';
   let currentAnchor: HTMLElement | null = null;
   let pinned = false;
   let hovered = false;
   let pickerOpen = false;
   let hideTimer = 0;
-  let reactingBusy = false;
+  const pendingReactions = new Set<string>();
 
   const cancelHide = () => {
     if (hideTimer) {
@@ -94,6 +96,7 @@ export function createPreviewCardController(options: {
     hovered = false;
     pickerOpen = false;
     activeId = '';
+    reactionPostId = '';
     currentAnchor = null;
     card.hidden = true;
     card.innerHTML = '';
@@ -184,6 +187,7 @@ export function createPreviewCardController(options: {
       cancelHide();
       syncThemeAttr();
       activeId = discussionId;
+      reactionPostId = '';
       currentAnchor = anchorEl;
       pickerOpen = false;
       card.innerHTML = '';
@@ -229,6 +233,8 @@ export function createPreviewCardController(options: {
             const idx = Number(imgBtn.getAttribute('data-tp-img-idx') || 0);
             const openLb = (window as unknown as Record<string, any>).__FPP_OPEN_LIGHTBOX__;
             if (typeof openLb === 'function' && data.images.length) {
+              const masked = card.querySelector('.fp-tp-meta [data-fp-za-orig]')?.textContent;
+              const author = masked?.replace(/^@/, '').split(' · ')[0] || data.authorName;
               const lbItems = data.images.map((im) => ({
                 kind: 'image',
                 src: im.src,
@@ -236,7 +242,7 @@ export function createPreviewCardController(options: {
                 href: im.src,
                 postId: data.firstPostId,
                 postNumber: 1,
-                author: data.authorName,
+                author,
                 alt: im.alt,
               }));
               openLb(lbItems, idx);
@@ -246,17 +252,23 @@ export function createPreviewCardController(options: {
       }
       card.appendChild(body);
 
+      reactionPostId = settings.showReactions && canReactToPreview(data) ? data.firstPostId : '';
       if (settings.showReactions) {
         const foot = renderPreviewReactionsFooter({
           data,
           pickerOpen,
-          reactingBusy,
+          reactingBusy: pendingReactions.has(data.discussionId),
           onPickerToggle: (next) => { pickerOpen = next; },
           onReact: (reactionId) => {
-            if (reactingBusy || !data.firstPostId) return;
-            reactingBusy = true;
+            const id = data.discussionId;
+            if (id !== activeId || pendingReactions.has(id) || !reactionPostId || data.firstPostId !== reactionPostId) return;
+            pendingReactions.add(id);
             void options.onToggleReaction(data, reactionId).finally(() => {
-              reactingBusy = false;
+              pendingReactions.delete(id);
+              // Обновлённое превью могло прийти уже с запретом на реакции.
+              if (id === activeId && reactionPostId) {
+                card.querySelectorAll<HTMLButtonElement>('.fp-tp-foot button').forEach((btn) => { btn.disabled = false; });
+              }
             });
           },
         });
@@ -265,6 +277,7 @@ export function createPreviewCardController(options: {
 
       if (!card.isConnected) (document.documentElement || document.body).appendChild(card);
       card.hidden = false;
+      document.dispatchEvent(new Event('fpp-thread-preview-render'));
       if (currentAnchor) positionCard(currentAnchor);
     },
 
@@ -287,6 +300,7 @@ export function createPreviewCardController(options: {
     isPinned: () => pinned,
     isHovered: () => hovered,
     isVisible: () => !card.hidden,
+    isAnchor: (node) => currentAnchor === node,
     getActiveDiscussionId: () => activeId,
     destroy() {
       hide(true);

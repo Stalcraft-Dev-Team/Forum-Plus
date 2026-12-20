@@ -33,8 +33,10 @@ document.addEventListener(REQ_EVENT, function (event) {
     : msg.action === 'react' ? handleReact
     : msg.action === 'quick-reply' ? handleQuickReply
     : msg.action === 'forum-search' ? handleForumSearch
+    : msg.action === 'forum-search-users' ? handleForumSearchUsers
     : msg.action === 'thread-post-page' ? handleThreadPostPage
     : msg.action === 'thread-post-jump' ? handleThreadPostJump
+    : msg.action === 'feed-discussion-dates' ? handleFeedDiscussionDates
     : msg.action === 'pinned-discussion-details' ? handlePinnedDiscussionDetails
     : msg.action === 'refresh-discussion' ? handleRefreshDiscussion
     : null;

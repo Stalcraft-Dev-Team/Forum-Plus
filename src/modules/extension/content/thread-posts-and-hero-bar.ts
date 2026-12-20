@@ -175,7 +175,7 @@ function loadThreadPostIndex(index, checkForNew) {
       index.offset = page.next ?? page.scanned;
       if (index.done) return;
       // A gallery scan can also be serving a jump requested while this page was loading.
-      if (checkForNew && !index.galleryOpen && !index.jumpPending && !index.opPending && !index.opJumpPending) return;
+      if (checkForNew && (!index.galleryOpen || document.hidden) && !index.jumpPending && !index.opPending && !index.opJumpPending) return;
       syncThreadGalleryHook?.(index);
     }
   })().catch(function () {

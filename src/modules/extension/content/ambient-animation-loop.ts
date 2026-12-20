@@ -11,6 +11,7 @@ function startAmbientAnimation() {
   if (!canvas || !ambientCtx) return;
 
   var rainInterval = 1000 / 60;
+  var lastAmbientFrame = null;
   var nextRainFrame = 0;
   var lastRainFrame = null;
   var lastRainPool = null;
@@ -50,6 +51,9 @@ function startAmbientAnimation() {
     var w = canvas.width;
     var h = canvas.height;
     var intensityAlpha = (settings.ui.ambientIntensity || 60) / 100;
+    // Particle velocities are defined at 60 Hz. Rain has its own optional frame limiter.
+    var ambientFrameScale = lastAmbientFrame === null ? 1 : Math.min(Math.max(0, now - lastAmbientFrame) / rainInterval, 3);
+    lastAmbientFrame = now;
     var rainCtx = ambientCtx;
     if (rainLimited && otherEffects) {
       // Retain the last rain frame while the second canvas effect keeps its own cadence.
@@ -74,7 +78,7 @@ function startAmbientAnimation() {
     for (var i = 0; i < curCanvasModes.length; i++) {
       var mode = curCanvasModes[i];
       if (mode !== 'rain') {
-        renderAmbientEffectPool(ambientCtx, mode, ambientPools[mode], w, h, intensityAlpha);
+        renderAmbientEffectPool(ambientCtx, mode, ambientPools[mode], w, h, intensityAlpha, ambientFrameScale);
         continue;
       }
       if (drawRain || !rainLayerCtx) {
@@ -106,6 +110,8 @@ function syncAmbientEffects() {
   var isCanvas = canvasModes.length > 0;
   var intensityRatio = (ui.ambientIntensity || 60) / 100;
 
+  // Вкладка могла загрузиться в фоне или получить настройки из соседней вкладки.
+  root.classList.toggle('fp-tab-hidden', document.hidden && isForumPlusActive());
   root.classList.toggle('fp-ambient-liquid-glass', isLiquid);
   root.classList.toggle('fp-ambient-liquid-glass-light', isLiquid && ui.liquidGlassMode === 'light');
   root.classList.toggle('fp-ambient-aurora', isAurora);
@@ -148,6 +154,8 @@ function syncAmbientEffects() {
 }
 
 document.addEventListener('visibilitychange', function () {
+  document.documentElement.classList.toggle('fp-tab-hidden', document.hidden && isForumPlusActive());
+  syncLiquidRefractionVisibility();
   if (document.hidden) {
     stopSnowAnimation();
     stopAmbientAnimation();

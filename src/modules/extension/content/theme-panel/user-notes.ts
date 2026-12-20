@@ -6,6 +6,7 @@
 var notesListEl = panel.querySelector('[data-notes-list]');
 var npTitle = notePopover.querySelector('[data-np-title]');
 var npInput = notePopover.querySelector('[data-np-input]');
+var npError = notePopover.querySelector('[data-np-error]');
 var npSaveBtn = notePopover.querySelector('[data-np-save]');
 var npDeleteBtn = notePopover.querySelector('[data-np-delete]');
 var npCancelBtn = notePopover.querySelector('[data-np-cancel]');
@@ -67,6 +68,7 @@ function openNotePopover(rawUsername, anchorEl) {
   applyExtensionThemeAttrs();
   var existing = readUserNoteText(settings.ui.userNotes, cleanKey);
   if (npTitle) npTitle.textContent = 'Заметка: ' + rawUsername;
+  npError.hidden = true;
   if (npInput) npInput.value = existing;
   if (npDeleteBtn) npDeleteBtn.hidden = !existing;
   notePopover.hidden = false;
@@ -79,25 +81,49 @@ function openNotePopover(rawUsername, anchorEl) {
 
 openNotePopoverHook = openNotePopover;
 
-function saveUserNote(key, text) {
+function showNoteSaveError(key, message) {
+  setStatus(message);
+  if (npActiveKey !== key) return;
+  npError.textContent = message;
+  npError.hidden = false;
+  scheduleNotePopoverPosition();
+}
+
+async function saveUserNote(key, text) {
   var cleanKey = String(key || '').trim().toLowerCase().slice(0, 48);
   if (!cleanKey) return;
   var nextNotes = Object.assign({}, settings.ui.userNotes || {});
   var trimmed = String(text || '').trim().replace(/\s+/g, ' ').slice(0, 80);
   if (trimmed && cleanKey === getCurrentSessionUsername()) {
-    setStatus('Заметку о себе оставить нельзя');
+    showNoteSaveError(cleanKey, 'Заметку о себе оставить нельзя');
     return;
   }
   if (trimmed) {
+    // Check before normalization. Numeric names sort first and could displace an older note.
+    if (!Object.prototype.hasOwnProperty.call(nextNotes, cleanKey) && Object.keys(nextNotes).length >= core.MAX_USER_NOTES) {
+      showNoteSaveError(cleanKey, 'Можно сохранить до ' + core.MAX_USER_NOTES + ' заметок. Удалите одну во вкладке «Заметки».');
+      return;
+    }
     nextNotes[cleanKey] = trimmed;
   } else {
     delete nextNotes[cleanKey];
   }
   var nextUi = Object.assign({}, settings.ui, { userNotes: nextNotes });
-  settings = core.normalizeSettings(Object.assign({}, settings, { ui: nextUi }));
+  var previous = settings;
+  var next = core.normalizeSettings(Object.assign({}, settings, { ui: nextUi }));
+  if (trimmed && readUserNoteText(next.ui.userNotes, cleanKey) !== trimmed) {
+    showNoteSaveError(cleanKey, 'Не удалось сохранить заметку для этого имени.');
+    return;
+  }
+  settings = next;
+  if (!await saveStorage()) {
+    if (settings === next) settings = previous;
+    showNoteSaveError(cleanKey, 'Не удалось сохранить заметку. Попробуйте ещё раз.');
+    return;
+  }
+  if (npActiveKey === cleanKey) closeNotePopover();
   applyPostEnhancements(true);
   syncUserNotesList();
-  saveStorage();
   setStatus(trimmed ? ('Заметка для ' + cleanKey + ' сохранена') : ('Заметка для ' + cleanKey + ' удалена'));
 }
 
@@ -181,14 +207,12 @@ if (npSaveBtn) {
   npSaveBtn.addEventListener('click', function () {
     if (!npActiveKey) return;
     saveUserNote(npActiveKey, npInput ? npInput.value : '');
-    closeNotePopover();
   });
 }
 if (npDeleteBtn) {
   npDeleteBtn.addEventListener('click', function () {
     if (!npActiveKey) return;
     saveUserNote(npActiveKey, '');
-    closeNotePopover();
   });
 }
 if (npCancelBtn) {
@@ -199,7 +223,6 @@ if (npInput) {
     if (e.key === 'Enter' && npActiveKey) {
       e.preventDefault();
       saveUserNote(npActiveKey, npInput.value);
-      closeNotePopover();
     }
   });
 }

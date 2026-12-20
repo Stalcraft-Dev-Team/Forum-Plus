@@ -21,10 +21,40 @@ var galleryActiveIdx = -1;
 var galleryThreadIndex = null;
 var galleryRefreshTimer = 0;
 var galleryRenderedItems = null;
+var galleryCards = new Map();
 var galleryLightboxItems = null;
 
 function galleryImageKey(item) {
   return item.postNumber + '|' + (item.thumbSrc || item.src);
+}
+
+function sameGalleryDetails(a, b) {
+  return a.author === b.author && a.alt === b.alt && a.href === b.href;
+}
+
+// Данные из DOM и ответа форума для одной миниатюры могут отличаться.
+function syncGalleryCard(entry, item, idx) {
+  var previous = entry.item;
+  if (!previous || previous.alt !== item.alt || (!item.alt && entry.index !== idx)) {
+    entry.thumb.title = item.alt || ('Открыть изображение #' + (idx + 1));
+    entry.image.alt = item.alt || ('Изображение #' + (idx + 1));
+  }
+  if (!previous || previous.author !== item.author) entry.author.textContent = '@' + item.author;
+  if (item.href && previous?.href !== item.href) {
+    if (!entry.original) {
+      entry.original = document.createElement('a');
+      entry.original.target = '_blank';
+      entry.original.rel = 'noopener noreferrer';
+      entry.original.textContent = 'Оригинал ↗';
+      entry.actions.appendChild(entry.original);
+    }
+    entry.original.href = item.href;
+  } else if (!item.href && entry.original) {
+    entry.original.remove();
+    entry.original = null;
+  }
+  entry.item = item;
+  entry.index = idx;
 }
 
 function threadGalleryLightboxItems() {
@@ -109,8 +139,9 @@ function renderThreadGalleryModal() {
   galGridEl.hidden = false;
   if (galleryRenderedItems === galleryItemsList && galleryItemsList.length) return;
   galleryRenderedItems = galleryItemsList;
-  galGridEl.innerHTML = '';
   if (!galleryItemsList.length) {
+    galleryCards.clear();
+    galGridEl.innerHTML = '';
     var emptyGal = document.createElement('div');
     emptyGal.style.cssText = 'grid-column:1/-1;padding:28px;text-align:center;color:var(--fp-ext-muted);';
     emptyGal.textContent = loading ? 'Ищем изображения по теме…'
@@ -119,28 +150,43 @@ function renderThreadGalleryModal() {
     return;
   }
 
+  // Pages arrive in front of already visible images too. Keep their thumbnails and focus.
+  if (!galleryCards.size) galGridEl.innerHTML = '';
+  var remaining = new Set(galleryItemsList.map(galleryImageKey));
+  galleryCards.forEach(function (entry, key) {
+    if (remaining.has(key)) return;
+    entry.node.remove();
+    galleryCards.delete(key);
+  });
   galleryItemsList.forEach(function (item, idx) {
+    var key = galleryImageKey(item);
+    var entry = galleryCards.get(key);
+    if (entry) {
+      syncGalleryCard(entry, item, idx);
+      if (galGridEl.children[idx] !== entry.node) {
+        galGridEl.insertBefore(entry.node, galGridEl.children[idx] || null);
+      }
+      return;
+    }
     var card = document.createElement('div');
     card.className = 'fp-gal-card';
 
     var thumbBtn = document.createElement('button');
     thumbBtn.type = 'button';
     thumbBtn.className = 'fp-gal-thumb-btn';
-    thumbBtn.title = item.alt || ('Открыть изображение #' + (idx + 1));
     var img = document.createElement('img');
-    img.src = item.src;
-    img.alt = item.alt || ('Изображение #' + (idx + 1));
     img.loading = 'lazy';
     img.decoding = 'async';
     img.referrerPolicy = 'no-referrer';
+    img.src = item.src;
     thumbBtn.appendChild(img);
     thumbBtn.addEventListener('click', function () {
       if (settings.ui.mediaLightboxEnabled !== false && typeof openMediaLightboxHook === 'function') {
-        openMediaLightboxHook(threadGalleryLightboxItems(), idx);
+        openMediaLightboxHook(threadGalleryLightboxItems(), entry.index);
         galleryLightboxItems = mlbItems;
         return;
       }
-      galleryActiveIdx = idx;
+      galleryActiveIdx = entry.index;
       renderThreadGalleryModal();
     });
 
@@ -148,7 +194,6 @@ function renderThreadGalleryModal() {
     meta.className = 'fp-gal-meta';
     var au = document.createElement('span');
     au.className = 'fp-gal-author';
-    au.textContent = '@' + item.author;
     var num = document.createElement('span');
     num.textContent = '#' + item.postNumber;
     meta.append(au, num);
@@ -159,20 +204,16 @@ function renderThreadGalleryModal() {
     jump.type = 'button';
     jump.textContent = 'Пост #' + item.postNumber;
     jump.addEventListener('click', function () {
-      jumpToGalleryPost(item);
+      jumpToGalleryPost(galleryItemsList[entry.index]);
     });
     acts.appendChild(jump);
-    if (item.href) {
-      var orig = document.createElement('a');
-      orig.href = item.href;
-      orig.target = '_blank';
-      orig.rel = 'noopener noreferrer';
-      orig.textContent = 'Оригинал ↗';
-      acts.appendChild(orig);
-    }
+    entry = { node: card, thumb: thumbBtn, image: img, author: au, actions: acts };
+    syncGalleryCard(entry, item, idx);
+    galleryCards.set(key, entry);
 
     card.append(thumbBtn, meta, acts);
-    galGridEl.appendChild(card);
+    if (galGridEl.children[idx]) galGridEl.insertBefore(card, galGridEl.children[idx]);
+    else galGridEl.appendChild(card);
   });
 }
 
@@ -188,10 +229,10 @@ function openThreadGalleryModal(items, index) {
 }
 
 function updateThreadGalleryIndex(index) {
-  if (galleryModal.hidden || galleryThreadIndex !== index) return;
+  if (document.hidden || galleryModal.hidden || galleryThreadIndex !== index) return;
   var images = threadGalleryImages(index);
   if (images.length !== galleryItemsList.length || images.some(function (item, i) {
-    return galleryImageKey(item) !== galleryImageKey(galleryItemsList[i]);
+    return galleryImageKey(item) !== galleryImageKey(galleryItemsList[i]) || !sameGalleryDetails(item, galleryItemsList[i]);
   })) {
     var current = galleryItemsList[galleryActiveIdx];
     galleryItemsList = images;
@@ -205,8 +246,12 @@ function updateThreadGalleryIndex(index) {
       if (position !== -1) {
         mlbIndex = position;
         mlbItems = galleryLightboxItems = updated;
-        syncMlbNavigation();
-        renderMlbStrip();
+        if (!sameGalleryDetails(activeMedia, updated[position])) {
+          renderMlbItem();
+        } else {
+          syncMlbNavigation();
+          renderMlbStrip();
+        }
       }
     }
   }
@@ -233,6 +278,7 @@ function closeThreadGalleryModal() {
   galleryLightboxItems = null;
   galleryItemsList = [];
   galleryRenderedItems = null;
+  galleryCards.clear();
   galGridEl.innerHTML = '';
   galStageImg.removeAttribute('src');
   galOrigLink.removeAttribute('href');

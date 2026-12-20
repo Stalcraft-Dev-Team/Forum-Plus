@@ -28,7 +28,7 @@ html.exbo-qr-themed .Dropdown-menu {
 }
 
 @media (min-width: 768px) {
-  html:not(.exbo-qr-sandbox):has(#exbo-qr-theme-panel.open) .App-header:has(
+  html.fp-panel-open:not(.exbo-qr-sandbox) .App-header:has(
     .NotificationsDropdown:is(.open, .show, .Dropdown--open),
     .NotificationsDropdown [aria-expanded="true"]
   ) {

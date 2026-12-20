@@ -30,10 +30,6 @@ try {
       }
       if (area !== 'local') return;
       syncLocalFontStorageChanges(changes);
-      var pluginApi = window.__FPP_PLUGIN_SYSTEM__;
-      if (area === 'local' && pluginApi && changes[pluginApi.STORAGE_KEY] && typeof syncModulesUiHook === 'function') {
-        queueMicrotask(syncModulesUiHook);
-      }
       if (area === 'local' && changes[GLOBAL_ENABLED_KEY] && !isSelfStorageWrite(area, GLOBAL_ENABLED_KEY, changes)) {
         globalEnabled = changes[GLOBAL_ENABLED_KEY].newValue !== false;
         if (!globalEnabled) {

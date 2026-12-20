@@ -12,6 +12,7 @@ export interface PluginPanelRegistration {
   title: string;
   subtitle?: string;
   render: (container: HTMLElement) => void;
+  onClose?: () => void;
 }
 
 export interface PluginContext {
@@ -55,10 +56,16 @@ export interface PluginSnapshot {
 
 export interface PluginLoaderApi {
   readonly STORAGE_KEY: 'fpp_enabled_modules';
-  initAll: (options?: { onStatus?: (msg: string) => void; anchorPanel?: HTMLElement | null }) => Promise<void>;
+  initAll: (options?: {
+    onStatus?: (msg: string) => void;
+    onSelectionChange?: () => void;
+    anchorPanel?: HTMLElement | null;
+    globalEnabled?: boolean;
+  }) => Promise<void>;
+  setGlobalEnabled: (enabled: boolean) => void;
   getSnapshots: () => PluginSnapshot[];
   setModuleEnabled: (pluginId: string, enabled: boolean) => Promise<{ ok: boolean; needsReload?: boolean }>;
-  setModuleSelection: (enabledIds: string[], persist: (enabled: Record<string, boolean>) => Promise<boolean>, changedIds?: string[]) => Promise<boolean>;
+  setModuleSelection: (enabledIds: string[], persistPatch?: (patch: Record<string, boolean>) => Promise<boolean>, changedIds?: string[]) => Promise<boolean>;
   openModulePanel: (pluginId: string) => boolean;
   closeModulePanel: () => void;
   getOpenPanelPluginId: () => string;

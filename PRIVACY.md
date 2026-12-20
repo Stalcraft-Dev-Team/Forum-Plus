@@ -31,7 +31,9 @@ Forum+ работает на форуме EXBO (forum.exbo.net). У расшир
 
 На самом форуме Forum+ действует от вашего имени только по вашему нажатию: ставит реакцию, отправляет быстрый ответ. Кроме того, расширение читает данные форума, которые и так доступны вашему аккаунту, например список игнорирования. Всё это идёт через обычные запросы форума.
 
-Когда вы открываете галерею, расширение запрашивает у форума доступные сообщения темы, чтобы собрать изображения. Если включить автообновление темы, расширение периодически проверяет новые сообщения на видимой вкладке форума. Дополнительные фильтры поиска Forum+ выключены.
+Когда вы открываете галерею, расширение запрашивает у форума доступные сообщения темы, чтобы собрать изображения. Если включить автообновление темы, расширение периодически проверяет новые сообщения на видимой вкладке форума.
+
+Фильтры поиска Forum+ включены по умолчанию. Если вы вошли в аккаунт и ввели от двух символов ника в поле автора, Forum+ запрашивает подсказки у самого форума по введённой части ника. Для гостей используются только имена, уже загруженные на странице. По кнопке «Найти» расширение запрашивает у форума темы по основному запросу или страницы сообщений с указанным автором либо без него. Даты, ключевые слова и типы вложений проверяются в браузере. Forum+ не сохраняет историю поисковых запросов.
 
 ## Удаление данных
 
@@ -73,6 +75,8 @@ None of this leaves the device. If you turn on settings sync, your browser carri
 
 On the forum itself, Forum+ acts for you only when you click, for example to react or to send a quick reply.
 
-When you open a gallery, the extension requests the accessible posts in that forum discussion to collect their images. If you enable live thread updates, the extension periodically checks for new posts on the visible forum tab. Forum+ search filters are disabled.
+When you open a gallery, the extension requests the accessible posts in that forum discussion to collect their images. If you enable live thread updates, the extension periodically checks for new posts on the visible forum tab.
+
+Forum+ search filters are enabled by default. When you are signed in and enter at least two username characters in the author field, Forum+ sends the partial username to the forum for suggestions. Guests see names already loaded on the page. When you select Search, Forum+ requests matching discussions or pages of posts from the forum, optionally by author. Dates, keywords and attachment types are checked in your browser. Forum+ does not save a search history.
 
 **Deleting data and contact.** Removing the extension deletes all local data. The F+ panel also has a button that resets settings to defaults. For questions, use [GitHub Issues](https://github.com/Stalcraft-Dev-Team/Forum-Plus/issues).

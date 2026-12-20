@@ -69,6 +69,17 @@ function isExtensionOwnedElement(node: Node): boolean {
   );
 }
 
+export function releaseIdleObserver(activePlugins: Map<string, ActiveRuntimeEntry>): void {
+  for (const entry of activePlugins.values()) {
+    if (entry.domCallbacks.size) return;
+  }
+  sharedObserver?.disconnect();
+  sharedObserver = null;
+  if (mutationRaf) window.cancelAnimationFrame(mutationRaf);
+  mutationRaf = 0;
+  queuedMutations = [];
+}
+
 function ensureSharedObserver(activePlugins: Map<string, ActiveRuntimeEntry>): void {
   if (sharedObserver || !document.body) return;
   sharedObserver = new MutationObserver((mutations) => {

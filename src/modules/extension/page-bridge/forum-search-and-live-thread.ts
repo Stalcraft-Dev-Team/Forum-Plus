@@ -57,17 +57,109 @@ async function readPacedForumPage(app, endpoint, params) {
   }
 }
 
-function forumSearchText(html) {
+// Для подсказок хватает уже известных форуму имён и штатного поиска пользователей.
+// Не занимаем очередь страниц сообщений, пока пользователь набирает ник.
+var forumSearchUsersRetryAt = 0;
+var forumSearchUsersDenied = '';
+
+async function handleForumSearchUsers(payload) {
+  var app = window.app;
+  var prefix = typeof payload?.prefix === 'string' ? payload.prefix.trim().replace(/^@/, '').trim() : '';
+  if (!app || prefix.length < 2 || prefix.length > 80 || /[@,\s]/.test(prefix)) return { ok: false };
+  var account = app.session?.user?.id?.() || '';
+  var key = prefix.toLowerCase();
+  var matches = new Map();
+  function add(attributes) {
+    var name = attributes?.username;
+    if (typeof name !== 'string' || name.length > 80 || /[@,\s]/.test(name)) return;
+    var lower = name.toLowerCase();
+    if (!lower.includes(key) || matches.has(lower)) return;
+    matches.set(lower, {
+      author: name, avatar: typeof attributes.avatarUrl === 'string' ? attributes.avatarUrl : '',
+      rank: lower === key ? 0 : (lower.startsWith(key) ? 1 : 2)
+    });
+  }
+  var local = true;
+  if (account && forumSearchUsersDenied !== account && app.forum && typeof app.request === 'function' &&
+      Date.now() >= Math.max(forumPageRetryAt, forumSearchUsersRetryAt)) {
+    var xhr;
+    try {
+      var response = await forumRead(app, 'users', {
+        filter: { q: prefix }, page: { limit: 6 }, fields: { users: 'username,avatarUrl' }
+      }, {
+        errorHandler: function () {},
+        config: function (request) {
+          xhr = request;
+          if (request) request.timeout = 5000;
+          return request;
+        }
+      });
+      if (app.session?.user?.id?.() !== account) return { ok: false };
+      if (Array.isArray(response?.data)) {
+        response.data.forEach(function (user) { if (user.type === 'users') add(user.attributes); });
+        local = false;
+      }
+    } catch (error) {
+      var status = Number(xhr?.status || error?.status || error?.code);
+      if (status === 401 || status === 403) forumSearchUsersDenied = account;
+      var retry = xhr?.getResponseHeader?.('Retry-After');
+      var now = Date.now();
+      var retryAt = /^\d+$/.test(retry || '') ? now + Number(retry) * 1000 : Date.parse(retry || '');
+      forumSearchUsersRetryAt = Math.max(now + 1000, retryAt || now + (status === 429 ? 30000 : 5000));
+    }
+  }
+  if (typeof app.store?.all === 'function') {
+    for (var user of app.store.all('users') || []) add(user?.data?.attributes);
+  }
+  var rows = Array.from(matches.values()).sort(function (a, b) { return a.rank - b.rank; }).slice(0, 6);
+  return { ok: true, rows: rows, local: local };
+}
+
+function forumSearchHasImage(fragment) {
+  for (var img of fragment.querySelectorAll('img')) {
+    if (/(?:^|\s)(?:emoji|twemoji|avatar|reaction)/i.test(img.className) ||
+        img.closest('.PostMention, .UserMention, .GroupMention, .Reactions')) continue;
+    var src = img.getAttribute('data-src') || img.getAttribute('data-original') ||
+      img.getAttribute('data-lazy-src') || img.getAttribute('data-full-src') || img.getAttribute('data-url') ||
+      img.getAttribute('data-srcset') || img.getAttribute('srcset') || img.getAttribute('src') || '';
+    if (src.trim() && !/twemoji|\/reactions\/|\/emojis?\/|^data:image\/gif;base64,R0lGODlhAQAB/i.test(src)) return true;
+  }
+  return false;
+}
+
+function forumSearchHasLink(fragment) {
+  for (var link of fragment.querySelectorAll('a[href]')) {
+    // Упоминание и ссылка для раскрытия картинки не являются отдельной ссылкой в тексте.
+    if (link.closest('.PostMention, .UserMention, .GroupMention') || !link.textContent.trim()) continue;
+    if (/^(?:https?:\/\/|\/)\S+/i.test((link.getAttribute('href') || '').trim())) return true;
+  }
+  return false;
+}
+
+function readForumSearchPost(html, filters) {
   var template = document.createElement('template');
   template.innerHTML = String(html || '');
   template.content.querySelectorAll('script, style').forEach(function (node) { node.remove(); });
   template.content.querySelectorAll('p, br, li, blockquote, div').forEach(function (node) { node.after(' '); });
-  return (template.content.textContent || '').replace(/\s+/g, ' ').trim();
+  var text = (template.content.textContent || '').replace(/\s+/g, ' ').trim();
+  if (!filters) return text;
+  var lower = text.toLowerCase();
+  if (!filters.words.every(function (word) { return lower.includes(word); })) return null;
+  var groups = [];
+  if (filters.keywords.length) {
+    var contains = function (part) { return lower.includes(part); };
+    groups.push(filters.keywordMode === 'and' ? filters.keywords.every(contains) : filters.keywords.some(contains));
+  }
+  var content = [];
+  if (filters.images) content.push(forumSearchHasImage(template.content));
+  if (filters.links) content.push(forumSearchHasLink(template.content));
+  if (content.length) groups.push(filters.contentMode === 'and' ? content.every(Boolean) : content.some(Boolean));
+  var matched = !groups.length || (filters.filterMode === 'or' ? groups.some(Boolean) : groups.every(Boolean));
+  return matched ? text : null;
 }
 
-function forumSearchSnippet(text, query) {
+function forumSearchSnippet(text, terms) {
   var searchable = text.toLowerCase();
-  var terms = query.toLowerCase().split(/\s+/).filter(Boolean);
   var first = terms.map(function (term) { return searchable.indexOf(term); }).filter(function (index) { return index >= 0; });
   var index = first.length ? Math.min(...first) : -1;
   var start = Math.max(0, index - 60);
@@ -79,17 +171,25 @@ var forumSearchPages = new Map();
 
 async function readForumSearchPage(app, endpoint, params) {
   var account = app.session?.user?.id?.() || '';
+  var allAuthors = endpoint === 'posts' && !params.filter.author;
+  var firstPage = allAuthors && params.page.offset === 0 && params.page.limit > 1;
   var key = JSON.stringify([account, endpoint, params]);
   var cached = forumSearchPages.get(key);
-  if (cached && Date.now() - cached.at < 5 * 60 * 1000) {
+  if (cached && Date.now() - cached.at < (firstPage ? 15000 : 5 * 60 * 1000)) {
     forumSearchPages.delete(key);
     forumSearchPages.set(key, cached);
     return cached.result;
   }
   var result = await readPacedForumPage(app, endpoint, params);
   if (result.ok) {
+    // Новые сообщения сдвигают смещения следующих страниц и проб по датам.
+    if (firstPage) {
+      for (var [pageKey, page] of forumSearchPages) {
+        if (page.allAuthorsAccount === account) forumSearchPages.delete(pageKey);
+      }
+    }
     if (forumSearchPages.size >= 48) forumSearchPages.delete(forumSearchPages.keys().next().value);
-    forumSearchPages.set(key, { at: Date.now(), result: result });
+    forumSearchPages.set(key, { at: Date.now(), result: result, allAuthorsAccount: allAuthors ? account : null });
   }
   return result;
 }
@@ -99,17 +199,26 @@ async function handleForumSearch(payload) {
   if (!app || !app.forum || typeof app.request !== 'function') return { ok: false };
   var input = payload || {};
   var query = typeof input.query === 'string' ? input.query.trim().slice(0, 160) : '';
-  var author = typeof input.author === 'string' ? input.author.trim().slice(0, 80).replace(/^@/, '') : '';
+  var author = typeof input.author === 'string' ? input.author.trim().replace(/^@/, '').trim() : '';
+  var keywords = typeof input.keywords === 'string' ? input.keywords.slice(0, 320).toLowerCase().split(',')
+    .map(function (part) { return part.trim().replace(/\s+/g, ' '); }).filter(Boolean) : [];
+  var filters = {
+    words: query.toLowerCase().split(/\s+/).filter(Boolean), keywords: Array.from(new Set(keywords)),
+    images: input.images === true, links: input.links === true,
+    keywordMode: input.keywordMode, contentMode: input.contentMode, filterMode: input.filterMode
+  };
+  var byPost = Boolean(author || keywords.length || filters.images || filters.links);
   var from = Number(input.from) || 0;
   var until = Number(input.until) || 0;
   var offset = Number.isSafeInteger(input.offset) && input.offset >= 0 ? input.offset : 0;
-  if (((from || until) && !author) || (!query && !author) || /[,\s]/.test(author) ||
+  if (((from || until) && !byPost) || (!query && !byPost) || author.length > 80 || /[@,\s]/.test(author) ||
       (from && until && from >= until)) {
     return { ok: false, error: 'Уточните запрос, ник автора или даты.' };
   }
-  if (author && until && input.probe === true) {
+  var postFilter = author ? { author: author, type: 'comment' } : { type: 'comment' };
+  if (byPost && until && input.probe === true) {
     var probe = await readForumSearchPage(app, 'posts', {
-      filter: { author: author, type: 'comment' }, sort: '-createdAt',
+      filter: postFilter, sort: '-createdAt',
       page: { offset: offset, limit: 1 }, include: 'user', fields: { posts: 'createdAt' }
     });
     if (!probe.ok) return probe;
@@ -118,11 +227,11 @@ async function handleForumSearch(payload) {
     var date = Date.parse(entry?.attributes?.createdAt);
     return { ok: true, empty: !entry, date: Number.isFinite(date) ? date : null };
   }
-  var limit = author ? 50 : 30;
-  var words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  var limit = byPost ? 50 : 30;
+  var terms = filters.words.concat(filters.keywords);
   var rows = [];
-  var result = await readForumSearchPage(app, author ? 'posts' : 'discussions', author ? {
-    filter: { author: author, type: 'comment' }, sort: '-createdAt',
+  var result = await readForumSearchPage(app, byPost ? 'posts' : 'discussions', byPost ? {
+    filter: postFilter, sort: '-createdAt',
     page: { offset: offset, limit: limit }, include: 'discussion,user'
   } : {
     filter: { q: query }, page: { offset: offset, limit: limit }, include: 'mostRelevantPost'
@@ -138,16 +247,16 @@ async function handleForumSearch(payload) {
   for (var item of response.data) {
     var postLink = item.relationships?.mostRelevantPost?.data;
     var discussionLink = item.relationships?.discussion?.data;
-    var discussion = author && discussionLink ? included.get('discussions:' + discussionLink.id) : item;
-    var post = author ? item : (postLink && included.get('posts:' + postLink.id));
+    var discussion = byPost ? (discussionLink && included.get('discussions:' + discussionLink.id)) : item;
+    var post = byPost ? item : (postLink && included.get('posts:' + postLink.id));
     var attributes = post?.attributes || {};
     var date = Date.parse(attributes.createdAt);
     if (!Number.isFinite(date) || date < until) newerThanPeriod = false;
-    if (author && from && date < from) {
+    if (byPost && from && date < from) {
       olderThanPeriod = true;
       break;
     }
-    if (author && (from || until) && (!Number.isFinite(date) || (until && date >= until))) continue;
+    if (byPost && (from || until) && (!Number.isFinite(date) || (until && date >= until))) continue;
     scanned++;
     if (Number.isFinite(date)) throughDate = throughDate === null ? date : Math.min(throughDate, date);
     if (!discussion || discussion.type !== 'discussions' || !/^\d+$/.test(discussion.id)) continue;
@@ -155,15 +264,16 @@ async function handleForumSearch(payload) {
     var user = userLink && included.get('users:' + userLink.id);
     var username = String(user?.attributes?.username || author);
     if (author && user && username.toLowerCase() !== author.toLowerCase()) continue;
-    var body = forumSearchText(attributes.contentHtml);
-    var searchable = body.toLowerCase();
-    if (author && !words.every(function (word) { return searchable.includes(word); })) continue;
     var number = Number(attributes.number);
     var hasNumber = Number.isSafeInteger(number) && number > 0;
+    if (byPost && (!hasNumber || post.type !== 'posts' || attributes.isHidden ||
+        (attributes.contentType && attributes.contentType !== 'comment'))) continue;
+    var body = readForumSearchPost(attributes.contentHtml, byPost ? filters : null);
+    if (body === null) continue;
     rows.push({
       path: '/d/' + discussion.id + (hasNumber ? '/' + number : ''),
       title: String(discussion.attributes?.title || '').slice(0, 240),
-      snippet: forumSearchSnippet(body, query),
+      snippet: forumSearchSnippet(body, terms),
       date: Number.isFinite(date) ? date : null,
       author: username.slice(0, 80),
       avatar: typeof user?.attributes?.avatarUrl === 'string' ? user.attributes.avatarUrl : '',
@@ -218,6 +328,25 @@ async function handleThreadPostJump(payload) {
       !Number.isSafeInteger(number) || number < 1 || typeof stream.goToNumber !== 'function') return { ok: false };
   await stream.goToNumber(number);
   return { ok: true };
+}
+
+function handleFeedDiscussionDates(payload) {
+  var store = window.app?.store;
+  if (typeof store?.getById !== 'function' || !Array.isArray(payload?.ids)) return { ok: false };
+  var rows = {};
+  payload.ids.slice(0, 60).forEach(function (id) {
+    if (typeof id !== 'string' || !/^\d+$/.test(id)) return;
+    try {
+      var discussion = store.getById('discussions', id);
+      var value = discussion?.data?.attributes?.createdAt || discussion?.createdAt?.();
+      if (!value) return;
+      var date = new Date(value);
+      if (Number.isFinite(date.getTime())) rows[id] = date.toISOString();
+    } catch (_error) {
+      // One incomplete model should not hide the rest of the batch.
+    }
+  });
+  return { ok: true, rows: rows };
 }
 
 function handlePinnedDiscussionDetails(payload) {

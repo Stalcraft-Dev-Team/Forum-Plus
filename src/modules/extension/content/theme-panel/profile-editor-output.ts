@@ -137,7 +137,7 @@ function handleBioRemoteExtraction(ctx, bioEl, extracted, forceReapply) {
     return;
   }
   // A reused card can belong to another user by the time the request completes.
-  var pending = requestShortProfileResolve(tok);
+  var pending = requestShortProfileResolve(tok, true);
   if (pending === pendingProfileCardReads.get(tok)) return;
   pendingProfileCardReads.set(tok, pending);
   pending.then(function () {

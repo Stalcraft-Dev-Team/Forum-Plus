@@ -59,6 +59,9 @@ var syncBadgesUiHook = null;
 var syncBookmarksFeedModalHook = null;
 var markFeatureSeenHook = null;
 var syncComposerHelpersHook = null;
+function syncComposerOpenClass() {
+  document.documentElement.classList.toggle('fp-composer-open', Boolean(document.querySelector('.Composer.normal, .Composer.fullScreen')));
+}
 var refreshComposerTemplatesUiHook = null;
 var openThreadGalleryHook = null;
 var syncThreadGalleryHook = null;

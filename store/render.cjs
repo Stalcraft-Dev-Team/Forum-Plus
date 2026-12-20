@@ -1,6 +1,6 @@
 // Renders store images (Chrome Web Store + Firefox Add-ons) from store/raw/*.png.
 // Usage: node store/render.cjs   (needs Playwright; set PLAYWRIGHT_PATH if it is not installed here)
-// Output: store/screenshots/*.png (1280x800), store/promo/*.png (440x280, 1400x560).
+// Output: store/screenshots/*.jpg (1280x800), store/promo/*.jpg (440x280, 1400x560).
 const fs = require('fs');
 const path = require('path');
 
@@ -16,6 +16,7 @@ const SHOTS = [
   ['04-profile', 'profile-editor', 'Оформление профиля', 'Баннер, GIF-аватар, цвета и кнопки. Видят все, у кого стоит Forum+'],
   ['05-modules', 'feed-modules', 'Модули: True Ignore, реакции, анонимизация', 'Скрывайте людей из ЧС и ставьте реакции в один клик'],
   ['06-features', 'feed-features', 'Удобная лента и сообщения', 'Сворачивание длинных постов, закладки, фильтры и заметки'],
+  ['07-search', 'feed-search', 'Поиск по сообщениям', 'Выберите автора, период, ключевые слова и вложения', true],
 ];
 
 const dataUrl = (file) => 'data:image/png;base64,' + fs.readFileSync(file).toString('base64');
@@ -29,7 +30,7 @@ const BASE_CSS = `
   .brand b { font-weight: 700; letter-spacing: .5px; }
 `;
 
-function shotHtml(title, sub, img, icon) {
+function shotHtml(title, sub, img, icon, focusSearch) {
   return `<html><head><style>${BASE_CSS}
     body { width: 1280px; height: 800px; }
     header { position: absolute; left: 64px; right: 64px; top: 40px; display: flex; justify-content: space-between; align-items: flex-start; }
@@ -38,7 +39,7 @@ function shotHtml(title, sub, img, icon) {
     .brand img { width: 44px; height: 44px; }
     .brand b { font-size: 24px; }
     .shot { position: absolute; left: 80px; top: 168px; width: 1120px; height: 700px; border-radius: 16px;
-      background: url(${img}) top left / 101.06% auto no-repeat; box-shadow: 0 24px 70px rgba(0,0,0,.6), 0 0 0 1px rgba(255,255,255,.08); }
+      background: url(${img}) ${focusSearch ? 'right top / 153%' : 'left top / 101.06%'} auto no-repeat; box-shadow: 0 24px 70px rgba(0,0,0,.6), 0 0 0 1px rgba(255,255,255,.08); }
   </style></head><body>
     <header><div><h1>${title}</h1><p>${sub}</p></div><div class="brand"><img src="${icon}"><b>Forum+</b></div></header>
     <div class="shot"></div>
@@ -86,8 +87,8 @@ async function render(browser, html, width, height, file) {
 (async () => {
   const browser = await chromium.launch(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {});
   const icon = dataUrl(ICON);
-  for (const [out, raw, title, sub] of SHOTS) {
-    await render(browser, shotHtml(title, sub, dataUrl(path.join(DIR, 'raw', raw + '.png')), icon), 1280, 800,
+  for (const [out, raw, title, sub, focusSearch] of SHOTS) {
+    await render(browser, shotHtml(title, sub, dataUrl(path.join(DIR, 'raw', raw + '.png')), icon, focusSearch), 1280, 800,
       path.join(DIR, 'screenshots', out + '.jpg'));
   }
   await render(browser, smallHtml(icon), 440, 280, path.join(DIR, 'promo', 'small-440x280.jpg'));

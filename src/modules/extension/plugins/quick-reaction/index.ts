@@ -53,7 +53,8 @@ export const quickReactionPlugin: ForumPlusPlugin = {
 
     let destroyed = false;
     let cleaned = false;
-    let settings: QrSettings = { ...DEFAULT_SETTINGS };
+    // Не реагируем на клики и клавиши до чтения личных настроек, в том числе при снятии паузы.
+    let settings: QrSettings = { ...DEFAULT_SETTINGS, enabled: false };
     let reactions: ReactionCatalogItem[] = DEFAULT_REACTIONS.slice();
     let reactionMap = new Map<string, ReactionCatalogItem>();
     let counter = 0;
@@ -202,6 +203,7 @@ export const quickReactionPlugin: ForumPlusPlugin = {
     const onRouteChange = () => {
       if (destroyed) return;
       controller.closeFavMenu();
+      controller.clearHoveredPost();
       [50, 300, 900].forEach((ms) => scheduleBootTimer(controller.scheduleSync, ms));
     };
 
@@ -210,12 +212,17 @@ export const quickReactionPlugin: ForumPlusPlugin = {
       title: 'Модуль · Quick Reaction',
       subtitle: 'Порт оригинального расширения v' + EXTENSION_VERSION,
       render: (container) => panelRenderer.render(container),
+      onClose: panelRenderer.cleanup,
     });
 
     addListener(document, 'pointerover', controller.onPointerOver, true);
+    addListener(document, 'pointerleave', controller.clearHoveredPost);
+    addListener(window, 'blur', controller.clearHoveredPost);
     addListener(document, 'click', controller.onDocClick, true);
     addListener(document, 'dblclick', controller.onDocDblClick, true);
-    addListener(document, 'keydown', controller.onDocKeyDown, true);
+    addListener<KeyboardEvent>(document, 'keydown', (event) => {
+      if (!panelRenderer.isRecordingHotkey()) controller.onDocKeyDown(event);
+    }, true);
     addListener(document, ROUTE_EVENT, onRouteChange);
 
     disposables.push(ctx.observeDom((mutations) => {

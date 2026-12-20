@@ -15,26 +15,6 @@ const inflightRequests = new Map<string, Promise<ThreadPreviewData | null>>();
 const DEFAULT_BY_IDENT = new Map(DEFAULT_REACTIONS.map((r) => [r.identifier, r]));
 let cachedCatalog: ReactionInfo[] = DEFAULT_REACTIONS.slice();
 let catalogFetched = false;
-let csrfToken = '';
-
-function captureCsrf(resp: Response | null): string {
-  const tok = resp?.headers?.get?.('X-CSRF-Token');
-  if (tok) csrfToken = tok;
-  return csrfToken;
-}
-
-async function refreshCsrfToken(): Promise<string> {
-  try {
-    const resp = await fetch(`${window.location.origin}/api/discussions?page[limit]=1`, {
-      method: 'GET',
-      credentials: 'same-origin',
-      headers: { Accept: 'application/vnd.api+json' },
-    });
-    return captureCsrf(resp);
-  } catch {
-    return csrfToken;
-  }
-}
 
 export function getCachedReactionCatalog(): ReactionInfo[] {
   return cachedCatalog;
@@ -86,7 +66,6 @@ export async function refreshReactionCatalog(
       headers: { Accept: 'application/vnd.api+json' },
       signal,
     });
-    captureCsrf(resp);
     if (resp.ok) {
       const json = await resp.json();
       const rows = Array.isArray(json?.data) ? json.data : [];
@@ -149,6 +128,7 @@ function readFromSandboxStore(discussionId: string, fallbackTitle: string, fallb
   const userReaction = livePost && typeof livePost.userReaction === 'function'
     ? livePost.userReaction()
     : null;
+  const permissionPost = typeof livePost?.canReact === 'function' ? livePost : firstPost;
 
   return {
     discussionId: String(discussionId),
@@ -165,7 +145,7 @@ function readFromSandboxStore(discussionId: string, fallbackTitle: string, fallb
     images: safeBody.images,
     reactionCounts: counts && typeof counts === 'object' ? { ...counts } : {},
     userReaction: userReaction != null && userReaction !== false ? String(userReaction) : null,
-    canReact: true,
+    canReact: typeof permissionPost?.canReact !== 'function' || permissionPost.canReact() !== false,
   };
 }
 
@@ -205,7 +185,6 @@ export async function fetchThreadPreview(
       headers: { Accept: 'application/vnd.api+json' },
       signal,
     });
-    captureCsrf(discResp);
     if (!discResp.ok) throw new Error(`HTTP ${discResp.status}`);
     const discJson = await discResp.json();
 
@@ -221,7 +200,6 @@ export async function fetchThreadPreview(
         headers: { Accept: 'application/vnd.api+json' },
         signal,
       });
-      captureCsrf(postResp);
       if (postResp.ok) postJson = await postResp.json();
     } catch (error) {
       if (signal.aborted) throw error;
@@ -264,7 +242,7 @@ export function updateCachedPreviewReaction(
 export async function togglePreviewPostReaction(
   postId: string,
   reactionId: string
-): Promise<{ ok: boolean; error?: string }> {
+): Promise<{ ok: boolean; error?: string; uncertain?: boolean }> {
   if (!postId || !reactionId) {
     return { ok: false, error: 'Не удалось определить пост для реакции.' };
   }
@@ -274,53 +252,11 @@ export async function togglePreviewPostReaction(
       postId: String(postId),
       reactionId: String(reactionId),
       trigger: 'button',
-    }, 5500);
+    }, 15000);
     if (bridgeRes && bridgeRes.ok) return { ok: true };
-    if (bridgeRes && bridgeRes.status === 429) {
-      return { ok: false, error: bridgeRes.error || 'Слишком много запросов. Попробуйте чуть позже.' };
-    }
-    if (bridgeRes && bridgeRes.status !== 419 && bridgeRes.status !== 401 && bridgeRes.status !== 403 && bridgeRes.error) {
-      return { ok: false, error: String(bridgeRes.error) };
-    }
+    return { ok: false, uncertain: bridgeRes?.uncertain === true, error: bridgeRes?.error || 'Не удалось поставить реакцию.' };
   } catch {
-    // Fallback to direct PATCH below
-  }
-
-  const sendDirectPatch = async (tok: string): Promise<Response> => {
-    const headers: Record<string, string> = {
-      'Content-Type': 'application/vnd.api+json',
-      Accept: 'application/vnd.api+json',
-    };
-    if (tok) headers['X-CSRF-Token'] = tok;
-    const resp = await fetch(`${window.location.origin}/api/posts/${encodeURIComponent(postId)}`, {
-      method: 'PATCH',
-      credentials: 'same-origin',
-      headers,
-      body: JSON.stringify({
-        data: { type: 'posts', id: String(postId), attributes: { reaction: String(reactionId) } },
-      }),
-    });
-    captureCsrf(resp);
-    return resp;
-  };
-
-  try {
-    let resp = await sendDirectPatch(await refreshCsrfToken());
-    if (resp.status === 419 || resp.status === 401 || resp.status === 403) {
-      resp = await sendDirectPatch(await refreshCsrfToken());
-    }
-    if (resp.ok) return { ok: true };
-    if (resp.status === 419) {
-      return { ok: false, error: 'Сессия устарела (CSRF 419). Обновите страницу или перезайдите в аккаунт.' };
-    }
-    if (resp.status === 401 || resp.status === 403) {
-      return { ok: false, error: 'Требуется вход или права (сессия истекла). Обновите страницу или перезайдите.' };
-    }
-    if (resp.status === 429) {
-      return { ok: false, error: 'Слишком много запросов. Попробуйте чуть позже.' };
-    }
-    return { ok: false, error: `Ошибка сервера (${resp.status}).` };
-  } catch {
-    return { ok: false, error: 'Не удалось отправить реакцию.' };
+    // Потерянный ответ не отменяет запись. Повторный PATCH снял бы поставленную реакцию.
+    return { ok: false, uncertain: true, error: 'Форум не подтвердил изменение реакции.' };
   }
 }

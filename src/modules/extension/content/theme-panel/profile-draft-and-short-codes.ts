@@ -100,7 +100,7 @@ function waitForProfileReply(promise, ms) {
   });
 }
 
-function readProfileInExtensionFrame(token) {
+function readProfileInExtensionFrame(token, request) {
   return new Promise(function (resolve) {
     var frame = document.createElement('iframe');
     var channel = new MessageChannel();
@@ -115,7 +115,16 @@ function readProfileInExtensionFrame(token) {
       var url = chrome.runtime.getURL('profile-reader.html');
       frame.hidden = true;
       frame.referrerPolicy = 'no-referrer';
-      frame.onload = function () {
+      frame.onload = async function () {
+        // Вкладку могли скрыть во время загрузки локальной страницы. Таймаут
+        // чтения не должен истечь, пока ждём разрешения отправить ей код.
+        if (request.automatic && document.hidden) {
+          window.clearTimeout(timer);
+          await waitForAvatarVisibility();
+          if (!frame.isConnected) { finish(); return; }
+          timer = window.setTimeout(finish, 10000);
+        }
+        if (request.automatic && (document.hidden || !isProfileThemesActive())) { finish(); return; }
         try {
           frame.contentWindow.postMessage(token, chrome.runtime.getURL('/'), [channel.port2]);
         } catch (_err) { finish(); }
@@ -128,7 +137,9 @@ function readProfileInExtensionFrame(token) {
   });
 }
 
-async function loadShortProfilePayload(token) {
+async function loadShortProfilePayload(token, request) {
+  if (request.automatic && document.hidden) await waitForAvatarVisibility();
+  if (request.automatic && (document.hidden || !isProfileThemesActive())) return null;
   if (Date.now() >= profileWorkerRetryAt) {
     // Storage + rule initialization + the worker's 8 s fetch must fit inside this deadline.
     var res = await waitForProfileReply(sendBgMessage({ type: 'FP_RESOLVE_SHORT_PROFILE', token: token }), 12000);
@@ -138,21 +149,28 @@ async function loadShortProfilePayload(token) {
   var data = await waitForProfileReply(safeStorageGet(['fpShortResolveCache'], 'local'), 1000);
   var cached = data?.fpShortResolveCache?.[token];
   if (typeof cached === 'string' && core.decodeProfileCode(cached).ok) return cached;
-  if (!isForumPlusActive() || detectSandboxEnv()) return null;
-  return readProfileInExtensionFrame(token);
+  if (request.automatic && document.hidden) await waitForAvatarVisibility();
+  if (!isForumPlusActive() || (request.automatic && (document.hidden || !isProfileThemesActive())) || detectSandboxEnv()) return null;
+  return readProfileInExtensionFrame(token, request);
 }
 
-function requestShortProfileResolve(remoteToken) {
+// Выключатель оформления останавливает автозагрузку, но не ручной импорт в редакторе.
+function requestShortProfileResolve(remoteToken, automatic) {
+  if (automatic && !isProfileThemesActive()) return Promise.resolve({ ok: false });
   if (!/^[dbr]:[A-Za-z0-9_-]{3,24}$/.test(remoteToken) || shortResolveRetryAt[remoteToken] > Date.now()) {
     return Promise.resolve({ ok: false });
   }
   if (shortResolveCache[remoteToken]) {
     return Promise.resolve({ ok: true, payload: shortResolveCache[remoteToken] });
   }
-  if (shortResolveInflight[remoteToken]) {
-    return shortResolveInflight[remoteToken];
+  var pending = shortResolveInflight[remoteToken];
+  if (pending) {
+    // Ручной импорт может присоединиться, пока ждём worker или загрузку iframe.
+    if (!automatic) pending.automatic = false;
+    return pending.promise;
   }
-  var p = loadShortProfilePayload(remoteToken).then(function (payload) {
+  var request = { automatic: Boolean(automatic) };
+  request.promise = loadShortProfilePayload(remoteToken, request).then(function (payload) {
     if (typeof payload === 'string' && /^FPP1:[A-Za-z0-9_-]{4,32768}$/.test(payload) && core.decodeProfileCode(payload).ok) {
       shortResolveCache[remoteToken] = payload;
       delete shortResolveRetryAt[remoteToken];
@@ -160,11 +178,11 @@ function requestShortProfileResolve(remoteToken) {
     }
     throw new Error('Profile unavailable');
   }).catch(function () {
-    shortResolveRetryAt[remoteToken] = Date.now() + 30000;
+    if (!request.automatic || isProfileThemesActive()) shortResolveRetryAt[remoteToken] = Date.now() + 30000;
     return { ok: false };
   }).finally(function () {
     delete shortResolveInflight[remoteToken];
   });
-  shortResolveInflight[remoteToken] = p;
-  return p;
+  shortResolveInflight[remoteToken] = request;
+  return request.promise;
 }

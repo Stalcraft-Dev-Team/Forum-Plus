@@ -98,32 +98,8 @@ function showStarterSettingsConfirmation(preset, label) {
 }
 
 async function saveStarterSelection(stage, values, includesQol, signal) {
-  if (navigator.locks?.request) {
-    try {
-      var result = await navigator.locks.request(ONBOARDING_KEY, { signal: signal }, async function () {
-        var qrKey = 'fpp_mod_exbo-quick-reaction_settings';
-        var local = await safeStorageGet(includesQol ? [ONBOARDING_KEY, qrKey] : [ONBOARDING_KEY], 'local');
-        if (!local || signal.aborted) return null;
-        var current = local[ONBOARDING_KEY];
-        if (current === 'complete' || current === 'guide-pending') return { stage: current, applied: false };
-        var payload = Object.assign({ [ONBOARDING_KEY]: stage }, values);
-        if (includesQol) {
-          payload[qrKey] = Object.assign({}, local[qrKey], { enabled: true, showQuickReplyButton: false });
-        }
-        if (await safeStorageSet(payload, 'local')) return { stage: stage, applied: true };
-        return null;
-      });
-      if (result) return result;
-    } catch (_error) {
-      // Some browser versions restrict Web Locks in content scripts.
-    }
-  }
   if (signal.aborted) return null;
-  var writeMeta = markSelfStorageWrite(Object.assign({ [ONBOARDING_KEY]: stage }, values), 'local');
-  return sendBgMessage({
-    type: 'FP_SAVE_STARTER_SELECTION', stage: stage, values: values,
-    includesQol: includesQol, writeMeta: writeMeta
-  });
+  return saveForumModuleSelection(values, stage, includesQol);
 }
 
 async function applyStarterSettings(preset) {

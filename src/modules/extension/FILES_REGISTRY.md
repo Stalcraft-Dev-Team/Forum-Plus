@@ -2,7 +2,7 @@
 > Файлы core, content и page-bridge — не ES-модули, а подряд идущие куски одной области видимости; порядок задаёт `bundles.json`. Новый файл нужно внести в `bundles.json`, иначе сборка остановится.
 
 ## Background & Pages (`src/`)
-- `src/background.js` — Service Worker MV3: онбординг, обновление, DNR `9001`, публикация и резолв `FPP2`, открытие `help.html`/`permissions.html`, запрос доступа к внешним картинкам.
+- `src/background.js` — фоновый скрипт MV3. Выполняет онбординг и обновление, согласует выбор модулей между вкладками, управляет правилом DNR `9001`, публикует и разрешает коды `FPP2`, открывает `help.html` и `permissions.html`, запрашивает доступ к внешним картинкам.
 - `src/pages/profile-reader.html` / `profile-reader.js` — резервное чтение одного публичного кода FPP2 при недоступности фонового процесса.
 - `src/pages/help.html` / `help.js` / `permissions.html` / `permissions.js` / `whats-new.html` — справка Forum+, окно запроса необязательного доступа к картинкам с других сайтов, страница обновлений.
 - `src/setting-examples/` — скриншоты, стоп-кадры и GIF для примеров в панели настроек. Сняты с интерфейса Flarum с нейтральными названиями, именами и текстом. Webpack копирует их в Chrome и Firefox.
@@ -51,12 +51,12 @@
 - `content/post-hover-highlight.ts` — Подсветка поста под курсором (`updateHoveredPostHighlight`).
 - `content/sandbox-detection.ts` — Определение локальной песочницы и её canvas (`detectSandboxEnv`).
 - `content/background-layer-and-fonts.ts` — Слой фоновой картинки и подгрузка шрифтов каталога (`syncBackgroundLayer`, `syncInstalledCatalogFonts`).
-- `content/forum-search-and-live-thread.ts` — Фильтры в штатном поиске форума и таймер обновления открытой темы.
+- `content/forum-search-and-live-thread.ts` — Фильтры и подсказки ников в штатном поиске, навигация по результатам и таймер обновления открытой темы.
 - `content/local-fonts.ts` — Загрузка, хранение и удаление файлов пользовательских шрифтов, подключение через `FontFace`.
 - `content/new-year-snow-and-garland.ts` — Новогодний режим: снегопад, гирлянда, морозное свечение (`syncNewYearEffects`).
 - `content/ambient-layers.ts` — Слои эффектов окружения: Liquid Glass, Aurora и canvas частиц (`ensureAmbientCanvas`).
 - `content/liquid-glass-refraction.ts` — SVG-преломление фона на видимых стеклянных поверхностях (`syncLiquidRefraction`).
-- `content/liquid-glass-navigation.ts` — Общие подложки блоков и движущийся блик боковой навигации.
+- `content/liquid-glass-navigation.ts` — Общие подложки групп кнопок шапки и движущийся блик боковой навигации.
 - `content/ambient-rain.ts` — Эффект дождя: капли, мокрые следы и взаимодействие с Liquid Glass (`createRainPool`).
 - `content/ambient-effect-pools.ts` — Пулы частиц: снег, сакура, светлячки, искры, звёзды, листья, пузырьки (`createAmbientEffectPool`).
 - `content/ambient-effect-renderer.ts` — Отрисовка пулов частиц, лепестки в 3D, метеоры (`renderAmbientEffectPool`).
@@ -107,7 +107,7 @@
 - `content/theme-panel/activity-stats.ts` — Статистика активности (`renderActivityStats`).
 - `content/theme-panel/fast-action-buttons.ts` — Быстрые кнопки под вкладками панели.
 - `content/theme-panel/bookmarks-feed-modal.ts` — Окно ленты закладок: поиск и фильтры (`openBookmarksFeedModal`).
-- `content/theme-panel/thread-gallery-modal.ts` — Окно галереи вложений темы (`openThreadGalleryModal`).
+- `content/theme-panel/thread-gallery-modal.ts` — Окно галереи, добавление миниатюр и пауза обхода на скрытой вкладке (`openThreadGalleryModal`).
 - `content/theme-panel/layout-editor-labels.ts` — Ссылки на элементы и подписи пунктов конструктора раскладки (`LE_LABELS`).
 - `content/theme-panel/media-lightbox-dom-and-zoom.ts` — Просмотрщик медиа: DOM, масштаб и перетаскивание (`zoomMlbAt`).
 - `content/theme-panel/media-lightbox-rendering.ts` — Просмотрщик медиа: миниатюры, показ картинки и видео, открытие и закрытие (`openMediaLightbox`).
@@ -187,4 +187,4 @@
 - `plugins/quick-reaction/*` (`catalog`, `coreLogic`, `profilePosts`, `snowmanLogic`, `sandboxBridge`, `fireworks`, `popupCss`, `popupSubViewsCss`, `postCss`, `postToast`, `postRenderer`, `domSyncWatchers`, `panelGrid`, `panelSections`, `panelSubViews`, `panel`, `controller`, `index`) — Модуль быстрых реакций EXBO (`artimnstr`), в т.ч. в профилях `/u/*`.
 - `plugins/true-ignore/{constants,describe,matcher,styles,stylesPanel,ignoreFeedAndNotif,ignoreMessages,ignoreQuotes,ignoreProfile,ignoreRouter,panel,index}.ts` — Модуль `True Ignore` (`Nikita Bezrukov · Stalcraft Lab`, `v1.0.0`).
 - `plugins/zone-anonymizer/{types,catalog,callsigns,gearQuotes,namesAndFactions,styles,domRenderer,domEngine,panel,index}.ts` — Модуль `Сталкерская анонимизация` (`Med0nt · Forum+`, `v1.0.0`, единый сид позывных по аккаунту).
-- `page-bridge/forum-search-and-live-thread.ts` — Запросы к Flarum для поиска и обновление штатной ленты сообщений.
+- `page-bridge/forum-search-and-live-thread.ts` — Поиск тем, ников и сообщений по тексту и вложениям, обновление ленты и чтение дат тем из загруженных моделей Flarum (`feed-discussion-dates`).

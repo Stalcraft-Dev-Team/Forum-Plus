@@ -116,6 +116,9 @@ function capturePostAsPng(postComment, postBody, btnEl, rawUsername, postNumber,
     perm = typeof core.buildPostPermalink === 'function'
       ? core.buildPostPermalink(window.location.pathname, postNumber, getForumOrigin())
       : { threadKey: '', path: window.location.pathname };
+    // Позывной мог измениться уже после создания кнопки. Имя и аватар берём из текущей шапки.
+    var pngAuthorName = postComment?.querySelector?.('.Post-header .username, .PostUser .username');
+    rawUsername = (pngAuthorName?.textContent || '').trim();
     headerMeta = extractPostHeaderMetaForPng(postComment, isOp, isVip);
     var activeBgUrl = (isForumPlusActive() && settings.ui && settings.ui.bgImageEnabled && settings.ui.bgImageUrl)
       ? core.normalizeBackgroundUrl(settings.ui.bgImageUrl)

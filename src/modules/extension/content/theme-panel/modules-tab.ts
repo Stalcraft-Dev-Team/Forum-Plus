@@ -176,7 +176,7 @@ function buildModuleCard(mod, api, openId, showDetails) {
     : mod.hasError
       ? 'Ошибка'
       : mod.enabled
-        ? 'Активен'
+        ? (globalEnabled ? 'Активен' : 'Приостановлен')
         : 'Выключен';
 
   head.append(titleWrap, badge);
@@ -229,7 +229,7 @@ function buildModuleCard(mod, api, openId, showDetails) {
       try {
         var result = await api.setModuleEnabled(mod.id, nextOn);
         if (result?.ok === false) {
-          setStatus('Ошибка запуска модуля «' + mod.name + '»');
+          setStatus('Не удалось переключить модуль «' + mod.name + '»');
         } else if (result?.needsReload) {
           setStatus('Обновите страницу для применения');
         } else {

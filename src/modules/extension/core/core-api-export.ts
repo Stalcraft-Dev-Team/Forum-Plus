@@ -27,6 +27,7 @@ var api = {
   normalizeUserList: normalizeUserList,
   parseUserListInput: parseUserListInput,
   normalizeUserNotesMap: normalizeUserNotesMap,
+  MAX_USER_NOTES: MAX_USER_NOTES,
   normalizeThreadRecords: normalizeThreadRecords,
   buildPostPermalink: buildPostPermalink,
   normalizePostBookmarks: normalizePostBookmarks,

@@ -2,7 +2,7 @@
 // Отрисовка пулов частиц, лепестки в 3D, метеоры (`renderAmbientEffectPool`).
 // Часть общей области видимости content-скрипта: имена из других файлов видны без import, порядок файлов задаёт bundles.json.
 
-function renderAmbientEffectPool(ctx, mode, pool, w, h, intensityAlpha) {
+function renderAmbientEffectPool(ctx, mode, pool, w, h, intensityAlpha, frameScale) {
   if (!pool) return;
 
   var i;
@@ -10,7 +10,7 @@ function renderAmbientEffectPool(ctx, mode, pool, w, h, intensityAlpha) {
     var list = pool.items || [];
     for (i = 0; i < list.length; i++) {
       var st = list[i];
-      st.phase += st.speed;
+      st.phase += st.speed * frameScale;
       var tw = 0.35 + 0.65 * (0.5 + 0.5 * Math.sin(st.phase));
       var sa = st.alpha * tw * intensityAlpha;
       ctx.fillStyle = 'rgba(' + st.rgb + ', ' + sa.toFixed(3) + ')';
@@ -30,7 +30,7 @@ function renderAmbientEffectPool(ctx, mode, pool, w, h, intensityAlpha) {
       }
     }
     if (!pool.meteor) {
-      pool.meteorCd -= 1;
+      pool.meteorCd -= frameScale;
       if (pool.meteorCd <= 0) {
         pool.meteor = {
           x: Math.random() * w * 0.85,
@@ -43,9 +43,9 @@ function renderAmbientEffectPool(ctx, mode, pool, w, h, intensityAlpha) {
       }
     } else {
       var mt = pool.meteor;
-      mt.x += mt.vx;
-      mt.y += mt.vy;
-      mt.life -= 1;
+      mt.x += mt.vx * frameScale;
+      mt.y += mt.vy * frameScale;
+      mt.life = Math.max(0, mt.life - frameScale);
       var ma = Math.max(0, mt.life / 26) * intensityAlpha;
       var mg = ctx.createLinearGradient(mt.x, mt.y, mt.x - mt.vx * 8, mt.y - mt.vy * 8);
       mg.addColorStop(0, 'rgba(255, 255, 255, ' + ma.toFixed(3) + ')');
@@ -66,9 +66,9 @@ function renderAmbientEffectPool(ctx, mode, pool, w, h, intensityAlpha) {
     if (mode === 'sparks') {
       pt.prevX = pt.x;
       pt.prevY = pt.y;
-      pt.phase += 0.05;
-      pt.y += pt.vy;
-      pt.x += pt.vx + Math.sin(pt.phase) * 0.45;
+      pt.phase += 0.05 * frameScale;
+      pt.y += pt.vy * frameScale;
+      pt.x += (pt.vx + Math.sin(pt.phase) * 0.45) * frameScale;
       if (pt.y < -12) {
         pt.y = h + 12;
         pt.x = Math.random() * w;
@@ -87,11 +87,11 @@ function renderAmbientEffectPool(ctx, mode, pool, w, h, intensityAlpha) {
       ctx.fillStyle = 'rgba(254, 240, 138, ' + spA.toFixed(3) + ')';
       ctx.fill();
     } else if (mode === 'leaves') {
-      pt.phase += 0.025;
-      pt.tilt += 0.032;
-      pt.y += pt.vy;
-      pt.x += pt.vx + Math.sin(pt.phase) * 0.65;
-      pt.rot += pt.vrot;
+      pt.phase += 0.025 * frameScale;
+      pt.tilt += 0.032 * frameScale;
+      pt.y += pt.vy * frameScale;
+      pt.x += (pt.vx + Math.sin(pt.phase) * 0.65) * frameScale;
+      pt.rot += pt.vrot * frameScale;
       if (pt.y > h + 16) { pt.y = -16; pt.x = Math.random() * w; }
       if (pt.x > w + 16) pt.x = -16;
       if (pt.x < -16) pt.x = w + 16;
@@ -115,11 +115,11 @@ function renderAmbientEffectPool(ctx, mode, pool, w, h, intensityAlpha) {
       ctx.stroke();
       ctx.restore();
     } else if (mode === 'sakura') {
-      pt.phase += 0.028;
-      pt.tilt += 0.036;
-      pt.y += pt.vy;
-      pt.x += pt.vx + Math.sin(pt.phase) * pt.sway;
-      pt.rot += pt.vrot;
+      pt.phase += 0.028 * frameScale;
+      pt.tilt += 0.036 * frameScale;
+      pt.y += pt.vy * frameScale;
+      pt.x += (pt.vx + Math.sin(pt.phase) * pt.sway) * frameScale;
+      pt.rot += pt.vrot * frameScale;
       if (pt.y > h + 18) { pt.y = -18; pt.x = Math.random() * w; }
       if (pt.x > w + 18) pt.x = -18;
       if (pt.x < -18) pt.x = w + 18;
@@ -137,9 +137,9 @@ function renderAmbientEffectPool(ctx, mode, pool, w, h, intensityAlpha) {
       ctx.fill();
       ctx.restore();
     } else if (mode === 'snow') {
-      pt.phase += 0.02;
-      pt.y += pt.vy;
-      pt.x += pt.vx + Math.sin(pt.phase) * (pt.layer === 2 ? 0.5 : 0.32);
+      pt.phase += 0.02 * frameScale;
+      pt.y += pt.vy * frameScale;
+      pt.x += (pt.vx + Math.sin(pt.phase) * (pt.layer === 2 ? 0.5 : 0.32)) * frameScale;
       if (pt.y > h + 10) { pt.y = -10; pt.x = Math.random() * w; }
       if (pt.x > w + 10) pt.x = -10;
       if (pt.x < -10) pt.x = w + 10;
@@ -162,10 +162,10 @@ function renderAmbientEffectPool(ctx, mode, pool, w, h, intensityAlpha) {
         ctx.stroke();
       }
     } else if (mode === 'fireflies') {
-      pt.phase += pt.pulseSpeed;
-      pt.angle += (Math.sin(pt.phase * 0.7) * 0.04) + (Math.random() - 0.5) * 0.08;
-      pt.x += Math.cos(pt.angle) * pt.speedMove;
-      pt.y += Math.sin(pt.angle) * pt.speedMove;
+      pt.phase += pt.pulseSpeed * frameScale;
+      pt.angle += Math.sin(pt.phase * 0.7) * 0.04 * frameScale + (Math.random() - 0.5) * 0.08 * Math.sqrt(frameScale);
+      pt.x += Math.cos(pt.angle) * pt.speedMove * frameScale;
+      pt.y += Math.sin(pt.angle) * pt.speedMove * frameScale;
       if (pt.x < -14) pt.x = w + 14;
       if (pt.x > w + 14) pt.x = -14;
       if (pt.y < -14) pt.y = h + 14;
@@ -180,9 +180,9 @@ function renderAmbientEffectPool(ctx, mode, pool, w, h, intensityAlpha) {
       ctx.arc(pt.x, pt.y, pt.r * 3.8, 0, Math.PI * 2);
       ctx.fill();
     } else if (mode === 'bubbles') {
-      pt.phase += 0.022;
-      pt.y += pt.vy;
-      pt.x += pt.vx + Math.sin(pt.phase) * 0.3;
+      pt.phase += 0.022 * frameScale;
+      pt.y += pt.vy * frameScale;
+      pt.x += (pt.vx + Math.sin(pt.phase) * 0.3) * frameScale;
       if (pt.y < -22) { pt.y = h + 22; pt.x = Math.random() * w; }
       var bA = Math.min(1, pt.alpha * 1.25) * intensityAlpha;
       ctx.beginPath();

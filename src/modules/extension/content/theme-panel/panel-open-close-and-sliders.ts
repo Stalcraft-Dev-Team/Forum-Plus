@@ -263,6 +263,7 @@ function openPanel() {
   var wasOpen = panel.classList.contains('open');
   var source = wasOpen ? null : getPanelGenieSource();
   panel.classList.add('open');
+  document.documentElement.classList.add('fp-panel-open');
   panel.inert = false;
   panel.setAttribute('aria-hidden', 'false');
   launch.setAttribute('aria-expanded', 'true');
@@ -290,6 +291,7 @@ function closePanel() {
     launch.focus({ preventScroll: true });
   }
   panel.classList.remove('open');
+  document.documentElement.classList.remove('fp-panel-open');
   panel.inert = true;
   panel.setAttribute('aria-hidden', 'true');
   launch.setAttribute('aria-expanded', 'false');

@@ -87,7 +87,13 @@ module.exports = ({ browser = 'chrome', test = false } = {}) => {
             new ExtensionBundlesPlugin(Boolean(test)),
             new CopyWebpackPlugin({
                 patterns: [
-                    ...Object.entries(assets).map(([from, to]) => ({ from, to, toType: 'file' })),
+                    ...Object.entries(assets).map(([from, to]) => ({
+                        from, to, toType: 'file',
+                        // Windows checkout and the AMO source archive must produce identical files.
+                        ...(/\.(?:js|html)$/.test(from) || from === 'LICENSE'
+                            ? { transform: data => data.toString('utf8').replace(/\r\n/g, '\n') }
+                            : {}),
+                    })),
                     { from: 'src/setting-examples/*.{png,gif}', to: 'setting-examples/[name][ext]' },
                     {
                         from: 'manifests/base.json',
