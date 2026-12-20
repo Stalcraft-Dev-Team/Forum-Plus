@@ -51,6 +51,32 @@ test('release preparation preserves history and manual notes on repeat', t => {
   assert.ok(read().includes('Описание новой версии.'));
 });
 
+test('release promotes a populated draft exactly once even after the previous draft shipped', t => {
+  const dir = fixture(t);
+  const current = prepareRelease(dir);
+  const target = current.replace(/\d+$/, n => String(Number(n) + 1));
+  const file = path.join(dir, 'src/pages/whats-new.html');
+  const start = '    <section class="card is-release">';
+  const draft = '    <section class="card" data-upcoming="' + target + '">';
+  const html = fs.readFileSync(file, 'utf8');
+  if (!html.includes(draft)) {
+    const example = draft + '\n      <span class="card-title">V' + target +
+      ' · В разработке</span>\n      <p class="lead">Текст черновика</p>\n    </section>\n';
+    const eol = html.includes('\r\n') ? '\r\n' : '\n';
+    fs.writeFileSync(file, html.replace(start, example.replaceAll('\n', eol) + start));
+  }
+  const before = fs.readFileSync(file, 'utf8');
+  const content = before.slice(before.indexOf(draft), before.indexOf(start))
+    .replace(draft, start).replace(' · В разработке<', '<');
+  prepareRelease(dir, target);
+  const result = fs.readFileSync(file, 'utf8');
+  assert.ok(result.includes(content));
+  assert.ok(!result.includes(draft));
+  assert.equal(result.split(start).length, 2);
+  prepareRelease(dir, target);
+  assert.equal(fs.readFileSync(file, 'utf8'), result);
+});
+
 test('release preparation rejects invalid versions and inconsistent files before writing', t => {
   const dir = fixture(t);
   for (const bad of ['1.2', '1.2.03', '1.0.6-beta', '0.0.0', '65536.0.0']) {
