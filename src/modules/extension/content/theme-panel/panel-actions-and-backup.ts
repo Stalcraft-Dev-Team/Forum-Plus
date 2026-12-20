@@ -7,18 +7,28 @@ function onPanelClick(sel, fn) {
   if (el) el.addEventListener('click', fn);
 }
 
+function saveForumModuleSelection(values, stage, includesQol) {
+  var payload = prepareStorageWritePayload(stage ? Object.assign({ [ONBOARDING_KEY]: stage }, values) : values, 'local');
+  var writeMeta = payload[WRITE_META_KEY];
+  delete payload[WRITE_META_KEY];
+  return sendBgMessage({
+    type: stage ? 'FP_SAVE_STARTER_SELECTION' : 'FP_UPDATE_MODULE_SELECTION',
+    values: values ? payload : null, stage: stage, includesQol: includesQol, writeMeta: writeMeta
+  });
+}
+
 async function applyForumSettingsSelection(nextSettings, nextGradient, moduleIds, persistSelection) {
   var pluginApi = window.__FPP_PLUGIN_SYSTEM__;
   if (!pluginApi || typeof pluginApi.setModuleSelection !== 'function') return false;
-  var saved = await pluginApi.setModuleSelection(moduleIds, function (enabledModules) {
+  var saved = await pluginApi.setModuleSelection(moduleIds, async function (modulePatch) {
     clearTimeout(saveTimer);
     var values = {
       [SETTINGS_KEY]: nextSettings,
       [GRADIENT_KEY]: nextGradient,
       [GLOBAL_ENABLED_KEY]: true,
-      [pluginApi.STORAGE_KEY]: enabledModules
+      [pluginApi.STORAGE_KEY]: modulePatch
     };
-    return persistSelection ? persistSelection(values) : safeStorageSet(values, 'local');
+    return persistSelection ? persistSelection(values) : (await saveForumModuleSelection(values))?.ok === true;
   });
   if (!saved) return false;
   settings = nextSettings;

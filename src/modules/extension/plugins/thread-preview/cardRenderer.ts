@@ -1,4 +1,4 @@
-import { renderPreviewReactionsFooter } from './reactionBar';
+import { canReactToPreview, renderPreviewReactionsFooter } from './reactionBar';
 import type { ThreadPreviewData, ThreadPreviewSettings } from './types';
 
 export interface PreviewCardController {
@@ -38,6 +38,7 @@ export function createPreviewCardController(options: {
   card.setAttribute('aria-label', 'Превью темы');
 
   let activeId = '';
+  let reactionPostId = '';
   let currentAnchor: HTMLElement | null = null;
   let pinned = false;
   let hovered = false;
@@ -95,6 +96,7 @@ export function createPreviewCardController(options: {
     hovered = false;
     pickerOpen = false;
     activeId = '';
+    reactionPostId = '';
     currentAnchor = null;
     card.hidden = true;
     card.innerHTML = '';
@@ -185,6 +187,7 @@ export function createPreviewCardController(options: {
       cancelHide();
       syncThemeAttr();
       activeId = discussionId;
+      reactionPostId = '';
       currentAnchor = anchorEl;
       pickerOpen = false;
       card.innerHTML = '';
@@ -249,6 +252,7 @@ export function createPreviewCardController(options: {
       }
       card.appendChild(body);
 
+      reactionPostId = settings.showReactions && canReactToPreview(data) ? data.firstPostId : '';
       if (settings.showReactions) {
         const foot = renderPreviewReactionsFooter({
           data,
@@ -257,11 +261,12 @@ export function createPreviewCardController(options: {
           onPickerToggle: (next) => { pickerOpen = next; },
           onReact: (reactionId) => {
             const id = data.discussionId;
-            if (id !== activeId || pendingReactions.has(id) || !data.firstPostId) return;
+            if (id !== activeId || pendingReactions.has(id) || !reactionPostId || data.firstPostId !== reactionPostId) return;
             pendingReactions.add(id);
             void options.onToggleReaction(data, reactionId).finally(() => {
               pendingReactions.delete(id);
-              if (id === activeId) {
+              // Обновлённое превью могло прийти уже с запретом на реакции.
+              if (id === activeId && reactionPostId) {
                 card.querySelectorAll<HTMLButtonElement>('.fp-tp-foot button').forEach((btn) => { btn.disabled = false; });
               }
             });

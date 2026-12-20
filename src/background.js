@@ -2,37 +2,52 @@
 
 var FORUM_HOME_URL = 'https://forum.exbo.net/';
 var ONBOARDING_KEY = 'forumPlusOnboardingPending';
-var starterSelectionQueue = Promise.resolve();
+var ENABLED_MODULES_KEY = 'fpp_enabled_modules';
+var moduleSelectionQueue = Promise.resolve();
 
-function handleStarterSelection(msg, sender, sendResponse) {
+function handleModuleSelection(msg, sender, sendResponse) {
+  var starter = msg.type === 'FP_SAVE_STARTER_SELECTION';
+  var patch = msg.values?.[ENABLED_MODULES_KEY];
+  var keepSettings = starter && !msg.values;
+  var validPatch = patch && typeof patch === 'object' && !Array.isArray(patch) &&
+    Object.entries(patch).every(function (entry) {
+      return /^[a-z0-9][a-z0-9_-]*$/i.test(entry[0]) && typeof entry[1] === 'boolean';
+    });
   if (sender.id !== chrome.runtime.id || !sender.url?.startsWith(FORUM_HOME_URL) ||
-      (msg.stage !== 'complete' && msg.stage !== 'guide-pending')) {
+      (starter && msg.stage !== 'complete' && msg.stage !== 'guide-pending') ||
+      (!keepSettings && !validPatch)) {
     sendResponse(null);
     return false;
   }
-  // Очередь общая для вкладок и не зависит от Web Locks в content-скриптах (Firefox Bug 1873028).
-  starterSelectionQueue = starterSelectionQueue.then(async function () {
+  // Все вкладки, включая те, где нет Web Locks, меняют только выбранные ключи в одной очереди.
+  moduleSelectionQueue = moduleSelectionQueue.then(async function () {
     var qrKey = 'fpp_mod_exbo-quick-reaction_settings';
-    var local = await chrome.storage.local.get(msg.includesQol ? [ONBOARDING_KEY, qrKey] : [ONBOARDING_KEY]);
-    var stage = local[ONBOARDING_KEY];
-    if (stage === 'complete' || stage === 'guide-pending') {
-      sendResponse({ stage: stage, applied: false });
-      return;
-    }
-    var values = { [ONBOARDING_KEY]: msg.stage, forumPlusWriteMeta: msg.writeMeta };
-    if (msg.values) {
-      for (var key of ['exboQrSettings', 'forumPlusThemeGradient', 'fpp_global_enabled', 'fpp_enabled_modules']) {
-        values[key] = msg.values[key];
+    var keys = patch ? [ENABLED_MODULES_KEY] : [];
+    if (starter) keys.push(ONBOARDING_KEY);
+    if (starter && msg.includesQol) keys.push(qrKey);
+    var local = await chrome.storage.local.get(keys);
+    var values = {};
+    if (starter) {
+      var stage = local[ONBOARDING_KEY];
+      if (stage === 'complete' || stage === 'guide-pending') {
+        return { stage: stage, applied: false };
       }
-      if (msg.includesQol) {
+      values[ONBOARDING_KEY] = msg.stage;
+    }
+    if (msg.writeMeta) values.forumPlusWriteMeta = msg.writeMeta;
+    if (patch) {
+      var saved = local[ENABLED_MODULES_KEY];
+      values[ENABLED_MODULES_KEY] = { ...(saved && typeof saved === 'object' ? saved : {}), ...patch };
+      for (var key of ['exboQrSettings', 'forumPlusThemeGradient', 'fpp_global_enabled']) {
+        if (Object.hasOwn(msg.values, key)) values[key] = msg.values[key];
+      }
+      if (starter && msg.includesQol) {
         values[qrKey] = Object.assign({}, local[qrKey], { enabled: true, showQuickReplyButton: false });
       }
     }
     await chrome.storage.local.set(values);
-    sendResponse({ stage: msg.stage, applied: true });
-  }).catch(function () {
-    sendResponse(null);
-  });
+    return starter ? { stage: msg.stage, applied: true } : { ok: true };
+  }).then(sendResponse, function () { sendResponse(null); }).catch(function () { /* Вкладка закрылась. */ });
   return true;
 }
 
@@ -534,8 +549,8 @@ chrome.runtime.onMessage.addListener(function (msg, sender, sendResponse) {
   if (!msg || typeof msg.type !== 'string') {
     return false;
   }
-  if (msg.type === 'FP_SAVE_STARTER_SELECTION') {
-    return handleStarterSelection(msg, sender, sendResponse);
+  if (msg.type === 'FP_SAVE_STARTER_SELECTION' || msg.type === 'FP_UPDATE_MODULE_SELECTION') {
+    return handleModuleSelection(msg, sender, sendResponse);
   }
   if (msg.type === 'FP_OPEN_HELP') {
     try {

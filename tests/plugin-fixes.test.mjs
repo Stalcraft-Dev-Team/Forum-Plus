@@ -90,6 +90,23 @@ function environment() {
   return { scope, document, cache, load, timers };
 }
 
+// Один настоящий обработчик background.js для всех вкладок, без браузера и сети.
+function moduleRuntime(storage) {
+  let handler;
+  const runtime = {
+    id: 'test',
+    onInstalled: { addListener() {} },
+    onMessage: { addListener(fn) { handler = fn; } },
+    sendMessage(msg, done) {
+      handler(structuredClone(msg), { id: 'test', url: 'https://forum.exbo.net/' }, done);
+    },
+  };
+  vm.runInNewContext(readFileSync(new URL('../src/background.js', import.meta.url), 'utf8'), {
+    chrome: { runtime, storage },
+  });
+  return runtime;
+}
+
 test('Глобальная пауза сохраняет выбор, учитывает другую вкладку и не запускает отложенный init', async () => {
   const { scope, load, cache } = environment();
   const live = new Set();
@@ -107,10 +124,11 @@ test('Глобальная пауза сохраняет выбор, учиты�
   cache.set('registry', { PLUGIN_REGISTRY: registry, getPluginById: id => registry.find(p => p.id === id) });
   const pending = Promise.withResolvers();
   let saved = { fpp_enabled_modules: { a: true, b: false } };
-  scope.chrome = { runtime: { id: 'test' }, storage: {
+  const storage = {
     local: { get: () => pending.promise, set: async value => { saved = value; writes++; } },
     onChanged: { addListener: fn => { onChanged = fn; } },
-  } };
+  };
+  scope.chrome = { runtime: moduleRuntime(storage), storage };
   scope.MutationObserver = class { observe() {} disconnect() { disconnected++; } };
   const loader = load('pluginLoader').pluginLoader;
   const starting = loader.initAll({ globalEnabled: true });
@@ -144,7 +162,7 @@ test('Глобальная пауза сохраняет выбор, учиты�
   assert.equal(writes, 1);
 });
 
-async function moduleSelectionTabs(useLocks = true) {
+async function moduleSelectionTabs(useLocks = true, otherTabLocks = useLocks) {
   const listeners = [];
   const locks = new Map();
   const state = { saved: { a: true, b: true, unknown: false }, writes: 0 };
@@ -156,6 +174,7 @@ async function moduleSelectionTabs(useLocks = true) {
       },
       async set(value) {
         state.writes++;
+        if (state.beforeWrite) await state.beforeWrite(value);
         if (state.writeError) throw Error('Write failed');
         state.saved = structuredClone(value.fpp_enabled_modules);
         for (const listener of listeners) listener({ fpp_enabled_modules: { newValue: state.saved } }, 'local');
@@ -163,7 +182,8 @@ async function moduleSelectionTabs(useLocks = true) {
     },
     onChanged: { addListener: fn => listeners.push(fn) },
   };
-  async function tab() {
+  const runtime = moduleRuntime(storage);
+  async function tab(withLocks) {
     const { scope, load, cache } = environment();
     const live = new Set();
     const registry = ['a', 'b'].map(id => ({
@@ -172,9 +192,9 @@ async function moduleSelectionTabs(useLocks = true) {
       destroy() {},
     }));
     cache.set('registry', { PLUGIN_REGISTRY: registry, getPluginById: id => registry.find(p => p.id === id) });
-    scope.chrome = { runtime: { id: 'test' }, storage };
+    scope.chrome = { runtime, storage };
     scope.AbortSignal = AbortSignal;
-    if (useLocks) scope.navigator = { locks: {
+    if (withLocks) scope.navigator = { locks: {
       request(name, options, run) {
         if (state.lockTimeout) return Promise.reject(new DOMException('Lock timeout', 'TimeoutError'));
         const next = (locks.get(name) ?? Promise.resolve()).then(run ?? options);
@@ -183,14 +203,19 @@ async function moduleSelectionTabs(useLocks = true) {
       },
     } };
     const loader = load('pluginLoader').pluginLoader;
-    await loader.initAll();
+    let panel;
+    await loader.initAll({ onSelectionChange() {
+      panel = Array.from(loader.getSnapshots(), p => p.enabled);
+    } });
     return {
-      loader, live,
+      loader, live, panel: () => panel,
       enabled: () => Array.from(loader.getSnapshots(), p => p.enabled),
     };
   }
-  const persist = async enabled => { await storage.local.set({ fpp_enabled_modules: enabled }); return true; };
-  return { first: await tab(), second: await tab(), persist, state };
+  const persist = patch => new Promise(resolve => runtime.sendMessage({
+    type: 'FP_UPDATE_MODULE_SELECTION', values: { fpp_enabled_modules: patch },
+  }, response => resolve(response?.ok === true)));
+  return { first: await tab(useLocks), second: await tab(otherTabLocks), persist, state, runtime };
 }
 
 test('Две вкладки сохраняют разные модули одновременно и не теряют неизвестные ключи', async () => {
@@ -201,7 +226,7 @@ test('Две вкладки сохраняют разные модули одн�
     ]);
     assert.ok(results.every(r => r.ok));
     assert.deepEqual(state.saved, { a: false, b: false, unknown: false });
-    if (useLocks) assert.equal(state.writes, 2);
+    assert.equal(state.writes, 2);
     for (const tab of [first, second]) {
       assert.deepEqual(tab.enabled(), [false, false]);
       assert.equal(tab.live.size, 0);
@@ -209,14 +234,70 @@ test('Две вкладки сохраняют разные модули одн�
   }
 });
 
+test('Панель другой вкладки читает выбор только после обновления состояния модулей', async () => {
+  const { first, second } = await moduleSelectionTabs(false);
+  await first.loader.setModuleEnabled('b', false);
+  assert.deepEqual(second.panel(), [true, false]);
+  await first.loader.setModuleEnabled('b', true);
+  assert.deepEqual(second.panel(), [true, true]);
+});
+
+test('Без Web Locks медленная запись не затирает выбор другой вкладки и шаг обучения', { timeout: 2000 }, async () => {
+  for (const group of [false, true]) {
+    for (const otherTabLocks of [false, true]) {
+      const { first, second, state } = await moduleSelectionTabs(false, otherTabLocks);
+      const saving = Promise.withResolvers();
+      const release = Promise.withResolvers();
+      state.beforeWrite = async () => {
+        if (state.writes === 1) {
+          saving.resolve();
+          await release.promise;
+        }
+      };
+      const a = group
+        ? first.loader.setModuleSelection([], undefined, ['a'])
+        : first.loader.setModuleEnabled('a', false).then(result => result.ok);
+      await saving.promise;
+      const b = second.loader.setModuleEnabled('b', false);
+      await flush();
+      assert.equal(state.writes, 1);
+      release.resolve();
+      assert.equal(await a, true);
+      assert.equal((await b).ok, true);
+      assert.equal(state.writes, 2);
+      assert.deepEqual(state.saved, { a: false, b: false, unknown: false });
+      for (const tab of [first, second]) assert.deepEqual(tab.enabled(), [false, false]);
+    }
+  }
+});
+
+test('Поздний ответ на переключение не скрывает более свежий выбор того же модуля', { timeout: 2000 }, async () => {
+  const { first, second, state, runtime } = await moduleSelectionTabs(false);
+  const pending = Promise.withResolvers();
+  const send = runtime.sendMessage;
+  runtime.sendMessage = (msg, reply) => send(msg, result => pending.resolve(() => reply(result)));
+  const off = first.loader.setModuleEnabled('a', false);
+  const respond = await pending.promise;
+  runtime.sendMessage = send;
+  assert.equal((await second.loader.setModuleEnabled('a', true)).ok, true);
+  respond();
+  assert.equal((await off).ok, true);
+  assert.equal(state.saved.a, true);
+  for (const tab of [first, second]) {
+    assert.deepEqual(tab.enabled(), [true, true]);
+    assert.equal(tab.live.has('a'), true);
+  }
+});
+
 test('Выбор группы и переключатели упорядочены между вкладками и внутри одной вкладки', { timeout: 2000 }, async () => {
   const { first, second, state, persist } = await moduleSelectionTabs();
   const saving = Promise.withResolvers();
   const release = Promise.withResolvers();
-  const group = first.loader.setModuleSelection([], async enabled => {
+  const group = first.loader.setModuleSelection([], async patch => {
+    assert.deepEqual(structuredClone(patch), { a: false });
     saving.resolve();
     await release.promise;
-    return persist(enabled);
+    return persist(patch);
   }, ['a']);
   await saving.promise;
   const single = second.loader.setModuleEnabled('b', false);
@@ -235,6 +316,50 @@ test('Выбор группы и переключатели упорядочен
   assert.ok(ordered[0].ok && ordered[1] && ordered[2].ok);
   assert.deepEqual(state.saved, { a: true, b: true, unknown: false });
   assert.deepEqual(second.enabled(), [true, true]);
+});
+
+test('Стартовый набор и отключение функций сохраняются вместе с картой и меткой вкладки', { timeout: 2000 }, async () => {
+  const { first, second, state, runtime } = await moduleSelectionTabs(false);
+  const ctx = vm.createContext({
+    ONBOARDING_KEY: 'forumPlusOnboardingPending', SETTINGS_KEY: 'exboQrSettings', WRITE_META_KEY: 'forumPlusWriteMeta',
+    settingsStorageUpdatedAt: 0, TAB_WRITE_TOKEN: 'tab', writeSeqCounter: 0, pendingSelfWriteByKey: {},
+    sendBgMessage: msg => new Promise(resolve => runtime.sendMessage(msg, resolve)),
+  });
+  const source = file => readFileSync(new URL('../content/' + file + '.ts', plugins), 'utf8');
+  vm.runInContext(source('storage-self-write-tracking') + '\n' + source('storage-access') + '\n' +
+    source('theme-panel/panel-actions-and-backup').split('var disableEnhancementsButton')[0], ctx);
+  const saved = [];
+  const release = Promise.withResolvers();
+  state.beforeWrite = async value => {
+    saved.push(structuredClone(value));
+    if (saved.length === 1) await release.promise;
+  };
+  const select = (ids, stage) => first.loader.setModuleSelection(ids, async patch => {
+    const result = await ctx.saveForumModuleSelection({
+      exboQrSettings: {}, forumPlusThemeGradient: { enabled: false }, fpp_global_enabled: true, fpp_enabled_modules: patch,
+    }, stage, Boolean(stage));
+    return stage ? result.applied : result.ok;
+  });
+  const starter = select(['a'], 'guide-pending');
+  await flush();
+  const single = second.loader.setModuleEnabled('b', true);
+  await flush();
+  assert.equal(saved.length, 1);
+  release.resolve();
+  assert.equal(await starter, true);
+  assert.equal((await single).ok, true);
+  assert.deepEqual(state.saved, { a: true, b: true, unknown: false });
+  assert.equal(saved[0].forumPlusOnboardingPending, 'guide-pending');
+  assert.equal(saved[0]['fpp_mod_exbo-quick-reaction_settings'].showQuickReplyButton, false);
+  assert.equal(await select([]), true);
+  assert.deepEqual(state.saved, { a: false, b: false, unknown: false });
+  assert.equal(saved.length, 3);
+  for (const payload of [saved[0], saved[2]]) {
+    assert.equal(payload.forumPlusWriteMeta.tabId, 'tab');
+    assert.ok(payload.forumPlusWriteMeta.keys.includes('fpp_enabled_modules'));
+    assert.ok(payload.exboQrSettings.storageUpdatedAt > 0);
+    assert.equal(payload.fpp_global_enabled, true);
+  }
 });
 
 test('Отказ чтения или записи откатывает выбор и работу модуля, очередь продолжает работать', async () => {
@@ -256,6 +381,19 @@ test('Отказ чтения или записи откатывает выбо�
   state.writeError = false;
   assert.equal((await first.loader.setModuleEnabled('a', true)).ok, true);
   assert.deepEqual(second.enabled(), [true, true]);
+});
+
+test('Недоступность background не приводит к прямой записи без блокировки', async () => {
+  const { first, state, runtime } = await moduleSelectionTabs(false);
+  const send = runtime.sendMessage;
+  runtime.sendMessage = () => { throw Error('Extension context invalidated'); };
+  assert.equal((await first.loader.setModuleEnabled('a', false)).ok, false);
+  assert.equal(await first.loader.setModuleSelection([], undefined, ['b']), false);
+  assert.equal(state.writes, 0);
+  assert.deepEqual(first.enabled(), [true, true]);
+  runtime.sendMessage = send;
+  assert.equal(await first.loader.setModuleSelection([], undefined, ['b']), true);
+  assert.deepEqual(state.saved, { a: true, b: false, unknown: false });
 });
 
 test('Таймаут блокировки и ошибка сохранения группы не вызывают повторной записи вне блокировки', async () => {
@@ -414,6 +552,40 @@ test('Успех и отказ снова разрешают реакции, о�
   await flush();
   assert.equal(pill().disabled, false);
   assert.deepEqual(pending.map(p => p.id), ['1', '1', '1', '2']);
+});
+
+test('Превью оставляет счётчики видимыми при canReact:false и учитывает смену прав после отправки', async () => {
+  const { scope, document, load, cache, open, pending } = await previewFixture();
+  scope.DOMParser = class { parseFromString() { return { body: {} }; } };
+  const { parseFlarumDiscussionJsonApi } = load('thread-preview/sanitize');
+  const attributes = { reactionCounts: { 1: 2 }, canReact: false };
+  cache.get('thread-preview/bridge').fetchThreadPreview = async id => parseFlarumDiscussionJsonApi(
+    { data: { id } }, { data: { id, attributes } }, 'https://forum.exbo.net', 'Тема', '/d/' + id,
+  );
+  const pill = () => document.querySelector('.fp-tp-react-pill');
+  await open(0);
+  assert.equal(pill().children.at(-1).textContent, '2');
+  assert.equal(pill().disabled, true);
+  assert.equal(document.querySelector('.fp-tp-add-btn'), null);
+  pill().click();
+  assert.equal(pending.length, 0);
+
+  attributes.canReact = true;
+  await open(0);
+  pill().click();
+  assert.equal(pending.length, 1);
+  attributes.canReact = false;
+  pending[0].resolve({ ok: true });
+  await flush();
+  assert.equal(pill().disabled, true);
+  assert.equal(document.querySelector('.fp-tp-add-btn'), null);
+  pill().click();
+  assert.equal(pending.length, 1);
+
+  delete attributes.canReact;
+  await open(1);
+  assert.equal(pill().disabled, false);
+  assert.ok(document.querySelector('.fp-tp-add-btn'));
 });
 
 test('Мышь и посторонние мутации не клонируют заголовки и не обходят всю ленту', async () => {

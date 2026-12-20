@@ -22,6 +22,10 @@ function buildReactionIconEl(r: ReactionInfo): HTMLElement {
   return span;
 }
 
+export function canReactToPreview(data: ThreadPreviewData): boolean {
+  return Boolean(data.firstPostId) && data.canReact !== false;
+}
+
 export function renderPreviewReactionsFooter(options: {
   data: ThreadPreviewData;
   pickerOpen: boolean;
@@ -30,6 +34,7 @@ export function renderPreviewReactionsFooter(options: {
   onReact: (reactionId: string) => void;
 }): HTMLElement {
   const { data, pickerOpen, reactingBusy, onPickerToggle, onReact } = options;
+  const allowed = canReactToPreview(data);
   const foot = document.createElement('div');
   foot.className = 'fp-tp-foot';
 
@@ -54,7 +59,7 @@ export function renderPreviewReactionsFooter(options: {
     const pill = document.createElement('button');
     pill.type = 'button';
     pill.className = 'fp-tp-react-pill' + (data.userReaction === String(rId) ? ' is-active' : '');
-    pill.disabled = reactingBusy || !data.firstPostId;
+    pill.disabled = reactingBusy || !allowed;
     pill.title = `Реакция :${def.identifier}: (${count})`;
     pill.appendChild(buildReactionIconEl(def));
     const num = document.createElement('span');
@@ -68,7 +73,7 @@ export function renderPreviewReactionsFooter(options: {
     row.appendChild(pill);
   });
 
-  if (data.firstPostId && data.canReact) {
+  if (allowed) {
     const addBtn = document.createElement('button');
     addBtn.type = 'button';
     addBtn.className = 'fp-tp-add-btn';

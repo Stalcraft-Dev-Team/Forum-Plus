@@ -346,6 +346,9 @@ safeStorageGet([SETTINGS_KEY, GRADIENT_KEY, PRESET_KEY, ONBOARDING_KEY, THREADS_
     window.__FPP_PLUGIN_SYSTEM__.initAll({
       globalEnabled: Boolean(globalEnabled),
       anchorPanel: document.getElementById('exbo-qr-theme-panel'),
+      onSelectionChange: function () {
+        if (typeof syncModulesUiHook === 'function') queueMicrotask(syncModulesUiHook);
+      },
       onStatus: function (msg) {
         var statusEl = document.querySelector('#exbo-qr-theme-panel [data-status]');
         if (statusEl && msg) statusEl.textContent = msg;

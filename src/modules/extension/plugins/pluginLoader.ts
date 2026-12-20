@@ -4,7 +4,6 @@ import {
   addChromeStorageChangeListener,
   createPluginContext,
   rawLocalGet,
-  rawLocalSet,
   releaseIdleObserver,
   type ActiveRuntimeEntry,
 } from './pluginSandbox';
@@ -20,6 +19,7 @@ import type { ForumPlusPlugin, PluginLoaderApi, PluginSnapshot } from './types';
 const activePlugins = new Map<string, ActiveRuntimeEntry>();
 const errorPlugins = new Set<string>();
 const toggleQueueByPlugin = new Map<string, Promise<unknown>>();
+const deferredEnabledState = new Map<string, boolean>();
 let storageWriteQueue: Promise<boolean> = Promise.resolve(true);
 let moduleSelectionQueue: Promise<void> = Promise.resolve();
 let enabledStateMap: Record<string, boolean> = Object.create(null);
@@ -27,14 +27,15 @@ let globallyEnabled = true;
 let initialized = false;
 let selectionRevision = 0;
 let statusHandler: (msg: string) => void = () => {};
+let selectionHandler: (() => void) | undefined;
 let unsubscribeStorageListener: (() => void) | null = null;
 
 // Локальные очереди должны завершиться до захвата общей для вкладок блокировки.
-async function withModuleWriteLock(write: (locked: boolean) => Promise<boolean>): Promise<boolean> {
+async function withModuleWriteLock(write: () => Promise<boolean>): Promise<boolean> {
   let entered = false;
   const run = () => {
     entered = true;
-    return write(true);
+    return write();
   };
   try {
     if (typeof navigator !== 'undefined' && navigator.locks?.request) {
@@ -47,29 +48,21 @@ async function withModuleWriteLock(write: (locked: boolean) => Promise<boolean>)
     // При сбое самой записи или таймауте не повторяем её вне блокировки.
     if (entered || ['TimeoutError', 'AbortError'].includes((error as Error)?.name)) return false;
   }
-  // В некоторых браузерах Web Locks недоступны из content script.
-  return write(false);
+  // Без Web Locks запись всё равно проходит через общую очередь background.
+  try { return await write(); } catch { return false; }
 }
 
-async function readModuleSelection(): Promise<Record<string, boolean> | null> {
-  const saved = await rawLocalGet([ENABLED_MODULES_KEY], null);
-  if (!saved) return null;
-  const latest = saved[ENABLED_MODULES_KEY];
-  return latest && typeof latest === 'object' ? { ...latest } as Record<string, boolean> : {};
+function sendModulePatch(patch: Record<string, boolean>): Promise<boolean> {
+  return new Promise(resolve => {
+    chrome.runtime.sendMessage({
+      type: 'FP_UPDATE_MODULE_SELECTION', values: { [ENABLED_MODULES_KEY]: patch },
+    }, response => resolve(!chrome.runtime.lastError && response?.ok === true));
+  });
 }
 
 function persistPluginEnabledState(pluginId: string, enabled: boolean): Promise<boolean> {
-  const nextWrite = storageWriteQueue.catch(() => false).then(() => withModuleWriteLock(async locked => {
-    const base = await readModuleSelection();
-    if (!base) return false;
-    const saved = await rawLocalSet({ [ENABLED_MODULES_KEY]: { ...base, [pluginId]: enabled } });
-    if (!saved || locked) return saved;
-    // Без Web Locks при пересечении с другим изменением повторно объединяем выбор один раз.
-    const latest = await readModuleSelection();
-    if (!latest || latest[pluginId] === enabled) return saved;
-    if (!Object.keys(latest).some(id => id !== pluginId && latest[id] !== base[id])) return saved;
-    return rawLocalSet({ [ENABLED_MODULES_KEY]: { ...latest, [pluginId]: enabled } });
-  }));
+  const nextWrite = storageWriteQueue.catch(() => false)
+    .then(() => withModuleWriteLock(() => sendModulePatch({ [pluginId]: enabled })));
   storageWriteQueue = nextWrite;
   return nextWrite;
 }
@@ -77,18 +70,19 @@ function persistPluginEnabledState(pluginId: string, enabled: boolean): Promise<
 function enqueuePluginToggle<T>(pluginId: string, task: () => Promise<T>): Promise<T> {
   const prev = toggleQueueByPlugin.get(pluginId) ?? Promise.resolve();
   const next = Promise.all([prev.catch(() => undefined), moduleSelectionQueue]).then(task);
-  const tracked = next.then(
-    () => {
-      if (toggleQueueByPlugin.get(pluginId) === tracked) {
-        toggleQueueByPlugin.delete(pluginId);
-      }
-    },
-    () => {
-      if (toggleQueueByPlugin.get(pluginId) === tracked) {
-        toggleQueueByPlugin.delete(pluginId);
-      }
-    },
-  );
+  const finish = () => {
+    if (toggleQueueByPlugin.get(pluginId) !== tracked) return;
+    toggleQueueByPlugin.delete(pluginId);
+    // Новое изменение из другой вкладки может прийти раньше ответа на нашу запись.
+    const deferred = deferredEnabledState.get(pluginId);
+    deferredEnabledState.delete(pluginId);
+    if (deferred !== undefined && deferred !== enabledStateMap[pluginId]) {
+      enabledStateMap[pluginId] = deferred;
+      syncPluginRuntime();
+      selectionHandler?.();
+    }
+  };
+  const tracked = next.then(finish, finish);
   toggleQueueByPlugin.set(pluginId, tracked);
   return next;
 }
@@ -154,7 +148,10 @@ function syncFromExternalEnabledMap(rawMap: unknown, skipPending = true): void {
     const isEnabled = Object.prototype.hasOwnProperty.call(nextMap, plugin.id)
       ? Boolean(nextMap[plugin.id])
       : plugin.enabledByDefault;
-    if (skipPending && toggleQueueByPlugin.has(plugin.id)) continue;
+    if (skipPending && toggleQueueByPlugin.has(plugin.id)) {
+      deferredEnabledState.set(plugin.id, isEnabled);
+      continue;
+    }
     enabledStateMap[plugin.id] = isEnabled;
   }
   syncPluginRuntime();
@@ -174,6 +171,7 @@ export const pluginLoader: PluginLoaderApi = {
   STORAGE_KEY: ENABLED_MODULES_KEY,
 
   async initAll(options) {
+    selectionHandler = options?.onSelectionChange;
     if (options?.onStatus) statusHandler = options.onStatus;
     if (options?.anchorPanel) setSidePanelAnchor(options.anchorPanel);
     if (options?.globalEnabled !== undefined) globallyEnabled = options.globalEnabled;
@@ -181,6 +179,8 @@ export const pluginLoader: PluginLoaderApi = {
       unsubscribeStorageListener = addChromeStorageChangeListener((changes, area) => {
         if (area === 'local' && changes[ENABLED_MODULES_KEY]) {
           syncFromExternalEnabledMap(changes[ENABLED_MODULES_KEY].newValue);
+          // Firefox может выполнить микрозадачи между двумя слушателями storage.onChanged.
+          selectionHandler?.();
         }
       });
     }
@@ -245,22 +245,22 @@ export const pluginLoader: PluginLoaderApi = {
     });
   },
 
-  setModuleSelection(enabledIds, persist, changedIds) {
+  setModuleSelection(enabledIds, persistPatch = sendModulePatch, changedIds) {
     const pending = Array.from(toggleQueueByPlugin.values());
     const selection = moduleSelectionQueue.then(async () => {
       await Promise.all(pending);
       return withModuleWriteLock(async () => {
-        const enabled = await readModuleSelection();
-        if (!enabled) return false;
+        const patch: Record<string, boolean> = {};
         const selected = new Set(enabledIds);
         const changed = changedIds && new Set(changedIds);
         for (const plugin of PLUGIN_REGISTRY) {
           if (plugin.status !== 'soon' && (!changed || changed.has(plugin.id))) {
-            enabled[plugin.id] = selected.has(plugin.id);
+            patch[plugin.id] = selected.has(plugin.id);
           }
         }
-        const persisted = await persist(enabled);
-        if (persisted) syncFromExternalEnabledMap(enabled, false);
+        const revision = selectionRevision;
+        const persisted = await persistPatch(patch);
+        if (persisted && revision === selectionRevision) syncFromExternalEnabledMap({ ...enabledStateMap, ...patch }, false);
         return persisted;
       });
     });

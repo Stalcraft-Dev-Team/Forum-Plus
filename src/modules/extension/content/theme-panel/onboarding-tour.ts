@@ -352,9 +352,7 @@ async function applyOnboardingSettings() {
   var saved = false;
   try {
     var api = window.__FPP_PLUGIN_SYSTEM__;
-    saved = await api.setModuleSelection(enabledIds, function (enabled) {
-      return safeStorageSet({ [api.STORAGE_KEY]: enabled }, 'local');
-    }, changedIds);
+    saved = await api.setModuleSelection(enabledIds, undefined, changedIds);
   } catch (_error) {
     // Keep the settings step open if local storage is unavailable.
   } finally {

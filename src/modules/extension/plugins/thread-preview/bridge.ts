@@ -128,6 +128,7 @@ function readFromSandboxStore(discussionId: string, fallbackTitle: string, fallb
   const userReaction = livePost && typeof livePost.userReaction === 'function'
     ? livePost.userReaction()
     : null;
+  const permissionPost = typeof livePost?.canReact === 'function' ? livePost : firstPost;
 
   return {
     discussionId: String(discussionId),
@@ -144,7 +145,7 @@ function readFromSandboxStore(discussionId: string, fallbackTitle: string, fallb
     images: safeBody.images,
     reactionCounts: counts && typeof counts === 'object' ? { ...counts } : {},
     userReaction: userReaction != null && userReaction !== false ? String(userReaction) : null,
-    canReact: true,
+    canReact: typeof permissionPost?.canReact !== 'function' || permissionPost.canReact() !== false,
   };
 }
 

@@ -51,14 +51,7 @@ function getSettingsStorageTimestamp(storedSettings) {
   return Number.isSafeInteger(timestamp) && timestamp > 0 ? timestamp : 0;
 }
 
-function safeStorageSet(values, areaName, settingsTimestamp) {
-  var storage = getExtensionStorage(areaName);
-  if (!storage) {
-    if (areaName !== 'sync') {
-      showStorageUnavailable();
-    }
-    return Promise.resolve(false);
-  }
+function prepareStorageWritePayload(values, areaName, settingsTimestamp) {
   var payload = Object.assign({}, values);
   if (payload[SETTINGS_KEY]) {
     var timestamp = settingsTimestamp || Math.max(Date.now(), settingsStorageUpdatedAt + 1);
@@ -67,6 +60,18 @@ function safeStorageSet(values, areaName, settingsTimestamp) {
   }
   var writeMeta = markSelfStorageWrite(payload, areaName);
   if (writeMeta) payload[WRITE_META_KEY] = writeMeta;
+  return payload;
+}
+
+function safeStorageSet(values, areaName, settingsTimestamp) {
+  var storage = getExtensionStorage(areaName);
+  if (!storage) {
+    if (areaName !== 'sync') {
+      showStorageUnavailable();
+    }
+    return Promise.resolve(false);
+  }
+  var payload = prepareStorageWritePayload(values, areaName, settingsTimestamp);
   try {
     return Promise.resolve(storage.set(payload)).then(function () {
       return true;
