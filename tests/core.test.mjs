@@ -1847,6 +1847,9 @@ function forumPostSearchFixture(rows, pageSize = rows.length) {
 
 test('Поиск проверяет ключевые слова и вложения в одном сообщении при всех комбинациях И и ИЛИ', async () => {
   const { search, calls } = forumPostSearchFixture([
+    { number: 11, text: 'Новая броня и перезарядка', image: true, url: true },
+    { number: 10, text: 'Перезарядил. НОВАЯ БРОНЯ', image: true },
+    { number: 9, text: 'Новая броня при ПЕРЕЗАРЯДКЕ' },
     { number: 8, text: 'Перезарядка', image: true, url: true },
     { number: 7, text: 'Новая броня', image: true },
     { number: 6, text: 'перезарядил', url: true },
@@ -1856,25 +1859,34 @@ test('Поиск проверяет ключевые слова и вложен�
     { number: 2, text: 'Инструкция', url: true },
     { number: 1, text: 'Броня новая' },
   ]);
-  const keywords = ' переЗАРЯ, новая броня , ,';
+  const keywords = ' переЗАРЯ, новая   броня , , перезаря, НОВАЯ БРОНЯ,';
   const media = { images: true, links: true };
   const both = { keywords, ...media };
   for (const [filters, expected] of [
-    [{ keywords }, [8, 7, 6, 5]],
-    [{ images: true }, [8, 7, 4, 3]],
-    [{ links: true }, [8, 6, 4, 2]],
-    [media, [8, 7, 6, 4, 3, 2]],
-    [{ ...media, contentMode: 'and' }, [8, 4]],
-    [both, [8, 7, 6]],
-    [{ ...both, filterMode: 'and', contentMode: 'or' }, [8, 7, 6]],
-    [{ ...both, filterMode: 'and', contentMode: 'and' }, [8]],
-    [{ ...both, filterMode: 'or', contentMode: 'or' }, [8, 7, 6, 5, 4, 3, 2]],
-    [{ ...both, filterMode: 'or', contentMode: 'and' }, [8, 7, 6, 5, 4]],
+    [{ keywords }, [11, 10, 9, 8, 7, 6, 5]],
+    [{ keywords, keywordMode: 'and' }, [11, 10, 9]],
+    [{ keywords, keywordMode: 'and', contentMode: 'and', filterMode: 'or' }, [11, 10, 9]],
+    [{ images: true }, [11, 10, 8, 7, 4, 3]],
+    [{ links: true }, [11, 8, 6, 4, 2]],
+    [media, [11, 10, 8, 7, 6, 4, 3, 2]],
+    [{ ...media, contentMode: 'and' }, [11, 8, 4]],
+    [{ ...media, keywords: ' , , ', keywordMode: 'or', filterMode: 'and' }, [11, 10, 8, 7, 6, 4, 3, 2]],
+    [{ ...media, keywords: ' , , ', keywordMode: 'and', filterMode: 'or' }, [11, 10, 8, 7, 6, 4, 3, 2]],
+    [both, [11, 10, 8, 7, 6]],
+    [{ ...both, keywordMode: 'or',  contentMode: 'or',  filterMode: 'and' }, [11, 10, 8, 7, 6]],
+    [{ ...both, keywordMode: 'or',  contentMode: 'and', filterMode: 'and' }, [11, 8]],
+    [{ ...both, keywordMode: 'and', contentMode: 'or',  filterMode: 'and' }, [11, 10]],
+    [{ ...both, keywordMode: 'and', contentMode: 'and', filterMode: 'and' }, [11]],
+    [{ ...both, keywordMode: 'or',  contentMode: 'or',  filterMode: 'or' }, [11, 10, 9, 8, 7, 6, 5, 4, 3, 2]],
+    [{ ...both, keywordMode: 'or',  contentMode: 'and', filterMode: 'or' }, [11, 10, 9, 8, 7, 6, 5, 4]],
+    [{ ...both, keywordMode: 'and', contentMode: 'or',  filterMode: 'or' }, [11, 10, 9, 8, 7, 6, 4, 3, 2]],
+    [{ ...both, keywordMode: 'and', contentMode: 'and', filterMode: 'or' }, [11, 10, 9, 8, 4]],
   ]) {
     const page = await search(filters);
     assert.equal(page.ok, true, JSON.stringify(filters));
     assert.deepEqual(page.rows.map(row => row.path), expected.map(number => '/d/32/' + number), JSON.stringify(filters));
   }
+  assert.equal((await search({ keywords: ', , ', keywordMode: 'and' })).ok, false);
   assert.equal(calls.length, 1, 'режимы меняются локально на той же странице сообщений');
   assert.equal(calls[0].method, 'GET');
   assert.equal(calls[0].url, 'https://forum.exbo.net/api/posts');
@@ -1889,14 +1901,14 @@ test('Поиск с ИЛИ сохраняет автора, даты и осно
     { number: 7, text: 'Ствол', url: true, hidden: true },
     { text: 'Ствол', url: true },
     { number: 6, text: 'Огонь', url: true },
-    { number: 5, text: 'Ствол' },
-    { number: 4, text: 'Ствол и огонь' },
+    { number: 5, text: 'Ствол и огонь' },
+    { number: 4, text: 'Ствол и огонь на поражение' },
     { number: 3, text: 'Ствол', url: true },
-    { number: 2, text: 'Ствол и огонь', day: 11 },
+    { number: 2, text: 'Ствол и огонь на поражение', day: 11 },
   ]);
   for (const author of ['Tester', '@Tester']) {
     const page = await search({
-      author, query: 'ствол', keywords: 'огонь', links: true, filterMode: 'or',
+      author, query: 'ствол', keywords: 'огонь, на поражение', keywordMode: 'and', links: true, filterMode: 'or',
       from: Date.parse('2026-12-12'), until: Date.parse('2026-12-13'),
     });
     assert.equal(page.ok, true);

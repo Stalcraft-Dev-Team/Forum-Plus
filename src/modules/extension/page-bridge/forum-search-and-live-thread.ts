@@ -147,7 +147,8 @@ function readForumSearchPost(html, filters) {
   if (!filters.words.every(function (word) { return lower.includes(word); })) return null;
   var groups = [];
   if (filters.keywords.length) {
-    groups.push(filters.keywords.some(function (part) { return lower.includes(part); }));
+    var contains = function (part) { return lower.includes(part); };
+    groups.push(filters.keywordMode === 'and' ? filters.keywords.every(contains) : filters.keywords.some(contains));
   }
   var content = [];
   if (filters.images) content.push(forumSearchHasImage(template.content));
@@ -196,7 +197,7 @@ async function handleForumSearch(payload) {
   var filters = {
     words: query.toLowerCase().split(/\s+/).filter(Boolean), keywords: Array.from(new Set(keywords)),
     images: input.images === true, links: input.links === true,
-    contentMode: input.contentMode, filterMode: input.filterMode
+    keywordMode: input.keywordMode, contentMode: input.contentMode, filterMode: input.filterMode
   };
   var byPost = Boolean(author || keywords.length || filters.images || filters.links);
   var from = Number(input.from) || 0;

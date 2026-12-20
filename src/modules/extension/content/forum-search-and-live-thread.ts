@@ -202,6 +202,92 @@ function bindForumSearchAuthors(form) {
   return dismiss;
 }
 
+// Подложка повторяет текст поля. Сам input сохраняет каретку, выделение и историю правок.
+function bindForumSearchKeywords(form) {
+  var field = form.elements.keywords;
+  var layer = form.querySelector('.fp-search-terms-layer');
+  function syncScroll() {
+    layer.scrollLeft = field.scrollLeft;
+  }
+  field.addEventListener('input', function () {
+    var fragment = document.createDocumentFragment();
+    field.value.split(',').forEach(function (part, index) {
+      if (index) fragment.append(',');
+      var term = part.trim();
+      if (!term) {
+        fragment.append(part);
+        return;
+      }
+      var start = part.indexOf(term);
+      var mark = document.createElement('span');
+      mark.textContent = term;
+      fragment.append(part.slice(0, start), mark, part.slice(start + term.length));
+    });
+    layer.replaceChildren(fragment);
+    syncScroll();
+  });
+  field.addEventListener('scroll', syncScroll);
+  form.addEventListener('reset', function () { layer.replaceChildren(); });
+}
+
+function forumSearchModeMarkup(name, label, initial, help) {
+  var id = 'fp-search-help-' + name;
+  function option(value) {
+    return '<label><input type="radio" name="' + name + '" value="' + value + '"' +
+      (initial === value ? ' checked' : '') + '><span>' + (value === 'and' ? 'И' : 'ИЛИ') + '</span></label>';
+  }
+  return '<div class="fp-search-mode" role="radiogroup" aria-label="' + label + '" aria-describedby="' + id + '">' +
+    option(initial) + option(initial === 'or' ? 'and' : 'or') + '</div>' +
+    '<span class="fp-search-help"><button type="button" aria-label="' + label + '. Как работают И и ИЛИ?" ' +
+    'aria-expanded="false" aria-controls="' + id + '" aria-describedby="' + id + '">?</button>' +
+    '<span id="' + id + '" role="tooltip" hidden>' + help + '</span></span>';
+}
+
+function bindForumSearchHints(form, dropdown) {
+  var current = null;
+  var pinned = false;
+  function dismiss() {
+    if (!current) return false;
+    current.querySelector('button').setAttribute('aria-expanded', 'false');
+    current.querySelector('[role="tooltip"]').hidden = true;
+    current = null;
+    pinned = false;
+    return true;
+  }
+  form.querySelectorAll('.fp-search-help').forEach(function (wrap) {
+    var button = wrap.querySelector('button');
+    var tip = wrap.querySelector('[role="tooltip"]');
+    function show() {
+      if (current === wrap) return;
+      dismiss();
+      current = wrap;
+      button.setAttribute('aria-expanded', 'true');
+      tip.hidden = false;
+      var room = button.getBoundingClientRect().top - dropdown.getBoundingClientRect().top;
+      tip.classList.toggle('fp-search-tip-above', room >= tip.offsetHeight + 8);
+    }
+    wrap.addEventListener('pointerenter', function (event) {
+      if (event.pointerType === 'mouse') show();
+    });
+    wrap.addEventListener('pointerleave', function () {
+      if (current === wrap && !pinned) dismiss();
+    });
+    button.addEventListener('focus', show);
+    button.addEventListener('blur', function () { if (current === wrap) dismiss(); });
+    button.addEventListener('click', function () {
+      if (current === wrap && pinned) dismiss();
+      else {
+        show();
+        pinned = true;
+      }
+    });
+  });
+  form.addEventListener('pointerdown', function (event) {
+    if (current && !current.contains(event.target)) dismiss();
+  });
+  return dismiss;
+}
+
 function openForumSearch(input) {
   if (!isForumSearchAvailable() || activeForumSearchInput === input) return;
   var root = input.closest('.Search');
@@ -219,15 +305,20 @@ function openForumSearch(input) {
     '<div data-search-authors id="fp-forum-authors" role="listbox" aria-label="Подсказки ников" hidden></div></div>' +
     '<fieldset class="fp-search-period"><legend>Период публикации</legend><div class="fp-search-date-grid">' +
     '<label>С даты<input name="from" type="date"></label><label>По дату включительно<input name="until" type="date"></label></div></fieldset>' +
-    '<label>Ключевые слова<input name="keywords" type="text" maxlength="320" placeholder="Слова или части слов через запятую" autocomplete="off" aria-describedby="fp-search-terms-hint"></label>' +
-    '<span id="fp-search-terms-hint">Достаточно совпадения с одним фрагментом</span>' +
-    '<div class="fp-search-join"><span>Связь фильтров</span><div class="fp-search-mode" role="radiogroup" aria-label="Ключевые слова и вложенный контент">' +
-    '<label><input type="radio" name="filterMode" value="and" checked><span>И</span></label>' +
-    '<label><input type="radio" name="filterMode" value="or"><span>ИЛИ</span></label></div></div>' +
-    '<fieldset class="fp-search-attachments"><legend>Вложенный контент</legend>' +
-    '<div class="fp-search-mode" role="radiogroup" aria-label="Сочетание типов вложений">' +
-    '<label><input type="radio" name="contentMode" value="or" checked><span>ИЛИ</span></label>' +
-    '<label><input type="radio" name="contentMode" value="and"><span>И</span></label></div>' +
+    '<fieldset aria-labelledby="fp-search-keywords-label"><div class="fp-search-mode-row">' +
+    '<label id="fp-search-keywords-label" for="fp-search-keywords">Ключевые слова</label>' +
+    forumSearchModeMarkup('keywordMode', 'Сочетание ключевых слов', 'or',
+      '<b>ИЛИ</b> — достаточно одного слова или фразы из списка.<br><b>И</b> — в сообщении должны быть все слова и фразы из списка.') +
+    '</div><div class="fp-search-terms"><div class="fp-search-terms-layer" aria-hidden="true"></div>' +
+    '<input id="fp-search-keywords" name="keywords" type="text" maxlength="320" placeholder="Слова и фразы через запятую" autocomplete="off" spellcheck="false"></div></fieldset>' +
+    '<div class="fp-search-mode-row fp-search-join"><span>Связь фильтров</span>' +
+    forumSearchModeMarkup('filterMode', 'Связь ключевых слов и вложений', 'and',
+      '<b>И</b> — сообщение подходит по словам и по вложениям.<br><b>ИЛИ</b> — достаточно одного из двух фильтров. Пустой фильтр пропускается.') +
+    '</div><fieldset aria-labelledby="fp-search-types-label"><div class="fp-search-mode-row">' +
+    '<span id="fp-search-types-label">Вложенный контент</span>' +
+    forumSearchModeMarkup('contentMode', 'Сочетание типов вложений', 'or',
+      '<b>ИЛИ</b> — достаточно любого отмеченного типа.<br><b>И</b> — в сообщении нужны все отмеченные типы. Например, и изображение, и ссылка.') +
+    '</div>' +
     '<div class="fp-search-types"><label><input type="checkbox" name="images">Изображения</label>' +
     '<label><input type="checkbox" name="links">Ссылки</label></div></fieldset>' +
     '<button type="submit">Найти</button><button type="reset">Сбросить</button></form>' +
@@ -238,6 +329,8 @@ function openForumSearch(input) {
     '<button type="button" data-search-more>Следующие</button></nav>';
   var form = tools.querySelector('form');
   var dismissAuthors = bindForumSearchAuthors(form);
+  bindForumSearchKeywords(form);
+  var dismissHint = bindForumSearchHints(form, dropdown);
   var submit = form.querySelector('button[type="submit"]');
   var status = tools.querySelector('[data-search-status]');
   var coverage = tools.querySelector('[data-search-coverage]');
@@ -444,7 +537,8 @@ function openForumSearch(input) {
       }
       activeQuery = {
         query: query, author: author, from: from?.getTime(), until: until?.getTime(), keywords: keywords,
-        images: images, links: links, filterMode: fields.get('filterMode'), contentMode: fields.get('contentMode')
+        images: images, links: links, keywordMode: fields.get('keywordMode'),
+        filterMode: fields.get('filterMode'), contentMode: fields.get('contentMode')
       };
     }
     if (!activeQuery) return;
@@ -531,6 +625,7 @@ function openForumSearch(input) {
   form.addEventListener('submit', function (event) {
     event.preventDefault();
     dismissAuthors();
+    dismissHint();
     if (!loading && !waiting) {
       void runSearch(Boolean(nextOffset));
       revealSearchStatus();
@@ -550,6 +645,7 @@ function openForumSearch(input) {
   });
   form.addEventListener('reset', function () {
     dismissAuthors();
+    dismissHint();
     clearResults();
     dropdown.scrollTop = 0;
     input.focus();
@@ -577,16 +673,18 @@ function openForumSearch(input) {
     event.stopPropagation();
     if (event.key !== 'Escape') return;
     event.preventDefault();
+    if (dismissHint()) return;
     document.activeElement?.blur();
     closeForumSearch?.();
   });
   function onQueryChange() {
+    dismissHint();
     clearResults();
   }
   input.addEventListener('input', onQueryChange, listenerOptions);
   form.addEventListener('input', onQueryChange);
   input.addEventListener('keydown', function (event) {
-    if (event.key === 'Escape') closeForumSearch?.();
+    if (event.key === 'Escape' && !dismissHint()) closeForumSearch?.();
   }, listenerOptions);
   root.addEventListener('click', function (event) {
     if (event.target.closest('.Search-clear')) onQueryChange();
