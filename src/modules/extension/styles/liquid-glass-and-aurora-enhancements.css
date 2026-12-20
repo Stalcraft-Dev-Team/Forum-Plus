@@ -1,4 +1,18 @@
 /* Enhanced optical Liquid Glass & 3-band Aurora styles */
+html.fp-tab-hidden #forumplus-liquid-glass .fp-lg-caustic,
+html.fp-tab-hidden #forumplus-aurora .fp-aurora-band,
+html.fp-tab-hidden #forumplus-ny-garland .fp-ny-bulb {
+  animation-play-state: paused !important;
+}
+
+/* CSS-пауза не действует на GIF. Исключаем из отрисовки только картинки оформления
+   Forum+, оставляя на месте их контейнеры, src и содержимое самого форума. */
+html.fp-tab-hidden #forumplus-bg-layer .fp-bg-img,
+html.fp-tab-hidden .fp-post-avatar-host img,
+html.fp-tab-hidden .UserCard.fp-profile-customized :is(.fp-profile-custom-avatar, .fp-profile-avatar-frame, .fp-profile-bg-img, .fp-profile-banner img) {
+  display: none !important;
+}
+
 #forumplus-liquid-glass .fp-lg-caustic {
   animation: fp-lg-caustic-drift 15s ease-in-out infinite alternate;
 }

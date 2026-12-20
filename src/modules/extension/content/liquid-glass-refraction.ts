@@ -11,7 +11,7 @@ var liquidSheenFrame = 0;
 
 window.addEventListener('scroll', function () {
   var root = document.documentElement;
-  if (liquidSheenFrame || !root.classList.contains('fp-ambient-liquid-glass') ||
+  if (document.hidden || liquidSheenFrame || !root.classList.contains('fp-ambient-liquid-glass') ||
       root.classList.contains('fp-ambient-liquid-glass-light') ||
       window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   liquidSheenFrame = window.requestAnimationFrame(function () {
@@ -104,6 +104,10 @@ function applyLiquidRefraction(state, element, entry) {
 
 function refreshLiquidRefractionSurface(state, element) {
   if (state !== liquidRefractionState || !state.visible.has(element) || !element.isConnected) return;
+  if (document.hidden) {
+    state.dirty = true;
+    return;
+  }
   if (element.matches('[data-fp-liquid-nav] > li > :is(a, button)')) {
     applyLiquidRefraction(state, element, null);
     return;
@@ -121,12 +125,35 @@ function refreshLiquidRefractionSurface(state, element) {
 }
 
 function scheduleLiquidSurfaceScan(state) {
+  if (document.hidden) {
+    state.dirty = true;
+    return;
+  }
   if (!state.frame) state.frame = window.requestAnimationFrame(function () { scanLiquidRefractionSurfaces(state); });
+}
+
+// Сохраняем готовые SVG-карты. Изменения скрытой страницы объединяем в один проход.
+function syncLiquidRefractionVisibility() {
+  if (document.hidden && liquidSheenFrame) {
+    window.cancelAnimationFrame(liquidSheenFrame);
+    liquidSheenFrame = 0;
+  }
+  var state = liquidRefractionState;
+  if (!state) return;
+  if (document.hidden && state.frame) {
+    window.cancelAnimationFrame(state.frame);
+    state.frame = 0;
+    state.dirty = true;
+  } else if (!document.hidden && state.dirty) {
+    scheduleLiquidSurfaceScan(state);
+  }
 }
 
 function scanLiquidRefractionSurfaces(state) {
   state.frame = 0;
   if (state !== liquidRefractionState) return;
+  state.dirty = document.hidden;
+  if (state.dirty) return;
   var elements = new Set(state.host.querySelectorAll(liquidRefractionSelector));
   state.tracked.forEach(function (element) {
     if (elements.has(element)) return;
@@ -182,7 +209,7 @@ function syncLiquidRefraction(layer, intensity) {
   layer.appendChild(svg);
   var state = {
     host: host, cardRadius: settings.ui.cardRadius, svg: svg, defs: defs,
-    scale: scale, filters: new Map(), surfaces: new Map(), tracked: new Set(), visible: new Set(), frame: 0
+    scale: scale, filters: new Map(), surfaces: new Map(), tracked: new Set(), visible: new Set(), frame: 0, dirty: false
   };
   state.resize = new ResizeObserver(function (entries) {
     entries.forEach(function (entry) { refreshLiquidRefractionSurface(state, entry.target); });
@@ -205,6 +232,10 @@ function syncLiquidRefraction(layer, intensity) {
   });
   state.mutations = new MutationObserver(function (records) {
     if (state !== liquidRefractionState) return;
+    if (document.hidden) {
+      state.dirty = true;
+      return;
+    }
     var changed = records.some(function (record) {
       return Array.from(record.addedNodes).concat(Array.from(record.removedNodes)).some(function (node) {
         return node.nodeType === 1 && (node.matches(liquidRefractionSelector) || node.querySelector(liquidRefractionSelector));

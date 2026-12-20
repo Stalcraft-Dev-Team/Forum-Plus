@@ -56,6 +56,10 @@ function applyCachedAvatarToMatchingPosts(targetKey) {
     pendingAvatarRefreshRaf = 0;
     var keys = pendingAvatarRefreshKeys;
     pendingAvatarRefreshKeys = new Set();
+    if (document.hidden && isProfileThemesActive()) {
+      avatarSyncPending = true;
+      return;
+    }
     syncProfileCacheStats();
     var items = document.querySelectorAll('.PostStream-item, .PostsUserPage-list > li');
     for (var i = 0; i < items.length; i++) {

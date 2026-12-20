@@ -110,6 +110,8 @@ function syncAmbientEffects() {
   var isCanvas = canvasModes.length > 0;
   var intensityRatio = (ui.ambientIntensity || 60) / 100;
 
+  // Вкладка могла загрузиться в фоне или получить настройки из соседней вкладки.
+  root.classList.toggle('fp-tab-hidden', document.hidden && isForumPlusActive());
   root.classList.toggle('fp-ambient-liquid-glass', isLiquid);
   root.classList.toggle('fp-ambient-liquid-glass-light', isLiquid && ui.liquidGlassMode === 'light');
   root.classList.toggle('fp-ambient-aurora', isAurora);
@@ -152,6 +154,8 @@ function syncAmbientEffects() {
 }
 
 document.addEventListener('visibilitychange', function () {
+  document.documentElement.classList.toggle('fp-tab-hidden', document.hidden && isForumPlusActive());
+  syncLiquidRefractionVisibility();
   if (document.hidden) {
     stopSnowAnimation();
     stopAmbientAnimation();

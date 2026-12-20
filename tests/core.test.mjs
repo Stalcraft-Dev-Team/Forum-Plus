@@ -119,7 +119,7 @@ test('avatar queue prefers bridge and initial IDs even without bio and keeps pen
   const tasks = ['One', 'Two', 'Three'].map(username => ({ username, key: username.toLowerCase(), slug: username }));
   const ctx = {
     core, AbortSignal, isForumPlusActive: () => true, isProfileThemesActive: () => true, settings: { ui: {} }, detectSandboxEnv: () => false,
-    window: { setTimeout: fn => setTimeout(fn, 0) }, avatarRateLimitedUntil: 0,
+    document: new EventTarget(), window: { setTimeout: fn => setTimeout(fn, 0) }, avatarRateLimitedUntil: 0,
     userProfileCache: {}, USER_CACHE_TTL_MS: 900000, avatarQueue: tasks.slice(0, 2),
     avatarQueuedSet: new Set(), avatarInflightSet: new Set(), activeAvatarRequests: 0,
     readFlarumInitialPayload: () => ({ apiDocument: { included: [{ id: '2', type: 'users', attributes: { username: 'Two' } }] } }),
@@ -147,7 +147,7 @@ test('avatar 404 fallback requires one exact match, respects 429 and never cache
   const user = { type: 'users', id: '42', attributes: { username: 'Трава', bioHtml: '' } };
   const matches = [{ type: 'users', id: '43', attributes: { username: 'Трава2' } }, user];
   const ctx = {
-    core, AbortSignal, avatarRateLimitedUntil: 0,
+    core, AbortSignal, document: new EventTarget(), avatarRateLimitedUntil: 0,
     getForumOrigin: () => 'https://forum.exbo.net', recordUserProfileCacheEntry: (...args) => entries.push(args),
     fetch: async url => {
       urls.push(url);

@@ -115,8 +115,16 @@ function readProfileInExtensionFrame(token, request) {
       var url = chrome.runtime.getURL('profile-reader.html');
       frame.hidden = true;
       frame.referrerPolicy = 'no-referrer';
-      frame.onload = function () {
-        if (request.automatic && !isProfileThemesActive()) { finish(); return; }
+      frame.onload = async function () {
+        // Вкладку могли скрыть во время загрузки локальной страницы. Таймаут
+        // чтения не должен истечь, пока ждём разрешения отправить ей код.
+        if (request.automatic && document.hidden) {
+          window.clearTimeout(timer);
+          await waitForAvatarVisibility();
+          if (!frame.isConnected) { finish(); return; }
+          timer = window.setTimeout(finish, 10000);
+        }
+        if (request.automatic && (document.hidden || !isProfileThemesActive())) { finish(); return; }
         try {
           frame.contentWindow.postMessage(token, chrome.runtime.getURL('/'), [channel.port2]);
         } catch (_err) { finish(); }
@@ -130,6 +138,8 @@ function readProfileInExtensionFrame(token, request) {
 }
 
 async function loadShortProfilePayload(token, request) {
+  if (request.automatic && document.hidden) await waitForAvatarVisibility();
+  if (request.automatic && (document.hidden || !isProfileThemesActive())) return null;
   if (Date.now() >= profileWorkerRetryAt) {
     // Storage + rule initialization + the worker's 8 s fetch must fit inside this deadline.
     var res = await waitForProfileReply(sendBgMessage({ type: 'FP_RESOLVE_SHORT_PROFILE', token: token }), 12000);
@@ -139,7 +149,8 @@ async function loadShortProfilePayload(token, request) {
   var data = await waitForProfileReply(safeStorageGet(['fpShortResolveCache'], 'local'), 1000);
   var cached = data?.fpShortResolveCache?.[token];
   if (typeof cached === 'string' && core.decodeProfileCode(cached).ok) return cached;
-  if (!isForumPlusActive() || (request.automatic && !isProfileThemesActive()) || detectSandboxEnv()) return null;
+  if (request.automatic && document.hidden) await waitForAvatarVisibility();
+  if (!isForumPlusActive() || (request.automatic && (document.hidden || !isProfileThemesActive())) || detectSandboxEnv()) return null;
   return readProfileInExtensionFrame(token, request);
 }
 

@@ -9,7 +9,8 @@ const tick = () => new Promise(resolve => setImmediate(resolve));
 
 function profileContext(overrides = {}) {
   const ctx = {
-    core: { shouldSkipUserProfileFetch: () => false }, document: { querySelector: () => null, querySelectorAll: () => [] },
+    core: { shouldSkipUserProfileFetch: () => false },
+    document: Object.assign(new EventTarget(), { hidden: false, querySelector: () => null, querySelectorAll: () => [] }),
     panel: { querySelector: () => null }, window: { setTimeout: () => 1, clearTimeout() {} },
     clearTimeout() {}, userProfileCache: {}, USER_PROFILE_CACHE_KEY: 'cache',
     isProfileThemesActive: () => true, isForumPlusActive: () => true,
@@ -178,6 +179,134 @@ test('Отложенные ответы API и моста не запускаю�
     await tick();
     assert.deepEqual(reads, stage === 'bridge' ? [] : ['/one?bySlug=true']);
     assert.equal(ctx.activeAvatarRequests, 0);
+  }
+});
+
+function setTabHidden(ctx, hidden) {
+  ctx.document.hidden = hidden;
+  ctx.document.dispatchEvent(new Event('visibilitychange'));
+}
+
+test('Оформление уведомлений и обе очереди аватаров ждут видимости, сохраняя лимит запросов (#116)', async () => {
+  const timers = new Map(), lookups = [];
+  let id = 0, rows = 0;
+  const ctx = profileContext({
+    window: { setTimeout(fn) { timers.set(++id, fn); return id; } },
+    clearTimeout(key) { timers.delete(key); }, readFlarumInitialPayload: () => null,
+  });
+  const pump = () => {
+    assert.equal(timers.size, 1);
+    const [key, fn] = timers.entries().next().value;
+    timers.delete(key);
+    fn();
+  };
+  ctx.syncNotificationAvatars = () => { rows++; };
+  ctx.requestUserBiosFromBridge = async names => { lookups.push(...names); return {}; };
+  ctx.fetchSingleUserProfileViaApi = async task => { lookups.push('api:' + task.key); };
+  const author = name => ({ key: name, username: name, slug: name });
+  ctx.enqueueAuthorIfNeeded(author('one'));
+  setTabHidden(ctx, true);
+  ctx.syncThreadAvatars();
+  ctx.syncThreadAvatars();
+  ctx.enqueueAuthorIfNeeded(author('one'));
+  ctx.runHttpAvatarBatch([author('two')]);
+  ctx.pumpAvatarFetchQueue();
+  assert.equal(rows, 0);
+  assert.equal(timers.size, 0);
+  assert.deepEqual(lookups, []);
+  ctx.avatarRateLimitedUntil = Date.now() + 20000;
+  setTabHidden(ctx, false);
+  assert.equal(rows, 1);
+  pump();
+  assert.deepEqual(lookups, [], 'ограничение 429 сохраняется при возврате');
+  ctx.avatarRateLimitedUntil = 0;
+  pump();
+  await tick();
+  assert.deepEqual(lookups, ['api:two', 'one', 'api:one']);
+  assert.equal(ctx.avatarInflightSet.size, 0);
+  setTabHidden(ctx, true);
+  setTabHidden(ctx, false);
+  assert.equal(timers.size, 0);
+  assert.equal(rows, 1);
+});
+
+test('Поздний ответ моста или API откладывает поиск и FPP2, выключение сбрасывает ожидание (#116)', async () => {
+  for (const stage of ['bridge', 'api', '404', 'list', 'disable']) {
+    const calls = [];
+    const ctx = profileContext({ fetch() {}, readFlarumInitialPayload: () => null });
+    const bio = { hasBioField: true, bioText: 'FPP2:d:example', bio: 'FPP2:d:example', userId: '4' };
+    ctx.core.extractFlarumUserBioRecord = data => data;
+    ctx.core.extractProfileCodeFromBio = () => ({ needsRemote: true, remoteToken: 'd:example' });
+    ctx.requestShortProfileResolve = async () => { calls.push('FPP2'); return { ok: false }; };
+    ctx.requestUserBiosFromBridge = async () => ({ one: bio });
+    ctx.readAvatarApi = async path => {
+      if (path.startsWith('?filter')) {
+        calls.push('list');
+        if (stage === 'list') setTabHidden(ctx, true);
+        return { data: [{ id: '4', type: 'users', attributes: { username: 'one' } }] };
+      }
+      calls.push(path);
+      return path.includes('bySlug') && ['404', 'list'].includes(stage) ? null : bio;
+    };
+    const task = { username: 'one', key: 'one', slug: 'one' };
+    if (stage === 'bridge') {
+      ctx.avatarQueue.push(task);
+      ctx.pumpAvatarFetchQueue();
+    } else ctx.runHttpAvatarBatch([task]);
+    if (stage !== 'list') setTabHidden(ctx, true);
+    await tick();
+    const started = stage === 'bridge' ? [] : ['/one?bySlug=true'];
+    assert.deepEqual(calls, stage === 'list' ? [...started, 'list'] : started);
+    if (stage === 'disable') {
+      ctx.isProfileThemesActive = () => false;
+      ctx.syncThreadAvatars();
+      await tick();
+      assert.equal(ctx.activeAvatarRequests, 0);
+    }
+    setTabHidden(ctx, false);
+    await tick();
+    const extra = ['404', 'list'].includes(stage) ? ['list', '/4'] : [];
+    assert.deepEqual(calls, stage === 'disable' ? started : [...started, ...extra, 'FPP2']);
+    assert.equal(ctx.activeAvatarRequests, 0);
+    assert.equal(ctx.avatarInflightSet.size, 0);
+  }
+});
+
+test('Автоматическое чтение FPP2 ждёт видимости до запуска worker и резервного запроса (#116)', async () => {
+  for (const stage of ['start', 'worker', 'iframe']) {
+    const calls = [];
+    const frame = {
+      isConnected: true, remove() { this.isConnected = false; },
+      contentWindow: { postMessage(_token, _origin, [port]) {
+        calls.push('read');
+        port.postMessage('FPP1:example');
+        port.close();
+      } },
+    };
+    const ctx = profileContext({
+      MessageChannel, chrome: { runtime: { getURL: () => 'chrome-extension://example/' } },
+      safeStorageGet: async () => ({}),
+    });
+    ctx.core.decodeProfileCode = () => ({ ok: true });
+    ctx.document.createElement = () => frame;
+    ctx.document.documentElement = { appendChild() {
+      calls.push('iframe');
+      if (stage === 'iframe') setTabHidden(ctx, true);
+      frame.onload();
+    } };
+    ctx.sendBgMessage = async () => {
+      calls.push('worker');
+      if (stage === 'worker') setTabHidden(ctx, true);
+      return { unavailable: true };
+    };
+    if (stage === 'start') setTabHidden(ctx, true);
+    const pending = ctx.requestShortProfileResolve('d:example', true);
+    await tick();
+    assert.deepEqual(calls, stage === 'start' ? [] : stage === 'worker' ? ['worker'] : ['worker', 'iframe']);
+    setTabHidden(ctx, false);
+    assert.equal((await pending).payload, 'FPP1:example');
+    assert.deepEqual(calls, ['worker', 'iframe', 'read']);
+    assert.equal(frame.isConnected, false);
   }
 });
 

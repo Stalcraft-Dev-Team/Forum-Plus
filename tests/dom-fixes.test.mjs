@@ -46,6 +46,49 @@ test('Общая подложка для пары кнопок шапки сни
   assert.ok(!active.has('fp-liquid-split'));
 });
 
+test('Скрытая вкладка ставит оформление на паузу и объединяет обновления стекла (#116)', () => {
+  const classes = new Set(), frames = new Map();
+  let serial = 0, scans = 0;
+  const root = {
+    classList: { toggle(cls, on) { if (on) classes.add(cls); else classes.delete(cls); } },
+    style: { setProperty() {} },
+    querySelectorAll() { scans++; return []; },
+  };
+  const document = Object.assign(new EventTarget(), { hidden: true, documentElement: root });
+  const window = Object.assign(new EventTarget(), {
+    requestAnimationFrame(fn) { frames.set(++serial, fn); return serial; },
+    cancelAnimationFrame(id) { frames.delete(id); },
+  });
+  const ctx = vm.createContext({ core, window, document, getActiveAmbientEffectsList: () => [],
+    isCanvasAmbientMode: () => false, syncLiquidNavigation() {}, stopAmbientAnimation() {}, stopSnowAnimation() {} });
+  run(ctx, 'content/shared-state-and-hooks', 'content/liquid-glass-refraction', 'content/ambient-animation-loop');
+  ctx.syncAmbientEffects();
+  assert.ok(classes.has('fp-tab-hidden'), 'вкладка открыта сразу в фоне');
+  const state = ctx.liquidRefractionState = { host: root, tracked: new Set(), visible: new Set(), frame: 0 };
+  const setHidden = flag => { document.hidden = flag; document.dispatchEvent(new Event('visibilitychange')); };
+  ctx.scanLiquidRefractionSurfaces(state);
+  ctx.scheduleLiquidSurfaceScan(state);
+  assert.equal(scans, 0);
+  assert.equal(frames.size, 0);
+  setHidden(false);
+  assert.ok(!classes.has('fp-tab-hidden'));
+  assert.equal(frames.size, 1);
+  setHidden(true);
+  assert.equal(frames.size, 0, 'отменён кадр при быстром переключении');
+  setHidden(false);
+  ctx.scheduleLiquidSurfaceScan(state);
+  assert.equal(frames.size, 1);
+  frames.get(state.frame)();
+  frames.clear();
+  assert.equal(scans, 1);
+  setHidden(true);
+  setHidden(false);
+  assert.equal(frames.size, 0, 'без изменений повторный обход не нужен');
+  ctx.globalEnabled = false;
+  setHidden(true);
+  assert.ok(!classes.has('fp-tab-hidden'));
+});
+
 test('reset preserves saved lists through the subsequent starter selection', async () => {
   const button = new EventTarget();
   const lists = {

@@ -38,8 +38,35 @@ var avatarRetryAt = new Map();
 // Ответ от старой очереди не должен запускать новый запрос или затирать свежий кэш.
 var avatarRequestEpoch = 0;
 var pendingAvatarHttp = [];
+var avatarSyncPending = false;
+var avatarVisibilityWaiters = new Set();
+
+// Уже полученный ответ сохраняем до возврата, чтобы не повторять запрос и
+// не начинать поиск по имени или загрузку FPP2 в скрытой вкладке.
+function waitForAvatarVisibility() {
+  return new Promise(function (resolve) { avatarVisibilityWaiters.add(resolve); });
+}
+
+function releaseAvatarWaiters() {
+  avatarVisibilityWaiters.forEach(function (resolve) { resolve(); });
+  avatarVisibilityWaiters.clear();
+}
+
+document.addEventListener('visibilitychange', function () {
+  if (document.hidden) {
+    if (avatarQueueTimer) clearTimeout(avatarQueueTimer);
+    avatarQueueTimer = null;
+    return;
+  }
+  releaseAvatarWaiters();
+  if (!isProfileThemesActive()) return;
+  if (avatarSyncPending) syncThreadAvatars();
+  if (avatarQueue.length || pendingAvatarHttp.length) schedulePumpQueue(50);
+});
+
 function resetAvatarFetchQueue() {
   avatarRequestEpoch++;
+  releaseAvatarWaiters();
   if (avatarQueueTimer) clearTimeout(avatarQueueTimer);
   avatarQueueTimer = null;
   avatarQueue.length = 0;
@@ -125,17 +152,22 @@ async function readAvatarApi(path) {
 async function fetchSingleUserProfileViaApi(task) {
   if (typeof fetch !== 'function') return;
   var epoch = avatarRequestEpoch;
+  async function readVisibleAvatar(path) {
+    var result = await readAvatarApi(path);
+    if (epoch === avatarRequestEpoch && document.hidden) await waitForAvatarVisibility();
+    return result;
+  }
   try {
     var slug = String(task.slug || task.username || '').trim();
     var id = task.userId || (typeof resolveVerifiedUserId === 'function' && resolveVerifiedUserId(task.username, slug));
     if (!/^\d+$/.test(id)) id = /^\d+$/.test(slug) ? slug : '';
     var json;
     if (!id && slug && slug !== '.' && slug !== '..') {
-      json = await readAvatarApi('/' + encodeURIComponent(slug) + '?bySlug=true');
+      json = await readVisibleAvatar('/' + encodeURIComponent(slug) + '?bySlug=true');
       if (epoch !== avatarRequestEpoch) return;
       if (!json) {
         // Some installations reject bySlug. Never pick a fuzzy match or an arbitrary first result.
-        var list = await readAvatarApi('?filter[q]=' + encodeURIComponent(slug) + '&page[limit]=10');
+        var list = await readVisibleAvatar('?filter[q]=' + encodeURIComponent(slug) + '&page[limit]=10');
         if (epoch !== avatarRequestEpoch) return;
         var exact = Array.isArray(list?.data) && list.data.filter(function (user) {
           return user?.type === 'users' && /^\d+$/.test(user.id) &&
@@ -146,7 +178,7 @@ async function fetchSingleUserProfileViaApi(task) {
         if (exact && exact.length === 1) id = String(exact[0].id);
       }
     }
-    if (id) json = await readAvatarApi('/' + id);
+    if (id) json = await readVisibleAvatar('/' + id);
     if (epoch !== avatarRequestEpoch) return;
     var rec = core.extractFlarumUserBioRecord(json);
     if (!rec || !rec.hasBioField || (id && rec.userId !== String(id))) {
@@ -163,7 +195,7 @@ async function fetchSingleUserProfileViaApi(task) {
 }
 
 function schedulePumpQueue(delayMs) {
-  if (avatarQueueTimer) return;
+  if (document.hidden || avatarQueueTimer) return;
   avatarQueueTimer = window.setTimeout(function () {
     avatarQueueTimer = null;
     pumpAvatarHttp();
@@ -172,7 +204,7 @@ function schedulePumpQueue(delayMs) {
 }
 
 function pumpAvatarFetchQueue() {
-  if (!isProfileThemesActive()) return;
+  if (document.hidden || !isProfileThemesActive()) return;
   if (!avatarQueue.length) return;
   var now = Date.now();
   if (avatarRateLimitedUntil > now) {
@@ -232,7 +264,8 @@ function pumpAvatarFetchQueue() {
   // flight, otherwise every post sync in that window queues them again and repeats the requests.
   bridgeCandidates.forEach(function (cand) { avatarInflightSet.add(cand.key); });
   var epoch = avatarRequestEpoch;
-  requestUserBiosFromBridge(bridgeLookupNames).then(function (bridgeUsers) {
+  requestUserBiosFromBridge(bridgeLookupNames).then(async function (bridgeUsers) {
+    if (epoch === avatarRequestEpoch && document.hidden) await waitForAvatarVisibility();
     if (epoch !== avatarRequestEpoch) return;
     bridgeCandidates.forEach(function (cand) { avatarInflightSet.delete(cand.key); });
     if (!isProfileThemesActive()) return;
@@ -279,6 +312,7 @@ function pumpAvatarHttp() {
     pendingAvatarHttp.splice(0).forEach(function (item) { avatarInflightSet.delete(item.key); });
     return;
   }
+  if (document.hidden) return;
   if (avatarRateLimitedUntil > Date.now()) {
     schedulePumpQueue(Math.min(20000, avatarRateLimitedUntil - Date.now() + 100));
     return;
@@ -295,7 +329,7 @@ function pumpAvatarHttp() {
       fetchSingleUserProfileViaApi(task).finally(function () {
         if (epoch === avatarRequestEpoch) avatarInflightSet.delete(task.key);
         activeAvatarRequests--;
-        window.setTimeout(pumpAvatarHttp, 120);
+        if (!document.hidden && pendingAvatarHttp.length) window.setTimeout(pumpAvatarHttp, 120);
       });
     })(item);
   }
@@ -327,7 +361,8 @@ function ensurePostAvatarObserver() {
       if (itemEl.classList.contains('DiscussionListItem')) {
         if (entries[i].isIntersecting && itemEl.isConnected) {
           visibleDiscussionAvatars.add(itemEl);
-          syncDiscussionAvatar(itemEl, true, Date.now());
+          if (document.hidden) avatarSyncPending = true;
+          else syncDiscussionAvatar(itemEl, true, Date.now());
         } else {
           visibleDiscussionAvatars.delete(itemEl);
         }
@@ -486,13 +521,15 @@ function syncDiscussionListAvatars(active, now) {
 
 function syncThreadAvatars() {
   var active = isProfileThemesActive();
+  avatarSyncPending = active && document.hidden;
+  if (avatarSyncPending) return;
   if (!active) {
     if (postAvatarObserver) {
       postAvatarObserver.disconnect();
       postAvatarObserver = null;
       visibleDiscussionAvatars = new WeakSet();
     }
-    if (avatarQueue.length || avatarInflightSet.size || avatarQueueTimer) resetAvatarFetchQueue();
+    if (avatarQueue.length || avatarInflightSet.size || avatarQueueTimer || avatarVisibilityWaiters.size) resetAvatarFetchQueue();
   }
   var now = Date.now();
   syncSessionAvatar(active, now);
