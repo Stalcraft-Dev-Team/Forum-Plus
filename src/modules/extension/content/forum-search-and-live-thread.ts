@@ -29,6 +29,10 @@ var forumSearchBatchLimit = 5;
 var forumSearchPauseMs = 3000;
 var forumSearchRetryAt = 0;
 
+function forumSearchByPost(query) {
+  return Boolean(query.author || query.keywords || query.images || query.links);
+}
+
 async function findForumSearchPage(query, cursor, isCurrent, onProgress) {
   for (var requests = 0; requests < forumSearchBatchSize && isCurrent(); requests++) {
     var seek = cursor.seek;
@@ -62,7 +66,7 @@ async function findForumSearchPage(query, cursor, isCurrent, onProgress) {
     if (Number.isFinite(response.throughDate)) {
       cursor.throughDate = Math.min(cursor.throughDate ?? response.throughDate, response.throughDate);
     }
-    if (rows.length || response.next == null || !query.author) {
+    if (rows.length || response.next == null || !forumSearchByPost(query)) {
       cursor.offset = response.next;
       return { ok: true, rows: rows, next: response.next == null ? null : cursor };
     }
@@ -96,8 +100,9 @@ function makeSearchAvatar(row) {
   return avatar;
 }
 
-function appendForumSearchSnippet(target, text, query) {
-  var words = [...new Set(query.trim().split(/\s+/).filter(Boolean))].sort(function (a, b) { return b.length - a.length; });
+function appendForumSearchSnippet(target, text, query, keywords) {
+  var terms = query.trim().split(/\s+/).concat((keywords || '').split(',').map(function (part) { return part.trim(); }));
+  var words = [...new Set(terms.filter(Boolean))].sort(function (a, b) { return b.length - a.length; });
   if (!words.length) {
     target.textContent = text;
     return;
@@ -116,6 +121,87 @@ function appendForumSearchSnippet(target, text, query) {
   target.append(text.slice(offset));
 }
 
+function bindForumSearchAuthors(form) {
+  var field = form.elements.author;
+  var menu = form.querySelector('[data-search-authors]');
+  var timer = 0;
+  var generation = 0;
+  var selected = -1;
+  var names = [];
+
+  function dismiss() {
+    generation++;
+    window.clearTimeout(timer);
+    field.removeAttribute('aria-activedescendant');
+    field.setAttribute('aria-expanded', 'false');
+    menu.hidden = true;
+    menu.replaceChildren();
+    selected = -1;
+    names = [];
+  }
+
+  function choose(index) {
+    if (!names[index]) return;
+    field.value = names[index];
+    dismiss();
+    field.focus({ preventScroll: true });
+    // Уведомить форму о смене автора, не запрашивая подсказки для выбранного ника.
+    form.dispatchEvent(new Event('input'));
+  }
+
+  field.addEventListener('input', function (event) {
+    dismiss();
+    var prefix = field.value.trim().replace(/^@/, '').trim();
+    if (event.isComposing || prefix.length < 2 || /[,\s@]/.test(prefix)) return;
+    var current = generation;
+    timer = window.setTimeout(async function () {
+      if (current !== generation || document.activeElement !== field || document.hidden) return;
+      var result = await requestForumRead('forum-search-users', { prefix: prefix });
+      if (current !== generation || document.activeElement !== field || document.hidden || !field.isConnected) return;
+      if (!result.ok || !Array.isArray(result.rows)) return;
+      for (var row of result.rows.slice(0, 6)) {
+        if (typeof row?.author !== 'string' || !row.author || /[,\s@]/.test(row.author)) continue;
+        var option = document.createElement('div');
+        option.id = menu.id + '-' + names.length;
+        option.setAttribute('role', 'option');
+        option.setAttribute('aria-selected', 'false');
+        option.dataset.searchAuthor = String(names.length);
+        names.push(row.author);
+        var label = document.createElement('span');
+        appendForumSearchSnippet(label, row.author, prefix);
+        option.append(makeSearchAvatar(row), label);
+        menu.append(option);
+      }
+      if (!names.length) return;
+      menu.hidden = false;
+      field.setAttribute('aria-expanded', 'true');
+    }, 280);
+  });
+  menu.addEventListener('mousedown', function (event) { event.preventDefault(); });
+  menu.addEventListener('click', function (event) {
+    var option = event.target.closest('[data-search-author]');
+    if (option) choose(Number(option.dataset.searchAuthor));
+  });
+  field.addEventListener('blur', dismiss);
+  field.addEventListener('keydown', function (event) {
+    if (event.isComposing || menu.hidden) return;
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      if (selected >= 0) menu.children[selected].setAttribute('aria-selected', 'false');
+      if (event.key === 'ArrowDown') selected = (selected + 1) % names.length;
+      else selected = (selected <= 0 ? names.length : selected) - 1;
+      var option = menu.children[selected];
+      option.setAttribute('aria-selected', 'true');
+      field.setAttribute('aria-activedescendant', option.id);
+      option.scrollIntoView({ block: 'nearest' });
+    } else if (event.key === 'Enter' && selected >= 0) choose(selected);
+    else if (event.key === 'Escape') dismiss();
+    else return;
+    event.preventDefault();
+    event.stopPropagation();
+  });
+  return dismiss;
+}
+
 function openForumSearch(input) {
   if (!isForumSearchAvailable() || activeForumSearchInput === input) return;
   var root = input.closest('.Search');
@@ -128,9 +214,22 @@ function openForumSearch(input) {
   var tools = document.createElement('li');
   tools.className = 'Dropdown-header fp-forum-search';
   tools.innerHTML =
-    '<form aria-label="Фильтры поиска"><label>Ник автора<input name="author" type="text" maxlength="80" placeholder="@username"></label>' +
+    '<form aria-label="Фильтры поиска Forum+">' +
+    '<div class="fp-search-author"><label>Ник автора<input name="author" type="text" maxlength="81" placeholder="Ник или @ник" autocomplete="off" spellcheck="false" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="fp-forum-authors"></label>' +
+    '<div data-search-authors id="fp-forum-authors" role="listbox" aria-label="Подсказки ников" hidden></div></div>' +
     '<fieldset class="fp-search-period"><legend>Период публикации</legend><div class="fp-search-date-grid">' +
     '<label>С даты<input name="from" type="date"></label><label>По дату включительно<input name="until" type="date"></label></div></fieldset>' +
+    '<label>Ключевые слова<input name="keywords" type="text" maxlength="320" placeholder="Слова или части слов через запятую" autocomplete="off" aria-describedby="fp-search-terms-hint"></label>' +
+    '<span id="fp-search-terms-hint">Достаточно совпадения с одним фрагментом</span>' +
+    '<div class="fp-search-join"><span>Связь фильтров</span><div class="fp-search-mode" role="radiogroup" aria-label="Ключевые слова и вложенный контент">' +
+    '<label><input type="radio" name="filterMode" value="and" checked><span>И</span></label>' +
+    '<label><input type="radio" name="filterMode" value="or"><span>ИЛИ</span></label></div></div>' +
+    '<fieldset class="fp-search-attachments"><legend>Вложенный контент</legend>' +
+    '<div class="fp-search-mode" role="radiogroup" aria-label="Сочетание типов вложений">' +
+    '<label><input type="radio" name="contentMode" value="or" checked><span>ИЛИ</span></label>' +
+    '<label><input type="radio" name="contentMode" value="and"><span>И</span></label></div>' +
+    '<div class="fp-search-types"><label><input type="checkbox" name="images">Изображения</label>' +
+    '<label><input type="checkbox" name="links">Ссылки</label></div></fieldset>' +
     '<button type="submit">Найти</button><button type="reset">Сбросить</button></form>' +
     '<p data-search-status role="status"></p><p data-search-coverage hidden></p>' +
     '<div class="fp-search-progress" hidden><progress aria-label="Ход поиска"></progress>' +
@@ -138,6 +237,7 @@ function openForumSearch(input) {
     '<nav class="fp-search-pages" aria-label="Страницы результатов" hidden><button type="button" data-search-back>Предыдущие</button>' +
     '<button type="button" data-search-more>Следующие</button></nav>';
   var form = tools.querySelector('form');
+  var dismissAuthors = bindForumSearchAuthors(form);
   var submit = form.querySelector('button[type="submit"]');
   var status = tools.querySelector('[data-search-status]');
   var coverage = tools.querySelector('[data-search-coverage]');
@@ -200,13 +300,23 @@ function openForumSearch(input) {
 
   function renderSearchCoverage(cursor) {
     var lines = ['Проверено сообщений: ' + cursor.scanned.toLocaleString('ru-RU')];
-    if (activeQuery?.author && Number.isFinite(cursor.throughDate)) {
+    if (forumSearchByPost(activeQuery) && Number.isFinite(cursor.throughDate)) {
       lines.push('Дошли до ' + new Date(cursor.throughDate).toLocaleDateString('ru-RU', { dateStyle: 'medium' }));
-    } else if (activeQuery?.author && Number.isFinite(cursor.probeDate)) {
+    } else if (forumSearchByPost(activeQuery) && Number.isFinite(cursor.probeDate)) {
       lines = ['Ищем начало периода · Сейчас около ' + new Date(cursor.probeDate).toLocaleDateString('ru-RU', { dateStyle: 'medium' })];
     }
     coverage.textContent = lines.join(' · ');
     coverage.hidden = false;
+  }
+
+  // В узком окне форма может занять всю высоту списка. Прокручиваем только сам список.
+  function revealSearchStatus() {
+    if (!status.textContent || closed) return;
+    var box = dropdown.getBoundingClientRect();
+    var top = status.getBoundingClientRect().top;
+    var visibleTop = Math.max(box.top + 8, box.bottom - 220);
+    if (top > visibleTop) dropdown.scrollTop += top - visibleTop;
+    else if (top < box.top) dropdown.scrollTop += top - box.top - 8;
   }
 
   function renderResults() {
@@ -257,7 +367,7 @@ function openForumSearch(input) {
       if (row.snippet) {
         var snippet = document.createElement('span');
         snippet.className = 'fp-search-result-snippet';
-        appendForumSearchSnippet(snippet, row.snippet, activeQuery?.query || '');
+        appendForumSearchSnippet(snippet, row.snippet, activeQuery.query, activeQuery.keywords);
         content.appendChild(snippet);
       }
       li.appendChild(link);
@@ -270,6 +380,7 @@ function openForumSearch(input) {
     status.textContent = end > pageStart
       ? 'Результаты ' + (pageStart + 1) + '–' + end
       : (pager.hidden ? 'Ничего не найдено.' : 'Пока нет совпадений.');
+    revealSearchStatus();
   }
 
   function waitForSearch(nextPage, until, message) {
@@ -307,16 +418,34 @@ function openForumSearch(input) {
     if (!nextPage && !automatic) {
       clearResults();
       var fields = new FormData(form);
-      var query = input.value.trim();
-      var author = String(fields.get('author')).trim().replace(/^@/, '');
+      var query = input.value.trim().slice(0, 160);
+      var author = String(fields.get('author')).trim().replace(/^@/, '').trim();
+      var keywords = String(fields.get('keywords')).split(',').map(function (part) {
+        return part.trim().replace(/\s+/g, ' ');
+      }).filter(Boolean).join(',');
+      var images = fields.has('images');
+      var links = fields.has('links');
       var from = fields.get('from') ? new Date(fields.get('from') + 'T00:00:00') : null;
       var until = fields.get('until') ? new Date(fields.get('until') + 'T00:00:00') : null;
       if (until) until.setDate(until.getDate() + 1);
-      if ((!query && !author) || ((from || until) && !author) || /[,\s]/.test(author) || (from && until && from >= until)) {
-        status.textContent = 'Укажите ключевые слова или ник. Для поиска по датам укажите ник автора и проверьте период.';
+      if (author.length > 80 || /[@,\s]/.test(author) || (!author && fields.get('author').trim())) {
+        status.textContent = 'Укажите один ник без пробелов. Знак @ в начале необязателен.';
         return;
       }
-      activeQuery = { query: query, author: author, from: from?.getTime(), until: until?.getTime() };
+      if (from && until && from >= until) {
+        status.textContent = 'Дата начала должна быть не позже даты окончания.';
+        return;
+      }
+      if (!author && !keywords && !images && !links && (!query || from || until)) {
+        status.textContent = from || until
+          ? 'Для поиска по датам укажите автора, ключевые слова или тип вложения.'
+          : 'Введите запрос, ник автора, ключевые слова или выберите тип вложения.';
+        return;
+      }
+      activeQuery = {
+        query: query, author: author, from: from?.getTime(), until: until?.getTime(), keywords: keywords,
+        images: images, links: links, filterMode: fields.get('filterMode'), contentMode: fields.get('contentMode')
+      };
     }
     if (!activeQuery) return;
     if (!automatic) {
@@ -401,7 +530,11 @@ function openForumSearch(input) {
 
   form.addEventListener('submit', function (event) {
     event.preventDefault();
-    if (!loading && !waiting) void runSearch(Boolean(nextOffset));
+    dismissAuthors();
+    if (!loading && !waiting) {
+      void runSearch(Boolean(nextOffset));
+      revealSearchStatus();
+    }
   });
   cancel.addEventListener('click', function () {
     revision++;
@@ -416,7 +549,9 @@ function openForumSearch(input) {
     status.textContent = 'Поиск на паузе. Нажмите «Продолжить поиск», когда будете готовы.';
   });
   form.addEventListener('reset', function () {
+    dismissAuthors();
     clearResults();
+    dropdown.scrollTop = 0;
     input.focus();
   });
   back.addEventListener('click', function () {
@@ -439,9 +574,9 @@ function openForumSearch(input) {
   });
   tools.addEventListener('click', function (event) { event.stopPropagation(); });
   tools.addEventListener('keydown', function (event) {
+    event.stopPropagation();
     if (event.key !== 'Escape') return;
     event.preventDefault();
-    event.stopPropagation();
     document.activeElement?.blur();
     closeForumSearch?.();
   });
@@ -482,7 +617,12 @@ function openForumSearch(input) {
   function fitSearchDropdown() {
     var width = Math.min(410, window.innerWidth - 24);
     root.toggleAttribute('data-fp-search-align-left', root.getBoundingClientRect().right < width + 12);
-    var room = window.innerHeight - dropdown.getBoundingClientRect().top - 12;
+    var box = dropdown.getBoundingClientRect();
+    var room = window.innerHeight - box.top - 12;
+    var launcher = document.getElementById('exbo-qr-theme-launch')?.getBoundingClientRect();
+    if (launcher && launcher.left < box.right && launcher.right > box.left && launcher.top > box.top + 100) {
+      room = Math.min(room, launcher.top - box.top - 8);
+    }
     dropdown.style.setProperty('--fp-search-room', Math.max(80, room) + 'px');
   }
   fitSearchDropdown();
@@ -490,6 +630,7 @@ function openForumSearch(input) {
 
   closeForumSearch = function () {
     closed = true;
+    dismissAuthors();
     clearResults();
     events.abort();
     observer.disconnect();

@@ -51,7 +51,7 @@
 - `content/post-hover-highlight.ts` — Подсветка поста под курсором (`updateHoveredPostHighlight`).
 - `content/sandbox-detection.ts` — Определение локальной песочницы и её canvas (`detectSandboxEnv`).
 - `content/background-layer-and-fonts.ts` — Слой фоновой картинки и подгрузка шрифтов каталога (`syncBackgroundLayer`, `syncInstalledCatalogFonts`).
-- `content/forum-search-and-live-thread.ts` — Фильтры в штатном поиске форума и таймер обновления открытой темы.
+- `content/forum-search-and-live-thread.ts` — Фильтры и подсказки ников в штатном поиске, навигация по результатам и таймер обновления открытой темы.
 - `content/local-fonts.ts` — Загрузка, хранение и удаление файлов пользовательских шрифтов, подключение через `FontFace`.
 - `content/new-year-snow-and-garland.ts` — Новогодний режим: снегопад, гирлянда, морозное свечение (`syncNewYearEffects`).
 - `content/ambient-layers.ts` — Слои эффектов окружения: Liquid Glass, Aurora и canvas частиц (`ensureAmbientCanvas`).
@@ -187,4 +187,4 @@
 - `plugins/quick-reaction/*` (`catalog`, `coreLogic`, `profilePosts`, `snowmanLogic`, `sandboxBridge`, `fireworks`, `popupCss`, `popupSubViewsCss`, `postCss`, `postToast`, `postRenderer`, `domSyncWatchers`, `panelGrid`, `panelSections`, `panelSubViews`, `panel`, `controller`, `index`) — Модуль быстрых реакций EXBO (`artimnstr`), в т.ч. в профилях `/u/*`.
 - `plugins/true-ignore/{constants,describe,matcher,styles,stylesPanel,ignoreFeedAndNotif,ignoreMessages,ignoreQuotes,ignoreProfile,ignoreRouter,panel,index}.ts` — Модуль `True Ignore` (`Nikita Bezrukov · Stalcraft Lab`, `v1.0.0`).
 - `plugins/zone-anonymizer/{types,catalog,callsigns,gearQuotes,namesAndFactions,styles,domRenderer,domEngine,panel,index}.ts` — Модуль `Сталкерская анонимизация` (`Med0nt · Forum+`, `v1.0.0`, единый сид позывных по аккаунту).
-- `page-bridge/forum-search-and-live-thread.ts` — Поиск, обновление ленты и чтение дат тем из загруженных моделей Flarum (`feed-discussion-dates`).
+- `page-bridge/forum-search-and-live-thread.ts` — Поиск тем, ников и сообщений по тексту и вложениям, обновление ленты и чтение дат тем из загруженных моделей Flarum (`feed-discussion-dates`).

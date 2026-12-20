@@ -1724,6 +1724,7 @@ test('forum search uses server relevance and filters author posts by an inclusiv
   });
   const general = await request({ query: 'запрос' });
   assert.equal(general.rows[0].path, '/d/32');
+  assert.equal(calls[0].url, 'https://forum.exbo.net/api/discussions');
   assert.equal(calls[0].params.filter.q, 'запрос');
   const byAuthor = await request({
     author: '@user', query: 'поиска', from: Date.parse('2026-12-11'), until: Date.parse('2026-12-12'),
@@ -1747,6 +1748,184 @@ test('forum search uses server relevance and filters author posts by an inclusiv
   assert.equal(typeof calls[3].errorHandler, 'function');
   assert.equal((await request({ author: 'user', offset: 50 })).retryAt, limited.retryAt);
   assert.equal(calls.length, 4);
+});
+
+test('Подсказки ников используют локальные имена для гостя и учитывают лимит каталога после входа', async () => {
+  const document = new EventTarget();
+  const calls = [];
+  const app = {
+    session: {},
+    forum: { attribute: () => '/api' },
+    store: { all: () => ['Other', 'Test', 'myTester'].map(username => ({ data: { attributes: { username } } })) },
+    request: async request => {
+      calls.push(request);
+      if (calls.length > 1) {
+        request.config({ getResponseHeader: () => '30' });
+        throw { status: 429 };
+      }
+      const users = ['Tester', 'test', 'bad test', 'unrelated', 'Test1', 'Test2', 'Test3', 'Test4', 'Test5'];
+      return { data: users.map(username => ({ type: 'users', attributes: { username } })) };
+    },
+  };
+  vm.runInNewContext(bundleSource('src/page-bridge.js'), {
+    document, location: new URL('https://forum.exbo.net/'), URL, CustomEvent,
+    window: { app, history: {}, addEventListener() {} },
+  });
+  const suggest = prefix => new Promise(resolve => {
+    document.addEventListener('fpp-qr:response', ({ detail }) => resolve(JSON.parse(detail).result), { once: true });
+    document.dispatchEvent(new CustomEvent('fpp-qr:request', {
+      detail: JSON.stringify({ requestId: 'nick', action: 'forum-search-users', payload: { prefix } }),
+    }));
+  });
+  assert.deepEqual((await suggest('@Te')).rows.map(row => row.author), ['Test', 'myTester']);
+  app.session.user = { id: () => '1' };
+  for (const prefix of ['@T', 'T e', 'T,e', '@@Test']) assert.equal((await suggest(prefix)).ok, false);
+  assert.equal(calls.length, 0);
+  const signedIn = await suggest('@TEST');
+  assert.deepEqual(signedIn.rows.map(row => row.author), ['test', 'Tester', 'Test1', 'Test2', 'Test3', 'Test4']);
+  assert.equal(calls[0].method, 'GET');
+  assert.equal(calls[0].url, 'https://forum.exbo.net/api/users');
+  assert.equal(calls[0].params.filter.q, 'TEST');
+  assert.equal((await suggest('Tes')).local, true);
+  assert.deepEqual((await suggest('Test')).rows.map(row => row.author), ['Test', 'myTester']);
+  assert.equal(calls.length, 2, 'при ограничении частоты запросов используем загруженные имена');
+});
+
+// Все сообщения принадлежат одной теме. Тест передаёт структуру фрагмента
+// отдельно от HTML, чтобы не подменять браузерный парсер регулярными выражениями.
+function forumPostSearchFixture(rows, pageSize = rows.length) {
+  const document = new EventTarget();
+  const fragments = new Map();
+  document.createElement = () => ({
+    set innerHTML(html) { this.content = fragments.get(html); },
+  });
+  const imageSrc = 'https://forum-cdn.exbo.net/shot.png';
+  const linkHref = 'https://example.org/';
+  const img = { className: 'FoFUpload--Upl-Image-Preview', closest: () => null, getAttribute: key => key === 'src' ? imageSrc : null };
+  const link = { className: '', textContent: 'Источник', closest: () => null, getAttribute: key => key === 'href' ? linkHref : null };
+  const posts = rows.map(({ number, text, image, url, hidden, other, day = 12 }, i) => {
+    const contentHtml = '<p data-post="' + i + '">' + text +
+      (image ? '<img class="' + img.className + '" src="' + imageSrc + '">' : '') +
+      (url ? ' <a href="' + linkHref + '">Источник</a>' : '') + '</p>';
+    fragments.set(contentHtml, {
+      textContent: text + (url ? ' Источник' : ''),
+      querySelectorAll: selector => selector === 'img' && image ? [img] : selector === 'a[href]' && url ? [link] : [],
+    });
+    return {
+      type: 'posts', id: String(100 + i),
+      attributes: { number, contentHtml, isHidden: Boolean(hidden), createdAt: '2026-12-' + day + 'T00:00:00Z' },
+      relationships: { discussion: { data: { id: '32' } }, user: { data: { id: other ? '2' : '1' } } },
+    };
+  });
+  const included = [
+    { type: 'discussions', id: '32', attributes: { title: 'Новая броня' } },
+    { type: 'users', id: '1', attributes: { username: 'Tester' } },
+    { type: 'users', id: '2', attributes: { username: 'Other' } },
+  ];
+  const calls = [];
+  const location = new URL('https://forum.exbo.net/');
+  const app = {
+    forum: { attribute: () => '/api' },
+    request: async request => {
+      calls.push(request);
+      const { offset, limit } = request.params.page;
+      const data = posts.slice(offset, offset + Math.min(limit, pageSize));
+      return { data, included, links: { next: offset + data.length < posts.length ? 'next' : null } };
+    },
+  };
+  vm.runInNewContext(bundleSource('src/page-bridge.js'), {
+    document, location, URL, CustomEvent, window: { app, history: {}, addEventListener() {}, setTimeout: fn => fn() },
+  });
+  const search = payload => new Promise(resolve => {
+    document.addEventListener('fpp-qr:response', ({ detail }) => resolve(JSON.parse(detail).result), { once: true });
+    document.dispatchEvent(new CustomEvent('fpp-qr:request', {
+      detail: JSON.stringify({ requestId: 'filter', action: 'forum-search', payload }),
+    }));
+  });
+  return { search, calls };
+}
+
+test('Поиск проверяет ключевые слова и вложения в одном сообщении при всех комбинациях И и ИЛИ', async () => {
+  const { search, calls } = forumPostSearchFixture([
+    { number: 8, text: 'Перезарядка', image: true, url: true },
+    { number: 7, text: 'Новая броня', image: true },
+    { number: 6, text: 'перезарядил', url: true },
+    { number: 5, text: 'НОВАЯ БРОНЯ' },
+    { number: 4, text: 'Описание', image: true, url: true },
+    { number: 3, text: 'Снимок', image: true },
+    { number: 2, text: 'Инструкция', url: true },
+    { number: 1, text: 'Броня новая' },
+  ]);
+  const keywords = ' переЗАРЯ, новая броня , ,';
+  const media = { images: true, links: true };
+  const both = { keywords, ...media };
+  for (const [filters, expected] of [
+    [{ keywords }, [8, 7, 6, 5]],
+    [{ images: true }, [8, 7, 4, 3]],
+    [{ links: true }, [8, 6, 4, 2]],
+    [media, [8, 7, 6, 4, 3, 2]],
+    [{ ...media, contentMode: 'and' }, [8, 4]],
+    [both, [8, 7, 6]],
+    [{ ...both, filterMode: 'and', contentMode: 'or' }, [8, 7, 6]],
+    [{ ...both, filterMode: 'and', contentMode: 'and' }, [8]],
+    [{ ...both, filterMode: 'or', contentMode: 'or' }, [8, 7, 6, 5, 4, 3, 2]],
+    [{ ...both, filterMode: 'or', contentMode: 'and' }, [8, 7, 6, 5, 4]],
+  ]) {
+    const page = await search(filters);
+    assert.equal(page.ok, true, JSON.stringify(filters));
+    assert.deepEqual(page.rows.map(row => row.path), expected.map(number => '/d/32/' + number), JSON.stringify(filters));
+  }
+  assert.equal(calls.length, 1, 'режимы меняются локально на той же странице сообщений');
+  assert.equal(calls[0].method, 'GET');
+  assert.equal(calls[0].url, 'https://forum.exbo.net/api/posts');
+  assert.equal(calls[0].params.sort, '-createdAt');
+  assert.deepEqual({ ...calls[0].params.filter }, { type: 'comment' });
+});
+
+test('Поиск с ИЛИ сохраняет автора, даты и основной запрос, не возвращает скрытые посты и ссылки на тему', async () => {
+  const { search, calls } = forumPostSearchFixture([
+    { number: 9, text: 'Ствол', url: true, day: 13 },
+    { number: 8, text: 'Ствол', url: true, other: true },
+    { number: 7, text: 'Ствол', url: true, hidden: true },
+    { text: 'Ствол', url: true },
+    { number: 6, text: 'Огонь', url: true },
+    { number: 5, text: 'Ствол' },
+    { number: 4, text: 'Ствол и огонь' },
+    { number: 3, text: 'Ствол', url: true },
+    { number: 2, text: 'Ствол и огонь', day: 11 },
+  ]);
+  for (const author of ['Tester', '@Tester']) {
+    const page = await search({
+      author, query: 'ствол', keywords: 'огонь', links: true, filterMode: 'or',
+      from: Date.parse('2026-12-12'), until: Date.parse('2026-12-13'),
+    });
+    assert.equal(page.ok, true);
+    assert.deepEqual(page.rows.map(row => row.path), ['/d/32/4', '/d/32/3']);
+  }
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].params.filter.author, 'Tester');
+  assert.equal(calls[0].params.filter.q, undefined);
+});
+
+test('Поиск без автора учитывает период и продолжает с позиции в исходной выдаче после пустой страницы', async () => {
+  const { search, calls } = forumPostSearchFixture([
+    { number: 5, text: 'Детали', day: 14 },
+    { number: 4, text: 'Пример', day: 13 },
+    { number: 3, text: 'Деталь', day: 12 },
+    { number: 2, text: 'Детали', day: 11 },
+    { number: 1, text: 'Детали', day: 10 },
+  ], 2);
+  const filters = { keywords: 'детал', from: Date.parse('2026-12-12'), until: Date.parse('2026-12-14') };
+  const first = await search(filters);
+  assert.deepEqual(first.rows, []);
+  assert.equal(first.next, 2);
+  const last = await search({ ...filters, offset: first.next });
+  assert.deepEqual(last.rows.map(row => row.path), ['/d/32/3']);
+  assert.equal(last.next, null, 'достигнута нижняя граница дат');
+  const probe = await search({ ...filters, offset: 2, probe: true });
+  assert.equal(probe.date, Date.parse('2026-12-12'));
+  assert.equal(calls.at(-1).params.page.limit, 1);
+  assert.ok(calls.every(call => call.url.endsWith('/posts') && call.params.filter.author === undefined));
 });
 
 test('forum date search jumps over newer pages, resumes long searches and stops when cancelled', async () => {
@@ -1775,6 +1954,14 @@ test('forum date search jumps over newer pages, resumes long searches and stops 
   assert.ok(probes.length <= 14);
   assert.equal(results.rows[0].path, '/d/32/5');
   assert.equal(results.next, null);
+
+  ctx.requestForumRead = async (_action, { offset }) => offset
+    ? { ok: true, rows: [{ path: '/d/32/22' }], next: null }
+    : { ok: true, rows: [], next: 50 };
+  for (const filters of [{ keywords: 'образец' }, { images: true }, { links: true }]) {
+    const found = await ctx.findForumSearchPage(filters, { offset: 0, scanned: 0 }, () => true, () => {});
+    assert.equal(found.rows[0].path, '/d/32/22', 'поиск без автора пропускает пустую страницу');
+  }
 
   ctx.requestForumRead = async (_action, { offset }) => ({ ok: true, rows: [], next: offset + 50 });
   const paused = await ctx.findForumSearchPage(query, { offset: 0 }, () => true, () => {});
