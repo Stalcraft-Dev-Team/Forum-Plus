@@ -90,7 +90,7 @@ var tourSteps = [
     body: 'Закреплённые темы собраны над лентой. Если закрепление мешает читать новые темы, его можно отложить через меню карточки.',
     path: 'Удобства форума → Лента тем',
     asset: 'snooze-topic.png',
-    motion: 'snooze-topic.gif',
+    motion: 'setting-examples/snooze-topic.gif',
     caption: 'Временное скрытие закреплённой темы'
   },
   {
@@ -99,8 +99,17 @@ var tourSteps = [
     body: 'Сверните длинные посты и раскрывайте их по кнопке. В действиях темы галерея собирает картинки из всей ветки, а «Мои и ответы» находит сообщения, которые касаются вас.',
     path: 'Удобства форума → Чтение тем и постов',
     asset: 'collapse-long-post.png',
-    motion: 'collapse-long-post.gif',
+    motion: 'setting-examples/collapse-long-post.gif',
     caption: 'Свёрнутый пост с кнопкой раскрытия'
+  },
+  {
+    id: 'seven-tv',
+    section: 'Редактор',
+    title: 'Смайлы 7TV',
+    body: 'Нажмите 7TV справа от «Шаблонов», найдите смайл по имени и нажмите на него для вставки. Звёздочка сохраняет смайл на вкладке «Избранное».',
+    asset: 'seven-tv-picker.png',
+    motion: 'assets/whats-new-7tv.gif',
+    caption: 'Поиск смайлов и добавление в избранное'
   },
   {
     section: 'Фильтры',
@@ -115,7 +124,7 @@ var tourSteps = [
     body: 'Нажмите на значок глаза на карточке темы, чтобы прочитать первый пост прямо из ленты.',
     path: 'Удобства форума → Лента тем → Превью тем и реакции',
     asset: 'thread-preview.png',
-    motion: 'thread-preview.gif',
+    motion: 'setting-examples/thread-preview.gif',
     caption: 'Предпросмотр темы прямо из ленты',
     module: { id: 'thread-preview', label: 'Включить превью тем и реакции', detail: 'Открывайте первый пост из ленты.' }
   }
@@ -123,6 +132,7 @@ var tourSteps = [
 
 var tourStepIndex = 0;
 var tourIsUpgrade = false;
+var tourIsSimulation = false;
 var tourSplashDuration = 3000;
 var tourSplashTimer = 0;
 var tourStepAnimation = null;
@@ -208,7 +218,7 @@ tourSteps.forEach(function (step) {
 });
 
 function renderTourImage(step) {
-  tourImage.src = getExtensionAssetUrl('setting-examples/' + (tourImageAnimated ? step.motion : step.asset));
+  tourImage.src = getExtensionAssetUrl(tourImageAnimated ? step.motion : 'setting-examples/' + step.asset);
   tourImage.alt = step.caption;
   tourMotion.textContent = tourImageAnimated ? 'Вернуть скриншот' : 'Показать GIF';
   tourMotion.setAttribute('aria-pressed', String(tourImageAnimated));
@@ -230,7 +240,9 @@ function renderTourStep(index) {
   var path = tourCard.querySelector('[data-tour-path]');
   path.textContent = step.path || '';
   path.hidden = !step.path;
-  tourCard.querySelector('[data-tour-example]').hidden = !step.asset;
+  var example = tourCard.querySelector('[data-tour-example]');
+  example.hidden = !step.asset;
+  example.classList.toggle('fp-tour-example-7tv', step.id === 'seven-tv');
   if (step.asset) renderTourImage(step);
   else tourImage.removeAttribute('src');
   tourCard.querySelector('[data-tour-caption]').textContent = step.caption || '';
@@ -243,7 +255,7 @@ function renderTourStep(index) {
     tourError.hidden = false;
   }
   tourCard.querySelector('[data-tour-prev]').disabled = index === 0;
-  tourCard.querySelector('[data-tour-jump]').hidden = Boolean(step.module);
+  tourCard.querySelector('[data-tour-jump]').hidden = Boolean(step.module || step.id === 'seven-tv');
   tourCard.querySelector('[data-tour-guide]').hidden = !last;
   tourCard.querySelector('[data-tour-keep]').hidden = !last || !tourIsUpgrade;
   tourNext.textContent = last ? 'Применить и закончить' : 'Далее';
@@ -261,8 +273,9 @@ function showOnboardingSteps() {
   renderTourStep(0);
 }
 
-function startOnboardingGuide(withIntro, upgraded) {
+function startOnboardingGuide(withIntro, upgraded, simulation = false) {
   if (tourCard.open) return;
+  tourIsSimulation = simulation;
   tourIsUpgrade = upgraded === true;
   onboardingOverlay.hidden = true;
   tourError.hidden = true;
@@ -324,7 +337,7 @@ function finishOnboarding() {
   if (tourCard.open) tourCard.close();
   tourCard.hidden = true;
   onboardingOverlay.hidden = true;
-  void safeStorageSet({ [ONBOARDING_KEY]: 'complete' }, 'local');
+  if (!tourIsSimulation) void safeStorageSet({ [ONBOARDING_KEY]: 'complete' }, 'local');
   launch?.focus({ preventScroll: true });
 }
 
@@ -402,7 +415,7 @@ onRootClick(tourCard, '[data-tour-skip]', finishOnboarding);
 onRootClick(tourCard, '[data-tour-keep]', finishOnboarding);
 onRootClick(tourCard, '[data-tour-guide]', openFullHelpPage);
 onRootClick(tourCard, '[data-tour-jump]', function () {
-  renderTourStep(tourSteps.findIndex(function (step) { return Boolean(step.module); }));
+  renderTourStep(tourSteps.findIndex(function (step) { return step.id === 'seven-tv'; }));
 });
 onRootClick(tourCard, '[data-tour-prev]', function () { renderTourStep(tourStepIndex - 1); });
 onRootClick(tourCard, '[data-tour-next]', function () {

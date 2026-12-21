@@ -359,7 +359,13 @@ safeStorageGet([SETTINGS_KEY, GRADIENT_KEY, PRESET_KEY, ONBOARDING_KEY, THREADS_
   syncForumThemeRoot();
   mountThemeEditor();
   syncSevenTvMutations = startSevenTv();
-  scheduleSevenTvIntro();
+  var startedOnboardingSimulation = __FP_TEST_BUILD__ && startOnboardingSimulation();
+  if (__FP_TEST_BUILD__) {
+    window.addEventListener('hashchange', function (event) {
+      startOnboardingSimulation(event.newURL);
+    }, true);
+  }
+  if (!startedOnboardingSimulation) scheduleSevenTvIntro();
   if (window.__FPP_PLUGIN_SYSTEM__ && typeof window.__FPP_PLUGIN_SYSTEM__.initAll === 'function') {
     window.__FPP_PLUGIN_SYSTEM__.initAll({
       globalEnabled: Boolean(globalEnabled),
@@ -397,6 +403,7 @@ safeStorageGet([SETTINGS_KEY, GRADIENT_KEY, PRESET_KEY, ONBOARDING_KEY, THREADS_
   }
 
   function showStarterSettings(restoredSettings) {
+    if (startedOnboardingSimulation) return;
     if (localData && typeof syncStarterSettingsChoiceHook === 'function') {
       syncStarterSettingsChoiceHook(localData[ONBOARDING_KEY], hasLocal || restoredSettings === true);
     }

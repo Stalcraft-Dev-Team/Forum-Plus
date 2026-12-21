@@ -28,7 +28,41 @@ function scheduleSevenTvIntro() {
   }
 }
 
-function openSevenTvIntro() {
+function startOnboardingSimulation(navigatedUrl?: string) {
+  if (window !== window.top) return false;
+  const url = new URL(window.location.href);
+  const navigation = performance.getEntriesByType('navigation')[0];
+  const original = navigation && new URL(navigation.name);
+  const readEntry = address => address.searchParams.get('forumplus-welcome') ??
+    new URLSearchParams(address.hash.slice(1)).get('forumplus-welcome');
+  // Flarum может удалить параметры до запуска контентного скрипта.
+  const requested = navigatedUrl ? new URL(navigatedUrl) : url;
+  const entry = readEntry(requested) ?? (!navigatedUrl && original && readEntry(original));
+  if (requested.pathname !== '/' || (entry !== '1' && entry !== 'update')) return false;
+  if (readEntry(url) === entry) {
+    url.searchParams.delete('forumplus-welcome');
+    if (url.hash.startsWith('#forumplus-welcome=')) url.hash = '';
+    window.history.replaceState(window.history.state, '', url.href);
+  }
+  function show() {
+    if (entry === '1') startOnboardingGuideHook?.(true, false, true);
+    else void openSevenTvIntro({ markSeen: false });
+  }
+  if (document.querySelector('.App-content')) show();
+  else {
+    const observer = new MutationObserver(() => {
+      if (!document.querySelector('.App-content')) return;
+      observer.disconnect();
+      clearTimeout(timeout);
+      show();
+    });
+    const timeout = window.setTimeout(() => observer.disconnect(), 15000);
+    observer.observe(document.body, { childList: true, subtree: true });
+  }
+  return true;
+}
+
+function openSevenTvIntro({ markSeen = true } = {}) {
   if (document.getElementById('fp-7tv-intro')) return;
   const version = chrome.runtime.getManifest().version;
   const dialog = document.createElement('dialog');
@@ -84,7 +118,7 @@ function openSevenTvIntro() {
     dialog.addEventListener('close', async () => {
       window.removeEventListener('keydown', onEscape, true);
       dialog.remove();
-      await safeStorageSet({ [sevenTvSeenKey]: version }, 'local');
+      if (markSeen) await safeStorageSet({ [sevenTvSeenKey]: version }, 'local');
       resolve();
     }, { once: true });
   });
