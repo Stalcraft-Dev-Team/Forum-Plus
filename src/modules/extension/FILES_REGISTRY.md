@@ -42,6 +42,7 @@
 - `core/core-api-export.ts` — Экспорт API в `EXBO_QR_CORE` и `module.exports` для тестов.
 
 ## Content (`content/`)
+- `content/seven-tv.ts`, `content/seven-tv-renderer.ts`, `content/seven-tv-picker.ts` и `styles/seven-tv.css` — поиск, вставка, отображение и увеличение смайлов 7TV.
 > Собирается в `src/content.js`: IIFE плагинов и общая область видимости content-скрипта.
 - `content/core-api-and-storage-keys.ts` — Ссылка на `EXBO_QR_CORE` и ключи `chrome.storage` (`SETTINGS_KEY`, `PRESET_KEY`, `GRADIENT_KEY`, …).
 - `content/shared-state-and-hooks.ts` — Общее изменяемое состояние content-скрипта, хуки между файлами (`sync*Hook`) и `isForumPlusActive`.

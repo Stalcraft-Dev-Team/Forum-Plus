@@ -1,0 +1,136 @@
+// @ts-nocheck
+// Рендеринг смайлов 7TV в постах и предпросмотре.
+// Часть общей области видимости content-скрипта. Порядок файлов задаёт bundles.json.
+
+type SevenTvCatalog = Map<string, string>;
+type SevenTvEmote = { name: string; id: string };
+type SevenTvSearchPage = { items: SevenTvEmote[]; hasMore: boolean };
+
+const sevenTvIgnoredSelector = 'code, pre, a, script, style, textarea, [data-fpp-plugin-node]';
+const sevenTvIdentifiedEmote = ':7tv~([A-Za-z0-9]{24,26})~([A-Za-z0-9%-]{1,768}):';
+const sevenTvTokens = new RegExp(sevenTvIdentifiedEmote + '|:([^\\s:]{1,100}):', 'gu');
+
+function createSevenTvEmoteImage(name: string, id: string): HTMLImageElement {
+  const image = document.createElement('img');
+  image.src = 'https://cdn.7tv.app/emote/' + id + '/1x.webp';
+  image.className = 'emoji fp-7tv-emote';
+  image.alt = name;
+  image.title = name + ' (7TV)';
+  image.width = 28;
+  image.height = 28;
+  image.loading = 'lazy';
+  image.referrerPolicy = 'no-referrer';
+  return image;
+}
+
+function createSevenTvZoomButton(name: string, id: string): HTMLButtonElement {
+  const image = createSevenTvEmoteImage(name, id);
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'fp-7tv-zoom';
+  button.setAttribute('aria-label', 'Увеличить смайл ' + name);
+  button.append(image);
+  button.addEventListener('click', (event) => {
+    event.stopPropagation();
+    if (typeof openMediaLightboxHook !== 'function') return;
+    openMediaLightboxHook([{
+      kind: 'image',
+      src: image.src.replace(/\/1x\.webp$/, '/4x.webp'),
+      thumbSrc: image.src,
+      domEl: image,
+      alt: name,
+    }], 0);
+  });
+  return button;
+}
+
+function createSevenTvReplacement(name: string, id: string): HTMLSpanElement {
+  const span = document.createElement('span');
+  span.className = 'fp-7tv-text';
+  span.dataset.fppPluginNode = 'seven-tv';
+  span.append(createSevenTvZoomButton(name, id));
+  return span;
+}
+
+function renderSevenTvFormattedLegacyCodes(body: Element): void {
+  if (!body.querySelector('sub')) return;
+  const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT, {
+    acceptNode(node) {
+      const sub = node.parentElement;
+      return sub?.tagName === 'SUB' && sub.childNodes.length === 1 && !sub.closest(sevenTvIgnoredSelector)
+        ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT;
+    },
+  });
+  const candidates: Text[] = [];
+  while (walker.nextNode()) candidates.push(walker.currentNode as Text);
+  // Flarum interprets the two tildes as subscript, leaving the ID between text siblings.
+  for (const idNode of candidates.reverse()) {
+    const sub = idNode.parentElement;
+    const before = sub?.previousSibling;
+    const after = sub?.nextSibling;
+    const id = idNode.data;
+    if (!(before instanceof Text) || !(after instanceof Text) || !before.data.endsWith(':7tv') ||
+        !/^[A-Za-z0-9]{24,26}$/.test(id)) continue;
+    const label = /^([A-Za-z0-9%-]{1,768}):/.exec(after.data);
+    if (!label) continue;
+    let name: string;
+    try { name = decodeURIComponent(label[1]); } catch { continue; }
+
+    const range = document.createRange();
+    range.setStart(before, before.length - ':7tv'.length);
+    range.setEnd(after, label[0].length);
+    range.deleteContents();
+    range.insertNode(createSevenTvReplacement(name, id));
+  }
+}
+
+function createSevenTvPostRenderer(
+  getId: (name: string) => string | undefined,
+  resolveName: (name: string, body: Element) => void,
+): (body: Element) => void {
+  const checked = new WeakMap<Text, string>();
+
+  return (body) => {
+    if (!body.isConnected) return;
+    renderSevenTvFormattedLegacyCodes(body);
+    const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT, {
+      acceptNode(node) {
+        return node.parentElement?.closest(sevenTvIgnoredSelector) || checked.get(node as Text) === node.nodeValue
+          ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT;
+      },
+    });
+    const replacements: Array<[Text, DocumentFragment]> = [];
+    while (walker.nextNode()) {
+      const node = walker.currentNode as Text;
+      const text = node.data;
+      let end = 0;
+      let output: DocumentFragment | undefined;
+      let unresolved = false;
+      for (const match of text.matchAll(sevenTvTokens)) {
+        const label = match[2];
+        let name = match[3];
+        if (label) {
+          try { name = decodeURIComponent(label); } catch { continue; }
+        }
+        const id = match[1] ?? getId(name);
+        if (!id) {
+          unresolved = true;
+          resolveName(name, body);
+          continue;
+        }
+        output ??= document.createDocumentFragment();
+        const span = createSevenTvReplacement(name, id);
+        if (!label) span.dataset.emoteName = name;
+        output.append(text.slice(end, match.index), span);
+        end = match.index + match[0].length;
+      }
+      if (output) {
+        output.append(text.slice(end));
+        replacements.push([node, output]);
+      } else if (!unresolved) {
+        checked.set(node, text);
+      }
+    }
+    for (const [node, span] of replacements) node.replaceWith(span);
+  };
+}

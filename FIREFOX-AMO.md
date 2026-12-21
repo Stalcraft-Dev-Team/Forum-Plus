@@ -67,6 +67,8 @@
 ```text
 Forum+ only runs content scripts on https://forum.exbo.net/*.
 
+The api.7tv.app host permission lets Forum+ fetch the global 7TV emote set and search the public catalog without authentication. The global set is cached locally for 12 hours. Queries come from the emote picker and uncached :Name: codes in posts. Only the name inside the code is sent for post lookups. Emote images are displayed from cdn.7tv.app without a referrer.
+
 Forum+ reads profile descriptions by user ID and may look up an unknown ID by username on the forum. If background messaging fails, profile-reader.html can read a single public short code from the same three services without cookies. It accepts only a validated token from its forum parent frame.
 
 The author filter in the forum search box requests username suggestions from the forum's own /api/users endpoint after a signed-in user enters at least two username characters. Guests get suggestions from names already loaded on the page. On Search, Forum+ reads discussions or posts from the same forum and checks dates, keywords and attachment types locally. No additional host or storage permission is required.

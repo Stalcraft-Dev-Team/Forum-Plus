@@ -163,6 +163,9 @@
           "content/theme-panel/spa-navigation-and-panel-api.ts"
         ]
       },
+      "content/seven-tv-renderer.ts",
+      "content/seven-tv-picker.ts",
+      "content/seven-tv.ts",
       "content/content-init.ts"
     ]
   },
@@ -188,7 +191,8 @@
       "styles/profile-card-styling.css",
       "styles/avatar-crop-and-profile-editor.css",
       "styles/media-lightbox.css",
-      "styles/media-lightbox-controls.css"
+      "styles/media-lightbox-controls.css",
+      "styles/seven-tv.css"
     ]
   }
 }

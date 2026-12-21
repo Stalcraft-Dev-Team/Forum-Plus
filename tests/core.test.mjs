@@ -1001,6 +1001,21 @@ test('post permalinks, bookmark feed, seen badges, search filters, and composer 
   assert.ok(gradBb.includes('[color=#808080]B[/color]'));
   assert.ok(gradBb.includes('[color=#ffffff]C[/color]'));
 
+  const emote = ':7tv~01FEJ586700007WK8WM6W04KQN~ThighHigh:';
+  const namedEmote = ':Texas.Time:';
+  const coloredEmote = `[color=#00ff00]${emote}[/color]`;
+  for (const applyColor of [
+    (text) => core.buildComposerGradientBbcode(text, '#000000', '#ffffff'),
+    (text) => core.applyAutoGradientToComposerText(text, '#000000', '#ffffff'),
+    (text) => core.applyAutoSolidColorToComposerText(text, '#ff0000'),
+  ]) {
+    const result = applyColor(`a ${emote} b ${namedEmote} c ${coloredEmote}`);
+    assert.ok(result.includes(` ${emote} `), result);
+    assert.ok(result.includes(` ${namedEmote} `), result);
+    assert.ok(result.endsWith(coloredEmote), result);
+    assert.ok(result.startsWith('[color='), result);
+  }
+
   const autoGrad = core.applyAutoGradientToComposerText(
     'Привет @artimns [color=#112233]готово[/color] https://exbo.net `code` мир',
     '#000000',
