@@ -24,6 +24,8 @@ function requestForumRead(action, payload) {
 
 var closeForumSearch = null;
 var activeForumSearchInput = null;
+// Один последний поиск на время жизни страницы, без DOM-узлов и истории запросов.
+var forumSearchSnapshot = null;
 var forumSearchBatchSize = 4;
 var forumSearchBatchLimit = 5;
 var forumSearchPauseMs = 3000;
@@ -209,7 +211,7 @@ function bindForumSearchKeywords(form) {
   function syncScroll() {
     layer.scrollLeft = field.scrollLeft;
   }
-  field.addEventListener('input', function () {
+  function syncTerms() {
     var fragment = document.createDocumentFragment();
     field.value.split(',').forEach(function (part, index) {
       if (index) fragment.append(',');
@@ -225,7 +227,9 @@ function bindForumSearchKeywords(form) {
     });
     layer.replaceChildren(fragment);
     syncScroll();
-  });
+  }
+  syncTerms();
+  field.addEventListener('input', syncTerms);
   field.addEventListener('scroll', syncScroll);
   form.addEventListener('reset', function () { layer.replaceChildren(); });
 }
@@ -300,7 +304,7 @@ function openForumSearch(input) {
   var tools = document.createElement('li');
   tools.className = 'Dropdown-header fp-forum-search';
   tools.innerHTML =
-    '<form aria-label="Фильтры поиска Forum+">' +
+    '<form aria-label="Фильтры поиска Forum+" tabindex="-1">' +
     '<div class="fp-search-author"><label>Ник автора<input name="author" type="text" maxlength="81" placeholder="Ник или @ник" autocomplete="off" spellcheck="false" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="fp-forum-authors"></label>' +
     '<div data-search-authors id="fp-forum-authors" role="listbox" aria-label="Подсказки ников" hidden></div></div>' +
     '<fieldset class="fp-search-period"><legend>Период публикации</legend><div class="fp-search-date-grid">' +
@@ -328,6 +332,18 @@ function openForumSearch(input) {
     '<nav class="fp-search-pages" aria-label="Страницы результатов" hidden><button type="button" data-search-back>Предыдущие</button>' +
     '<button type="button" data-search-more>Следующие</button></nav>';
   var form = tools.querySelector('form');
+  var saved = forumSearchSnapshot;
+  forumSearchSnapshot = null;
+  if (saved) {
+    // У форума может быть новый запрос после перехода на другую страницу.
+    if (!input.value) input.value = saved.query;
+    for (var [name, value] of saved.fields) {
+      var field = form.elements.namedItem(name);
+      if (!field) continue;
+      if (field.type === 'checkbox') field.checked = true;
+      else field.value = value;
+    }
+  }
   var dismissAuthors = bindForumSearchAuthors(form);
   bindForumSearchKeywords(form);
   var dismissHint = bindForumSearchHints(form, dropdown);
@@ -342,6 +358,7 @@ function openForumSearch(input) {
   var progressBox = tools.querySelector('.fp-search-progress');
   var progress = progressBox.querySelector('progress');
   var countdown = tools.querySelector('[data-search-countdown]');
+  var pausedMessage = 'Поиск на паузе. Нажмите «Продолжить поиск», когда будете готовы.';
   var pageSize = 4;
   var pageIndex = 0;
   var pageStarts = [0];
@@ -357,10 +374,20 @@ function openForumSearch(input) {
   var closed = false;
   var events = new AbortController();
   var listenerOptions = { signal: events.signal };
+  var touchSearch = window.matchMedia('(pointer: coarse)').matches;
+  tools.addEventListener('pointerdown', function (event) {
+    touchSearch = event.pointerType === 'touch' || event.pointerType === 'pen';
+  });
+
+  // Перед скрытием или блокировкой кнопки удерживаем фокус внутри поиска.
+  // На сенсорном экране фокус в текстовом поле поднимает клавиатуру.
+  function moveSearchFocus() {
+    (touchSearch ? form : input).focus({ preventScroll: true });
+  }
 
   function updateSearchActions(label) {
     if ((loading || waiting) && (document.activeElement === submit || pager.contains(document.activeElement))) {
-      input.focus({ preventScroll: true });
+      moveSearchFocus();
     }
     submit.disabled = loading || waiting;
     submit.textContent = label || (nextOffset ? 'Продолжить поиск' : 'Найти');
@@ -381,6 +408,7 @@ function openForumSearch(input) {
     progressBox.hidden = true;
     countdown.textContent = '';
     coverage.hidden = true;
+    coverage.textContent = '';
     status.textContent = '';
     pager.hidden = true;
     list.replaceChildren();
@@ -417,7 +445,7 @@ function openForumSearch(input) {
     var end = pageEnd();
     if (list.contains(document.activeElement) || (document.activeElement === back && !pageIndex) ||
         (document.activeElement === more && end >= results.length)) {
-      input.focus({ preventScroll: true });
+      moveSearchFocus();
     }
     list.replaceChildren();
     for (var row of results.slice(pageStart, end)) {
@@ -579,7 +607,7 @@ function openForumSearch(input) {
     if (!response) return;
     loading = false;
     renderSearchCoverage(cursor);
-    if (document.activeElement === cancel) input.focus();
+    if (document.activeElement === cancel) moveSearchFocus();
     progressBox.hidden = true;
     if (!response.ok) {
       if (response.retryAt) forumSearchRetryAt = Math.max(forumSearchRetryAt, response.retryAt);
@@ -614,7 +642,7 @@ function openForumSearch(input) {
     nextOffset = response.next;
     // Keep focus in the search if the final server page returned no matches.
     if (nextPage && pageStarts.length === 1 && results.length <= pageSize && nextOffset == null &&
-        pager.contains(document.activeElement)) input.focus();
+        pager.contains(document.activeElement)) moveSearchFocus();
     renderResults();
     if (!response.rows.length && nextOffset != null) {
       if (batchesLeft) waitForSearch(nextPage, Date.now() + forumSearchPauseMs, cursor.seek ? 'Уточняем начало выбранного периода.' : 'Пока нет совпадений.');
@@ -627,6 +655,7 @@ function openForumSearch(input) {
     dismissAuthors();
     dismissHint();
     if (!loading && !waiting) {
+      if (touchSearch && document.activeElement?.matches('input')) moveSearchFocus();
       void runSearch(Boolean(nextOffset));
       revealSearchStatus();
     }
@@ -637,18 +666,18 @@ function openForumSearch(input) {
     loading = false;
     waiting = false;
     batchesLeft = 0;
-    input.focus();
+    moveSearchFocus();
     progressBox.hidden = true;
     countdown.textContent = '';
     renderResults();
-    status.textContent = 'Поиск на паузе. Нажмите «Продолжить поиск», когда будете готовы.';
+    status.textContent = pausedMessage;
   });
   form.addEventListener('reset', function () {
     dismissAuthors();
     dismissHint();
     clearResults();
     dropdown.scrollTop = 0;
-    input.focus();
+    moveSearchFocus();
   });
   back.addEventListener('click', function () {
     if (loading || !pageIndex) return;
@@ -683,9 +712,16 @@ function openForumSearch(input) {
   }
   input.addEventListener('input', onQueryChange, listenerOptions);
   form.addEventListener('input', onQueryChange);
-  input.addEventListener('keydown', function (event) {
-    if (event.key === 'Escape' && !dismissHint()) closeForumSearch?.();
-  }, listenerOptions);
+  // Пока открыта панель, Escape закрывает её. Иначе Flarum сбросит запрос
+  // в своей модели и очистит строку при следующей перерисовке.
+  root.addEventListener('keydown', function (event) {
+    if (event.target !== input || event.key !== 'Escape' || event.isComposing) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (dismissHint()) return;
+    input.blur();
+    closeForumSearch?.();
+  }, { signal: events.signal, capture: true });
   root.addEventListener('click', function (event) {
     if (event.target.closest('.Search-clear')) onQueryChange();
   }, listenerOptions);
@@ -726,10 +762,35 @@ function openForumSearch(input) {
   fitSearchDropdown();
   window.addEventListener('resize', fitSearchDropdown, listenerOptions);
 
+  if (saved && input.value === saved.query) {
+    if (saved.activeQuery) {
+      activeQuery = saved.activeQuery;
+      results = saved.results;
+      pageIndex = saved.pageIndex;
+      pageStarts = saved.pageStarts;
+      nextOffset = saved.nextOffset;
+      renderResults();
+      coverage.textContent = saved.coverage;
+      coverage.hidden = !saved.coverage;
+      updateSearchActions(saved.submit);
+    }
+    status.textContent = saved.status;
+    dropdown.scrollTop = saved.scrollTop;
+  }
+  saved = null;
+
   closeForumSearch = function () {
     closed = true;
+    window.clearTimeout(retryTimer);
     dismissAuthors();
-    clearResults();
+    var paused = loading || waiting;
+    forumSearchSnapshot = {
+      query: input.value, fields: new FormData(form), activeQuery: activeQuery,
+      results: results, pageIndex: pageIndex, pageStarts: pageStarts, nextOffset: nextOffset,
+      coverage: coverage.textContent, scrollTop: dropdown.scrollTop,
+      submit: paused ? '' : submit.textContent,
+      status: paused ? pausedMessage : status.textContent
+    };
     events.abort();
     observer.disconnect();
     root.removeAttribute('data-fp-forum-search-open');
@@ -759,7 +820,10 @@ document.addEventListener('click', activateForumSearch);
 document.addEventListener('fpp-qr:route-change', function () { closeForumSearch?.(); });
 
 function syncForumSearch() {
-  if (!isForumSearchAvailable()) closeForumSearch?.();
+  if (!isForumSearchAvailable()) {
+    closeForumSearch?.();
+    forumSearchSnapshot = null;
+  }
 }
 
 var liveDiscussionId = '';

@@ -275,6 +275,127 @@ test('the feed batches newly loaded IDs over the isolated/page bridge and reuses
   assert.equal(calls.length, 2);
 });
 
+function forumSearchContext() {
+  const document = new EventTarget();
+  class Element extends EventTarget {
+    children = [];
+    selectors = new Map();
+    value = '';
+    textContent = '';
+    style = { setProperty() {}, removeProperty() {} };
+    classList = { contains: () => false };
+    querySelector(selector) {
+      if (!this.selectors.has(selector)) {
+        const el = new Element();
+        if (selector === 'form') {
+          el.fields = { author: new Element(), keywords: new Element() };
+          el.elements = { namedItem: name => el.fields[name] };
+        }
+        this.selectors.set(selector, el);
+      }
+      return this.selectors.get(selector);
+    }
+    matches() { return false; }
+    contains(el) { return this.children.includes(el); }
+    appendChild(child) { this.children.push(child); }
+    prepend(child) { this.children.unshift(child); }
+    replaceChildren() { this.children = []; }
+    remove() { dropdown.children = dropdown.children.filter(child => child !== this); }
+    focus() { document.activeElement = this; }
+    getBoundingClientRect() { return { top: 0, bottom: 720, right: 410 }; }
+    getAttribute() { return null; }
+    setAttribute() {}
+    removeAttribute() {}
+    toggleAttribute() {}
+  }
+  const root = new Element(), input = new Element(), dropdown = root.querySelector('.Search-results');
+  input.closest = () => root;
+  document.createElement = () => new Element();
+  document.getElementById = () => null;
+  const window = Object.assign(new EventTarget(), {
+    setTimeout, clearTimeout, innerWidth: 390, innerHeight: 720, matchMedia: () => ({ matches: true })
+  });
+  const ctx = vm.createContext({
+    window, document, AbortController, location: { pathname: '/' },
+    isForumPlusActive: () => true, settings: { ui: { forumSearchEnabled: true } },
+    MutationObserver: class { observe() {} disconnect() {} },
+    FormData: class extends Map {
+      constructor(form) { super(Object.entries(form.fields).map(([name, field]) => [name, field.value])); }
+    }
+  });
+  run(ctx, 'content/forum-search-and-live-thread');
+  // Подсказки ников и подсветка текста не участвуют в смене фокуса и пагинации.
+  ctx.bindForumSearchAuthors = ctx.bindForumSearchHints = () => () => {};
+  ctx.bindForumSearchKeywords = () => {};
+  ctx.makeSearchAvatar = () => new Element();
+  const requests = [];
+  ctx.requestForumRead = (_action, payload) => new Promise(resolve => requests.push({ ...payload, resolve }));
+  function open() {
+    input.focus();
+    ctx.openForumSearch(input);
+    const tools = dropdown.children[0], form = tools.querySelector('form');
+    const results = tools.querySelector('[data-search-results]');
+    const submit = form.querySelector('button[type="submit"]');
+    function search(pointerType) {
+      tools.dispatchEvent(Object.assign(new Event('pointerdown'), { pointerType }));
+      submit.focus();
+      form.dispatchEvent(new Event('submit'));
+    }
+    return { form, results, submit, search, tools };
+  }
+  return { ctx, input, document, requests, open };
+}
+
+test('Поиск сохраняет фокус вне текстового поля при касании, а на ПК возвращает в строку (#119)', async () => {
+  const { ctx, input, document, requests, open } = forumSearchContext();
+  input.value = 'тест';
+  const panel = open();
+  panel.search('touch');
+  assert.equal(document.activeElement, panel.form);
+  requests[0].resolve({ ok: true, rows: [{ path: '/d/1' }], next: 30 });
+  await flush();
+  panel.search('touch');
+  assert.equal(document.activeElement, panel.form);
+  ctx.closeForumSearch();
+  const restored = open();
+  assert.equal(restored.results.children.length, 1);
+  assert.equal(restored.submit.textContent, 'Продолжить поиск');
+  assert.equal(requests.length, 2, 'открытие не возобновляет запросы само');
+  requests[1].resolve({ ok: true, rows: [{ path: '/d/2' }], next: 60 });
+  await flush();
+  restored.search('mouse');
+  assert.equal(document.activeElement, input);
+  assert.deepEqual(requests.map(r => r.offset), [0, 30, 30], 'ответ закрытой панели не сдвигает позицию');
+  requests[2].resolve({ ok: true, rows: [], next: null });
+  await flush();
+});
+
+test('Поиск восстанавливает черновик и страницу результатов до изменения фильтра или отключения (#119)', async () => {
+  const { ctx, document, requests, open } = forumSearchContext();
+  open().form.fields.keywords.value = 'апни, прицел';
+  ctx.closeForumSearch();
+  const panel = open();
+  assert.equal(panel.form.fields.keywords.value, 'апни, прицел');
+  panel.search('touch');
+  requests[0].resolve({ ok: true, rows: Array.from({ length: 5 }, (_, i) => ({ path: '/d/1/' + (i + 1) })), next: 50 });
+  await flush();
+  panel.tools.querySelector('[data-search-more]').dispatchEvent(new Event('click'));
+  document.dispatchEvent(new Event('fpp-qr:route-change'));
+  const restored = open();
+  assert.equal(restored.results.children.length, 1);
+  assert.equal(restored.results.children[0].children[0].href, '/d/1/5');
+  restored.form.fields.keywords.value = 'другой';
+  restored.form.dispatchEvent(new Event('input'));
+  ctx.closeForumSearch();
+  const changed = open();
+  assert.equal(changed.results.children.length, 0);
+  assert.equal(changed.form.fields.keywords.value, 'другой');
+  ctx.settings.ui.forumSearchEnabled = false;
+  ctx.syncForumSearch();
+  ctx.settings.ui.forumSearchEnabled = true;
+  assert.equal(open().form.fields.keywords.value, '');
+});
+
 function galleryContext() {
   class Element extends EventTarget {
     children = [];
