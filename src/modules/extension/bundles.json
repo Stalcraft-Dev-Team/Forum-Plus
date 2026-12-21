@@ -166,6 +166,7 @@
       "content/seven-tv-renderer.ts",
       "content/seven-tv-picker.ts",
       "content/seven-tv.ts",
+      "content/seven-tv-intro.ts",
       "content/content-init.ts"
     ]
   },
@@ -192,7 +193,8 @@
       "styles/avatar-crop-and-profile-editor.css",
       "styles/media-lightbox.css",
       "styles/media-lightbox-controls.css",
-      "styles/seven-tv.css"
+      "styles/seven-tv.css",
+      "styles/seven-tv-intro.css"
     ]
   }
 }

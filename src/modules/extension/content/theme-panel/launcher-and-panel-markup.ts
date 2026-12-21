@@ -417,6 +417,7 @@ panel.innerHTML = [
   '    </div>',
   '  </div>',
   '  <div class="fp-view" data-view="settings" hidden>',
+  '    <div class="qr-actions"><button type="button" data-seven-tv-intro aria-haspopup="dialog">Что нового · Смайлы 7TV</button></div>',
   '    <div data-layout-sections>',
   '      <div class="qr-section" data-feature-section="panelSection">',
   '        <div class="qr-section-title"><span>Панель Forum+</span></div>',

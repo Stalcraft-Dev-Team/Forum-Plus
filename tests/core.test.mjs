@@ -332,6 +332,40 @@ test('only installation and upgrade to 1.0.5 open the tour without reloading ope
   assert.deepEqual(stages, ['welcome-pending', 'welcome-pending']);
 });
 
+test('7TV announcement targets only the first upgrade, independently of the regular update page', async () => {
+  const listeners = [];
+  let version = '1.0.9';
+  const data = {};
+  const chrome = {
+    runtime: {
+      getManifest: () => ({ version }),
+      getURL: file => file,
+      onInstalled: { addListener: fn => listeners.push(fn) },
+      onMessage: { addListener() {} }
+    },
+    storage: { local: {
+      get: async () => data,
+      set(values, done) { Object.assign(data, values); done?.(); }
+    } },
+    tabs: { create(options, done) { done(); } }
+  };
+  vm.runInNewContext(fs.readFileSync(path.resolve(__dirname, '../src/background.js'), 'utf8'), { chrome });
+  const notify = details => Promise.all(listeners.map(fn => fn(details)));
+  await notify({ reason: 'update', previousVersion: version });
+  assert.equal(data.fpp_7tv_intro_version, undefined);
+  await notify({ reason: 'update', previousVersion: '1.0.8' });
+  assert.equal(data.fpp_7tv_intro_version, version);
+  assert.equal(data.fpp_last_seen_version, undefined);
+  version = '1.0.10';
+  await notify({ reason: 'update', previousVersion: '1.0.9' });
+  assert.equal(data.fpp_7tv_intro_version, '1.0.9');
+  delete data.fpp_7tv_intro_version;
+  await notify({ reason: 'install' });
+  version = '1.0.11';
+  await notify({ reason: 'update', previousVersion: '1.0.10' });
+  assert.notEqual(data.fpp_7tv_intro_version, version);
+});
+
 test('starter selection can retry a failed write and competing tabs apply only one preset', async () => {
   const qrKey = 'fpp_mod_exbo-quick-reaction_settings';
   const stored = { forumPlusOnboardingPending: true, [qrKey]: { favorite: 'saved' } };

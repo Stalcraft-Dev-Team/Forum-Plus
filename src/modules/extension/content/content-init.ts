@@ -359,6 +359,7 @@ safeStorageGet([SETTINGS_KEY, GRADIENT_KEY, PRESET_KEY, ONBOARDING_KEY, THREADS_
   syncForumThemeRoot();
   mountThemeEditor();
   syncSevenTvMutations = startSevenTv();
+  scheduleSevenTvIntro();
   if (window.__FPP_PLUGIN_SYSTEM__ && typeof window.__FPP_PLUGIN_SYSTEM__.initAll === 'function') {
     window.__FPP_PLUGIN_SYSTEM__.initAll({
       globalEnabled: Boolean(globalEnabled),

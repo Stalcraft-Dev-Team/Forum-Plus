@@ -33,7 +33,62 @@ function createSevenTvPicker(load: () => Promise<SevenTvCatalog | null>, remembe
   more.type = 'button';
   more.textContent = 'Показать ещё';
   more.hidden = true;
-  panel.append(search, status, grid, more);
+  const tabs = document.createElement('div');
+  tabs.className = 'fp-7tv-tabs';
+  const all = document.createElement('button');
+  const saved = document.createElement('button');
+  all.type = saved.type = 'button';
+  all.textContent = 'Каталог';
+  saved.textContent = '★ Избранное';
+  tabs.append(all, saved);
+  panel.append(tabs, search, status, grid, more);
+
+  const favoritesKey = 'fpp_7tv_favorites';
+  let favorites = new Map<string, string>();
+  let showingFavorites = false;
+
+  function readFavorites(value: unknown) {
+    const items = new Map<string, string>();
+    if (Array.isArray(value)) {
+      for (const entry of value) {
+        if (isSevenTvEmoteId(entry?.id) && typeof entry.name === 'string' && /^[^\s:]{1,100}$/u.test(entry.name)) {
+          items.set(entry.id, entry.name);
+        }
+      }
+    }
+    return items;
+  }
+
+  function updateStar(star: HTMLButtonElement, emote: SevenTvEmote) {
+    const active = favorites.has(emote.id);
+    star.textContent = active ? '★' : '☆';
+    star.title = (active ? 'Убрать из избранного · ' : 'В избранное · ') + emote.name;
+    star.setAttribute('aria-label', star.title);
+    star.setAttribute('aria-pressed', String(active));
+  }
+
+  function syncFavorites(value: unknown) {
+    favorites = readFavorites(value);
+    if (panel.hidden) return;
+    if (showingFavorites) renderLocalItems();
+    else grid.querySelectorAll('.fp-7tv-star').forEach(star => updateStar(star, choices.get(star)));
+  }
+
+  if (getExtensionStorage('local')) chrome.storage.onChanged.addListener((changes, area) => {
+    if (area === 'local' && changes[favoritesKey]) syncFavorites(changes[favoritesKey].newValue);
+  });
+
+  async function toggleFavorite(emote: SevenTvEmote) {
+    async function write() {
+      const data = await safeStorageGet([favoritesKey], 'local');
+      if (!data) return false;
+      const items = readFavorites(data[favoritesKey]);
+      if (!items.delete(emote.id)) items.set(emote.id, emote.name);
+      return safeStorageSet({ [favoritesKey]: Array.from(items, ([id, name]) => ({ id, name })) }, 'local');
+    }
+    const ok = navigator.locks ? await navigator.locks.request(favoritesKey, write) : await write();
+    if (!ok) showStatus('Не удалось сохранить избранное.');
+  }
 
   let anchor: HTMLButtonElement | null = null;
   let field: HTMLTextAreaElement | null = null;
@@ -97,13 +152,28 @@ function createSevenTvPicker(load: () => Promise<SevenTvCatalog | null>, remembe
       button.title = emote.name;
       button.append(createSevenTvEmoteImage(emote.name, emote.id));
       choices.set(button, emote);
-      buttons.push(button);
+      const star = document.createElement('button');
+      star.type = 'button';
+      star.className = 'fp-7tv-star';
+      choices.set(star, emote);
+      updateStar(star, emote);
+      const cell = document.createElement('div');
+      cell.append(button, star);
+      buttons.push(cell);
     }
     grid.append(...buttons);
   }
 
-  function renderGlobals() {
+  function renderLocalItems() {
     const query = search.value.trim().toLowerCase();
+    if (showingFavorites) {
+      const items = Array.from(favorites, ([id, name]) => ({ id, name }))
+        .filter(item => item.name.toLowerCase().includes(query));
+      renderItems(items);
+      showStatus(items.length ? '' : query ? 'В избранном ничего не найдено.' : 'Нажмите ☆ на смайле в каталоге, чтобы добавить его сюда.');
+      position();
+      return;
+    }
     const matches = [...(catalog ?? [])]
       .filter(([name]) => name.toLowerCase().includes(query))
       .map(([name, id]) => ({ name, id }));
@@ -130,7 +200,7 @@ function createSevenTvPicker(load: () => Promise<SevenTvCatalog | null>, remembe
       renderItems(result.items, page > 1);
       showStatus(displayedIds.size ? '' : 'Смайлы не найдены.');
     } else {
-      if (page === 1) renderGlobals();
+      if (page === 1) renderLocalItems();
       showStatus('Поиск 7TV недоступен. Попробуйте ещё раз.');
     }
     nextPage = result ? page + 1 : page;
@@ -148,12 +218,15 @@ function createSevenTvPicker(load: () => Promise<SevenTvCatalog | null>, remembe
     anchor = button;
     field = textarea;
     anchor.setAttribute('aria-expanded', 'true');
-    search.value = '';
+    setSection(false);
+    void safeStorageGet([favoritesKey], 'local').then(data => {
+      if (opening === request && data) syncFavorites(data[favoritesKey]);
+    });
     online = false;
     more.hidden = true;
     panel.hidden = false;
     if (catalog) {
-      renderGlobals();
+      renderLocalItems();
     } else {
       renderItems([]);
       showStatus('Загрузка глобальных смайлов…');
@@ -163,7 +236,7 @@ function createSevenTvPicker(load: () => Promise<SevenTvCatalog | null>, remembe
     const loaded = await load();
     if (opening !== request) return;
     catalog = loaded;
-    if (!online) renderGlobals();
+    if (!online) renderLocalItems();
   }
 
   function mount(controls: Element) {
@@ -173,7 +246,7 @@ function createSevenTvPicker(load: () => Promise<SevenTvCatalog | null>, remembe
     item.dataset.fppPluginNode = 'seven-tv';
     const button = document.createElement('button');
     button.type = 'button';
-    button.className = 'Button Button--icon fp-7tv-trigger';
+    button.className = 'fp-7tv-trigger';
     button.textContent = '7TV';
     button.title = 'Смайлы 7TV';
     button.setAttribute('aria-haspopup', 'dialog');
@@ -207,6 +280,10 @@ function createSevenTvPicker(load: () => Promise<SevenTvCatalog | null>, remembe
     const button = (event.target as Element).closest<HTMLButtonElement>('button');
     const emote = button && choices.get(button);
     if (!emote || !field?.isConnected) return;
+    if (button.classList.contains('fp-7tv-star')) {
+      void toggleFavorite(emote);
+      return;
+    }
     const textarea = field;
     const { selectionStart: start, selectionEnd: end, value } = textarea;
     const prefix = start && /\S/.test(value[start - 1]) ? ' ' : '';
@@ -222,9 +299,23 @@ function createSevenTvPicker(load: () => Promise<SevenTvCatalog | null>, remembe
     window.clearTimeout(searchTimer);
     online = false;
     more.hidden = true;
-    renderGlobals();
-    if (search.value.trim()) searchTimer = window.setTimeout(() => { void searchOnline(1); }, sevenTvSearchDelayMs);
+    renderLocalItems();
+    if (!showingFavorites && search.value.trim()) searchTimer = window.setTimeout(() => { void searchOnline(1); }, sevenTvSearchDelayMs);
   }
+  function setSection(showSaved: boolean) {
+    showingFavorites = showSaved;
+    all.setAttribute('aria-pressed', String(!showSaved));
+    saved.setAttribute('aria-pressed', String(showSaved));
+    search.value = '';
+    search.placeholder = showSaved ? 'Поиск в избранном' : 'Поиск по каталогу 7TV';
+    search.setAttribute('aria-label', search.placeholder);
+  }
+  tabs.addEventListener('click', event => {
+    if (event.target !== all && event.target !== saved) return;
+    setSection(event.target === saved);
+    scheduleSearch();
+    search.focus({ preventScroll: true });
+  });
   search.addEventListener('input', (event) => {
     if ((event as InputEvent).isComposing) {
       searchVersion += 1;
@@ -236,7 +327,7 @@ function createSevenTvPicker(load: () => Promise<SevenTvCatalog | null>, remembe
   });
   search.addEventListener('compositionend', scheduleSearch);
   search.addEventListener('keydown', (event) => {
-    if (event.key !== 'Enter' || event.isComposing || !search.value.trim()) return;
+    if (showingFavorites || event.key !== 'Enter' || event.isComposing || !search.value.trim()) return;
     event.preventDefault();
     window.clearTimeout(searchTimer);
     void searchOnline(1);

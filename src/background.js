@@ -62,6 +62,17 @@ function openForumForOnboarding(upgraded) {
   });
 }
 
+// Запоминаем только первый переход на сборку с 7TV. Новые установки проходят обычное знакомство.
+chrome.runtime.onInstalled.addListener(async function (details) {
+  if (details.reason !== 'install' && details.reason !== 'update') return;
+  const version = chrome.runtime.getManifest().version;
+  if (details.previousVersion === version) return;
+  const { fpp_7tv_intro_version } = await chrome.storage.local.get('fpp_7tv_intro_version');
+  if (!fpp_7tv_intro_version) {
+    await chrome.storage.local.set({ fpp_7tv_intro_version: details.reason === 'install' ? 'install' : version });
+  }
+});
+
 chrome.runtime.onInstalled.addListener(function (details) {
   if (!details) {
     return;

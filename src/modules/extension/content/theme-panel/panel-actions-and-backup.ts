@@ -240,6 +240,10 @@ if (importCodeBtn) {
   });
 }
 
+onPanelClick('[data-seven-tv-intro]', function () {
+  void openSevenTvIntro();
+});
+
 onPanelClick('[data-export-json]', function () {
   var json = core.exportThemeBundle(settings, gradient);
   var box = panel.querySelector('[data-json-box]');
