@@ -10,7 +10,22 @@ function getSevenTvComposerField(controls: Element): HTMLTextAreaElement | null 
   return controls.closest('.TextEditor')?.querySelector<HTMLTextAreaElement>('textarea') ?? null;
 }
 
-function createSevenTvPicker(load: () => Promise<SevenTvCatalog | null>, remember: (emote: SevenTvEmote) => void) {
+function insertSevenTvEmote(textarea: HTMLTextAreaElement, emote: SevenTvEmote) {
+  const { selectionStart: start, selectionEnd: end, value } = textarea;
+  const prefix = start && /\S/.test(value[start - 1]) ? ' ' : '';
+  const suffix = end < value.length && /\S/.test(value[end]) ? ' ' : '';
+  // Имя не уникально. Экранируем также знаки разметки Flarum и разделитель ~.
+  const label = encodeURIComponent(emote.name).replace(/[.!'()*_~]/g, ch =>
+    '%' + ch.charCodeAt(0).toString(16).toUpperCase());
+  const code = ':7tv~' + emote.id + '~' + label + ':';
+  textarea.focus({ preventScroll: true });
+  if (document.activeElement !== textarea) return false;
+  textarea.setSelectionRange(start, end);
+  // Одна нативная операция сохраняет Undo/Redo и сама вызывает input у Flarum.
+  return document.execCommand('insertText', false, prefix + code + suffix);
+}
+
+function createSevenTvPicker(load: () => Promise<SevenTvCatalog | null>) {
   const panel = document.createElement('div');
   panel.id = sevenTvPickerId;
   panel.dataset.fppPluginNode = 'seven-tv';
@@ -285,15 +300,8 @@ function createSevenTvPicker(load: () => Promise<SevenTvCatalog | null>, remembe
       void toggleFavorite(emote);
       return;
     }
-    const textarea = field;
-    const { selectionStart: start, selectionEnd: end, value } = textarea;
-    const prefix = start && /\S/.test(value[start - 1]) ? ' ' : '';
-    const suffix = end < value.length && /\S/.test(value[end]) ? ' ' : '';
-    close();
-    textarea.focus({ preventScroll: true });
-    textarea.setRangeText(prefix + ':' + emote.name + ':' + suffix, start, end, 'end');
-    remember(emote);
-    textarea.dispatchEvent(new Event('input', { bubbles: true }));
+    if (insertSevenTvEmote(field, emote)) close();
+    else showStatus('Не удалось вставить смайл. Вернитесь в редактор и повторите попытку.');
   });
   function scheduleSearch() {
     searchVersion += 1;

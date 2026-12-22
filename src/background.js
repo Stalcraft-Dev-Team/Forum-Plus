@@ -610,8 +610,7 @@ async function searchSevenTvEmotes(query, page, exact, signal) {
   if (!Array.isArray(results?.items) || !Number.isSafeInteger(results.pageCount)) return null;
   var items = results.items
       .filter(function (entry) {
-        return typeof entry?.defaultName === 'string' && entry.defaultName.length > 0 &&
-          typeof entry.id === 'string' && /^[a-z\d]{24,26}$/i.test(entry.id);
+        return validSevenTvName(entry?.defaultName) && validSevenTvId(entry.id);
       })
       .map(function (entry) { return { name: entry.defaultName, id: entry.id }; });
   return { items: items, hasMore: page < results.pageCount };
@@ -631,13 +630,13 @@ function sevenTvKnownNames(value) {
   }) : [];
 }
 
-function rememberSevenTvEmote(emote, replace) {
+function rememberSevenTvEmote(emote) {
   var write = sevenTvKnownNamesWrite.then(async function () {
     var stored = await chrome.storage.local.get(sevenTvKnownNamesKey);
     var previous = sevenTvKnownNames(stored[sevenTvKnownNamesKey]);
     var existing = previous.find(function (item) { return item.name === emote.name; });
-    if (existing && (!replace || existing.id === emote.id)) return existing.id;
-    var next = previous.filter(function (item) { return item.name !== emote.name; }).slice(-1023);
+    if (existing) return existing.id;
+    var next = previous.slice(-1023);
     next.push(emote);
     await chrome.storage.local.set({ [sevenTvKnownNamesKey]: next });
     return emote.id;
@@ -661,7 +660,7 @@ async function fetchSevenTvEmoteId(name, signal) {
     results = await searchSevenTvEmotes(name, page, true, signal);
     if (!results || signal.aborted) return null;
     var exact = results.items.find(function (item) { return item.name === name; });
-    if (exact) return rememberSevenTvEmote(exact, false);
+    if (exact) return rememberSevenTvEmote(exact);
     page++;
   } while (results.hasMore);
 
@@ -742,10 +741,6 @@ chrome.runtime.onMessage.addListener(function (msg, sender, sendResponse) {
   }
   if (msg.type === 'FP_RESOLVE_7TV_EMOTE') {
     resolveSevenTvEmote(msg.name).then(sendResponse);
-    return true;
-  }
-  if (msg.type === 'FP_REMEMBER_7TV_EMOTE' && validSevenTvName(msg.name) && validSevenTvId(msg.id)) {
-    rememberSevenTvEmote({ name: msg.name, id: msg.id }, true).then(sendResponse);
     return true;
   }
   if (msg.type === 'FP_OPEN_HELP') {

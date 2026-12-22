@@ -7,7 +7,7 @@ type SevenTvEmote = { name: string; id: string };
 type SevenTvSearchPage = { items: SevenTvEmote[]; hasMore: boolean };
 
 const sevenTvIgnoredSelector = 'code, pre, a, script, style, textarea, [data-fpp-plugin-node]';
-const sevenTvIdentifiedEmote = ':7tv~([A-Za-z0-9]{24,26})~([A-Za-z0-9%-]{1,768}):';
+const sevenTvIdentifiedEmote = ':7tv~([A-Za-z0-9]{24,26})~([A-Za-z0-9%-]{1,1200}):';
 const sevenTvTokens = new RegExp(sevenTvIdentifiedEmote + '|(?<![\\p{L}\\p{N}_]):([^\\s:]{1,100}):(?![\\p{L}\\p{N}_])', 'gu');
 const sevenTvOriginals = new WeakMap<Element, string | DocumentFragment>();
 
@@ -80,7 +80,7 @@ function renderSevenTvFormattedLegacyCodes(body: Element): void {
     const id = idNode.data;
     if (!(before instanceof Text) || !(after instanceof Text) || !before.data.endsWith(':7tv') ||
         !/^[A-Za-z0-9]{24,26}$/.test(id)) continue;
-    const label = /^([A-Za-z0-9%-]{1,768}):/.exec(after.data);
+    const label = /^([A-Za-z0-9%-]{1,1200}):/.exec(after.data);
     if (!label) continue;
     let name: string;
     try { name = decodeURIComponent(label[1]); } catch { continue; }
@@ -131,7 +131,6 @@ function createSevenTvPostRenderer(
         output ??= document.createDocumentFragment();
         const span = createSevenTvReplacement(name, id);
         sevenTvOriginals.set(span, match[0]);
-        if (!label) span.dataset.emoteName = name;
         output.append(text.slice(end, match.index), span);
         end = match.index + match[0].length;
       }

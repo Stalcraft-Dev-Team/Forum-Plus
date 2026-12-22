@@ -82,16 +82,6 @@ function startSevenTv() {
     document.querySelectorAll(sevenTvContentSelector).forEach(renderPost);
   }
 
-  function remember({ name, id }: SevenTvEmote) {
-    const previous = getId(name);
-    knownNames.set(name, id);
-    if (previous && previous !== id) {
-      document.querySelectorAll<HTMLElement>('.fp-7tv-text[data-emote-name]').forEach((span) => {
-        if (span.dataset.emoteName === name) span.replaceChildren(createSevenTvZoomButton(name, id));
-      });
-    }
-  }
-
   function readGlobalSet(data: unknown) {
     if (!data || typeof data !== 'object' || !('timestamp' in data) || typeof data.timestamp !== 'number' ||
         !Number.isFinite(data.timestamp) || (timestamp !== undefined && data.timestamp <= timestamp) ||
@@ -110,7 +100,7 @@ function startSevenTv() {
     let renderMisses = false;
     for (const [name, id] of readSevenTvKnownNames(change.newValue)) {
       if (knownNames.get(name) === id) continue;
-      remember({ name, id });
+      knownNames.set(name, id);
       pending.get(name)?.forEach((body) => affected.add(body));
       if (retryAt.delete(name)) renderMisses = true;
     }
@@ -121,7 +111,7 @@ function startSevenTv() {
   void safeStorageGet([sevenTvKnownNamesKey, sevenTvGlobalEmotesKey], 'local').then((stored) => {
     if (stopped) return;
     if (!receivedNamesChange) {
-      for (const [name, id] of readSevenTvKnownNames(stored?.[sevenTvKnownNamesKey])) remember({ name, id });
+      for (const [name, id] of readSevenTvKnownNames(stored?.[sevenTvKnownNamesKey])) knownNames.set(name, id);
     }
     readGlobalSet(stored?.[sevenTvGlobalEmotesKey]);
     cacheReady = true;
@@ -145,13 +135,7 @@ function startSevenTv() {
     return request;
   }
 
-  const picker = createSevenTvPicker(load, (emote) => {
-    remember(emote);
-    renderLoadedPosts();
-    void Promise.resolve()
-      .then(() => chrome.runtime.sendMessage({ type: 'FP_REMEMBER_7TV_EMOTE', ...emote }))
-      .catch(() => {});
-  });
+  const picker = createSevenTvPicker(load);
   document.querySelectorAll(sevenTvToolbar).forEach(picker.mount);
   const posts = new Set<Element>();
   const tools = new Set<Element>();

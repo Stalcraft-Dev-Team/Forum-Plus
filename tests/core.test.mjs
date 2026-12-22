@@ -397,6 +397,47 @@ test('7TV resolves only standalone codes in published comments and keeps preview
   assert.deepEqual(queries, ['AYAYA', 'cat_JAM']);
 });
 
+test('Вставка 7TV сохраняет ID и заменяет выделение одной нативной командой (#127, #119)', () => {
+  const { transformSync } = createRequire(import.meta.url)('esbuild');
+  const code = ['seven-tv-renderer', 'seven-tv-picker'].map(name => profileModule('../' + name)).join('\n');
+  const calls = [];
+  const document = {
+    execCommand(...args) { calls.push(args); return true; },
+    createElement() { return { dataset: {}, setAttribute() {}, addEventListener() {}, append(child) { this.child = child; } }; },
+    createDocumentFragment() { return { parts: [], append(...parts) { this.parts.push(...parts); } }; },
+    createTreeWalker(body) {
+      let next = true;
+      return { currentNode: body.node, nextNode() { const hit = next; next = false; return hit; } };
+    }
+  };
+  const ctx = { document, NodeFilter: { SHOW_TEXT: 4 } };
+  vm.runInNewContext(transformSync(code, { loader: 'ts' }).code, ctx);
+  const field = {
+    value: 'aXXXz', selectionStart: 1, selectionEnd: 4,
+    focus() { document.activeElement = this; },
+    setSelectionRange(start, end) { assert.deepEqual([start, end], [1, 4]); }
+  };
+  const a = 'a'.repeat(24), b = 'B'.repeat(26);
+  for (const [name, id] of [['cat', a], ['cat', b], ['123', b], ['мяу_~%', a]]) {
+    assert.equal(ctx.insertSevenTvEmote(field, { name, id }), true);
+    const [[cmd, ui, text]] = calls;
+    assert.equal(calls.length, 1);
+    calls.length = 0;
+    assert.equal(cmd, 'insertText');
+    assert.equal(ui, false);
+    assert.match(text, /^ :7tv~[A-Za-z0-9]{24,26}~[A-Za-z0-9%-]+: $/);
+    // У читателя другое соответствие по имени либо совсем нет кэша.
+    for (const cached of [undefined, a]) {
+      let rendered;
+      const body = { isConnected: true, querySelector() { return null; },
+        node: { data: text, replaceWith(fragment) { rendered = fragment.parts[1].child.child; } } };
+      ctx.createSevenTvPostRenderer(() => cached, () => assert.fail('выбранному смайлу не нужен поиск'))(body);
+      assert.equal(rendered.alt, name);
+      assert.equal(rendered.src, 'https://cdn.7tv.app/emote/' + id + '/1x.webp');
+    }
+  }
+});
+
 test('7TV worker honours a disabled startup, cancels requests and resumes after re-enabling (#122)', async () => {
   let handler, changed, signal;
   let enabled = false;

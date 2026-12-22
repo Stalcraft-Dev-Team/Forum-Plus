@@ -114,7 +114,7 @@ function splitComposerGradientParts(rawText) {
     '<https?:\\/\\/[^\\s>]+>',
     'https?:\\/\\/[^\\s<>\\[\\]]+'
   ].concat(getComposerMentionPatterns(), [
-    ':7tv~[A-Za-z0-9]{24,26}~[A-Za-z0-9%-]{1,768}:',
+    ':7tv~[A-Za-z0-9]{24,26}~[A-Za-z0-9%-]{1,1200}:',
     ':[^\\s:]{1,100}:',
     '\\\\[\\\\`*_{}\\[\\]()#+\\-.!>|~]',
     '\\*\\*\\*|\\*\\*|__|~~',
