@@ -46,25 +46,43 @@ function startSevenTv() {
   let catalog: SevenTvCatalog | null = null;
   let cacheReady = false;
   const knownNames: SevenTvCatalog = new Map();
-  const pending = new Map<string, Set<Element>>();
+  const pending = new Map<string, { waiting: Set<Element>; port: chrome.runtime.Port }>();
+  const nextPages = new Map<string, number>();
+  // Пропуски конкретного поста живут дольше минутного кэша во время длинной очереди.
+  const missed = new WeakMap<Element, Set<string>>();
   const retryAt = new Map<string, number>();
   const deferred = new Map<Element, Set<string>>();
+  const posts = new Set<Element>();
   let resuming: Set<string> | null = null;
   let resumeTimer = 0;
   let pauseUntil = 0;
   let request: Promise<SevenTvCatalog | null> | null = null;
 
   // Готовые ID и локальные имена работают сразу. По сети ищем только рядом с экраном.
-  const nearby = new WeakSet<Element>();
+  let nearby = new WeakMap<Element, boolean>();
   const viewport = typeof IntersectionObserver === 'function' ? new IntersectionObserver(entries => {
+    if (stopped) return;
     for (const { target, isIntersecting } of entries) {
+      // После смены темы может прийти уже запланированная запись старого наблюдателя.
+      if (!nearby.has(target)) continue;
       if (isIntersecting && target.isConnected) {
-        nearby.add(target);
+        nearby.set(target, true);
         renderPost(target);
       } else {
-        nearby.delete(target);
+        nearby.set(target, false);
         deferred.delete(target);
-        if (!target.isConnected) viewport.unobserve(target);
+        missed.delete(target);
+        for (const [name, job] of pending) {
+          if (job.waiting.delete(target) && !job.waiting.size) {
+            pending.delete(name);
+            job.port.disconnect();
+          }
+        }
+        resumeLookups();
+        if (!target.isConnected) {
+          nearby.delete(target);
+          viewport.unobserve(target);
+        }
       }
     }
   }, { rootMargin: '400px 0px' }) : null;
@@ -95,14 +113,17 @@ function startSevenTv() {
   const getId = (name: string) => knownNames.get(name) ?? catalog?.get(name);
   const renderPost = createSevenTvPostRenderer(getId, (name, body) => {
     if (stopped || !cacheReady || document.hidden || (retryAt.get(name) ?? 0) > Date.now()) return;
-    if (resuming && !resuming.has(name)) return;
-    if (viewport && !nearby.has(body)) {
-      viewport.observe(body);
+    if (missed.get(body)?.has(name) || (resuming && !resuming.has(name))) return;
+    if (viewport && !nearby.get(body)) {
+      if (!nearby.has(body)) {
+        nearby.set(body, false);
+        viewport.observe(body);
+      }
       return;
     }
     const current = pending.get(name);
     if (current) {
-      current.add(body);
+      current.waiting.add(body);
       return;
     }
     if (pending.size >= 4 || pauseUntil > Date.now()) {
@@ -111,44 +132,92 @@ function startSevenTv() {
       return;
     }
     const waiting = new Set([body]);
-    pending.set(name, waiting);
-    void Promise.resolve()
-      .then(() => stopped ? null : chrome.runtime.sendMessage({ type: 'FP_RESOLVE_7TV_EMOTE', name }))
-      .catch(() => null)
-      .then((id: unknown) => {
-        if (stopped) return;
-        pending.delete(name);
-        if (isSevenTvEmoteId(id) && !knownNames.has(name)) knownNames.set(name, id);
-        if (getId(name)) {
-          retryAt.delete(name);
-          waiting.forEach(renderPost);
-        } else if (id && typeof id === 'object' && 'retryAt' in id && Number.isSafeInteger(id.retryAt)) {
-          pauseUntil = Math.max(pauseUntil, id.retryAt);
-          waiting.forEach(post => deferLookup(post, name));
-        } else {
-          const oldest = retryAt.keys().next().value;
-          if (retryAt.size >= 1024 && oldest !== undefined) retryAt.delete(oldest);
-          retryAt.set(name, Date.now() + 60_000);
+    let port: chrome.runtime.Port;
+    function finish(id: unknown) {
+      if (stopped || pending.get(name)?.waiting !== waiting) return;
+      pending.delete(name);
+      nextPages.delete(name);
+      if (isSevenTvEmoteId(id) && !knownNames.has(name)) knownNames.set(name, id);
+      if (getId(name)) {
+        retryAt.delete(name);
+        waiting.forEach(renderPost);
+      } else if (id && typeof id === 'object' && 'retryAt' in id && Number.isSafeInteger(id.retryAt)) {
+        pauseUntil = Math.max(pauseUntil, id.retryAt);
+        if (id.page === 2) nextPages.set(name, 2);
+        waiting.forEach(post => deferLookup(post, name));
+      } else {
+        if (id?.missing) {
+          for (const post of waiting) {
+            if (!missed.has(post)) missed.set(post, new Set());
+            missed.get(post).add(name);
+          }
         }
-        resumeLookups();
+        const oldest = retryAt.keys().next().value;
+        if (retryAt.size >= 1024 && oldest !== undefined) retryAt.delete(oldest);
+        retryAt.set(name, Date.now() + 60_000);
+      }
+      resumeLookups();
+    }
+    try {
+      port = chrome.runtime.connect({ name: 'FP_RESOLVE_7TV_EMOTE' });
+      pending.set(name, { waiting, port });
+      port.onMessage.addListener(result => {
+        finish(result);
+        port.disconnect();
       });
+      port.onDisconnect.addListener(() => {
+        void chrome.runtime.lastError;
+        finish(null);
+      });
+      port.postMessage({ name, page: nextPages.get(name) ?? 1 });
+    } catch {
+      pending.delete(name);
+      port?.disconnect();
+      retryAt.set(name, Date.now() + 60_000);
+    }
   });
 
   function renderLoadedPosts() {
     document.querySelectorAll(sevenTvContentSelector).forEach(renderPost);
   }
 
-  function onVisibilityChange() {
-    if (document.hidden) {
-      window.clearTimeout(resumeTimer);
-      resumeTimer = 0;
-      deferred.clear();
-    } else {
-      renderLoadedPosts();
-      resumeLookups();
+  function suspendLookups() {
+    window.clearTimeout(resumeTimer);
+    resumeTimer = 0;
+    deferred.clear();
+    for (const [name, { port }] of pending) {
+      pending.delete(name);
+      port.disconnect();
     }
   }
+
+  function onVisibilityChange() {
+    if (document.hidden) suspendLookups();
+    else renderLoadedPosts();
+  }
+
+  function leavePage() {
+    suspendLookups();
+    viewport?.disconnect();
+    nearby = new WeakMap();
+    posts.clear();
+  }
+
+  function discussionKey() {
+    return /^\/d\/(\d+)/.exec(window.location.pathname)?.[1] ?? '';
+  }
+  let discussion = discussionKey();
+  function onRouteChange() {
+    const next = discussionKey();
+    if (discussion === next) return;
+    discussion = next;
+    leavePage();
+    nextPages.clear();
+  }
   document.addEventListener('visibilitychange', onVisibilityChange);
+  document.addEventListener('fpp-qr:route-change', onRouteChange);
+  window.addEventListener('pagehide', leavePage);
+  window.addEventListener('pageshow', onVisibilityChange);
 
   function readGlobalSet(data: unknown) {
     if (!data || typeof data !== 'object' || !('timestamp' in data) || typeof data.timestamp !== 'number' ||
@@ -169,7 +238,7 @@ function startSevenTv() {
     for (const [name, id] of readSevenTvKnownNames(change.newValue)) {
       if (knownNames.get(name) === id) continue;
       knownNames.set(name, id);
-      pending.get(name)?.forEach((body) => affected.add(body));
+      pending.get(name)?.waiting.forEach((body) => affected.add(body));
       if (retryAt.delete(name)) renderMisses = true;
     }
     if (renderMisses) renderLoadedPosts();
@@ -205,7 +274,6 @@ function startSevenTv() {
 
   const picker = createSevenTvPicker(load);
   document.querySelectorAll(sevenTvToolbar).forEach(picker.mount);
-  const posts = new Set<Element>();
   const tools = new Set<Element>();
   let frame = 0;
   let recheckPicker = false;
@@ -247,10 +315,11 @@ function startSevenTv() {
     if (frame) window.cancelAnimationFrame(frame);
     viewport?.disconnect();
     document.removeEventListener('visibilitychange', onVisibilityChange);
-    window.clearTimeout(resumeTimer);
-    deferred.clear();
+    document.removeEventListener('fpp-qr:route-change', onRouteChange);
+    window.removeEventListener('pagehide', leavePage);
+    window.removeEventListener('pageshow', onVisibilityChange);
+    suspendLookups();
     if (getExtensionStorage('local')) chrome.storage.onChanged.removeListener(onNamesChanged);
-    pending.clear();
     picker.destroy();
     document.getElementById('fp-7tv-intro')?.close();
     document.querySelectorAll('.fp-7tv-text[data-fpp-plugin-node="seven-tv"]').forEach(span => {

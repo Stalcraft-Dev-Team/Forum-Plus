@@ -439,10 +439,13 @@ test('Вставка 7TV сохраняет ID и заменяет выделе�
 });
 
 function sevenTvWorkerFixture(respond, data = {}) {
-  let handler, changed;
+  let handler, onConnect, changed;
   const calls = [];
   const chrome = {
-    runtime: { onInstalled: { addListener() {} }, onMessage: { addListener(fn) { handler = fn; } } },
+    runtime: {
+      id: 'test', onInstalled: { addListener() {} }, onMessage: { addListener(fn) { handler = fn; } },
+      onConnect: { addListener(fn) { onConnect = fn; } }
+    },
     storage: {
       onChanged: { addListener(fn) { changed = fn; } },
       local: { get: async () => ({ exboQrSettings: { ui: { sevenTvEnabled: true } }, ...data }), set: async fields => Object.assign(data, fields) }
@@ -458,9 +461,29 @@ function sevenTvWorkerFixture(respond, data = {}) {
   vm.runInNewContext(fs.readFileSync(path.resolve(__dirname, '../src/background.js'), 'utf8'),
     { chrome, AbortController, AbortSignal, Date: Clock, fetch });
   const send = msg => new Promise(resolve => handler(msg, {}, resolve));
+  function connect({ name }) {
+    let receive, close, deliver, disconnected;
+    onConnect({
+      name, sender: { id: 'test', url: 'https://forum.exbo.net/d/1' },
+      onMessage: { addListener(fn) { receive = fn; } },
+      onDisconnect: { addListener(fn) { close = fn; } },
+      postMessage(value) { deliver(value); },
+      disconnect() { disconnected?.(); }
+    });
+    return {
+      onMessage: { addListener(fn) { deliver = fn; } },
+      onDisconnect: { addListener(fn) { disconnected = fn; } },
+      postMessage(msg) { receive(msg); },
+      disconnect() { close?.(); }
+    };
+  }
   return {
-    calls, clock, changed,
-    lookup: name => send({ type: 'FP_RESOLVE_7TV_EMOTE', name }),
+    calls, clock, connect, changed,
+    lookup: (name, page = 1) => new Promise(resolve => {
+      const port = connect({ name: 'FP_RESOLVE_7TV_EMOTE' });
+      port.onMessage.addListener(resolve);
+      port.postMessage({ name, page });
+    }),
     search: query => send({ type: 'FP_SEARCH_7TV_EMOTES', query, page: 1 }),
     globals: () => send({ type: 'FP_GET_7TV_GLOBAL_EMOTES' })
   };
@@ -486,7 +509,7 @@ test('7TV ограничивает фоновые страницы, объеди
   assert.equal(w.calls.at(-1).exact, false);
   assert.equal(w.calls.length, 9);
   w.clock.now = limited.retryAt;
-  assert.equal(await w.lookup('Next'), null);
+  assert.equal((await w.lookup('Next')).missing, true);
   assert.deepEqual(w.calls.slice(9).map(v => v.page), [1, 2]);
 });
 
@@ -512,34 +535,53 @@ test('7TV соблюдает Retry-After для очереди и новых в�
   }
 });
 
-test('Отложенный поиск 7TV читает только видимые посты и завершает длинную очередь без повторов (#128)', async () => {
+function sevenTvTab(worker, names) {
   const { transformSync } = createRequire(import.meta.url)('esbuild');
-  const worker = sevenTvWorkerFixture(() => sevenTvPage());
   const body = { isConnected: true, matches: () => true };
-  const names = Array.from({ length: 60 }, (_, i) => 'Name' + i);
   const document = Object.assign(new EventTarget(), {
     body, createTreeWalker() {}, getElementById() {},
     querySelectorAll: selector => selector.includes('.Post-body') ? [body] : []
   });
-  let observe, timer;
+  let observe, timer = null;
   const ctx = {
     document, isForumPlusActive: () => true, getExtensionStorage: () => null, safeStorageGet: async () => ({}),
     Date: { now: () => worker.clock.now }, settings: { ui: { sevenTvEnabled: true } }, queueMicrotask,
-    window: {
+    window: Object.assign(new EventTarget(), {
+      location: { pathname: '/d/1' },
       setTimeout(fn, delay) { assert.ok(!timer); timer = { fn, delay }; return 1; },
       clearTimeout() { timer = null; }
-    },
+    }),
     IntersectionObserver: class {
       constructor(callback) { observe = isIntersecting => callback([{ target: body, isIntersecting }]); }
       observe() {}
       disconnect() {}
     },
-    chrome: { runtime: { sendMessage: msg => msg.name ? worker.lookup(msg.name) : null } },
+    chrome: { runtime: { sendMessage: () => null, connect: worker.connect } },
     createSevenTvPicker: () => ({ mount() {}, destroy() {} }),
-    createSevenTvPostRenderer: (_, resolve) => post => names.forEach(name => resolve(name, post))
+    createSevenTvPostRenderer: (getId, resolve) => post => names.forEach(name => {
+      if (!getId(name)) resolve(name, post);
+    })
   };
   vm.runInNewContext(transformSync(profileModule('../seven-tv'), { loader: 'ts' }).code, ctx);
   const session = ctx.startSevenTv();
+  async function drain() {
+    await new Promise(setImmediate);
+    for (let i = 0; timer && i < 100; i++) {
+      const { fn, delay } = timer;
+      timer = null;
+      worker.clock.now += delay;
+      fn();
+      await new Promise(setImmediate);
+    }
+    assert.equal(timer, null);
+  }
+  return { document, window: ctx.window, observe, session, drain, hasTimer: () => Boolean(timer) };
+}
+
+test('Отложенный поиск 7TV читает только видимые посты и завершает длинную очередь без повторов (#128)', async () => {
+  const worker = sevenTvWorkerFixture(() => sevenTvPage());
+  const names = Array.from({ length: 60 }, (_, i) => 'Name' + i);
+  const { document, observe, session, drain, hasTimer } = sevenTvTab(worker, names);
   await new Promise(setImmediate);
   observe(false);
   assert.equal(worker.calls.length, 0);
@@ -548,18 +590,11 @@ test('Отложенный поиск 7TV читает только видимы
   assert.equal(worker.calls.length, 4);
   document.hidden = true;
   document.dispatchEvent(new Event('visibilitychange'));
-  assert.equal(timer, null);
+  assert.equal(hasTimer(), false);
   names.pop(); // последний код удалён до возобновления
   document.hidden = false;
   document.dispatchEvent(new Event('visibilitychange'));
-  await new Promise(setImmediate);
-  for (let i = 0; timer && i < 40; i++) {
-    const { fn, delay } = timer;
-    timer = null;
-    worker.clock.now += delay;
-    fn();
-    await new Promise(setImmediate);
-  }
+  await drain();
   session.destroy();
   assert.deepEqual(worker.calls.map(call => call.query), names);
 });
@@ -599,6 +634,97 @@ test('Выключение 7TV отменяет начатый поиск даж
   assert.equal(await lookup, null);
 });
 
+test('7TV не повторяет промахи при поздних совпадениях после истечения минутного кэша (#130)', async () => {
+  for (const count of [60, 80, 100]) {
+    const names = Array.from({ length: count }, (_, i) => 'Name' + i);
+    const worker = sevenTvWorkerFixture(({ query }) => {
+      const i = Number(query.slice(4));
+      const found = count === 60 ? i === 54 : count === 80 ? i % 10 === 8 : i > 46;
+      return sevenTvPage(found ? [{ id: 'a'.repeat(24), defaultName: query }] : []);
+    });
+    const tab = sevenTvTab(worker, names);
+    await new Promise(setImmediate);
+    tab.observe(true);
+    await tab.drain();
+    assert.deepEqual(worker.calls.map(x => x.query).sort(), names.slice().sort());
+    tab.session.destroy();
+  }
+});
+
+test('7TV продолжает со второй страницы при исчерпании лимита между страницами (#130)', async () => {
+  const worker = sevenTvWorkerFixture(({ query }) => sevenTvPage([], query === 'TwoPages' ? 2 : 1));
+  for (let i = 0; i < 7; i++) await worker.lookup('Other' + i);
+  const tab = sevenTvTab(worker, ['TwoPages']);
+  await new Promise(setImmediate);
+  tab.observe(true);
+  await tab.drain();
+  assert.deepEqual(worker.calls.slice(7).map(x => x.page), [1, 2]);
+  tab.session.destroy();
+});
+
+test('7TV снимает запросы при скрытии, закрытии, смене темы или уходе за экран (#130)', async () => {
+  for (const action of ['hide', 'close', 'route', 'scroll']) {
+    const signals = [];
+    const worker = sevenTvWorkerFixture((params, signal) => {
+      if (signals.length >= 2) return sevenTvPage();
+      signals.push(signal);
+      return new Promise((resolve, reject) => signal.addEventListener('abort', () => reject(signal.reason)));
+    });
+    const tab = sevenTvTab(worker, ['First', 'Second', 'Third', 'Fourth', 'Fifth']);
+    await new Promise(setImmediate);
+    tab.observe(true);
+    await new Promise(setImmediate);
+    assert.equal(worker.calls.length, 2);
+    if (action === 'hide') {
+      tab.document.hidden = true;
+      tab.document.dispatchEvent(new Event('visibilitychange'));
+    } else if (action === 'route') {
+      tab.window.location.pathname = '/d/1-first/2';
+      tab.document.dispatchEvent(new Event('fpp-qr:route-change'));
+      assert.ok(signals.every(s => !s.aborted));
+      tab.window.location.pathname = '/d/2';
+      tab.document.dispatchEvent(new Event('fpp-qr:route-change'));
+    } else if (action === 'scroll') tab.observe(false);
+    else tab.window.dispatchEvent(new Event('pagehide'));
+    if (action === 'route' || action === 'close') tab.observe(true); // запоздалая запись старой страницы
+    await tab.drain();
+    assert.ok(signals.every(s => s.aborted), action);
+    assert.equal(worker.calls.length, 2, action);
+    if (action === 'hide' || action === 'close') {
+      if (action === 'hide') {
+        tab.document.hidden = false;
+        tab.document.dispatchEvent(new Event('visibilitychange'));
+      } else {
+        tab.window.dispatchEvent(new Event('pageshow'));
+        tab.observe(true);
+      }
+      await tab.drain();
+      assert.equal(worker.calls.length, 7);
+    }
+    tab.session.destroy();
+  }
+});
+
+test('Уход одной вкладки не прерывает общий запрос 7TV другой вкладки (#130)', async () => {
+  let complete, signal;
+  const worker = sevenTvWorkerFixture((_, sig) => {
+    signal = sig;
+    return new Promise(resolve => { complete = resolve; });
+  });
+  const tabs = [sevenTvTab(worker, ['Same']), sevenTvTab(worker, ['Same'])];
+  await new Promise(setImmediate);
+  tabs.forEach(tab => tab.observe(true));
+  await new Promise(setImmediate);
+  assert.equal(worker.calls.length, 1);
+  tabs[0].session.destroy();
+  assert.equal(signal.aborted, false);
+  complete(sevenTvPage([{ defaultName: 'Same', id: 'b'.repeat(24) }]));
+  await tabs[1].drain();
+  assert.equal(await worker.lookup('Same'), 'b'.repeat(24));
+  assert.equal(worker.calls.length, 1);
+  tabs[1].session.destroy();
+});
+
 test('7TV worker honours a disabled startup, cancels requests and resumes after re-enabling (#122)', async () => {
   let handler, changed, signal;
   let enabled = false;
@@ -616,7 +742,7 @@ test('7TV worker honours a disabled startup, cancels requests and resumes after 
   vm.runInNewContext(fs.readFileSync(path.resolve(__dirname, '../src/background.js'), 'utf8'),
     { chrome, AbortController, AbortSignal, fetch });
   const run = type => new Promise(resolve => handler({ type, name: 'AYAYA', query: 'cat', page: 1 }, {}, resolve));
-  await Promise.all(['FP_GET_7TV_GLOBAL_EMOTES', 'FP_RESOLVE_7TV_EMOTE', 'FP_SEARCH_7TV_EMOTES'].map(run));
+  await Promise.all(['FP_GET_7TV_GLOBAL_EMOTES', 'FP_SEARCH_7TV_EMOTES'].map(run));
   assert.equal(signal, undefined);
   for (let i = 0; i < 2; i++) {
     enabled = true;

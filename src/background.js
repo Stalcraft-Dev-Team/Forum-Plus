@@ -682,21 +682,20 @@ function rememberSevenTvEmote(emote) {
   return write;
 }
 
-async function fetchSevenTvEmoteId(name, signal) {
+async function fetchSevenTvEmoteId(name, page, signal) {
   signal.throwIfAborted();
   var stored = await chrome.storage.local.get([sevenTvKnownNamesKey, sevenTvCacheKey]).catch(function () { return {}; });
   var named = sevenTvKnownNames(stored[sevenTvKnownNamesKey]).find(function (item) { return item.name === name; });
   if (named) return named.id;
   var globals = stored[sevenTvCacheKey]?.emotes;
   if (globals && Object.hasOwn(globals, name) && validSevenTvId(globals[name])) return globals[name];
-  if ((sevenTvUnresolvedNames.get(name) || 0) > Date.now()) return null;
+  if ((sevenTvUnresolvedNames.get(name) || 0) > Date.now()) return { missing: true };
 
-  var page = 1;
   var results;
   do {
     results = await searchSevenTvEmotes(name, page, true, signal);
     if (!results || signal.aborted) return null;
-    if (results.retryAt) return results;
+    if (results.retryAt) return { retryAt: results.retryAt, page: page };
     var exact = results.items.find(function (item) { return item.name === name; });
     if (exact) return rememberSevenTvEmote(exact);
     page++;
@@ -704,23 +703,53 @@ async function fetchSevenTvEmoteId(name, signal) {
 
   if (sevenTvUnresolvedNames.size >= 1024) sevenTvUnresolvedNames.delete(sevenTvUnresolvedNames.keys().next().value);
   sevenTvUnresolvedNames.set(name, Date.now() + 60 * 1000);
-  return null;
+  return { missing: true };
 }
 
-function resolveSevenTvEmote(name) {
-  if (!validSevenTvName(name) || !/^[\p{L}\p{N}_-]+$/u.test(name) || /^\d+$/.test(name)) return Promise.resolve(null);
-  if (sevenTvPendingNames.has(name)) return sevenTvPendingNames.get(name);
-  var signal = sevenTvSessionSignal();
+function startSevenTvLookup(name, page) {
+  var job = { controller: new AbortController(), clients: new Set() };
+  var signal = AbortSignal.any([sevenTvSessionSignal(), job.controller.signal]);
   var slot = sevenTvNextSlot++ % sevenTvLookupSlots.length;
-  var lookup = sevenTvLookupSlots[slot].then(function () {
-    return fetchSevenTvEmoteId(name, signal);
+  job.result = sevenTvLookupSlots[slot].then(function () {
+    return fetchSevenTvEmoteId(name, page, signal);
   }).catch(function () { return null; }).finally(function () {
-    if (sevenTvPendingNames.get(name) === lookup) sevenTvPendingNames.delete(name);
+    if (sevenTvPendingNames.get(name) === job) sevenTvPendingNames.delete(name);
   });
-  sevenTvPendingNames.set(name, lookup);
-  sevenTvLookupSlots[slot] = lookup;
-  return lookup;
+  sevenTvPendingNames.set(name, job);
+  sevenTvLookupSlots[slot] = job.result;
+  return job;
 }
+
+// Один порт на ожидаемое имя. Браузер отсоединяет его и при закрытии вкладки.
+// Прерываем общий запрос, только если он больше никому не нужен.
+chrome.runtime.onConnect?.addListener(function (port) {
+  if (port.name !== 'FP_RESOLVE_7TV_EMOTE') return;
+  if (port.sender?.id !== chrome.runtime.id || !port.sender?.url?.startsWith(FORUM_HOME_URL)) {
+    port.disconnect();
+    return;
+  }
+  var job;
+  port.onMessage.addListener(function (msg) {
+    var name = msg?.name;
+    if (job || !validSevenTvName(name) || !/^[\p{L}\p{N}_-]+$/u.test(name) || /^\d+$/.test(name)) {
+      port.disconnect();
+      return;
+    }
+    job = sevenTvPendingNames.get(name) || startSevenTvLookup(name, msg.page === 2 ? 2 : 1);
+    job.clients.add(port);
+    port.onDisconnect.addListener(function () {
+      job.clients.delete(port);
+      if (!job.clients.size && sevenTvPendingNames.get(name) === job) {
+        sevenTvPendingNames.delete(name);
+        job.controller.abort();
+      }
+    });
+    job.result.then(function (result) {
+      if (!job.clients.delete(port)) return;
+      try { port.postMessage(result); } catch (_err) { /* Вкладка уже закрыта. */ }
+    });
+  });
+});
 
 async function loadSevenTvGlobalEmotes(signal) {
   var stored = await chrome.storage.local.get(sevenTvCacheKey).catch(function () { return {}; });
@@ -775,10 +804,6 @@ chrome.runtime.onMessage.addListener(function (msg, sender, sendResponse) {
   }
   if (msg.type === 'FP_SEARCH_7TV_EMOTES') {
     searchSevenTvEmotes(msg.query, msg.page, false, sevenTvSessionSignal()).then(sendResponse, function () { sendResponse(null); });
-    return true;
-  }
-  if (msg.type === 'FP_RESOLVE_7TV_EMOTE') {
-    resolveSevenTvEmote(msg.name).then(sendResponse);
     return true;
   }
   if (msg.type === 'FP_OPEN_HELP') {
