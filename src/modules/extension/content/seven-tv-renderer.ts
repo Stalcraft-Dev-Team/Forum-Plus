@@ -7,6 +7,7 @@ type SevenTvEmote = { name: string; id: string };
 type SevenTvSearchPage = { items: SevenTvEmote[]; hasMore: boolean };
 
 const sevenTvIgnoredSelector = 'code, pre, a, script, style, textarea, [data-fpp-plugin-node]';
+const sevenTvPreviewSelector = '.Composer, .TextEditor, .Post-preview, .Post--preview, .CommentPost.editing, [data-fp-composer-preview]';
 const sevenTvIdentifiedEmote = ':7tv~([A-Za-z0-9]{24,26})~([A-Za-z0-9%-]{1,1200}):';
 const sevenTvTokens = new RegExp(sevenTvIdentifiedEmote + '|(?<![\\p{L}\\p{N}_]):([^\\s:]{1,100}):(?![\\p{L}\\p{N}_])', 'gu');
 const sevenTvOriginals = new WeakMap<Element, string | DocumentFragment>();
@@ -15,7 +16,7 @@ function canResolveSevenTvName(node: Text, name: string) {
   // Вложенный предпросмотр Flarum тоже может иметь класс Post-body.
   const parent = node.parentElement;
   return /^[\p{L}\p{N}_-]{1,100}$/u.test(name) && !/^\d+$/u.test(name) &&
-    !parent?.closest('.Composer, .TextEditor, .Post-preview, .Post--preview, [data-fp-composer-preview]') &&
+    !parent?.closest(sevenTvPreviewSelector) &&
     !!parent?.closest('.PostStream-item[data-number] .CommentPost .Post-body');
 }
 
@@ -32,18 +33,40 @@ function createSevenTvEmoteImage(name: string, id: string): HTMLImageElement {
   return image;
 }
 
+let sevenTvZoomEnabled = true;
+
+function syncSevenTvZoomState() {
+  const enabled = settings.ui.mediaLightboxEnabled !== false;
+  if (sevenTvZoomEnabled === enabled) return;
+  sevenTvZoomEnabled = enabled;
+  document.querySelectorAll('.fp-7tv-text button.fp-7tv-zoom').forEach(button => {
+    button.disabled = !enabled;
+  });
+}
+
 function createSevenTvZoomButton(name: string, id: string): HTMLButtonElement {
   const image = createSevenTvEmoteImage(name, id);
   const button = document.createElement('button');
   button.type = 'button';
   button.className = 'fp-7tv-zoom';
+  button.disabled = !sevenTvZoomEnabled;
   button.setAttribute('aria-label', 'Увеличить смайл ' + name);
   button.append(image);
   button.addEventListener('click', (event) => {
     event.stopPropagation();
-    if (typeof openMediaLightboxHook !== 'function') return;
+    if (!isForumPlusActive() || settings.ui.mediaLightboxEnabled === false || typeof openMediaLightboxHook !== 'function') return;
+    // Предпросмотр редактирования вложен в исходный пост и наследует его номер.
+    const preview = image.closest(sevenTvPreviewSelector);
+    const number = image.closest('.PostStream-item')?.getAttribute('data-number');
+    const meta = !preview && number && /^[1-9]\d*$/.test(number) ? buildLightboxPostMeta(image) : null;
+    const author = meta?.author && meta.author !== 'Аноним' ? meta.author : '';
+    const source = preview ? 'Предпросмотр' : author ? '@' + author.replace(/^@+/, '') : '';
     openMediaLightboxHook([{
       kind: 'image',
+      postId: meta?.postId,
+      postNumber: meta?.postNumber,
+      author,
+      sevenTvCaption: source ? name + ' · ' + source : name,
       src: image.src.replace(/\/1x\.webp$/, '/4x.webp'),
       thumbSrc: image.src,
       domEl: image,

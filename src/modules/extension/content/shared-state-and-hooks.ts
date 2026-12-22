@@ -67,6 +67,7 @@ var refreshComposerTemplatesUiHook = null;
 var openThreadGalleryHook = null;
 var syncThreadGalleryHook = null;
 var openMediaLightboxHook = null;
+var closeSevenTvMediaHook = null;
 var composerPreviewExpanded = true;
 var openNotePopoverHook = null;
 var openProfileEditorHook = null;

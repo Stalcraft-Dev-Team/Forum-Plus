@@ -208,13 +208,15 @@ document.addEventListener('click', function (e) {
 
   var previewImg = target.closest('#forumplus-composer-side .fp-composer-preview img');
   if (previewImg) {
-    var previewList = collectComposerPreviewLightboxMedia();
     var pItem = resolveLightboxImageItem(previewImg);
-    var pIdx = previewList.findIndex(function (it) { return it.domEl === previewImg || (pItem && it.src === pItem.src); });
-    if (previewList.length) {
+    // Смайлы 7TV обрабатывают нажатие самостоятельно и в галерею не входят.
+    if (!pItem) return;
+    var previewList = collectComposerPreviewLightboxMedia();
+    var pIdx = previewList.findIndex(function (it) { return it.domEl === previewImg || it.src === pItem.src; });
+    if (pIdx >= 0) {
       e.preventDefault();
       e.stopPropagation();
-      openMediaLightbox(previewList, Math.max(0, pIdx));
+      openMediaLightbox(previewList, pIdx);
     }
     return;
   }

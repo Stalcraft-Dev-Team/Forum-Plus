@@ -56,7 +56,10 @@ function createSevenTvPicker(load: () => Promise<SevenTvCatalog | null>) {
   all.textContent = 'Каталог';
   saved.textContent = '★ Избранное';
   tabs.append(all, saved);
-  panel.append(tabs, search, status, grid, more);
+  const header = document.createElement('div');
+  header.className = 'fp-7tv-header';
+  header.append(tabs, search);
+  panel.append(header, status, grid, more);
 
   const favoritesKey = 'fpp_7tv_favorites';
   let favorites = new Map<string, string>();
@@ -120,20 +123,33 @@ function createSevenTvPicker(load: () => Promise<SevenTvCatalog | null>) {
   function position() {
     if (!anchor) return;
     const { left, top, bottom } = anchor.getBoundingClientRect();
-    const inset = 8;
     const viewport = window.visualViewport;
     const viewLeft = viewport?.offsetLeft ?? 0;
     const viewTop = viewport?.offsetTop ?? 0;
-    const viewRight = viewLeft + (viewport?.width ?? window.innerWidth);
-    const viewBottom = viewTop + (viewport?.height ?? window.innerHeight);
+    const viewWidth = viewport?.width ?? window.innerWidth;
+    const viewHeight = viewport?.height ?? window.innerHeight;
+    const viewRight = viewLeft + viewWidth;
+    const viewBottom = viewTop + viewHeight;
+    // В альбомном Firefox над Gboard бывает всего 58 px. Все элементы в одну строку.
+    const strip = viewWidth >= 500 && viewHeight < 145;
+    const inset = strip ? Math.min(4, Math.max(0, (viewHeight - 44) / 2)) : 8;
     const roomAbove = top - viewTop - 2 * inset;
     const roomBelow = viewBottom - bottom - 2 * inset;
     const above = roomAbove > roomBelow;
-    const height = Math.min(290, Math.max(100, above ? roomAbove : roomBelow));
+    // Если рядом с кнопкой не помещаются поиск, ряд смайлов и пагинация,
+    // разрешаем каталогу перекрыть кнопку, оставаясь над клавиатурой.
+    const available = Math.max(0, viewBottom - viewTop - 2 * inset);
+    const room = Math.min(available, Math.max(roomAbove, roomBelow));
+    const compact = room < 210;
+    panel.toggleAttribute('data-compact', compact);
+    panel.toggleAttribute('data-strip', strip);
+    const height = Math.min(290, compact ? available : room);
     panel.style.maxHeight = height + 'px';
     panel.style.maxWidth = Math.max(0, viewRight - viewLeft - 2 * inset) + 'px';
     panel.style.left = Math.max(viewLeft + inset, Math.min(left, viewRight - panel.offsetWidth - inset)) + 'px';
-    panel.style.top = Math.max(viewTop + inset, above ? top - panel.offsetHeight - inset : bottom + inset) + 'px';
+    const panelHeight = panel.offsetHeight;
+    const preferred = above ? top - panelHeight - inset : bottom + inset;
+    panel.style.top = Math.max(viewTop + inset, Math.min(preferred, viewBottom - panelHeight - inset)) + 'px';
   }
 
   function close(restoreFocus = false) {

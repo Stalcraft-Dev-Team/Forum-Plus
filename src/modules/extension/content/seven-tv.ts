@@ -11,9 +11,13 @@ let sevenTvSession: ReturnType<typeof startSevenTv> = null;
 function syncSevenTvState() {
   if (isForumPlusActive() && settings.ui.sevenTvEnabled) {
     sevenTvSession ??= startSevenTv();
+    if (sevenTvSession) syncSevenTvZoomState();
   } else if (sevenTvSession) {
     sevenTvSession.destroy();
     sevenTvSession = null;
+  }
+  if ((!sevenTvSession || settings.ui.mediaLightboxEnabled === false) && typeof closeSevenTvMediaHook === 'function') {
+    closeSevenTvMediaHook();
   }
 }
 

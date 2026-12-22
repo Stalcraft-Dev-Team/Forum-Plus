@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
+import { transformSync } from 'esbuild';
 
 const root = new URL('../src/modules/extension/', import.meta.url);
 const read = name => fs.readFileSync(new URL(name, root), 'utf8');
@@ -570,6 +571,153 @@ test('Фото из превью ведёт в исходную тему, обы
   ctx.jumpToGalleryPost({ discussionId: '23', postNumber: 1 });
   ctx.jumpToGalleryPost({ postNumber: 4 });
   assert.deepEqual(calls, ['/d/23/1', '/d/23/1', ['32', 4]]);
+});
+
+function sevenTvLightboxContext() {
+  const { ctx, document } = galleryContext();
+  const buttons = [];
+  const create = document.createElement;
+  document.createElement = tag => {
+    const el = create(tag);
+    el.querySelector = () => document.createElement('span');
+    el.getAttribute = key => el[key] ?? null;
+    el.classList.toggle = () => {};
+    return el;
+  };
+  document.documentElement = create('html');
+  document.querySelectorAll = () => buttons;
+  ctx.window.addEventListener = () => {};
+  Object.assign(ctx, {
+    settings: { enabled: true, ui: { mediaLightboxEnabled: true } }, globalEnabled: true,
+    clearTimeout, markFeatureSeen() {}, resolvePngImageUrl: url => url, isTinyPlaceholderDataUrl: () => false
+  });
+  run(ctx, 'content/lightbox-media-collection', 'content/theme-panel/media-lightbox-dom-and-zoom',
+    'content/theme-panel/media-lightbox-rendering', 'content/theme-panel/media-lightbox-controls');
+  vm.runInContext(transformSync(read('content/seven-tv-renderer.ts'), { loader: 'ts' }).code, ctx);
+  const emote = () => {
+    const button = ctx.createSevenTvZoomButton('AYAYA', 'a'.repeat(24));
+    buttons.push(button);
+    return button;
+  };
+  return { ctx, document, emote };
+}
+
+test('Отключение 7TV возвращает код в чужой пост и закрывает только смайл (#129, #131)', async () => {
+  const { ctx, document } = sevenTvLightboxContext();
+  const original = ':7tv~' + 'a'.repeat(24) + '~AYAYA:';
+  let content = original, picker = false, calls = 0;
+  const post = { isConnected: true, querySelector: () => null };
+  const create = document.createElement;
+  document.createElement = tag => Object.assign(create(tag), { dataset: {} });
+  document.createDocumentFragment = () => document.createElement('fragment');
+  document.createTreeWalker = () => {
+    let remaining = content === original;
+    return {
+      nextNode() { const hit = remaining; remaining = false; return hit; },
+      currentNode: { data: original, replaceWith(fragment) {
+        content = fragment.children[1];
+        content.replaceWith = value => { content = value; };
+      } }
+    };
+  };
+  document.body = {};
+  document.getElementById = () => null;
+  document.querySelectorAll = selector => selector.includes('.Post-body') ? [post]
+    : selector.includes('[data-fpp-plugin-node') && content !== original ? [content] : [];
+  ctx.window.removeEventListener = () => {};
+  Object.assign(ctx, {
+    queueMicrotask, NodeFilter: { SHOW_TEXT: 4 },
+    getExtensionStorage: () => null, safeStorageGet: async () => ({}),
+    chrome: { runtime: { sendMessage() { calls++; } } },
+    createSevenTvPicker() { picker = true; return { mount() {}, destroy() { picker = false; } }; }
+  });
+  vm.runInContext(transformSync(read('content/seven-tv.ts'), { loader: 'ts' }).code, ctx);
+  ctx.syncSevenTvState();
+  await flush();
+  assert.deepEqual([content, picker, calls], [original, false, 0]);
+  ctx.settings.ui.sevenTvEnabled = true;
+  ctx.syncSevenTvState();
+  await flush();
+  assert.ok(picker);
+  const button = content.children[0];
+  button.children[0].closest = () => null;
+  button.dispatchEvent(new Event('click'));
+  assert.ok(!ctx.mediaLightbox.hidden);
+  ctx.settings.ui.sevenTvEnabled = false;
+  ctx.syncSevenTvState();
+  await flush();
+  assert.deepEqual([content, picker, calls, ctx.mediaLightbox.hidden], [original, false, 1, true]);
+  ctx.openMediaLightbox([{ kind: 'image', src: 'https://forum-cdn.exbo.net/test.png' }], 0);
+  ctx.syncSevenTvState();
+  assert.ok(!ctx.mediaLightbox.hidden);
+});
+
+test('Смешанный предпросмотр открывает выбранный смайл 7TV и отдельно обычную картинку (#131)', () => {
+  const { ctx, document, emote } = sevenTvLightboxContext();
+  const button = emote(), image = button.children[0];
+  const photo = document.createElement('img');
+  photo.src = 'https://forum-cdn.exbo.net/test.png';
+  document.querySelector = () => ({ querySelectorAll: () => [photo, image] });
+  for (const el of [photo, image]) {
+    el.closest = selector => selector.includes('.fp-composer-preview img') || selector.includes('[data-fp-composer-preview]') ? el : null;
+  }
+  function click(target) {
+    const event = Object.assign(new Event('click', { cancelable: true }), { button: 0 });
+    Object.defineProperty(event, 'target', { value: target });
+    document.dispatchEvent(event);
+    if (!event.defaultPrevented && target === image) button.dispatchEvent(new Event('click'));
+  }
+  click(image);
+  assert.equal(ctx.mlbActiveMediaEl.src, 'https://cdn.7tv.app/emote/' + 'a'.repeat(24) + '/4x.webp');
+  assert.equal(ctx.mlbAuthorEl.textContent, 'AYAYA · Предпросмотр');
+  assert.equal(ctx.mlbAuthorEl.title, ctx.mlbAuthorEl.textContent);
+  assert.ok(ctx.mlbJumpBtn.hidden);
+  ctx.closeMediaLightbox();
+  click(photo);
+  assert.equal(ctx.mlbActiveMediaEl.src, photo.src);
+  assert.equal(ctx.mlbAuthorEl.title, '');
+  assert.equal(ctx.mlbItems.length, 1);
+});
+
+test('Выключатель просмотрщика действует на уже показанные и новые смайлы 7TV (#131)', () => {
+  const { ctx, emote } = sevenTvLightboxContext();
+  const first = emote();
+  first.children[0].closest = () => null;
+  ctx.settings.ui.mediaLightboxEnabled = false;
+  ctx.syncSevenTvZoomState();
+  const second = emote();
+  assert.ok(first.disabled && second.disabled);
+  first.dispatchEvent(new Event('click'));
+  assert.ok(ctx.mediaLightbox.hidden);
+  ctx.settings.ui.mediaLightboxEnabled = true;
+  ctx.syncSevenTvZoomState();
+  assert.ok(!first.disabled && !second.disabled);
+  first.dispatchEvent(new Event('click'));
+  assert.equal(ctx.mlbAuthorEl.textContent, 'AYAYA');
+  assert.ok(!ctx.mediaLightbox.hidden && ctx.mlbJumpBtn.hidden);
+});
+
+test('Смайл 7TV показывает автора и номер только для опубликованного сообщения (#131)', () => {
+  const { ctx, emote } = sevenTvLightboxContext();
+  const button = emote();
+  const post = {
+    getAttribute: key => ({ 'data-number': '44', 'data-id': '321' })[key],
+    querySelector: () => ({ textContent: 'Tester' })
+  };
+  let editing = false;
+  button.children[0].closest = selector => selector === '.PostStream-item' ? post : editing && selector.includes('.Post-preview');
+  button.dispatchEvent(new Event('click'));
+  assert.equal(ctx.mlbAuthorEl.textContent, 'AYAYA · @Tester');
+  assert.equal(ctx.mlbPostEl.textContent, '#44');
+  assert.ok(!ctx.mlbJumpBtn.hidden);
+  let jumped;
+  ctx.jumpToGalleryPost = item => { jumped = item; };
+  ctx.mlbJumpBtn.dispatchEvent(new Event('click'));
+  assert.deepEqual([jumped.postId, jumped.postNumber, jumped.author], ['321', 44, 'Tester']);
+  editing = true;
+  button.dispatchEvent(new Event('click'));
+  assert.equal(ctx.mlbAuthorEl.textContent, 'AYAYA · Предпросмотр');
+  assert.ok(ctx.mlbJumpBtn.hidden && ctx.mlbPostEl.hidden);
 });
 
 test('Сенсорный экран с точным указателем не вызывает клавиатуру, мышь сохраняет автофокус (#125)', () => {

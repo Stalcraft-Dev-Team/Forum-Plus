@@ -118,7 +118,11 @@ function renderMlbItem() {
   updateMlbDimLabel(0, 0);
   resetMlbTransform(false);
 
-  if (mlbAuthorEl) mlbAuthorEl.textContent = item.author ? ('@' + String(item.author).replace(/^@+/, '')) : '@author';
+  mediaLightbox.classList.toggle('fp-7tv-viewing', !!item.sevenTvCaption);
+  if (mlbAuthorEl) {
+    mlbAuthorEl.textContent = item.sevenTvCaption || (item.author ? '@' + String(item.author).replace(/^@+/, '') : '');
+    mlbAuthorEl.title = item.sevenTvCaption || '';
+  }
   var hasPost = Number(item.postNumber) > 0;
   if (mlbPostSepEl) mlbPostSepEl.hidden = !hasPost;
   if (mlbPostEl) {
@@ -234,4 +238,7 @@ function closeMediaLightbox() {
 }
 
 openMediaLightboxHook = openMediaLightbox;
+closeSevenTvMediaHook = function () {
+  if (mlbItems[mlbIndex]?.sevenTvCaption) closeMediaLightbox();
+};
 window.__FPP_OPEN_LIGHTBOX__ = openMediaLightbox;
