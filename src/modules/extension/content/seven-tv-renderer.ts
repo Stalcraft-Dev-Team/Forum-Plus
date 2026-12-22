@@ -8,7 +8,16 @@ type SevenTvSearchPage = { items: SevenTvEmote[]; hasMore: boolean };
 
 const sevenTvIgnoredSelector = 'code, pre, a, script, style, textarea, [data-fpp-plugin-node]';
 const sevenTvIdentifiedEmote = ':7tv~([A-Za-z0-9]{24,26})~([A-Za-z0-9%-]{1,768}):';
-const sevenTvTokens = new RegExp(sevenTvIdentifiedEmote + '|:([^\\s:]{1,100}):', 'gu');
+const sevenTvTokens = new RegExp(sevenTvIdentifiedEmote + '|(?<![\\p{L}\\p{N}_]):([^\\s:]{1,100}):(?![\\p{L}\\p{N}_])', 'gu');
+const sevenTvOriginals = new WeakMap<Element, string | DocumentFragment>();
+
+function canResolveSevenTvName(node: Text, name: string) {
+  // Вложенный предпросмотр Flarum тоже может иметь класс Post-body.
+  const parent = node.parentElement;
+  return /^[\p{L}\p{N}_-]{1,100}$/u.test(name) && !/^\d+$/u.test(name) &&
+    !parent?.closest('.Composer, .TextEditor, .Post-preview, .Post--preview, [data-fp-composer-preview]') &&
+    !!parent?.closest('.PostStream-item[data-number] .CommentPost .Post-body');
+}
 
 function createSevenTvEmoteImage(name: string, id: string): HTMLImageElement {
   const image = document.createElement('img');
@@ -79,8 +88,9 @@ function renderSevenTvFormattedLegacyCodes(body: Element): void {
     const range = document.createRange();
     range.setStart(before, before.length - ':7tv'.length);
     range.setEnd(after, label[0].length);
-    range.deleteContents();
-    range.insertNode(createSevenTvReplacement(name, id));
+    const span = createSevenTvReplacement(name, id);
+    sevenTvOriginals.set(span, range.extractContents());
+    range.insertNode(span);
   }
 }
 
@@ -115,11 +125,12 @@ function createSevenTvPostRenderer(
         const id = match[1] ?? getId(name);
         if (!id) {
           unresolved = true;
-          resolveName(name, body);
+          if (canResolveSevenTvName(node, name)) resolveName(name, body);
           continue;
         }
         output ??= document.createDocumentFragment();
         const span = createSevenTvReplacement(name, id);
+        sevenTvOriginals.set(span, match[0]);
         if (!label) span.dataset.emoteName = name;
         output.append(text.slice(end, match.index), span);
         end = match.index + match[0].length;

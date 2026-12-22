@@ -366,6 +366,68 @@ test('7TV announcement targets only the first upgrade, independently of the regu
   assert.notEqual(data.fpp_7tv_intro_version, version);
 });
 
+test('7TV resolves only standalone codes in published comments and keeps previews local (#122)', () => {
+  const { transformSync } = createRequire(import.meta.url)('esbuild');
+  const code = ['seven-tv-renderer', 'seven-tv'].map(name => profileModule('../' + name)).join('\n');
+  const ctx = { isForumPlusActive: () => false };
+  vm.runInNewContext(transformSync(code, { loader: 'ts' }).code, ctx);
+  assert.equal(ctx.startSevenTv(), null);
+  const queries = [];
+  let node;
+  ctx.NodeFilter = { SHOW_TEXT: 4, FILTER_ACCEPT: 1, FILTER_REJECT: 2 };
+  ctx.document = {
+    createTreeWalker(body, kind, filter) {
+      let next = filter.acceptNode(node) === 1;
+      return { currentNode: node, nextNode() { const hit = next; next = false; return hit; } };
+    }
+  };
+  const render = ctx.createSevenTvPostRenderer(() => undefined, name => queries.push(name));
+  const check = (data, published, preview = '') => {
+    node = { data, nodeValue: data, parentElement: { closest(selector) {
+      if (selector.includes('.PostStream-item')) return published;
+      return preview && selector.includes(preview);
+    } } };
+    render({ isConnected: true, querySelector() { return null; } });
+  };
+  check('12:34:56 текст:Demo42:конец :34: :foo/bar: (:AYAYA:) :cat_JAM:', true);
+  check(':Draft:', false);
+  for (const selector of ['.Post-preview', '.Post--preview', '.Composer', '[data-fp-composer-preview]']) {
+    check(':Secret:', true, selector);
+  }
+  assert.deepEqual(queries, ['AYAYA', 'cat_JAM']);
+});
+
+test('7TV worker honours a disabled startup, cancels requests and resumes after re-enabling (#122)', async () => {
+  let handler, changed, signal;
+  let enabled = false;
+  const chrome = {
+    runtime: { onInstalled: { addListener() {} }, onMessage: { addListener(fn) { handler = fn; } } },
+    storage: {
+      onChanged: { addListener(fn) { changed = fn; } },
+      local: { get: async () => ({ fpp_global_enabled: enabled }) }
+    }
+  };
+  const fetch = async (url, opts) => {
+    signal = opts.signal;
+    return new Promise((resolve, reject) => signal.addEventListener('abort', () => reject(signal.reason)));
+  };
+  vm.runInNewContext(fs.readFileSync(path.resolve(__dirname, '../src/background.js'), 'utf8'),
+    { chrome, AbortController, AbortSignal, fetch });
+  const run = type => new Promise(resolve => handler({ type, name: 'AYAYA', query: 'cat', page: 1 }, {}, resolve));
+  await Promise.all(['FP_GET_7TV_GLOBAL_EMOTES', 'FP_RESOLVE_7TV_EMOTE', 'FP_SEARCH_7TV_EMOTES'].map(run));
+  assert.equal(signal, undefined);
+  for (let i = 0; i < 2; i++) {
+    enabled = true;
+    const pending = run('FP_SEARCH_7TV_EMOTES');
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(signal.aborted, false);
+    enabled = false;
+    changed({ fpp_global_enabled: { newValue: false } }, 'local');
+    assert.equal(signal.aborted, true);
+    assert.equal(await pending, null);
+  }
+});
+
 test('starter selection can retry a failed write and competing tabs apply only one preset', async () => {
   const qrKey = 'fpp_mod_exbo-quick-reaction_settings';
   const stored = { forumPlusOnboardingPending: true, [qrKey]: { favorite: 'saved' } };
@@ -3062,6 +3124,7 @@ test('thread custom avatars sit at mountThemeEditor top level and replace post a
     userProfileCache: {},
     USER_PROFILE_CACHE_KEY: 'forumPlusUserProfileCache',
     isForumPlusActive: () => true,
+    isTouchLayout: () => false,
     isProfileThemesActive: () => Boolean(ctx.settings.ui && ctx.settings.ui.profileThemesEnabled),
     safeStorageSet: () => {},
     detectSandboxEnv: () => false,

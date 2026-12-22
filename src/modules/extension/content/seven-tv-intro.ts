@@ -4,7 +4,7 @@ const sevenTvSeenKey = 'fpp_last_seen_version';
 
 function scheduleSevenTvIntro() {
   // На том же домене может открыться промежуточная страница защиты EXBO.
-  if (window !== window.top || !document.querySelector('.App-content')) return;
+  if (!isForumPlusActive() || window !== window.top || !document.querySelector('.App-content')) return;
   if (document.hidden) {
     document.addEventListener('visibilitychange', scheduleSevenTvIntro, { once: true });
     return;
@@ -13,7 +13,7 @@ function scheduleSevenTvIntro() {
   async function checkVersion() {
     const data = await safeStorageGet(['fpp_7tv_intro_version', sevenTvSeenKey], 'local');
     const version = chrome.runtime.getManifest().version;
-    if (data?.fpp_7tv_intro_version === version && data[sevenTvSeenKey] !== version) {
+    if (isForumPlusActive() && data?.fpp_7tv_intro_version === version && data[sevenTvSeenKey] !== version) {
       await openSevenTvIntro();
     }
   }

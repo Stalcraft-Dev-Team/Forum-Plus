@@ -6,6 +6,16 @@ const sevenTvToolbar = '.TextEditor-controls';
 const sevenTvKnownNamesKey = 'fpp_mod_seven-tv_knownNames';
 const sevenTvGlobalEmotesKey = 'fpp_mod_seven-tv_globalEmotes';
 const sevenTvContentSelector = '.Post-body, .Post-preview, [data-fp-composer-preview]';
+let sevenTvSession: ReturnType<typeof startSevenTv> = null;
+
+function syncSevenTvState() {
+  if (isForumPlusActive()) {
+    sevenTvSession ??= startSevenTv();
+  } else if (sevenTvSession) {
+    sevenTvSession.destroy();
+    sevenTvSession = null;
+  }
+}
 
 function isSevenTvEmoteId(value: unknown): value is string {
   return typeof value === 'string' && /^[a-z\d]{24,26}$/i.test(value);
@@ -30,7 +40,8 @@ function collectSevenTvElements(root: Element, selector: string, matches: Set<El
 }
 
 function startSevenTv() {
-  if (!document.body || typeof document.createTreeWalker !== 'function') return null;
+  if (!isForumPlusActive() || !document.body || typeof document.createTreeWalker !== 'function') return null;
+  let stopped = false;
   let timestamp: number | undefined;
   let catalog: SevenTvCatalog | null = null;
   let cacheReady = false;
@@ -41,7 +52,7 @@ function startSevenTv() {
 
   const getId = (name: string) => knownNames.get(name) ?? catalog?.get(name);
   const renderPost = createSevenTvPostRenderer(getId, (name, body) => {
-    if (!cacheReady || (retryAt.get(name) ?? 0) > Date.now()) return;
+    if (stopped || !cacheReady || (retryAt.get(name) ?? 0) > Date.now()) return;
     const current = pending.get(name);
     if (current) {
       current.add(body);
@@ -50,9 +61,10 @@ function startSevenTv() {
     const waiting = new Set([body]);
     pending.set(name, waiting);
     void Promise.resolve()
-      .then(() => chrome.runtime.sendMessage({ type: 'FP_RESOLVE_7TV_EMOTE', name }))
+      .then(() => stopped ? null : chrome.runtime.sendMessage({ type: 'FP_RESOLVE_7TV_EMOTE', name }))
       .catch(() => null)
       .then((id: unknown) => {
+        if (stopped) return;
         pending.delete(name);
         if (isSevenTvEmoteId(id) && !knownNames.has(name)) knownNames.set(name, id);
         if (getId(name)) {
@@ -90,9 +102,9 @@ function startSevenTv() {
   }
 
   let receivedNamesChange = false;
-  if (getExtensionStorage('local')) chrome.storage.onChanged.addListener((changes, area) => {
+  function onNamesChanged(changes, area) {
     const change = changes[sevenTvKnownNamesKey];
-    if (area !== 'local' || !change) return;
+    if (stopped || area !== 'local' || !change) return;
     receivedNamesChange = true;
     const affected = new Set<Element>();
     let renderMisses = false;
@@ -104,8 +116,10 @@ function startSevenTv() {
     }
     if (renderMisses) renderLoadedPosts();
     else affected.forEach(renderPost);
-  });
+  }
+  if (getExtensionStorage('local')) chrome.storage.onChanged.addListener(onNamesChanged);
   void safeStorageGet([sevenTvKnownNamesKey, sevenTvGlobalEmotesKey], 'local').then((stored) => {
+    if (stopped) return;
     if (!receivedNamesChange) {
       for (const [name, id] of readSevenTvKnownNames(stored?.[sevenTvKnownNamesKey])) remember({ name, id });
     }
@@ -117,6 +131,7 @@ function startSevenTv() {
   async function loadCatalog() {
     try {
       const data = await chrome.runtime.sendMessage({ type: 'FP_GET_7TV_GLOBAL_EMOTES' });
+      if (stopped) return null;
       readGlobalSet(data);
       renderLoadedPosts();
     } catch {
@@ -137,7 +152,6 @@ function startSevenTv() {
       .then(() => chrome.runtime.sendMessage({ type: 'FP_REMEMBER_7TV_EMOTE', ...emote }))
       .catch(() => {});
   });
-  renderLoadedPosts();
   document.querySelectorAll(sevenTvToolbar).forEach(picker.mount);
   const posts = new Set<Element>();
   const tools = new Set<Element>();
@@ -145,7 +159,7 @@ function startSevenTv() {
   let recheckPicker = false;
   void load();
 
-  return (mutations: MutationRecord[]) => {
+  function sync(mutations: MutationRecord[]) {
     for (const mutation of mutations) {
       const target = mutation.target instanceof Element ? mutation.target : mutation.target.parentElement;
       if (!target || target.closest('[data-fpp-plugin-node]')) continue;
@@ -173,5 +187,20 @@ function startSevenTv() {
       posts.clear();
       tools.clear();
     });
-  };
+  }
+
+  function destroy() {
+    stopped = true;
+    if (frame) window.cancelAnimationFrame(frame);
+    if (getExtensionStorage('local')) chrome.storage.onChanged.removeListener(onNamesChanged);
+    pending.clear();
+    picker.destroy();
+    document.getElementById('fp-7tv-intro')?.close();
+    document.querySelectorAll('.fp-7tv-text[data-fpp-plugin-node="seven-tv"]').forEach(span => {
+      const original = sevenTvOriginals.get(span);
+      if (original) span.replaceWith(original);
+    });
+  }
+
+  return { sync, destroy };
 }

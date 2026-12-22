@@ -84,6 +84,7 @@ function syncForumThemeRoot() {
   var wasEnabled = !root.classList.contains('fp-global-disabled');
   if (typeof pluginApi?.setGlobalEnabled === 'function') pluginApi.setGlobalEnabled(Boolean(globalEnabled));
   syncUiClassesAndVars();
+  if (bootSettingsLoaded) syncSevenTvState();
   if (wasEnabled !== Boolean(globalEnabled) && typeof syncModulesUiHook === 'function') syncModulesUiHook();
 
   var palette = isForumPlusActive() && typeof core.resolveForumTheme === 'function'

@@ -74,9 +74,10 @@ function createSevenTvPicker(load: () => Promise<SevenTvCatalog | null>, remembe
     else grid.querySelectorAll('.fp-7tv-star').forEach(star => updateStar(star, choices.get(star)));
   }
 
-  if (getExtensionStorage('local')) chrome.storage.onChanged.addListener((changes, area) => {
+  function onFavoritesChanged(changes, area) {
     if (area === 'local' && changes[favoritesKey]) syncFavorites(changes[favoritesKey].newValue);
-  });
+  }
+  if (getExtensionStorage('local')) chrome.storage.onChanged.addListener(onFavoritesChanged);
 
   async function toggleFavorite(emote: SevenTvEmote) {
     async function write() {
@@ -208,7 +209,7 @@ function createSevenTvPicker(load: () => Promise<SevenTvCatalog | null>, remembe
     position();
   }
 
-  async function toggle(button: HTMLButtonElement, textarea: HTMLTextAreaElement) {
+  async function toggle(button: HTMLButtonElement, textarea: HTMLTextAreaElement, event: MouseEvent) {
     if (anchor === button) {
       close();
       return;
@@ -232,7 +233,7 @@ function createSevenTvPicker(load: () => Promise<SevenTvCatalog | null>, remembe
       showStatus('Загрузка глобальных смайлов…');
       position();
     }
-    search.focus({ preventScroll: true });
+    if (shouldFocusSearch(event)) search.focus({ preventScroll: true });
     const loaded = await load();
     if (opening !== request) return;
     catalog = loaded;
@@ -263,7 +264,7 @@ function createSevenTvPicker(load: () => Promise<SevenTvCatalog | null>, remembe
     const controls = trigger?.closest(sevenTvControlsSelector);
     const textarea = controls && getSevenTvComposerField(controls);
     if (trigger && textarea) {
-      void toggle(trigger, textarea);
+      void toggle(trigger, textarea, event);
       return;
     }
     if (!panel.contains(event.target)) close();
@@ -314,7 +315,7 @@ function createSevenTvPicker(load: () => Promise<SevenTvCatalog | null>, remembe
     if (event.target !== all && event.target !== saved) return;
     setSection(event.target === saved);
     scheduleSearch();
-    search.focus({ preventScroll: true });
+    if (shouldFocusSearch(event)) search.focus({ preventScroll: true });
   });
   search.addEventListener('input', (event) => {
     if ((event as InputEvent).isComposing) {
@@ -343,6 +344,18 @@ function createSevenTvPicker(load: () => Promise<SevenTvCatalog | null>, remembe
 
   return {
     mount,
+    destroy() {
+      close();
+      if (getExtensionStorage('local')) chrome.storage.onChanged.removeListener(onFavoritesChanged);
+      document.removeEventListener('click', onClick, true);
+      document.removeEventListener('keydown', onEscape, true);
+      window.removeEventListener('resize', position);
+      window.removeEventListener('scroll', position, true);
+      window.visualViewport?.removeEventListener('resize', position);
+      window.visualViewport?.removeEventListener('scroll', position);
+      panel.remove();
+      document.querySelectorAll('.fp-7tv-control[data-fpp-plugin-node="seven-tv"]').forEach(el => el.remove());
+    },
     sync() {
       if (anchor && (!anchor.isConnected || !field?.isConnected || !anchor.getClientRects().length)) close();
     },

@@ -61,6 +61,7 @@ var markFeatureSeenHook = null;
 var syncComposerHelpersHook = null;
 function syncComposerOpenClass() {
   document.documentElement.classList.toggle('fp-composer-open', Boolean(document.querySelector('.Composer.normal, .Composer.fullScreen')));
+  document.documentElement.classList.toggle('fp-composer-minimized', Boolean(document.querySelector('.Composer.minimized.visible')));
 }
 var refreshComposerTemplatesUiHook = null;
 var openThreadGalleryHook = null;
@@ -96,6 +97,16 @@ var writeSeqCounter = 0;
 var pendingSelfWriteByKey = Object.create(null);
 var sessionUserCache = { val: '', ts: 0 };
 var flarumPayloadCache = null;
+
+// Firefox для Android может сообщать pointer: fine при наличии сенсорного ввода.
+function isTouchLayout() {
+  return window.matchMedia('(hover: none), (pointer: coarse)').matches;
+}
+
+function shouldFocusSearch(event) {
+  if (event?.pointerType) return event.pointerType === 'mouse';
+  return !isTouchLayout();
+}
 
 function isForumPlusActive() {
   return Boolean(globalEnabled && settings.enabled);

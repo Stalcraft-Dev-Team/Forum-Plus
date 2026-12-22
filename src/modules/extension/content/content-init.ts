@@ -272,9 +272,8 @@ safeStorageGet([SETTINGS_KEY, GRADIENT_KEY, PRESET_KEY, ONBOARDING_KEY, THREADS_
     }
   }
 
-  var syncSevenTvMutations = null;
   var observer = new MutationObserver(function (mutations) {
-    if (syncSevenTvMutations) syncSevenTvMutations(mutations);
+    sevenTvSession?.sync(mutations);
     if (isApplyingPostEnhancements || isRestoringProfileCardStyles) {
       processMutationBatch(mutations, true);
       return;
@@ -285,7 +284,7 @@ safeStorageGet([SETTINGS_KEY, GRADIENT_KEY, PRESET_KEY, ONBOARDING_KEY, THREADS_
     if (observer && typeof observer.takeRecords === 'function') {
       var queued = observer.takeRecords();
       if (queued && queued.length) {
-        if (syncSevenTvMutations) syncSevenTvMutations(queued);
+        sevenTvSession?.sync(queued);
         processMutationBatch(queued, true);
       }
     }
@@ -358,7 +357,6 @@ safeStorageGet([SETTINGS_KEY, GRADIENT_KEY, PRESET_KEY, ONBOARDING_KEY, THREADS_
 
   syncForumThemeRoot();
   mountThemeEditor();
-  syncSevenTvMutations = startSevenTv();
   var startedOnboardingSimulation = __FP_TEST_BUILD__ && startOnboardingSimulation();
   if (__FP_TEST_BUILD__) {
     window.addEventListener('hashchange', function (event) {

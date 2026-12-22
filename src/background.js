@@ -565,22 +565,46 @@ var sevenTvPendingNames = new Map();
 var sevenTvUnresolvedNames = new Map();
 var sevenTvLookupSlots = Array.from({ length: 4 }, function () { return Promise.resolve(); });
 var sevenTvNextSlot = 0;
+var sevenTvController = null;
+chrome.storage?.onChanged?.addListener(function (changes, area) {
+  if (area !== 'local' || changes.fpp_global_enabled?.newValue !== false) return;
+  sevenTvController?.abort();
+  sevenTvController = null;
+  sevenTvPendingNames.clear();
+  sevenTvRequest = null;
+});
+
+function sevenTvSessionSignal() {
+  if (!sevenTvController) sevenTvController = new AbortController();
+  return sevenTvController.signal;
+}
+
+async function fetchSevenTv(url, options, signal) {
+  // В очереди могут оставаться запросы из вкладок, открытых до выключения.
+  signal.throwIfAborted();
+  var stored = await chrome.storage.local.get('fpp_global_enabled');
+  if (stored.fpp_global_enabled === false) return null;
+  signal.throwIfAborted();
+  return fetch(url, {
+    ...options,
+    credentials: 'omit',
+    referrerPolicy: 'no-referrer',
+    signal: AbortSignal.any([signal, AbortSignal.timeout(10000)])
+  });
+}
 var sevenTvSearchQuery = 'query ForumPlusEmotes($query: String, $page: Int, $exact: Boolean!) {'
   + ' emotes { search(query: $query, page: $page, perPage: 36, filters: { exactMatch: $exact },'
   + ' sort: { sortBy: TOP_ALL_TIME, order: DESCENDING }) { items { id defaultName } pageCount } } }';
 
-async function searchSevenTvEmotes(query, page, exact) {
+async function searchSevenTvEmotes(query, page, exact, signal) {
   if (typeof query !== 'string' || query.length > 100 || !Number.isSafeInteger(page) || page < 1) return null;
   query = query.trim();
-  var response = await fetch('https://api.7tv.app/v4/gql', {
+  var response = await fetchSevenTv('https://api.7tv.app/v4/gql', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ query: sevenTvSearchQuery, variables: { query: query, page: page, exact: exact === true } }),
-    credentials: 'omit',
-    referrerPolicy: 'no-referrer',
-    signal: AbortSignal.timeout(10000),
-  });
-  if (!response.ok) return null;
+  }, signal);
+  if (!response?.ok) return null;
   var payload = await response.json();
   var results = payload.data?.emotes?.search;
   if (!Array.isArray(results?.items) || !Number.isSafeInteger(results.pageCount)) return null;
@@ -622,7 +646,8 @@ function rememberSevenTvEmote(emote, replace) {
   return write;
 }
 
-async function fetchSevenTvEmoteId(name) {
+async function fetchSevenTvEmoteId(name, signal) {
+  signal.throwIfAborted();
   var stored = await chrome.storage.local.get([sevenTvKnownNamesKey, sevenTvCacheKey]).catch(function () { return {}; });
   var named = sevenTvKnownNames(stored[sevenTvKnownNamesKey]).find(function (item) { return item.name === name; });
   if (named) return named.id;
@@ -633,8 +658,8 @@ async function fetchSevenTvEmoteId(name) {
   var page = 1;
   var results;
   do {
-    results = await searchSevenTvEmotes(name, page, true);
-    if (!results) break;
+    results = await searchSevenTvEmotes(name, page, true, signal);
+    if (!results || signal.aborted) return null;
     var exact = results.items.find(function (item) { return item.name === name; });
     if (exact) return rememberSevenTvEmote(exact, false);
     page++;
@@ -646,20 +671,21 @@ async function fetchSevenTvEmoteId(name) {
 }
 
 function resolveSevenTvEmote(name) {
-  if (!validSevenTvName(name)) return Promise.resolve(null);
+  if (!validSevenTvName(name) || !/^[\p{L}\p{N}_-]+$/u.test(name) || /^\d+$/.test(name)) return Promise.resolve(null);
   if (sevenTvPendingNames.has(name)) return sevenTvPendingNames.get(name);
+  var signal = sevenTvSessionSignal();
   var slot = sevenTvNextSlot++ % sevenTvLookupSlots.length;
   var lookup = sevenTvLookupSlots[slot].then(function () {
-    return fetchSevenTvEmoteId(name);
+    return fetchSevenTvEmoteId(name, signal);
   }).catch(function () { return null; }).finally(function () {
-    sevenTvPendingNames.delete(name);
+    if (sevenTvPendingNames.get(name) === lookup) sevenTvPendingNames.delete(name);
   });
   sevenTvPendingNames.set(name, lookup);
   sevenTvLookupSlots[slot] = lookup;
   return lookup;
 }
 
-async function loadSevenTvGlobalEmotes() {
+async function loadSevenTvGlobalEmotes(signal) {
   var stored = await chrome.storage.local.get(sevenTvCacheKey).catch(function () { return {}; });
   var cached = stored[sevenTvCacheKey];
   if (!cached || !Number.isFinite(cached.timestamp) || !cached.emotes ||
@@ -670,11 +696,8 @@ async function loadSevenTvGlobalEmotes() {
   if (age >= 0 && age < sevenTvCacheTtl) return cached;
 
   try {
-    var response = await fetch('https://api.7tv.app/v3/emote-sets/global', {
-      credentials: 'omit',
-      referrerPolicy: 'no-referrer',
-      signal: AbortSignal.timeout(10000),
-    });
+    var response = await fetchSevenTv('https://api.7tv.app/v3/emote-sets/global', {}, signal);
+    if (!response) return cached;
     if (!response.ok) throw new Error('7TV HTTP ' + response.status);
     var payload = await response.json();
     if (!Array.isArray(payload?.emotes)) throw new Error('Invalid 7TV emote set');
@@ -705,13 +728,16 @@ chrome.runtime.onMessage.addListener(function (msg, sender, sendResponse) {
   }
   if (msg.type === 'FP_GET_7TV_GLOBAL_EMOTES') {
     if (!sevenTvRequest) {
-      sevenTvRequest = loadSevenTvGlobalEmotes().finally(function () { sevenTvRequest = null; });
+      var signal = sevenTvSessionSignal();
+      sevenTvRequest = loadSevenTvGlobalEmotes(signal).finally(function () {
+        if (!signal.aborted) sevenTvRequest = null;
+      });
     }
     sevenTvRequest.then(sendResponse, function () { sendResponse(null); });
     return true;
   }
   if (msg.type === 'FP_SEARCH_7TV_EMOTES') {
-    searchSevenTvEmotes(msg.query, msg.page).then(sendResponse, function () { sendResponse(null); });
+    searchSevenTvEmotes(msg.query, msg.page, false, sevenTvSessionSignal()).then(sendResponse, function () { sendResponse(null); });
     return true;
   }
   if (msg.type === 'FP_RESOLVE_7TV_EMOTE') {
