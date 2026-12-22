@@ -9,13 +9,26 @@ var shortPanelViewport = window.matchMedia('(max-height: 500px)');
 var panelSearchBlock = panel.querySelector('.fp-settings-search');
 var panelFooterBlock = panel.querySelector('.fp-foot');
 function positionPanelSections() {
-  if (shortPanelViewport.matches) {
-    panelScrollEl.prepend(panelSearchBlock);
-    panelScrollEl.append(panelFooterBlock);
-  } else if (panelSearchBlock.parentElement === panelScrollEl) {
-    panelScrollEl.before(panelSearchBlock);
-    panel.append(panelFooterBlock);
+  var compact = shortPanelViewport.matches;
+  if (compact === (panelSearchBlock.parentElement === panelScrollEl)) return;
+  var target = compact ? panelScrollEl : panel;
+  var before = compact ? panelScrollEl.firstChild : panelScrollEl;
+  var active = document.activeElement;
+  var editing = panelSearchBlock.contains(active) && active.matches('input[data-settings-search]');
+  if (typeof target.moveBefore === 'function') {
+    // В отличие от повторной вставки, перенос не прерывает ввод с клавиатуры.
+    target.moveBefore(panelSearchBlock, before);
+    target.moveBefore(panelFooterBlock, null);
+  } else {
+    var selection = editing && [active.selectionStart, active.selectionEnd, active.selectionDirection];
+    target.insertBefore(panelSearchBlock, before);
+    target.append(panelFooterBlock);
+    if (editing) {
+      active.focus({ preventScroll: true });
+      active.setSelectionRange(...selection);
+    }
   }
+  if (compact && editing) panelScrollEl.scrollTop = 0;
 }
 positionPanelSections();
 shortPanelViewport.addEventListener('change', positionPanelSections);

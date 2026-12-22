@@ -316,7 +316,7 @@ function forumSearchContext() {
     setTimeout, clearTimeout, innerWidth: 390, innerHeight: 720, matchMedia: () => ({ matches: true })
   });
   const ctx = vm.createContext({
-    window, document, AbortController, location: { pathname: '/' },
+    window, document, AbortController, Event, location: { pathname: '/' },
     isForumPlusActive: () => true, settings: { ui: { forumSearchEnabled: true } },
     MutationObserver: class { observe() {} disconnect() {} },
     FormData: class extends Map {
@@ -343,7 +343,7 @@ function forumSearchContext() {
     }
     return { form, results, submit, search, tools };
   }
-  return { ctx, input, document, requests, open };
+  return { ctx, input, root, document, requests, open };
 }
 
 test('Поиск сохраняет фокус вне текстового поля при касании, а на ПК возвращает в строку (#119)', async () => {
@@ -394,6 +394,122 @@ test('Поиск восстанавливает черновик и страни
   ctx.syncForumSearch();
   ctx.settings.ui.forumSearchEnabled = true;
   assert.equal(open().form.fields.keywords.value, '');
+});
+
+test('Штатный крестик EXBO очищает запрос и продолжение, сохраняя фильтры (#119)', async () => {
+  for (const closed of [true, false]) {
+    const { ctx, document, input, root, requests, open } = forumSearchContext();
+    input.value = 'старый';
+    const panel = open();
+    panel.form.fields.author.value = 'Tester';
+    panel.search('mouse');
+    requests[0].resolve({ ok: true, rows: [{ path: '/d/3' }], next: 40 });
+    await flush();
+    const target = closed ? document : root;
+    if (closed) ctx.closeForumSearch();
+    target.closest = selector => selector.endsWith('.Search-clear') ? target : null;
+    target.dispatchEvent(new Event('click'));
+    if (!closed) ctx.closeForumSearch();
+    input.value = ''; // перерисовка Flarum
+    const restored = open();
+    assert.equal(input.value, '');
+    assert.equal(restored.form.fields.author.value, 'Tester');
+    assert.equal(restored.results.children.length, 0);
+    restored.search('touch');
+    assert.equal(requests[1].query, '');
+    assert.equal(requests[1].offset, 0);
+    requests[1].resolve({ ok: true, rows: [], next: null });
+    await flush();
+  }
+});
+
+test('Повторное открытие поиска синхронизирует пустое поле с моделью Flarum ровно один раз (#119)', () => {
+  const { ctx, input, open } = forumSearchContext();
+  const writes = [];
+  input.addEventListener('input', e => writes.push([e.target.value, e.bubbles]));
+  input.value = 'прицел';
+  open();
+  ctx.closeForumSearch();
+  input.value = '';
+  open();
+  assert.deepEqual(writes, [['прицел', true]]);
+  ctx.closeForumSearch();
+  input.value = 'другая тема';
+  open();
+  assert.equal(input.value, 'другая тема');
+  assert.equal(writes.length, 1);
+});
+
+test('Поиск настроек сохраняет фокус и выделение при смене высоты в обе стороны (#119)', () => {
+  for (const nativeMove of [true, false]) {
+    const media = Object.assign(new EventTarget(), { matches: false }), document = new EventTarget();
+    const field = {
+      selectionStart: 2, selectionEnd: 5, selectionDirection: 'backward',
+      matches: () => true,
+      focus() { document.activeElement = this; },
+      setSelectionRange(start, end, direction) {
+        Object.assign(this, { selectionStart: start, selectionEnd: end, selectionDirection: direction });
+      }
+    };
+    const container = () => ({
+      moveBefore: nativeMove ? function (node) { node.parentElement = this; } : undefined,
+      insertBefore(node) {
+        document.activeElement = null;
+        field.setSelectionRange(0, 0, 'none');
+        node.parentElement = this;
+      },
+      append(node) { node.parentElement = this; }
+    });
+    const panel = container(), scroll = container(), footer = {};
+    const block = { parentElement: panel, contains: el => el === field };
+    panel.querySelector = s => ({ '.fp-settings-search': block, '.fp-scroll': scroll, '.fp-foot': footer })[s];
+    run(vm.createContext({ panel, document, window: { matchMedia: () => media }, syncNewFeatureBadges() {}, syncComposerHelpers() {} }),
+      'content/theme-panel/badge-auto-seen-and-hover-card');
+    field.focus();
+    for (const matches of [true, false]) {
+      media.matches = matches;
+      media.dispatchEvent(new Event('change'));
+      assert.equal(block.parentElement, matches ? scroll : panel);
+      assert.equal(footer.parentElement, block.parentElement);
+      assert.equal(document.activeElement, field);
+      assert.deepEqual([field.selectionStart, field.selectionEnd, field.selectionDirection], [2, 5, 'backward']);
+    }
+    document.activeElement = null;
+    media.matches = true;
+    media.dispatchEvent(new Event('change'));
+    assert.equal(document.activeElement, null, 'не открывать клавиатуру без фокуса');
+  }
+});
+
+test('«К настройкам» пропускает демонстрацию 7TV, «Далее» её показывает (#119)', () => {
+  class Element extends EventTarget {
+    style = { setProperty() {} };
+    nodes = new Map();
+    setAttribute() {}
+    append() {}
+    appendChild() {}
+    querySelectorAll() { return []; }
+    querySelector(selector) {
+      if (!this.nodes.has(selector)) this.nodes.set(selector, new Element());
+      return this.nodes.get(selector);
+    }
+  }
+  const ctx = vm.createContext({
+    window: { matchMedia: () => new EventTarget() }, panel: new Element(), buildFPlusLogoSvg: () => '',
+    document: { documentElement: new Element(), body: new Element(), createElement: () => new Element(),
+      createElementNS: () => new Element() }
+  });
+  run(ctx, 'content/theme-panel/onboarding-tour');
+  assert.equal(new Set(ctx.tourIcons).size, ctx.tourSteps.length);
+  const demo = ctx.tourSteps.findIndex(step => step.id === 'seven-tv');
+  const click = action => ctx.tourCard.querySelector('[data-tour-' + action + ']').dispatchEvent(new Event('click'));
+  ctx.renderTourStep = index => { ctx.tourStepIndex = index; };
+  ctx.tourStepIndex = demo - 1;
+  click('next');
+  assert.equal(ctx.tourStepIndex, demo);
+  ctx.tourStepIndex = 0;
+  click('jump');
+  assert.equal(ctx.tourSteps[ctx.tourStepIndex].module.id, 'true-ignore');
 });
 
 function galleryContext() {

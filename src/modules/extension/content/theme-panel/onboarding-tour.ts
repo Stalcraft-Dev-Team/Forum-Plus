@@ -160,6 +160,7 @@ var tourIcons = [
   'M12 3a9 9 0 1 0 0 18c5 0-1-6 4-6h1a4 4 0 0 0 4-4c0-5-5-8-9-8ZM7 12h.2M10 8h.2M15 8h.2',
   'M4 4h16v6H4zM4 14h16v6H4zM8 7h3m-3 10h6',
   'M3 4q5-1 9 2 4-3 9-2v15q-5-1-9 2-4-3-9-2ZM12 6v15',
+  'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20ZM8 9h.5M15.5 9h.5M7 14q5 6 10 0',
   'M12 2 4 5v6q0 7 8 11 8-4 8-11V5Zm-3 9h6',
   'M2 12Q12-4 22 12 12 28 2 12Zm13 0a3 3 0 1 1-6 0 3 3 0 1 1 6 0Z'
 ];
@@ -415,7 +416,7 @@ onRootClick(tourCard, '[data-tour-skip]', finishOnboarding);
 onRootClick(tourCard, '[data-tour-keep]', finishOnboarding);
 onRootClick(tourCard, '[data-tour-guide]', openFullHelpPage);
 onRootClick(tourCard, '[data-tour-jump]', function () {
-  renderTourStep(tourSteps.findIndex(function (step) { return step.id === 'seven-tv'; }));
+  renderTourStep(tourSteps.findIndex(function (step) { return Boolean(step.module); }));
 });
 onRootClick(tourCard, '[data-tour-prev]', function () { renderTourStep(tourStepIndex - 1); });
 onRootClick(tourCard, '[data-tour-next]', function () {

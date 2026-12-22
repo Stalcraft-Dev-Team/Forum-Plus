@@ -336,7 +336,11 @@ function openForumSearch(input) {
   forumSearchSnapshot = null;
   if (saved) {
     // У форума может быть новый запрос после перехода на другую страницу.
-    if (!input.value) input.value = saved.query;
+    if (!input.value && saved.query) {
+      input.value = saved.query;
+      // Flarum хранит запрос отдельно и перерисовывает поле из своей модели.
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    }
     for (var [name, value] of saved.fields) {
       var field = form.elements.namedItem(name);
       if (!field) continue;
@@ -723,7 +727,10 @@ function openForumSearch(input) {
     closeForumSearch?.();
   }, { signal: events.signal, capture: true });
   root.addEventListener('click', function (event) {
-    if (event.target.closest('.Search-clear')) onQueryChange();
+    if (event.target.closest('.Search-clear')) {
+      input.value = '';
+      onQueryChange();
+    }
   }, listenerOptions);
   root.addEventListener('focusout', function (event) {
     if (root.contains(event.relatedTarget)) return;
@@ -817,6 +824,13 @@ function activateForumSearch(event) {
 
 document.addEventListener('focusin', activateForumSearch);
 document.addEventListener('click', activateForumSearch);
+// Крестик остаётся в шапке после закрытия панели. Фильтры оставляем, как
+// при редактировании строки, а старые результаты и курсор больше не нужны.
+document.addEventListener('click', function (event) {
+  if (forumSearchSnapshot && event.target.closest?.('.Search .Search-clear')) {
+    forumSearchSnapshot = { fields: forumSearchSnapshot.fields };
+  }
+}, true);
 document.addEventListener('fpp-qr:route-change', function () { closeForumSearch?.(); });
 
 function syncForumSearch() {
