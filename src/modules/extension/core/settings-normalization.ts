@@ -192,6 +192,9 @@ function normalizeUiConfig(raw, legacyHighlight) {
     composerTemplatesEnabled: typeof input.composerTemplatesEnabled === 'boolean'
       ? input.composerTemplatesEnabled
       : DEFAULT_UI_CONFIG.composerTemplatesEnabled,
+    sevenTvEnabled: typeof input.sevenTvEnabled === 'boolean'
+      ? input.sevenTvEnabled
+      : DEFAULT_UI_CONFIG.sevenTvEnabled,
     postBookmarksEnabled: typeof input.postBookmarksEnabled === 'boolean'
       ? input.postBookmarksEnabled
       : DEFAULT_UI_CONFIG.postBookmarksEnabled,

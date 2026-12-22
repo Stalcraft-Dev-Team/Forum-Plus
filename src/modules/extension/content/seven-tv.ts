@@ -9,7 +9,7 @@ const sevenTvContentSelector = '.Post-body, .Post-preview, [data-fp-composer-pre
 let sevenTvSession: ReturnType<typeof startSevenTv> = null;
 
 function syncSevenTvState() {
-  if (isForumPlusActive()) {
+  if (isForumPlusActive() && settings.ui.sevenTvEnabled) {
     sevenTvSession ??= startSevenTv();
   } else if (sevenTvSession) {
     sevenTvSession.destroy();
@@ -40,7 +40,7 @@ function collectSevenTvElements(root: Element, selector: string, matches: Set<El
 }
 
 function startSevenTv() {
-  if (!isForumPlusActive() || !document.body || typeof document.createTreeWalker !== 'function') return null;
+  if (!isForumPlusActive() || !settings.ui.sevenTvEnabled || !document.body || typeof document.createTreeWalker !== 'function') return null;
   let stopped = false;
   let timestamp: number | undefined;
   let catalog: SevenTvCatalog | null = null;
@@ -209,7 +209,8 @@ function startSevenTv() {
   const tools = new Set<Element>();
   let frame = 0;
   let recheckPicker = false;
-  void load();
+  // При включении дать обработчику переключателя отправить обновлённые настройки в storage.
+  queueMicrotask(() => { if (!stopped) void load(); });
 
   function sync(mutations: MutationRecord[]) {
     for (const mutation of mutations) {

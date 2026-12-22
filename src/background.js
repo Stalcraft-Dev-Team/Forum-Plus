@@ -572,7 +572,9 @@ var sevenTvRetryAt = 0;
 var sevenTvCacheWrite = Promise.resolve();
 var sevenTvController = null;
 chrome.storage?.onChanged?.addListener(function (changes, area) {
-  if (area !== 'local' || changes.fpp_global_enabled?.newValue !== false) return;
+  if (area !== 'local') return;
+  var disabled = changes.exboQrSettings && changes.exboQrSettings.newValue?.ui?.sevenTvEnabled !== true;
+  if (!disabled && changes.fpp_global_enabled?.newValue !== false) return;
   sevenTvController?.abort();
   sevenTvController = null;
   sevenTvPendingNames.clear();
@@ -598,8 +600,8 @@ function saveSevenTvGlobalCache(result) {
 async function fetchSevenTv(url, options, signal, automatic = false) {
   // В очереди могут оставаться запросы из вкладок, открытых до выключения.
   signal.throwIfAborted();
-  var stored = await chrome.storage.local.get(['fpp_global_enabled', sevenTvCacheKey]);
-  if (stored.fpp_global_enabled === false) return null;
+  var stored = await chrome.storage.local.get(['fpp_global_enabled', 'exboQrSettings', sevenTvCacheKey]);
+  if (stored.fpp_global_enabled === false || stored.exboQrSettings?.ui?.sevenTvEnabled !== true) return null;
   signal.throwIfAborted();
   var now = Date.now();
   var savedPause = stored[sevenTvCacheKey]?.retryAt;

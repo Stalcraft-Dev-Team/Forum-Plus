@@ -439,24 +439,27 @@ test('Вставка 7TV сохраняет ID и заменяет выделе�
 });
 
 function sevenTvWorkerFixture(respond, data = {}) {
-  let handler;
+  let handler, changed;
   const calls = [];
   const chrome = {
     runtime: { onInstalled: { addListener() {} }, onMessage: { addListener(fn) { handler = fn; } } },
-    storage: { local: { get: async () => ({ ...data }), set: async fields => Object.assign(data, fields) } }
+    storage: {
+      onChanged: { addListener(fn) { changed = fn; } },
+      local: { get: async () => ({ exboQrSettings: { ui: { sevenTvEnabled: true } }, ...data }), set: async fields => Object.assign(data, fields) }
+    }
   };
   const clock = { now: Date.UTC(2026, 0, 1) };
   class Clock extends Date { static now() { return clock.now; } }
   const fetch = async (url, options) => {
     const params = options.body ? JSON.parse(options.body).variables : { global: true };
     calls.push(params);
-    return respond(params);
+    return respond(params, options.signal);
   };
   vm.runInNewContext(fs.readFileSync(path.resolve(__dirname, '../src/background.js'), 'utf8'),
     { chrome, AbortController, AbortSignal, Date: Clock, fetch });
   const send = msg => new Promise(resolve => handler(msg, {}, resolve));
   return {
-    calls, clock,
+    calls, clock, changed,
     lookup: name => send({ type: 'FP_RESOLVE_7TV_EMOTE', name }),
     search: query => send({ type: 'FP_SEARCH_7TV_EMOTES', query, page: 1 }),
     globals: () => send({ type: 'FP_GET_7TV_GLOBAL_EMOTES' })
@@ -521,7 +524,7 @@ test('Отложенный поиск 7TV читает только видимы
   let observe, timer;
   const ctx = {
     document, isForumPlusActive: () => true, getExtensionStorage: () => null, safeStorageGet: async () => ({}),
-    Date: { now: () => worker.clock.now },
+    Date: { now: () => worker.clock.now }, settings: { ui: { sevenTvEnabled: true } }, queueMicrotask,
     window: {
       setTimeout(fn, delay) { assert.ok(!timer); timer = { fn, delay }; return 1; },
       clearTimeout() { timer = null; }
@@ -561,6 +564,41 @@ test('Отложенный поиск 7TV читает только видимы
   assert.deepEqual(worker.calls.map(call => call.query), names);
 });
 
+test('Один переключатель 7TV выключен на чистой установке и при обновлении, хост 7TV не запрашивается (#129)', async () => {
+  for (const previous of [null, { ui: { composerTemplatesEnabled: true } }, { ui: { sevenTvEnabled: 'true' } }]) {
+    assert.equal(core.normalizeSettings(previous).ui.sevenTvEnabled, false);
+  }
+  assert.equal(core.normalizeUiConfig({ sevenTvEnabled: true }).sevenTvEnabled, true);
+  for (const file of ['base', 'chrome', 'firefox']) {
+    const manifest = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../manifests/' + file + '.json')));
+    assert.ok(!manifest.host_permissions?.some(host => host.includes('7tv.app')));
+  }
+  const data = { exboQrSettings: {} };
+  const w = sevenTvWorkerFixture(() => sevenTvPage(), data);
+  await Promise.all([w.globals(), w.lookup('Test'), w.search('Test')]);
+  assert.equal(w.calls.length, 0);
+  data.exboQrSettings = { ui: { sevenTvEnabled: true } };
+  await w.search('Test');
+  assert.equal(w.calls.length, 1);
+  data.exboQrSettings.ui.sevenTvEnabled = false;
+  await Promise.all([w.globals(), w.lookup('Another'), w.search('Another')]);
+  assert.equal(w.calls.length, 1);
+});
+
+test('Выключение 7TV отменяет начатый поиск даже при активном Forum+ (#129)', async () => {
+  let running;
+  const w = sevenTvWorkerFixture((_, signal) => {
+    running = signal;
+    return new Promise((resolve, reject) => signal.addEventListener('abort', () => reject(signal.reason)));
+  });
+  const lookup = w.lookup('Stop');
+  await new Promise(setImmediate);
+  assert.equal(running.aborted, false);
+  w.changed({ exboQrSettings: { newValue: { ui: { sevenTvEnabled: false } } } }, 'local');
+  assert.equal(running.aborted, true);
+  assert.equal(await lookup, null);
+});
+
 test('7TV worker honours a disabled startup, cancels requests and resumes after re-enabling (#122)', async () => {
   let handler, changed, signal;
   let enabled = false;
@@ -568,7 +606,7 @@ test('7TV worker honours a disabled startup, cancels requests and resumes after 
     runtime: { onInstalled: { addListener() {} }, onMessage: { addListener(fn) { handler = fn; } } },
     storage: {
       onChanged: { addListener(fn) { changed = fn; } },
-      local: { get: async () => ({ fpp_global_enabled: enabled }) }
+      local: { get: async () => ({ fpp_global_enabled: enabled, exboQrSettings: { ui: { sevenTvEnabled: true } } }) }
     }
   };
   const fetch = async (url, opts) => {
@@ -836,6 +874,7 @@ test('normalizeSettings applies 8-color defaults and clamps extended UI config c
     composerPreviewEnabled: false,
     composerLayoutFixEnabled: false,
     composerTemplatesEnabled: true,
+    sevenTvEnabled: false,
     postBookmarksEnabled: false,
     postScreenshotEnabled: false,
     opOnlyFilterEnabled: false,

@@ -9,8 +9,7 @@
     "https://forum-cdn.exbo.net/*",
     "https://dpaste.org/*",
     "https://bpa.st/*",
-    "https://paste.rs/*",
-    "https://api.7tv.app/*"
+    "https://paste.rs/*"
   ],
   "optional_host_permissions": [
     "https://*/*",

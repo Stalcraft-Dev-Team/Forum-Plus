@@ -70,19 +70,25 @@ function openSevenTvIntro({ markSeen = true } = {}) {
   dialog.dataset.fppPluginNode = 'seven-tv';
   dialog.setAttribute('aria-labelledby', 'fp-7tv-intro-title');
   dialog.setAttribute('aria-describedby', 'fp-7tv-intro-text');
-  dialog.innerHTML = [
-    '<div class="fp-7tv-sheet">',
-    '  <span>Что нового в Forum+</span>',
-    '  <h2 id="fp-7tv-intro-title">Смайлы 7TV</h2>',
-    '  <img alt="Поиск смайлов по названию в каталоге 7TV">',
-    '  <p id="fp-7tv-intro-text">Нажмите <strong>7TV</strong> справа на панели редактора. Найдите смайл по имени и нажмите на него для вставки. Звёздочка ☆ добавит его в избранное.</p>',
-    '  <button type="button" disabled>Понятно (5с)</button>',
-    '</div>'
-  ].join('');
-  const image = dialog.querySelector('img');
+  const sheet = document.createElement('div');
+  sheet.className = 'fp-7tv-sheet';
+  const eyebrow = document.createElement('span');
+  eyebrow.textContent = 'Что нового в Forum+';
+  const title = document.createElement('h2');
+  title.id = 'fp-7tv-intro-title';
+  title.textContent = 'Смайлы 7TV';
+  const image = document.createElement('img');
+  image.alt = 'Поиск смайлов по названию в каталоге 7TV';
   image.onerror = () => { image.hidden = true; };
   image.src = chrome.runtime.getURL('assets/whats-new-7tv.gif');
-  const button = dialog.querySelector('button');
+  const text = document.createElement('p');
+  text.id = 'fp-7tv-intro-text';
+  text.textContent = 'По умолчанию 7TV выключен. Включите «Смайлы 7TV» в разделе «Удобства форума» → «Сообщения и редактор», чтобы видеть смайлы в постах и искать их в редакторе. Звёздочка ☆ добавит смайл в избранное.';
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.disabled = true;
+  sheet.append(eyebrow, title, image, text, button);
+  dialog.append(sheet);
   document.body.append(dialog);
   dialog.showModal();
   const deadline = performance.now() + 5000;

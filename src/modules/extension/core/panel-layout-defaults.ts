@@ -29,6 +29,7 @@ var PANEL_LAYOUT_IDS = {
     'composerPreviewEnabled',
     'composerLayoutFixEnabled',
     'composerTemplatesEnabled',
+    'sevenTvEnabled',
     'threadGalleryEnabled',
     'mediaLightboxEnabled',
     'postScreenshotEnabled',
