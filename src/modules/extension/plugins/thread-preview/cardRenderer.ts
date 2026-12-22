@@ -84,9 +84,10 @@ export function createPreviewCardController(options: {
     hovered = true;
     cancelHide();
   });
-  card.addEventListener('pointerleave', () => {
+  card.addEventListener('pointerleave', (event) => {
     hovered = false;
-    if (!pinned) scheduleHide(240);
+    // Touch scrolling ends with pointercancel/pointerleave even inside the card.
+    if (event.pointerType === 'mouse' && !pinned) scheduleHide(240);
   });
 
   function hide(force = false): void {
@@ -241,6 +242,7 @@ export function createPreviewCardController(options: {
                 thumbSrc: im.src,
                 href: im.src,
                 postId: data.firstPostId,
+                discussionId: data.discussionId,
                 postNumber: 1,
                 author,
                 alt: im.alt,

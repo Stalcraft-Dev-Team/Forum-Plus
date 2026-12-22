@@ -235,6 +235,10 @@ body > .fp-thread-action-dock > .fp-thread-action-list {
   inset-inline-end: 0;
   top: calc(100% + 6px);
   width: min(224px, calc(100vw - 20px));
+  box-sizing: border-box;
+  max-height: calc(100dvh - var(--header-height, 52px) - 60px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
   box-shadow: 0 6px 20px rgb(0 0 0 / 25%);
 }
 body > .fp-thread-action-dock > .fp-thread-action-toggle[aria-expanded="false"] + .fp-thread-action-list {

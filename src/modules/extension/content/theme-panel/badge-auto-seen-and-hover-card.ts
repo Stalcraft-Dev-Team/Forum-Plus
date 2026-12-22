@@ -3,6 +3,23 @@
 // Часть общей области видимости content-скрипта: имена из других файлов видны без import, порядок файлов задаёт bundles.json.
 
 var panelScrollEl = panel.querySelector('.fp-scroll');
+// При малой высоте оставляем закреплённой только шапку. Сохраняем тот же
+// контейнер прокрутки для наблюдателя значков и переходов по настройкам.
+var shortPanelViewport = window.matchMedia('(max-height: 500px)');
+var panelSearchBlock = panel.querySelector('.fp-settings-search');
+var panelFooterBlock = panel.querySelector('.fp-foot');
+function positionPanelSections() {
+  if (shortPanelViewport.matches) {
+    panelScrollEl.prepend(panelSearchBlock);
+    panelScrollEl.append(panelFooterBlock);
+  } else if (panelSearchBlock.parentElement === panelScrollEl) {
+    panelScrollEl.before(panelSearchBlock);
+    panel.append(panelFooterBlock);
+  }
+}
+positionPanelSections();
+shortPanelViewport.addEventListener('change', positionPanelSections);
+
 var visibleBadgeObserver = typeof IntersectionObserver === 'function' && panelScrollEl
   ? new IntersectionObserver(function (entries) {
       entries.forEach(function (entry) {

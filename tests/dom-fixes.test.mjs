@@ -441,6 +441,88 @@ function galleryContext() {
   return { ctx, galleryModal, document, requests, countThumbs: () => thumbnails };
 }
 
+test('Фото из превью ведёт в исходную тему, обычная галерея сохраняет переход внутри темы (#119)', () => {
+  const { ctx } = galleryContext();
+  const calls = [];
+  ctx.window.location.assign = url => calls.push(url);
+  ctx.jumpToIndexedThreadPost = (id, item) => calls.push([id, item.postNumber]);
+  ctx.getCurrentThreadInfo = () => null;
+  ctx.jumpToGalleryPost({ discussionId: '23', postNumber: 1 });
+  ctx.jumpToGalleryPost({ discussionId: 'bad/path', postNumber: 1 });
+  ctx.jumpToGalleryPost({ discussionId: '23', postNumber: 0 });
+  ctx.getCurrentThreadInfo = () => ({ key: '32' });
+  ctx.jumpToGalleryPost({ discussionId: '23', postNumber: 1 });
+  ctx.jumpToGalleryPost({ postNumber: 4 });
+  assert.deepEqual(calls, ['/d/23/1', '/d/23/1', ['32', 4]]);
+});
+
+test('Сенсорный экран с точным указателем не вызывает клавиатуру, мышь сохраняет автофокус (#125)', () => {
+  const ctx = vm.createContext({ core, window: { matchMedia: q => ({ matches: q.includes('hover: none') }) } });
+  run(ctx, 'content/shared-state-and-hooks', 'content/ambient-rain');
+  assert.equal(ctx.shouldFocusSearch({ pointerType: 'mouse' }), true);
+  assert.equal(ctx.shouldFocusSearch({ pointerType: 'touch' }), false);
+  assert.equal(ctx.shouldFocusSearch({ pointerType: 'pen' }), false);
+  assert.equal(ctx.shouldFocusSearch({}), false);
+  const mobile = ctx.createRainPool(414, 779, 1, false);
+  ctx.window.matchMedia = () => ({ matches: false });
+  assert.equal(ctx.shouldFocusSearch({}), true);
+  const desktop = ctx.createRainPool(414, 779, 1, false);
+  assert.equal(desktop.drops.length, 34);
+  assert.equal(desktop.streaks.length, 115);
+  assert.ok(mobile.drops.length > 0 && mobile.drops.length < desktop.drops.length);
+  assert.ok(mobile.streaks.length > 0 && mobile.streaks.length < desktop.streaks.length);
+});
+
+test('Ползунок отличает прокрутку от касания и отменяет жест с учётом событий Firefox Android (#125)', () => {
+  const listeners = new Map(), writes = [], timers = [];
+  const target = {
+    addEventListener(type, fn, capture) { listeners.set(type + !!capture, fn); },
+    removeEventListener(type, fn, capture) {
+      if (listeners.get(type + !!capture) === fn) listeners.delete(type + !!capture);
+    },
+  };
+  const range = {
+    min: '0', max: '100', value: '12', step: '1', matches: () => true,
+    getBoundingClientRect: () => ({ left: 0, width: 118 }),
+    style: { setProperty() {} }, classList: { add() {}, remove() {} }, focus() {},
+    dispatchEvent(e) { writes.push([e.type, this.value]); },
+  };
+  const src = read('content/theme-panel/panel-open-close-and-sliders.ts');
+  vm.runInNewContext(src.slice(src.indexOf('function updateRangeFromClientX')), {
+    Event, panel: target, window: { ...target, setTimeout(fn) { timers.push(fn); } },
+  });
+  const pointer = (type, x, y) => listeners.get(type + (type !== 'pointerdown'))({
+    type, target: range, pointerId: 1, pointerType: 'touch', isPrimary: true,
+    button: 0, clientX: x, clientY: y, preventDefault() {},
+  });
+  function nativeChange(type) {
+    range.value = '99';
+    let blocked = false;
+    listeners.get(type + 'true')({ target: range, isTrusted: true, stopImmediatePropagation() { blocked = true; } });
+    assert.ok(blocked);
+  }
+  function end(type, x, y, expected) {
+    pointer(type, x, y);
+    nativeChange('input');
+    nativeChange('change');
+    assert.equal(range.value, expected);
+    timers.shift()();
+    assert.deepEqual([...listeners.keys()].sort(), ['inputfalse', 'pointerdownfalse']);
+  }
+  pointer('pointerdown', 49, 100);
+  nativeChange('input');
+  pointer('pointermove', 51, 135);
+  end('pointerup', 51, 136, '12');
+  assert.deepEqual(writes, []);
+  pointer('pointerdown', 49, 100);
+  pointer('pointermove', 69, 100);
+  end('pointercancel', 0, 0, '12');
+  assert.deepEqual(writes.splice(0), [['input', '60'], ['input', '12']]);
+  pointer('pointerdown', 49, 100);
+  end('pointerup', 49, 100, '40');
+  assert.deepEqual(writes, [['input', '40'], ['change', '40']]);
+});
+
 test('Галерея обновляет автора, описание и оригинал, сохраняя карточку и миниатюру', () => {
   const { ctx, countThumbs } = galleryContext();
   const index = ctx.galleryThreadIndex = {};

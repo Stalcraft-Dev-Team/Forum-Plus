@@ -415,28 +415,87 @@ function updateRangeFromClientX(range, clientX) {
 
 panel.addEventListener('pointerdown', function (e) {
   var t = e.target;
-  if (!t || !t.matches || !t.matches('input[type="range"]') || e.button !== 0) {
+  if (!t?.matches?.('input[type="range"]:enabled') || e.button !== 0 || !e.isPrimary) {
     return;
   }
   e.preventDefault();
   var activeRange = t;
-  activeRange.classList.add('is-dragging');
-  if (typeof activeRange.focus === 'function') {
-    activeRange.focus();
+  var original = activeRange.value;
+  var dragging = false;
+  var scrolling = false;
+  var lastValue = original;
+  // В Firefox Android сам input меняет значение уже при touchstart, даже
+  // если pointerdown отменён. До конца жеста пропускаем только наш ввод.
+  function ignoreNativeRangeInput(event) {
+    if (event.target !== activeRange || !event.isTrusted) return;
+    event.stopImmediatePropagation();
+    activeRange.value = lastValue;
   }
-  updateRangeFromClientX(activeRange, e.clientX);
+  function moveRange(x) {
+    updateRangeFromClientX(activeRange, x);
+    lastValue = activeRange.value;
+  }
+  function startDrag() {
+    dragging = true;
+    activeRange.classList.add('is-dragging');
+    activeRange.focus({ preventScroll: true });
+  }
+  if (e.pointerType === 'mouse') {
+    startDrag();
+    moveRange(e.clientX);
+  } else {
+    panel.addEventListener('input', ignoreNativeRangeInput, true);
+    panel.addEventListener('change', ignoreNativeRangeInput, true);
+  }
 
   var onMove = function (ev) {
-    updateRangeFromClientX(activeRange, ev.clientX);
+    if (ev.pointerId !== e.pointerId || scrolling) return;
+    if (!dragging) {
+      var dx = Math.abs(ev.clientX - e.clientX);
+      var dy = Math.abs(ev.clientY - e.clientY);
+      if (Math.max(dx, dy) < 7) return;
+      if (dy >= dx) {
+        scrolling = true;
+        return;
+      }
+      startDrag();
+    }
+    moveRange(ev.clientX);
   };
-  var onUp = function () {
+  var onUp = function (ev) {
+    if (ev.pointerId !== e.pointerId) return;
+    var vertical = !dragging && Math.abs(ev.clientY - e.clientY) >= 7;
+    if (ev.type === 'pointercancel' || scrolling || vertical) {
+      finish(true);
+      return;
+    }
+    if (!dragging) startDrag();
+    moveRange(ev.clientX);
+    finish(false);
+  };
+  function finish(cancelled) {
+    // В Gecko после pointerup ещё идут touchend и последняя пара input/change.
+    if (e.pointerType !== 'mouse') {
+      if (cancelled) lastValue = original;
+      window.setTimeout(function () {
+        panel.removeEventListener('input', ignoreNativeRangeInput, true);
+        panel.removeEventListener('change', ignoreNativeRangeInput, true);
+      }, 0);
+    }
     window.removeEventListener('pointermove', onMove, true);
     window.removeEventListener('pointerup', onUp, true);
     window.removeEventListener('pointercancel', onUp, true);
     activeRange.classList.remove('is-dragging');
+    if (cancelled) {
+      if (dragging && activeRange.value !== original) {
+        activeRange.value = original;
+        activeRange.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+      return;
+    }
     suppressOutsideCloseUntil = Date.now() + 220;
-    activeRange.dispatchEvent(new Event('change', { bubbles: true }));
-  };
+    if (activeRange.value !== original) activeRange.dispatchEvent(new Event('change', { bubbles: true }));
+  }
   window.addEventListener('pointermove', onMove, true);
   window.addEventListener('pointerup', onUp, true);
   window.addEventListener('pointercancel', onUp, true);
