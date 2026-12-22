@@ -363,6 +363,13 @@ function ensurePostAvatarObserver() {
     if (!isProfileThemesActive()) return;
     for (var i = 0; i < entries.length; i++) {
       var itemEl = entries[i].target;
+      // Несколько копий одного анимированного аватара нагружают Firefox
+      // даже за экраном. Сам контейнер сохраняет размер и остаётся наблюдаемым.
+      if (itemEl.classList.contains('fp-post-avatar-host')) {
+        if (itemEl.isConnected) itemEl.classList.toggle('fp-avatar-offscreen', !entries[i].isIntersecting);
+        else postAvatarObserver?.unobserve(itemEl);
+        continue;
+      }
       if (itemEl.classList.contains('DiscussionListItem')) {
         if (entries[i].isIntersecting && itemEl.isConnected) {
           visibleDiscussionAvatars.add(itemEl);

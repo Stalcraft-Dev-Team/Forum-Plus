@@ -655,6 +655,52 @@ test('Закрытие и смена панели Quick Reaction отменяю�
   assert.ok(body.querySelector('.other'));
 });
 
+test('Быстрые реакции не переписывают неизменные кнопки и отражают новое состояние поста (#126)', () => {
+  const { load, document } = environment();
+  let writes = 0;
+  class QrElement extends ElementStub {
+    dataset = {};
+    constructor(tag, cls) {
+      super(tag, cls);
+      this.classList.toggle = (name, value) => {
+        if (value !== this.classList.contains(name)) this.classList[value ? 'add' : 'remove'](name);
+      };
+    }
+    querySelectorAll(selector) { return super.querySelectorAll(selector.replace(':scope > ', '')); }
+    setAttribute(name, value) { writes++; super.setAttribute(name, value); }
+    insertBefore(node) { this.append(node); }
+  }
+  document.createElement = tag => new QrElement(tag);
+  const actions = new QrElement('ul');
+  actions.append(new QrElement('li', 'item-reply'));
+  const { renderPostActions } = load('quick-reaction/postRenderer');
+  const deps = {
+    settings: { enabled: true, activationMode: 'button', reactionId: '4', showQuickReplyButton: true, quickReplyText: 'ОК' },
+    inFlightPosts: new Set(), reactionMap: new Map(), postStatusMap: new Map(), openFavPostId: null,
+  };
+  const state = { exists: true, isComment: true };
+  const render = () => renderPostActions({ postId: '21', postEl: { querySelector: () => actions } }, state, deps);
+  render();
+  const label = actions.querySelector('.exbo-qr-btn__label');
+  const text = label.childNodes[0];
+  assert.equal(label.textContent, 'Быстро');
+  writes = 0;
+  render();
+  assert.equal(writes, 0);
+  assert.equal(label.childNodes[0], text);
+  state.userReaction = '4';
+  deps.settings.quickReplyText = 'Спасибо';
+  deps.postStatusMap.set('21', { kind: 'success', text: 'Готово' });
+  render();
+  assert.equal(label.textContent, 'Снять');
+  assert.equal(actions.querySelector('.exbo-qr-btn').getAttribute('aria-pressed'), 'true');
+  assert.equal(actions.querySelector('.exbo-qr-reply-btn').getAttribute('aria-label'), 'Быстрый ответ: Спасибо');
+  assert.equal(actions.querySelector('.exbo-qr-status').textContent, 'Готово');
+  deps.postStatusMap.clear();
+  render();
+  assert.equal(actions.querySelector('.exbo-qr-status').style.display, 'none');
+});
+
 test('Хоткей действует только на сообщение под указателем', () => {
   const { load, document } = environment();
   const settings = { ...load('quick-reaction/coreLogic').DEFAULT_SETTINGS, hotkey: 'KeyQ' };

@@ -145,6 +145,11 @@
 .fp-post-avatar-host[data-fp-pos-rel="1"] {
   position: relative !important;
 }
+@media (hover: none), (pointer: coarse) {
+  .fp-post-avatar-host.fp-avatar-offscreen img {
+    display: none !important;
+  }
+}
 .Notification > .fp-post-avatar-host--mini {
   align-self: flex-start;
   margin-top: -2px;

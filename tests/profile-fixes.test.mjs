@@ -85,6 +85,39 @@ test('Сброс кэша разрешает повторную загрузку
   assert.equal(ctx.profileBannerNeedsLayer(card, { bannerUrl: url }), true);
 });
 
+test('На телефоне аватар поста возвращается при приближении к экрану без нового запроса профиля (#126)', () => {
+  let notify, observed, removed;
+  const ctx = profileContext({
+    isTouchLayout: () => true,
+    IntersectionObserver: class {
+      constructor(cb, opts) { notify = cb; assert.equal(opts.rootMargin, '240px 0px'); }
+      observe(node) { observed = node; }
+      unobserve(node) { removed = node; }
+    }
+  });
+  const classes = new Set(['fp-post-avatar-host']);
+  const host = { isConnected: true, classList: {
+    contains: key => classes.has(key),
+    toggle: (key, active) => active ? classes.add(key) : classes.delete(key),
+  } };
+  ctx.findOriginalPostAvatar = () => ({});
+  ctx.applyCustomAvatarHost = () => host;
+  ctx.applyAvatarToPostItem({}, { header: {} });
+  assert.equal(observed, host);
+  notify([{ target: host, isIntersecting: false }]);
+  assert.ok(classes.has('fp-avatar-offscreen'));
+  notify([{ target: host, isIntersecting: true }]);
+  assert.ok(!classes.has('fp-avatar-offscreen'));
+  assert.equal(ctx.avatarQueue.length, 0);
+  host.isConnected = false;
+  notify([{ target: host, isIntersecting: false }]);
+  assert.equal(removed, host);
+  observed = null;
+  ctx.isTouchLayout = () => false;
+  ctx.applyAvatarToPostItem({}, { header: {} });
+  assert.equal(observed, null);
+});
+
 test('После ошибки аватара показывается новый нативный узел Flarum, устаревшие ошибки игнорируются', () => {
   const ctx = profileContext();
   const url = 'https://example.org/avatar.png';
