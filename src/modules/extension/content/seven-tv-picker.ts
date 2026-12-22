@@ -205,13 +205,21 @@ function createSevenTvPicker(load: () => Promise<SevenTvCatalog | null>) {
     showStatus('Поиск в каталоге 7TV…');
     position();
 
-    let result: SevenTvSearchPage | null = null;
+    let result: SevenTvSearchPage | { retryAt: number } | null = null;
     try {
       result = await chrome.runtime.sendMessage({
         type: 'FP_SEARCH_7TV_EMOTES', query: search.value.trim(), page,
       });
     } catch { /* The extension may have been reloaded. */ }
     if (version !== searchVersion) return;
+    if (result && 'retryAt' in result) {
+      if (page === 1) renderLocalItems();
+      const seconds = Math.max(1, Math.ceil((result.retryAt - Date.now()) / 1000));
+      showStatus('7TV ограничил запросы. Повторите через ' + seconds + ' с.');
+      more.hidden = page === 1;
+      position();
+      return;
+    }
     if (result) {
       renderItems(result.items, page > 1);
       showStatus(displayedIds.size ? '' : 'Смайлы не найдены.');

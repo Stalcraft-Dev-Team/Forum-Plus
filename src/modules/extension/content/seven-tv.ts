@@ -48,14 +48,66 @@ function startSevenTv() {
   const knownNames: SevenTvCatalog = new Map();
   const pending = new Map<string, Set<Element>>();
   const retryAt = new Map<string, number>();
+  const deferred = new Map<Element, Set<string>>();
+  let resuming: Set<string> | null = null;
+  let resumeTimer = 0;
+  let pauseUntil = 0;
   let request: Promise<SevenTvCatalog | null> | null = null;
+
+  // Готовые ID и локальные имена работают сразу. По сети ищем только рядом с экраном.
+  const nearby = new WeakSet<Element>();
+  const viewport = typeof IntersectionObserver === 'function' ? new IntersectionObserver(entries => {
+    for (const { target, isIntersecting } of entries) {
+      if (isIntersecting && target.isConnected) {
+        nearby.add(target);
+        renderPost(target);
+      } else {
+        nearby.delete(target);
+        deferred.delete(target);
+        if (!target.isConnected) viewport.unobserve(target);
+      }
+    }
+  }, { rootMargin: '400px 0px' }) : null;
+
+  function deferLookup(body: Element, name: string) {
+    if (!body.isConnected) return;
+    if (!deferred.has(body)) deferred.set(body, new Set());
+    deferred.get(body).add(name);
+  }
+
+  // Перечитываем живой DOM только для отложенных имён. Иначе при длинной
+  // очереди истечёт кэш промахов и поиск начнётся снова с первого слова.
+  function resumeLookups() {
+    if (stopped || document.hidden || !deferred.size || pending.size >= 4 || resumeTimer) return;
+    resumeTimer = window.setTimeout(() => {
+      resumeTimer = 0;
+      if (stopped || document.hidden) return;
+      for (const [body, names] of Array.from(deferred)) {
+        if (pending.size >= 4) break;
+        deferred.delete(body);
+        if (!body.isConnected || !body.matches(sevenTvContentSelector)) continue;
+        resuming = names;
+        try { renderPost(body); } finally { resuming = null; }
+      }
+    }, Math.min(2147483647, Math.max(0, pauseUntil - Date.now())));
+  }
 
   const getId = (name: string) => knownNames.get(name) ?? catalog?.get(name);
   const renderPost = createSevenTvPostRenderer(getId, (name, body) => {
-    if (stopped || !cacheReady || (retryAt.get(name) ?? 0) > Date.now()) return;
+    if (stopped || !cacheReady || document.hidden || (retryAt.get(name) ?? 0) > Date.now()) return;
+    if (resuming && !resuming.has(name)) return;
+    if (viewport && !nearby.has(body)) {
+      viewport.observe(body);
+      return;
+    }
     const current = pending.get(name);
     if (current) {
       current.add(body);
+      return;
+    }
+    if (pending.size >= 4 || pauseUntil > Date.now()) {
+      deferLookup(body, name);
+      resumeLookups();
       return;
     }
     const waiting = new Set([body]);
@@ -70,17 +122,33 @@ function startSevenTv() {
         if (getId(name)) {
           retryAt.delete(name);
           waiting.forEach(renderPost);
+        } else if (id && typeof id === 'object' && 'retryAt' in id && Number.isSafeInteger(id.retryAt)) {
+          pauseUntil = Math.max(pauseUntil, id.retryAt);
+          waiting.forEach(post => deferLookup(post, name));
         } else {
           const oldest = retryAt.keys().next().value;
           if (retryAt.size >= 1024 && oldest !== undefined) retryAt.delete(oldest);
           retryAt.set(name, Date.now() + 60_000);
         }
+        resumeLookups();
       });
   });
 
   function renderLoadedPosts() {
     document.querySelectorAll(sevenTvContentSelector).forEach(renderPost);
   }
+
+  function onVisibilityChange() {
+    if (document.hidden) {
+      window.clearTimeout(resumeTimer);
+      resumeTimer = 0;
+      deferred.clear();
+    } else {
+      renderLoadedPosts();
+      resumeLookups();
+    }
+  }
+  document.addEventListener('visibilitychange', onVisibilityChange);
 
   function readGlobalSet(data: unknown) {
     if (!data || typeof data !== 'object' || !('timestamp' in data) || typeof data.timestamp !== 'number' ||
@@ -176,6 +244,10 @@ function startSevenTv() {
   function destroy() {
     stopped = true;
     if (frame) window.cancelAnimationFrame(frame);
+    viewport?.disconnect();
+    document.removeEventListener('visibilitychange', onVisibilityChange);
+    window.clearTimeout(resumeTimer);
+    deferred.clear();
     if (getExtensionStorage('local')) chrome.storage.onChanged.removeListener(onNamesChanged);
     pending.clear();
     picker.destroy();
