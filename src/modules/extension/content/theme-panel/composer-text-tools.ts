@@ -119,25 +119,17 @@ function fixComposerFieldLayout(fieldEl, feedbackBtn) {
   var end = typeof fieldEl.selectionEnd === 'number' ? fieldEl.selectionEnd : 0;
   var hasSelection = end > start;
   var targetSlice = hasSelection ? val.slice(start, end) : val;
-  var converted = core.convertKeyboardLayout(targetSlice, 'auto');
+  var converted = core.convertKeyboardLayout(val, 'auto', hasSelection ? start : 0, hasSelection ? end : val.length);
   if (converted === targetSlice) return false;
 
-  var nextFull = hasSelection
-    ? (val.slice(0, start) + converted + val.slice(end))
-    : converted;
-  setNativeFieldValue(fieldEl, nextFull);
-
-  if (typeof fieldEl.setSelectionRange === 'function') {
-    try {
-      if (hasSelection) {
-        fieldEl.setSelectionRange(start, start + converted.length);
-      } else {
-        fieldEl.setSelectionRange(nextFull.length, nextFull.length);
-      }
-    } catch (_err) {
-      // ignore non-selectable inputs
-    }
+  fieldEl.focus({ preventScroll: true });
+  if (document.activeElement !== fieldEl) return false;
+  fieldEl.setSelectionRange(hasSelection ? start : 0, hasSelection ? end : val.length);
+  if (!document.execCommand('insertText', false, converted)) {
+    fieldEl.setSelectionRange(start, end);
+    return false;
   }
+  if (hasSelection) fieldEl.setSelectionRange(start, start + converted.length);
   markFeatureSeen('f-composer-layout');
   if (feedbackBtn) {
     var lbl = feedbackBtn.querySelector('[data-layout-lbl]');

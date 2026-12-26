@@ -85,6 +85,9 @@ function findBalancedQuoteBlockEnd(text, openEndIdx) {
   return -1;
 }
 
+// Двоеточие перед ссылкой или тегом не открывает смайл. Точки в именах (Texas.Time) допустимы.
+var composerEmotePattern = /:7tv~[A-Za-z0-9]{24,26}~[A-Za-z0-9%-]{1,1200}:|:[^\s:\[\]<>\x60/]{1,100}:(?!\/\/)/g;
+
 function splitComposerGradientParts(rawText) {
   var text = String(rawText == null ? '' : rawText);
   var tokenRx = new RegExp([
@@ -114,8 +117,7 @@ function splitComposerGradientParts(rawText) {
     '<https?:\\/\\/[^\\s>]+>',
     'https?:\\/\\/[^\\s<>\\[\\]]+'
   ].concat(getComposerMentionPatterns(), [
-    ':7tv~[A-Za-z0-9]{24,26}~[A-Za-z0-9%-]{1,1200}:',
-    ':[^\\s:]{1,100}:',
+    composerEmotePattern.source,
     '\\\\[\\\\`*_{}\\[\\]()#+\\-.!>|~]',
     '\\*\\*\\*|\\*\\*|__|~~',
     '(?<=^|[\\s(\\[\\"\'«>])[*_](?=\\S)|(?<=\\S)[*_](?=$|[\\s).,!?:;\\]\\"\'»<])',

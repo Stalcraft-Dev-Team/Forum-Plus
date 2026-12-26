@@ -578,6 +578,29 @@ function sevenTvTab(worker, names) {
   return { document, window: ctx.window, observe, session, drain, hasTimer: () => Boolean(timer) };
 }
 
+test('Автоцвет и градиент не разрывают разметку и адреса после двоеточия (#137)', () => {
+  const url = 'https://forum-cdn.exbo.net/screen.png';
+  for (const link of ['[img]' + url + '[/img]', '[media]' + url + '[/media]',
+    '[url=' + url + ']сайт[/url]', '[url]' + url + '[/url]', '![фото](' + url + ')', '[сайт](' + url + ')', url]) {
+    const text = 'Фото:' + link + ' ещё';
+    for (const result of [core.applyAutoSolidColorToComposerText(text, '#ff0000'),
+      core.applyAutoGradientToComposerText(text, '#ff0000', '#ffff00')]) {
+      assert.ok(result.includes(link), result);
+      assert.match(result, /\[color=/);
+      assert.equal(result.replace(/\[\/?color(?:=#[a-f0-9]{6})?\]/gi, ''), text);
+    }
+  }
+});
+
+test('Коды 7TV не влияют на выбор раскладки и сохраняются при частичном выделении (#138)', () => {
+  const code = ':7tv~' + 'a'.repeat(24) + '~Cat%5FJAM:';
+  const text = code + ' руддщ :Texas.Time:';
+  assert.equal(core.convertKeyboardLayout(text), code + ' hello :Texas.Time:');
+  assert.equal(core.convertKeyboardLayout(text, 'auto', 9, text.length - 2), (code + ' hello :Texas.Time:').slice(9, -2));
+  assert.equal(core.convertKeyboardLayout('ghbdtn :AYAYA: ' + code), 'привет :AYAYA: ' + code);
+  assert.equal(core.convertKeyboardLayout(code, 'en-to-ru'), code);
+});
+
 test('Отложенный поиск 7TV читает только видимые посты и завершает длинную очередь без повторов (#128)', async () => {
   const worker = sevenTvWorkerFixture(() => sevenTvPage());
   const names = Array.from({ length: 60 }, (_, i) => 'Name' + i);

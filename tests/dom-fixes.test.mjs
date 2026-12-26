@@ -720,6 +720,72 @@ test('Смайл 7TV показывает автора и номер тольк�
   assert.ok(ctx.mlbJumpBtn.hidden && ctx.mlbPostEl.hidden);
 });
 
+test('Подсветка оставляет целыми текстовые коды 7TV и разбитый Flarum код с sub (#138)', () => {
+  class Text {
+    constructor(value) { this.nodeValue = this.data = value; this.length = value.length; }
+  }
+  const marks = [];
+  const body = { closest: () => null, querySelectorAll: () => [], replaceChild() {} };
+  const id = 'a'.repeat(24);
+  const left = new Text('AYAYA :AYAYA: :7tv~' + id + '~AYAYA: :7tv');
+  const right = new Text('AYAYA: 7tv');
+  const middle = new Text(id);
+  const sub = { nodeName: 'SUB', childNodes: [middle], textContent: id, previousSibling: left, nextSibling: right, ...body };
+  left.nextSibling = right.previousSibling = middle.parentElement = middle.parentNode = sub;
+  left.parentElement = right.parentElement = left.parentNode = right.parentNode = body;
+  const document = {
+    createTreeWalker() {
+      const nodes = [left, middle, right];
+      return { nextNode: () => nodes.shift() };
+    },
+    createElement: tag => ({ tag }), createTextNode: value => new Text(value),
+    createDocumentFragment: () => ({ appendChild(node) { if (node.tag === 'mark') marks.push(node.textContent); } })
+  };
+  const ctx = vm.createContext({ Text, document, NodeFilter: { SHOW_TEXT: 4 } });
+  vm.runInContext(transformSync(read('content/seven-tv-renderer.ts'), { loader: 'ts' }).code, ctx);
+  run(ctx, 'content/feed-highlights-and-toolbar');
+  const regex = /AYAYA|7tv|a{24}/gi;
+  ctx.applyKeywordHighlights(body, regex, true);
+  assert.deepEqual(marks, ['AYAYA', '7tv']);
+  marks.length = 0;
+  ctx.applyKeywordHighlights(body, regex, false);
+  assert.equal(marks.length, 9);
+});
+
+test('Смена раскладки одной нативной командой сохраняет выделение и код 7TV (#138)', () => {
+  const code = ':7tv~' + 'a'.repeat(24) + '~AYAYA:';
+  const field = {
+    value: 'xx ghbdtn ' + code + ' yy', selectionStart: 3, selectionEnd: 16,
+    setSelectionRange(start, end) { this.selectionStart = start; this.selectionEnd = end; },
+    focus() { document.activeElement = this; }
+  };
+  const calls = [];
+  const document = { execCommand(cmd, showUI, value) { calls.push([cmd, showUI, value]); return true; } };
+  const ctx = vm.createContext({ core, document, markFeatureSeen() {} });
+  run(ctx, 'content/theme-panel/composer-text-tools');
+  assert.equal(ctx.fixComposerFieldLayout(field), true);
+  assert.deepEqual(calls, [['insertText', false, 'привет ' + code.slice(0, 6)]]);
+  assert.deepEqual([field.selectionStart, field.selectionEnd], [3, 16]);
+});
+
+test('Закладку из одного смайла можно найти по его имени, оригинал поста сохраняется (#119)', () => {
+  const image = { nodeType: 1, alt: 'PepeLaugh', matches: selector => selector.includes('img.fp-7tv-emote') };
+  const nodes = [image];
+  const ctx = vm.createContext({
+    NodeFilter: { SHOW_TEXT: 4, SHOW_ELEMENT: 1 }, Node: { TEXT_NODE: 3 },
+    document: { createTreeWalker: () => ({ nextNode: () => nodes.shift() }) }
+  });
+  run(ctx, 'content/post-enhancements');
+  const post = { textContent: '', querySelector: () => image };
+  const excerpt = ctx.postBookmarkExcerpt(post);
+  assert.equal(excerpt, ':PepeLaugh:');
+  assert.equal(post.textContent, '');
+  assert.equal(core.filterBookmarkFeed([{ excerpt }], 'pepelaugh').length, 1);
+  nodes.push({ nodeType: 3, nodeValue: 'до ' }, image, { nodeType: 3, nodeValue: ' после' });
+  assert.equal(ctx.postBookmarkExcerpt(post), 'до :PepeLaugh: после');
+  assert.equal(ctx.postBookmarkExcerpt({ textContent: '  обычный   текст ', querySelector: () => null }), 'обычный текст');
+});
+
 test('Сенсорный экран с точным указателем не вызывает клавиатуру, мышь сохраняет автофокус (#125)', () => {
   const ctx = vm.createContext({ core, window: { matchMedia: q => ({ matches: q.includes('hover: none') }) } });
   run(ctx, 'content/shared-state-and-hooks', 'content/ambient-rain');

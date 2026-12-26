@@ -84,6 +84,35 @@ function createSevenTvReplacement(name: string, id: string): HTMLSpanElement {
   return span;
 }
 
+// Flarum превращает ~ID~ в <sub>ID</sub>. Подсветка и рендерер должны видеть одни границы.
+function readSevenTvSub(sub: Node | null) {
+  if (sub?.nodeName !== 'SUB' || sub.childNodes.length !== 1) return null;
+  const before = sub.previousSibling;
+  const after = sub.nextSibling;
+  const id = sub.textContent;
+  if (!(before instanceof Text) || !(after instanceof Text) || !before.data.endsWith(':7tv') ||
+      !/^[A-Za-z0-9]{24,26}$/.test(id)) return null;
+  const label = /^([A-Za-z0-9%-]{1,1200}):/.exec(after.data);
+  if (!label) return null;
+  try {
+    return { before, after, id, name: decodeURIComponent(label[1]), start: before.length - 4, end: label[0].length };
+  } catch { return null; }
+}
+
+function sevenTvProtectedRanges(node: Text): Array<[number, number]> {
+  if (node.parentElement?.closest(sevenTvIgnoredSelector)) return [];
+  if (readSevenTvSub(node.parentElement)) return [[0, node.length]];
+  const ranges: Array<[number, number]> = [];
+  const previous = readSevenTvSub(node.previousSibling);
+  if (previous) ranges.push([0, previous.end]);
+  for (const match of node.data.matchAll(sevenTvTokens)) {
+    ranges.push([match.index, match.index + match[0].length]);
+  }
+  const next = readSevenTvSub(node.nextSibling);
+  if (next) ranges.push([next.start, node.length]);
+  return ranges;
+}
+
 function renderSevenTvFormattedLegacyCodes(body: Element): void {
   if (!body.querySelector('sub')) return;
   const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT, {
@@ -95,22 +124,13 @@ function renderSevenTvFormattedLegacyCodes(body: Element): void {
   });
   const candidates: Text[] = [];
   while (walker.nextNode()) candidates.push(walker.currentNode as Text);
-  // Flarum interprets the two tildes as subscript, leaving the ID between text siblings.
   for (const idNode of candidates.reverse()) {
-    const sub = idNode.parentElement;
-    const before = sub?.previousSibling;
-    const after = sub?.nextSibling;
-    const id = idNode.data;
-    if (!(before instanceof Text) || !(after instanceof Text) || !before.data.endsWith(':7tv') ||
-        !/^[A-Za-z0-9]{24,26}$/.test(id)) continue;
-    const label = /^([A-Za-z0-9%-]{1,1200}):/.exec(after.data);
-    if (!label) continue;
-    let name: string;
-    try { name = decodeURIComponent(label[1]); } catch { continue; }
-
+    const code = readSevenTvSub(idNode.parentElement);
+    if (!code) continue;
+    const { before, after, start, end, name, id } = code;
     const range = document.createRange();
-    range.setStart(before, before.length - ':7tv'.length);
-    range.setEnd(after, label[0].length);
+    range.setStart(before, start);
+    range.setEnd(after, end);
     const span = createSevenTvReplacement(name, id);
     sevenTvOriginals.set(span, range.extractContents());
     range.insertNode(span);
