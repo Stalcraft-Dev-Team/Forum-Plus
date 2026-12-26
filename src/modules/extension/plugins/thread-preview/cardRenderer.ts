@@ -256,7 +256,7 @@ export function createPreviewCardController(options: {
                 href: im.src,
                 postId: data.firstPostId,
                 discussionId: data.discussionId,
-                postNumber: 1,
+                postNumber: data.firstPostNumber,
                 author,
                 alt: im.alt,
               }));

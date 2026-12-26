@@ -539,11 +539,20 @@ function openForumSearch(input) {
     tick();
   }
 
+  function currentSearchText() {
+    return input.value.trim().slice(0, 160);
+  }
+
   async function runSearch(nextPage, automatic) {
+    if (activeQuery && activeQuery.query !== currentSearchText()) {
+      clearResults();
+      if (automatic) return;
+      nextPage = false;
+    }
     if (!nextPage && !automatic) {
       clearResults();
       var fields = new FormData(form);
-      var query = input.value.trim().slice(0, 160);
+      var query = currentSearchText();
       var author = String(fields.get('author')).trim().replace(/^@/, '').trim();
       var keywords = String(fields.get('keywords')).split(',').map(function (part) {
         return part.trim().replace(/\s+/g, ' ');
@@ -790,6 +799,8 @@ function openForumSearch(input) {
     closed = true;
     window.clearTimeout(retryTimer);
     dismissAuthors();
+    // Flarum может перезаписать строку без input перед сменой маршрута.
+    if (activeQuery && activeQuery.query !== currentSearchText()) clearResults();
     var paused = loading || waiting;
     forumSearchSnapshot = {
       query: input.value, fields: new FormData(form), activeQuery: activeQuery,

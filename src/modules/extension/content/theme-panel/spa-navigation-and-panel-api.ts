@@ -31,18 +31,7 @@ try {
       if (area !== 'local') return;
       syncLocalFontStorageChanges(changes);
       if (area === 'local' && changes[GLOBAL_ENABLED_KEY] && !isSelfStorageWrite(area, GLOBAL_ENABLED_KEY, changes)) {
-        globalEnabled = changes[GLOBAL_ENABLED_KEY].newValue !== false;
-        if (!globalEnabled) {
-          clearHoveredPostHighlight();
-          var hc = document.getElementById('forumplus-hover-card');
-          if (hc) hc.hidden = true;
-        }
-        syncForumThemeRoot();
-        syncLauncherAndPanelLayout();
-        applyPostEnhancements(true);
-        if (typeof syncProfileEnhancementsHook === 'function') {
-          syncProfileEnhancementsHook(true);
-        }
+        setGlobalEnabled(changes[GLOBAL_ENABLED_KEY].newValue !== false, false, false);
       }
       if (area === 'local' && changes[ONBOARDING_KEY] && !isSelfStorageWrite(area, ONBOARDING_KEY, changes)) {
         syncStarterSettingsChoice(changes[ONBOARDING_KEY].newValue, false, true);

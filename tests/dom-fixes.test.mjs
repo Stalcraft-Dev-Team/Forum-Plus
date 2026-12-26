@@ -424,6 +424,27 @@ test('Штатный крестик EXBO очищает запрос и прод
   }
 });
 
+test('Программная смена строки без input сбрасывает результаты и курсор старого поиска (#119)', async () => {
+  for (const close of [true, false]) {
+    const { input, open, requests, document } = forumSearchContext();
+    input.value = 'старый';
+    const panel = open();
+    panel.form.fields.author.value = 'Tester';
+    panel.search('mouse');
+    requests[0].resolve({ ok: true, rows: [{ path: '/d/2' }], next: 35 });
+    await flush();
+    input.value = 'новый';
+    if (close) document.dispatchEvent(new Event('fpp-qr:route-change'));
+    const current = close ? open() : panel;
+    if (close) assert.equal(current.results.children.length, 0);
+    assert.equal(current.form.fields.author.value, 'Tester');
+    current.search('touch');
+    assert.deepEqual([requests[1].query, requests[1].offset], ['новый', 0]);
+    requests[1].resolve({ ok: true, rows: [], next: null });
+    await flush();
+  }
+});
+
 test('Повторное открытие поиска синхронизирует пустое поле с моделью Flarum ровно один раз (#119)', () => {
   const { ctx, input, open } = forumSearchContext();
   const writes = [];
@@ -994,8 +1015,8 @@ test('Ползунок отличает прокрутку от касания �
   vm.runInNewContext(src.slice(src.indexOf('function updateRangeFromClientX')), {
     Event, panel: target, window: { ...target, setTimeout(fn) { timers.push(fn); } },
   });
-  const pointer = (type, x, y) => listeners.get(type + (type !== 'pointerdown'))({
-    type, target: range, pointerId: 1, pointerType: 'touch', isPrimary: true,
+  const pointer = (type, x, y, pointerType = 'touch') => listeners.get(type + (type !== 'pointerdown'))({
+    type, target: range, pointerId: 1, pointerType, isPrimary: true,
     button: 0, clientX: x, clientY: y, preventDefault() {},
   });
   function nativeChange(type) {
@@ -1024,6 +1045,34 @@ test('Ползунок отличает прокрутку от касания �
   pointer('pointerdown', 49, 100);
   end('pointerup', 49, 100, '40');
   assert.deepEqual(writes, [['input', '40'], ['change', '40']]);
+  writes.length = 0;
+  Object.assign(range, { min: '320', max: '440', step: '4', value: '364',
+    getBoundingClientRect() { return { left: 1093 - Number(this.value), width: Number(this.value) - 54 }; }
+  });
+  pointer('pointerdown', 788, 100, 'mouse');
+  pointer('pointermove', 788, 101, 'mouse');
+  pointer('pointerup', 788, 101, 'mouse');
+  assert.deepEqual(writes, [['input', '340'], ['change', '340']], 'смещение панели не меняет значение повторно');
+});
+
+test('Общий выключатель закрывает галерею и просмотрщик во второй вкладке без встречной записи (#119)', () => {
+  let onChanged;
+  const ctx = vm.createContext({
+    document: { getElementById: () => null }, window: { __FORUM_PLUS_SPA_HOOKED: true },
+    panel: { querySelector: () => null }, galleryModal: { hidden: false }, mediaLightbox: { hidden: false },
+    chrome: { storage: { onChanged: { addListener(fn) { onChanged = fn; } } } },
+    togglePanel() {}, globalEnabled: true, isSelfStorageWrite: () => false,
+    syncLocalFontStorageChanges() {}, clearHoveredPostHighlight() {}, syncForumThemeRoot() {},
+    syncLauncherAndPanelLayout() {}, applyPostEnhancements() {},
+    closeThreadGalleryModal() { ctx.galleryModal.hidden = true; },
+    closeMediaLightbox() { ctx.mediaLightbox.hidden = true; },
+    safeStorageSet() { assert.fail('выключатель записан второй раз'); }
+  });
+  const toggle = read('content/theme-panel/global-toggle-and-profile-style-guard.ts');
+  vm.runInContext(toggle.slice(toggle.indexOf('function setGlobalEnabled'), toggle.indexOf('syncGlobalToggleUiHook =')), ctx);
+  run(ctx, 'content/core-api-and-storage-keys', 'content/theme-panel/spa-navigation-and-panel-api');
+  onChanged({ fpp_global_enabled: { newValue: false } }, 'local');
+  assert.deepEqual([ctx.globalEnabled, ctx.galleryModal.hidden, ctx.mediaLightbox.hidden], [false, true, true]);
 });
 
 test('Галерея обновляет автора, описание и оригинал, сохраняя карточку и миниатюру', () => {

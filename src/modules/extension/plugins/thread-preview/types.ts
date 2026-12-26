@@ -18,6 +18,7 @@ export interface ThreadPreviewData {
   title: string;
   url: string;
   firstPostId: string;
+  firstPostNumber: number | null;
   authorName: string;
   authorAvatar: string;
   authorColor: string;

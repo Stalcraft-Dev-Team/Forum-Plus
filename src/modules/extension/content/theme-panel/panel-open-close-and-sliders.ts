@@ -424,6 +424,7 @@ panel.addEventListener('pointerdown', function (e) {
   var dragging = false;
   var scrolling = false;
   var lastValue = original;
+  var lastRangeX = null;
   // В Firefox Android сам input меняет значение уже при touchstart, даже
   // если pointerdown отменён. До конца жеста пропускаем только наш ввод.
   function ignoreNativeRangeInput(event) {
@@ -432,6 +433,9 @@ panel.addEventListener('pointerdown', function (e) {
     activeRange.value = lastValue;
   }
   function moveRange(x) {
+    // У ползунка ширины после input меняется геометрия самой панели.
+    if (x === lastRangeX) return;
+    lastRangeX = x;
     updateRangeFromClientX(activeRange, x);
     lastValue = activeRange.value;
   }
