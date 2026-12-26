@@ -90,7 +90,10 @@ function createSevenTvZoomButton(name: string, id: string): HTMLButtonElement {
     if (!isForumPlusActive() || settings.ui.mediaLightboxEnabled === false || typeof openMediaLightboxHook !== 'function') return;
     // Предпросмотр редактирования вложен в исходный пост и наследует его номер.
     const preview = image.closest(sevenTvPreviewSelector);
-    const number = image.closest('.PostStream-item')?.getAttribute('data-number');
+    const item = image.closest('.PostStream-item');
+    const body = image.closest('.Post-body');
+    if (!preview && item && body && !sevenTvSession?.canOpenPost(body, item)) return;
+    const number = item?.getAttribute('data-number');
     const meta = !preview && number && /^[1-9]\d*$/.test(number) ? buildLightboxPostMeta(image) : null;
     const author = meta?.author && meta.author !== 'Аноним' ? meta.author : '';
     const source = preview ? 'Предпросмотр' : author ? '@' + author.replace(/^@+/, '') : '';

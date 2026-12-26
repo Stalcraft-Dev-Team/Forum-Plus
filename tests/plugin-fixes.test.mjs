@@ -770,6 +770,123 @@ test('Быстрые реакции не переписывают неизмен
   assert.equal(actions.querySelector('.exbo-qr-status').style.display, 'none');
 });
 
+async function sevenTvPostFixture(editing) {
+  const { scope, document, timers } = environment();
+  const opened = [], requests = [];
+  const item = new ElementStub('div', 'PostStream-item');
+  item.setAttribute('data-id', '321');
+  item.setAttribute('data-number', '44');
+  const comment = new ElementStub('article', editing ? 'CommentPost editing' : 'CommentPost');
+  const body = new ElementStub('div', 'Post-body');
+  document.body.append(item);
+  item.append(comment);
+  comment.append(body);
+  comment.matches = s => (s.includes('.CommentPost.editing') && comment.classList.contains('editing')) ||
+    ElementStub.prototype.matches.call(comment, s);
+  body.matches = s => s === '.PostStream-item[data-number] .CommentPost .Post-body' ||
+    ElementStub.prototype.matches.call(body, s);
+  const code = editing ? ':Fresh:' : ':7tv~' + 'a'.repeat(24) + '~Cat:';
+  const text = { data: code, nodeValue: code, parentElement: body,
+    replaceWith(fragment) { body.append(fragment.span); } };
+  document.createElement = tag => Object.assign(new ElementStub(tag), { dataset: {} });
+  document.createDocumentFragment = () => ({ append(_, span) { if (span) this.span = span; } });
+  document.createTreeWalker = (root, _, filter) => {
+    let remaining = root === body && !body.children.length && filter.acceptNode(text) === 1;
+    return { currentNode: text, nextNode() { const hit = remaining; remaining = false; return hit; } };
+  };
+  scope.window.location = { pathname: '/d/32' };
+  Object.assign(scope, {
+    queueMicrotask, NodeFilter: { SHOW_TEXT: 4, FILTER_ACCEPT: 1, FILTER_REJECT: 2 },
+    isForumPlusActive: () => true, settings: { ui: { sevenTvEnabled: true } },
+    getExtensionStorage: () => null, safeStorageGet: async () => ({}),
+    createSevenTvPicker: () => ({ mount() {}, destroy() {} }),
+    openMediaLightboxHook: ([media]) => opened.push(media),
+    chrome: { runtime: { sendMessage() {}, connect() {
+      return { postMessage: ({ name }) => requests.push(name), disconnect() {},
+        onMessage: { addListener() {} }, onDisconnect: { addListener() {} } };
+    } } },
+  });
+  for (const file of ['lightbox-media-collection', 'seven-tv-renderer', 'seven-tv']) {
+    const source = readFileSync(new URL('../content/' + file + '.ts', plugins), 'utf8');
+    vm.runInContext(transformSync(source, { loader: 'ts' }).code, scope);
+  }
+  scope.syncSevenTvState();
+  await flush();
+  const session = vm.runInContext('sevenTvSession', scope);
+  const changeClass = () => session.sync([{ type: 'attributes', attributeName: 'class', target: comment }]);
+  function frame() {
+    for (const [id, callback] of [...timers]) {
+      timers.delete(id);
+      callback();
+    }
+  }
+  return { scope, document, item, comment, body, opened, requests, timers, changeClass, frame };
+}
+
+test('7TV не открывает смайл старой ленты под адресом новой темы (#149)', async () => {
+  const { scope, document, item, comment, body, opened } = await sevenTvPostFixture(false);
+  const button = body.querySelector('button');
+  scope.window.location.pathname = '/d/32-slug/45';
+  document.dispatchEvent(new Event('fpp-qr:route-change'));
+  button.click();
+  assert.deepEqual(opened.map(m => [m.postId, m.postNumber]), [['321', 44]]);
+  item.setAttribute('data-id', '999');
+  button.click();
+  assert.equal(opened.length, 1);
+  item.setAttribute('data-id', '321');
+  scope.window.location.pathname = '/d/99';
+  button.click();
+  document.dispatchEvent(new Event('fpp-qr:route-change'));
+  button.click();
+  assert.equal(opened.length, 1);
+  comment.classList.add('editing');
+  button.click();
+  assert.equal(opened[1].sevenTvCaption, 'Cat · Предпросмотр');
+  assert.equal(opened[1].postNumber, undefined);
+  comment.classList.remove('editing');
+  item.setAttribute('data-id', '999');
+  document.dispatchEvent(new Event('visibilitychange'));
+  button.click();
+  assert.equal(opened[2].postId, '999');
+});
+
+test('7TV ищет короткий код один раз после снятия editing без замены текста (#119)', async () => {
+  const { comment, requests, timers, changeClass, frame } = await sevenTvPostFixture(true);
+  changeClass();
+  frame();
+  assert.deepEqual(requests, []);
+  comment.classList.remove('editing');
+  changeClass();
+  comment.classList.add('editing');
+  frame();
+  assert.deepEqual(requests, []);
+  comment.classList.remove('editing');
+  changeClass();
+  changeClass();
+  frame();
+  assert.deepEqual(requests, ['Fresh']);
+  changeClass();
+  assert.equal(timers.size, 0);
+});
+
+test('7TV отменяет поиск после редактирования при смене темы или отключении (#119)', async () => {
+  for (const disable of [false, true]) {
+    const { scope, document, comment, requests, timers, changeClass, frame } = await sevenTvPostFixture(true);
+    comment.classList.remove('editing');
+    changeClass();
+    assert.equal(timers.size, 1);
+    if (disable) {
+      scope.settings.ui.sevenTvEnabled = false;
+      scope.syncSevenTvState();
+    } else {
+      scope.window.location.pathname = '/d/99';
+      document.dispatchEvent(new Event('fpp-qr:route-change'));
+    }
+    frame();
+    assert.deepEqual(requests, []);
+  }
+});
+
 test('Хоткей действует только на сообщение под указателем', () => {
   const { load, document } = environment();
   const settings = { ...load('quick-reaction/coreLogic').DEFAULT_SETTINGS, hotkey: 'KeyQ' };

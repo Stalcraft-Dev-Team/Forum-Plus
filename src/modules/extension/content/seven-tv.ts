@@ -59,6 +59,7 @@ function startSevenTv() {
   const retryAt = new Map<string, number>();
   const deferred = new Map<Element, Set<string>>();
   const posts = new Set<Element>();
+  const editingPosts = new WeakSet<Element>();
   let resuming: Set<string> | null = null;
   let resumeTimer = 0;
   let pauseUntil = 0;
@@ -201,8 +202,18 @@ function startSevenTv() {
     return true;
   }
 
+  function canOpenPost(body: Element, item: Element) {
+    // URL может обновиться раньше события маршрута, а лента — позже него.
+    // При клике только сверяем сохранённую привязку, не меняя её для старого DOM.
+    const route = postRoutes.get(body);
+    return !stopped && !pageHidden && body.isConnected && !!route?.discussion &&
+      route.discussion === discussionKey() && route.id === item.getAttribute('data-id');
+  }
+
   function renderPost(body: Element) {
     if (stopped || pageHidden || !body.isConnected || !isCurrentPost(body)) return;
+    const editing = body.closest('.CommentPost.editing');
+    if (editing) editingPosts.add(editing);
     render(body);
   }
 
@@ -352,7 +363,15 @@ function startSevenTv() {
     for (const mutation of mutations) {
       const target = mutation.target instanceof Element ? mutation.target : mutation.target.parentElement;
       if (!target || target.closest('[data-fpp-plugin-node]')) continue;
-      if (mutation.type === 'attributes' && (mutation.attributeName !== 'class' || !target.matches('.Composer'))) continue;
+      if (mutation.type === 'attributes') {
+        if (mutation.attributeName !== 'class') continue;
+        // Flarum может оставить текст предпросмотра и только снять editing.
+        if (editingPosts.has(target) && !target.classList.contains('editing')) {
+          editingPosts.delete(target);
+          target.querySelectorAll('.Post-body').forEach(body => posts.add(body));
+        }
+        if (!target.matches('.Composer')) continue;
+      }
       const post = target.closest(sevenTvContentSelector);
       if (post) posts.add(post);
       if (mutation.type === 'characterData') continue;
@@ -395,5 +414,5 @@ function startSevenTv() {
     });
   }
 
-  return { sync, destroy };
+  return { sync, destroy, canOpenPost };
 }
