@@ -13,6 +13,38 @@ const sevenTvTokens = new RegExp(sevenTvIdentifiedEmote + '|(?<![\\p{L}\\p{N}_])
 const sevenTvOriginals = new WeakMap<Element, string | DocumentFragment>();
 const sevenTvShortCodes = new WeakMap<Element, SevenTvEmote>();
 
+// Подсветка и строчная разметка делят слово на несколько узлов. Ищем
+// соседний символ только на краю узла, без чтения стилей и всего текста поста.
+const sevenTvTextBreak = /^(?:BR|HR|IMG|VIDEO|AUDIO|BUTTON|P|DIV|LI|UL|OL|BLOCKQUOTE|PRE|H[1-6]|TABLE|TR|TD|TH|SECTION|ARTICLE|FIGURE|FIGCAPTION)$/;
+
+function sevenTvWordAtEdge(node: Text, before: boolean) {
+  let cursor: Node | null = node;
+  while (cursor) {
+    const adjacent = before ? cursor.previousSibling : cursor.nextSibling;
+    if (!adjacent) {
+      cursor = cursor.parentElement;
+      if (!cursor || sevenTvTextBreak.test(cursor.nodeName)) return false;
+      continue;
+    }
+    cursor = adjacent;
+    while (cursor.nodeType === 1) {
+      if (sevenTvTextBreak.test(cursor.nodeName)) return false;
+      const child = before ? cursor.lastChild : cursor.firstChild;
+      if (!child) break;
+      cursor = child;
+    }
+    if (cursor.nodeType === 3 && cursor.nodeValue) {
+      return before ? /[\p{L}\p{N}_]$/u.test(cursor.nodeValue) : /^[\p{L}\p{N}_]/u.test(cursor.nodeValue);
+    }
+  }
+  return false;
+}
+
+function sevenTvTouchesWord(node: Text, match: RegExpMatchArray) {
+  return !match[1] && ((match.index === 0 && sevenTvWordAtEdge(node, true)) ||
+    (match.index + match[0].length === node.data.length && sevenTvWordAtEdge(node, false)));
+}
+
 function canResolveSevenTvName(node: Text, name: string) {
   // Вложенный предпросмотр Flarum тоже может иметь класс Post-body.
   const parent = node.parentElement;
@@ -92,7 +124,13 @@ function refreshSevenTvShortCodes(getId: (name: string) => string | undefined) {
     const emote = sevenTvShortCodes.get(span);
     if (!emote) return;
     const id = getId(emote.name);
-    if (!id || id === emote.id) return;
+    if (id === emote.id) return;
+    if (!id) {
+      // Имя исчезло из набора. Обычный обход заново проверит код с учётом
+      // видимости поста, очереди запросов и запрета на поиск из черновиков.
+      span.replaceWith(sevenTvOriginals.get(span));
+      return;
+    }
     span.replaceChildren(createSevenTvZoomButton(emote.name, id));
     emote.id = id;
   });
@@ -120,6 +158,7 @@ function sevenTvProtectedRanges(node: Text): Array<[number, number]> {
   const previous = readSevenTvSub(node.previousSibling);
   if (previous) ranges.push([0, previous.end]);
   for (const match of node.data.matchAll(sevenTvTokens)) {
+    if (sevenTvTouchesWord(node, match)) continue;
     ranges.push([match.index, match.index + match[0].length]);
   }
   const next = readSevenTvSub(node.nextSibling);
@@ -174,6 +213,11 @@ function createSevenTvPostRenderer(
       let output: DocumentFragment | undefined;
       let unresolved = false;
       for (const match of text.matchAll(sevenTvTokens)) {
+        if (sevenTvTouchesWord(node, match)) {
+          // При изменении соседнего узла сам текст может остаться прежним.
+          unresolved = true;
+          continue;
+        }
         const label = match[2];
         let name = match[3];
         if (label) {

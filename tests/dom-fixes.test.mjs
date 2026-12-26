@@ -720,6 +720,56 @@ test('После восстановления каталога обновляю�
   assert.equal(requests, 0);
 });
 
+test('Исчезнувший из набора короткий код 7TV получает новый ID, явный ID остаётся прежним (#119)', async () => {
+  const { ctx, document } = sevenTvLightboxContext();
+  const a = 'a'.repeat(24), b = 'b'.repeat(24);
+  const post = { isConnected: true, closest: () => null, querySelector: () => null };
+  let content = [':Kappa: :7tv~' + a + '~Kappa:'];
+  const create = document.createElement;
+  document.createElement = tag => Object.assign(create(tag), {
+    dataset: {}, replaceChildren(...children) { this.children = children; },
+    replaceWith(value) { content.splice(content.indexOf(this), 1, value); }
+  });
+  document.createDocumentFragment = () => document.createElement('fragment');
+  document.createTreeWalker = () => {
+    const nodes = content.filter(s => typeof s === 'string' && s.trim()).map(data => ({
+      data, parentElement: { closest: s => s.includes('.PostStream-item') },
+      replaceWith(fragment) { content.splice(content.indexOf(data), 1, ...fragment.children); }
+    }));
+    return { nextNode() { return this.currentNode = nodes.shift(); } };
+  };
+  const spans = () => content.filter(s => typeof s !== 'string');
+  const ids = () => spans().map(span => span.children[0].children[0].src.split('/')[4]);
+  document.body = {};
+  document.querySelectorAll = s => s.includes('.fp-7tv-text') ? spans() : s.startsWith('.Post-body') ? [post] : [];
+  let changed, reply;
+  const requests = [];
+  Object.assign(ctx, {
+    queueMicrotask, NodeFilter: { SHOW_TEXT: 4 }, getExtensionStorage: () => ({}), safeStorageGet: async () => ({}),
+    chrome: { storage: { onChanged: { addListener(fn) { changed = fn; } } }, runtime: {
+      sendMessage: async () => ({ timestamp: 1, emotes: { Kappa: a } }),
+      connect: () => ({ onMessage: { addListener(fn) { reply = fn; } }, onDisconnect: { addListener() {} },
+        postMessage({ name }) { requests.push(name); }, disconnect() {} })
+    } },
+    createSevenTvPicker: () => ({ mount() {} })
+  });
+  ctx.settings.ui.sevenTvEnabled = true;
+  vm.runInContext(transformSync(read('content/seven-tv.ts'), { loader: 'ts' }).code, ctx);
+  ctx.startSevenTv();
+  await flush();
+  assert.deepEqual(ids(), [a, a]);
+  changed({ 'fpp_mod_seven-tv_globalEmotes': { newValue: { timestamp: 2, emotes: {} } } }, 'local');
+  assert.deepEqual(ids(), [a]);
+  assert.ok(content.includes(':Kappa:'));
+  assert.deepEqual(requests, ['Kappa']);
+  changed({ 'fpp_mod_seven-tv_knownNames': { newValue: [{ name: 'Kappa', id: b }] } }, 'local');
+  reply(b);
+  assert.deepEqual(ids(), [b, a]);
+  changed({ 'fpp_mod_seven-tv_knownNames': { newValue: [{ name: 'Kappa', id: a }] } }, 'local');
+  assert.deepEqual(ids(), [a, a]);
+  assert.deepEqual(requests, ['Kappa']);
+});
+
 test('Отключение 7TV возвращает код в чужой пост и закрывает только смайл (#129, #131)', async () => {
   const { ctx, document } = sevenTvLightboxContext();
   const original = ':7tv~' + 'a'.repeat(24) + '~AYAYA:';
@@ -868,6 +918,42 @@ test('Подсветка оставляет целыми текстовые ко
   marks.length = 0;
   ctx.applyKeywordHighlights(body, regex, false);
   assert.equal(marks.length, 9);
+});
+
+test('7TV учитывает текст по обе стороны подсветки и строчной разметки до чтения кэша и поиска (#144)', () => {
+  const { ctx, document } = sevenTvLightboxContext();
+  const lookups = [], requests = [];
+  ctx.NodeFilter = { SHOW_TEXT: 4, FILTER_ACCEPT: 1, FILTER_REJECT: 2 };
+  const render = ctx.createSevenTvPostRenderer(name => { lookups.push(name); }, name => requests.push(name));
+  const body = { nodeName: 'DIV', isConnected: true, querySelector: () => null,
+    closest: s => s.includes('.PostStream-item') };
+  const text = data => ({ nodeType: 3, nodeValue: data, data, parentElement: body });
+  function wrap(nodeName, child) {
+    const el = { nodeType: 1, nodeName, firstChild: child, lastChild: child, parentElement: body, closest: body.closest };
+    if (child) child.parentElement = el;
+    return el;
+  }
+  const check = (name, left, right) => {
+    const node = text(':' + name + ':');
+    const parent = wrap('EM', node);
+    parent.previousSibling = left;
+    parent.nextSibling = right;
+    document.createTreeWalker = () => {
+      let next = node;
+      return { nextNode() { this.currentNode = next; next = null; return this.currentNode; } };
+    };
+    render(body);
+  };
+  check('Demo42', wrap('MARK', text('host')));
+  check('Right', null, wrap('STRONG', wrap('MARK', text('текст'))));
+  check('Number', text('123'));
+  check('Underline', null, text('_'));
+  check('Empty', Object.assign(wrap('SPAN'), { previousSibling: text('字') }));
+  check('Valid', wrap('MARK', text('host ')), text('!'));
+  check('Break', Object.assign(wrap('BR'), { previousSibling: text('host') }));
+  check('Paragraph', wrap('P', text('слово')));
+  assert.deepEqual(lookups, ['Valid', 'Break', 'Paragraph']);
+  assert.deepEqual(requests, lookups);
 });
 
 test('Смена раскладки одной нативной командой сохраняет выделение и код 7TV (#138)', () => {

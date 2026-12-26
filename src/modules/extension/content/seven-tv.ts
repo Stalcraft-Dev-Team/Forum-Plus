@@ -290,13 +290,16 @@ function startSevenTv() {
     const affected = new Set<Element>();
     let renderMisses = false;
     let updated = false;
+    let replaced = false;
     for (const [name, id] of readSevenTvKnownNames(change.newValue)) {
       if (knownNames.get(name) === id) continue;
+      if (knownNames.has(name) && !catalog?.has(name)) replaced = true;
       knownNames.set(name, id);
       updated = true;
       pending.get(name)?.waiting.forEach((body) => affected.add(body));
       if (retryAt.delete(name)) renderMisses = true;
     }
+    if (replaced && cacheReady) refreshSevenTvShortCodes(getId);
     if (renderMisses) renderLoadedPosts();
     else if (updated && cacheReady) {
       affected.forEach(renderPost);
