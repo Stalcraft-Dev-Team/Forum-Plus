@@ -56,13 +56,15 @@ function startSevenTv() {
   const nextPages = new Map<string, number>();
   // Пропуски конкретного поста живут дольше минутного кэша во время длинной очереди.
   const missed = new WeakMap<Element, Set<string>>();
-  const retryAt = new Map<string, number>();
+  const retryAt = new Map<string, { at: number; retry: boolean }>();
   const deferred = new Map<Element, Set<string>>();
   const posts = new Set<Element>();
   const editingPosts = new WeakSet<Element>();
   let resuming: Set<string> | null = null;
   let resumeTimer = 0;
+  let resumeAt = 0;
   let pauseUntil = 0;
+  let catalogRetry: 'waiting' | 'attempted' | null = null;
   let request: Promise<void> | null = null;
 
   // Готовые ID работают сразу. По сети ищем только рядом с экраном.
@@ -104,11 +106,23 @@ function startSevenTv() {
 
   // Перечитываем живой DOM только для отложенных имён. Иначе при длинной
   // очереди истечёт кэш промахов и поиск начнётся снова с первого слова.
-  function resumeLookups() {
-    if (stopped || document.hidden || !deferred.size || pending.size >= 4 || resumeTimer) return;
+  function resumeLookups(at = 0) {
+    if (stopped || pageHidden || document.hidden || !cacheReady || pending.size >= 4) return;
+    if (catalogRetry === 'attempted' || (!catalogRetry && !deferred.size)) return;
+    const deadline = Math.max(pauseUntil, at);
+    if (resumeTimer && resumeAt <= deadline) return;
+    window.clearTimeout(resumeTimer);
+    resumeAt = deadline;
     resumeTimer = window.setTimeout(() => {
       resumeTimer = 0;
-      if (stopped || document.hidden) return;
+      if (stopped || pageHidden || document.hidden) return;
+      if (pauseUntil > Date.now()) return resumeLookups();
+      if (catalogRetry === 'waiting') {
+        // Пока загружается глобальный набор, не подменяем его точным поиском.
+        catalogRetry = 'attempted';
+        void load();
+        return;
+      }
       for (const [body, names] of Array.from(deferred)) {
         if (pending.size >= 4) break;
         deferred.delete(body);
@@ -116,12 +130,12 @@ function startSevenTv() {
         resuming = names;
         try { renderPost(body); } finally { resuming = null; }
       }
-    }, Math.min(2147483647, Math.max(0, pauseUntil - Date.now())));
+    }, Math.min(2147483647, Math.max(0, deadline - Date.now())));
   }
 
   const getId = (name: string) => cacheReady ? catalog?.get(name) ?? knownNames.get(name) : undefined;
   const render = createSevenTvPostRenderer(getId, (name, body) => {
-    if (stopped || !cacheReady || document.hidden || (retryAt.get(name) ?? 0) > Date.now()) return;
+    if (stopped || !cacheReady || document.hidden) return;
     if (missed.get(body)?.has(name) || (resuming && !resuming.has(name))) return;
     if (viewport && !nearby.get(body)) {
       if (!nearby.has(body)) {
@@ -135,7 +149,15 @@ function startSevenTv() {
       current.waiting.add(body);
       return;
     }
-    if (pending.size >= 4 || pauseUntil > Date.now()) {
+    const failure = retryAt.get(name);
+    if (failure && failure.at > Date.now()) {
+      if (failure.retry) {
+        deferLookup(body, name);
+        resumeLookups(failure.at);
+      }
+      return;
+    }
+    if (catalogRetry || pending.size >= 4 || pauseUntil > Date.now()) {
       deferLookup(body, name);
       resumeLookups();
       return;
@@ -158,7 +180,12 @@ function startSevenTv() {
         if (id.page === 2) nextPages.set(name, 2);
         waiting.forEach(post => deferLookup(post, name));
       } else {
-        if (id?.missing) {
+        // При временной ошибке даём имени одну повторную попытку. Пустая
+        // выдача и второй сбой завершают поиск для этих постов.
+        const retry = !id?.missing && !failure?.retry;
+        if (retry) {
+          waiting.forEach(post => deferLookup(post, name));
+        } else {
           for (const post of waiting) {
             if (!missed.has(post)) missed.set(post, new Set());
             missed.get(post).add(name);
@@ -166,7 +193,7 @@ function startSevenTv() {
         }
         const oldest = retryAt.keys().next().value;
         if (retryAt.size >= 1024 && oldest !== undefined) retryAt.delete(oldest);
-        retryAt.set(name, Date.now() + 60_000);
+        retryAt.set(name, { at: Date.now() + 60_000, retry });
       }
       resumeLookups();
     }
@@ -185,7 +212,7 @@ function startSevenTv() {
     } catch {
       pending.delete(name);
       port?.disconnect();
-      retryAt.set(name, Date.now() + 60_000);
+      retryAt.set(name, { at: Date.now() + 60_000, retry: false });
     }
   });
 
@@ -240,7 +267,12 @@ function startSevenTv() {
 
   function onVisibilityChange() {
     if (document.hidden || pageHidden) suspendLookups();
-    else renderLoadedPosts();
+    else if (!cacheReady) void initCatalog();
+    else {
+      if (catalogRetry && !request) catalogRetry = 'waiting';
+      renderLoadedPosts();
+      resumeLookups();
+    }
   }
 
   function onPageHide() {
@@ -255,6 +287,7 @@ function startSevenTv() {
 
   function leavePage() {
     suspendLookups();
+    if (catalogRetry && !request) catalogRetry = 'waiting';
     viewport?.disconnect();
     nearby = new WeakMap();
     posts.clear();
@@ -272,6 +305,7 @@ function startSevenTv() {
     discussion = next;
     leavePage();
     nextPages.clear();
+    resumeLookups();
   }
   document.addEventListener('visibilitychange', onVisibilityChange);
   document.addEventListener('fpp-qr:route-change', onRouteChange);
@@ -295,7 +329,16 @@ function startSevenTv() {
   let receivedNamesChange = false;
   function onNamesChanged(changes, area) {
     if (stopped || area !== 'local') return;
-    if (changes[sevenTvGlobalEmotesKey]) readGlobalSet(changes[sevenTvGlobalEmotesKey].newValue);
+    if (changes[sevenTvGlobalEmotesKey]) {
+      const data = changes[sevenTvGlobalEmotesKey].newValue;
+      const before = timestamp;
+      readGlobalSet(data);
+      if (catalogRetry && before !== timestamp && !data.retryAt) {
+        // Успешная загрузка в другой вкладке также снимает ожидание.
+        catalogRetry = null;
+        resumeLookups();
+      }
+    }
     const change = changes[sevenTvKnownNamesKey];
     if (!change) return;
     receivedNamesChange = true;
@@ -331,14 +374,22 @@ function startSevenTv() {
     try {
       const data = await chrome.runtime.sendMessage({ type: 'FP_GET_7TV_GLOBAL_EMOTES' });
       if (stopped) return;
+      if (Number.isSafeInteger(data?.retryAt) && data.retryAt > Date.now()) {
+        catalogRetry ??= 'waiting';
+        pauseUntil = Math.max(pauseUntil, data.retryAt);
+      } else catalogRetry = null;
       readGlobalSet(data);
     } catch {
-      // The extension context can disappear while a forum tab stays open.
+      // Контекст расширения мог исчезнуть, пока вкладка оставалась открытой.
+      catalogRetry = null;
     }
   }
 
   function load() {
-    request ??= loadCatalog().finally(() => { request = null; });
+    request ??= loadCatalog().finally(() => {
+      request = null;
+      resumeLookups();
+    });
     return request;
   }
 
@@ -351,13 +402,15 @@ function startSevenTv() {
   renderLoadedPosts();
   // Дать переключателю записать настройки. Не заменяем короткий код, пока фоновый
   // скрипт не вернул глобальный набор (с учётом TTL) или не завершился с ошибкой.
-  queueMicrotask(async () => {
-    if (stopped) return;
+  async function initCatalog() {
+    if (stopped || pageHidden || document.hidden || cacheReady) return;
     await Promise.all([localNames, load()]);
-    if (stopped) return;
+    if (stopped || cacheReady) return;
     cacheReady = true;
     renderLoadedPosts();
-  });
+    resumeLookups();
+  }
+  queueMicrotask(initCatalog);
 
   function sync(mutations: MutationRecord[]) {
     for (const mutation of mutations) {

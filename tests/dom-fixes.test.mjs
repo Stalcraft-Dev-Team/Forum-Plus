@@ -1995,16 +1995,47 @@ test('Нажатия в окне новинок сохраняют панель 
   assert.equal(closed, 1);
 });
 
-test('Анонс с одной карточкой 7TV помнит закрытие и не пишет отметку при повторе или прерывании (#135)', async () => {
+function createIntroRuntime() {
+  let onConnect;
+  const ports = new Set();
+  const runtime = {
+    id: 'test', getManifest: () => ({ version: '1.0.9' }), getURL: name => name,
+    onInstalled: { addListener() {} }, onMessage: { addListener() {} },
+    onConnect: { addListener(fn) { onConnect = fn; } },
+    connect({ name }) {
+      let deliver, receive, close, disconnected;
+      const port = {
+        name, sender: { id: runtime.id, url: 'https://forum.exbo.net/' },
+        onMessage: { addListener(fn) { receive = fn; } },
+        onDisconnect: { addListener(fn) { close = fn; } },
+        postMessage(value) { queueMicrotask(() => deliver(value)); },
+        drop() { close?.(); port.disconnect(); },
+        disconnect() { if (ports.delete(port)) disconnected(); }
+      };
+      ports.add(port);
+      queueMicrotask(() => onConnect(port));
+      return {
+        onMessage: { addListener(fn) { deliver = fn; } },
+        onDisconnect: { addListener(fn) { disconnected = fn; } },
+        postMessage(value) { receive(value); },
+        disconnect() { if (ports.delete(port)) close?.(); }
+      };
+    }
+  };
+  vm.runInNewContext(read('../../background.js'), { chrome: { runtime } });
+  return { runtime, ports };
+}
+
+function introWindow(runtime, data) {
   const motion = Object.assign(new EventTarget(), { matches: false });
-  let now = 0, dialog, timer, shown = 0, writes = 0, locked = false;
-  const data = { fpp_7tv_intro_version: '1.0.9' };
+  let now = 0, dialog, timer, shown = 0, writes = 0, pulse;
   const window = Object.assign(new EventTarget(), {
-    matchMedia: () => motion, setTimeout(fn) { timer = fn; return 1; }, clearTimeout() { timer = null; }
+    matchMedia: () => motion, setTimeout(fn) { timer = fn; return 1; }, clearTimeout() { timer = null; },
+    setInterval(fn) { pulse = fn; return 2; }, clearInterval() { pulse = null; }
   });
   window.top = window;
   const document = Object.assign(new EventTarget(), {
-    hidden: true, getElementById: () => dialog, querySelector: () => true,
+    hidden: false, getElementById: () => dialog, querySelector: () => true,
     body: { append(node) { dialog = node; } },
     createElement() {
       return Object.assign(new EventTarget(), {
@@ -2016,30 +2047,99 @@ test('Анонс с одной карточкой 7TV помнит закрыт�
     }
   });
   const ctx = vm.createContext({
-    window, document, performance: { now: () => now }, isForumPlusActive: () => true,
-    navigator: { locks: { async request(_name, options, call) {
-      assert.equal(options.ifAvailable, true);
-      if (locked) return call(null);
-      locked = true;
-      try { await call({}); } finally { locked = false; }
-    } } },
-    safeStorageGet: async () => data, safeStorageSet: async delta => { Object.assign(data, delta); writes++; },
-    chrome: { runtime: { getManifest: () => ({ version: '1.0.9' }), getURL: name => name } }
+    window, document, AbortController, performance: { now: () => now }, isForumPlusActive: () => true,
+    safeStorageGet: async () => ({ ...data }), safeStorageSet: async delta => { Object.assign(data, delta); writes++; },
+    chrome: { runtime }
   });
   vm.runInContext(transformSync(read('content/seven-tv-intro.ts'), { loader: 'ts' }).code, ctx);
+  return {
+    ctx, motion, document, advance() { now += 5000; timer(); },
+    get dialog() { return dialog; }, get shown() { return shown; },
+    get writes() { return writes; }, get pulse() { return pulse; }
+  };
+}
+
+test('Два окна делят один автопоказ 7TV до завершения записи, ручной просмотр независим', async () => {
+  const { runtime, ports } = createIntroRuntime();
+  const data = { fpp_7tv_intro_version: '1.0.9' };
+  const first = introWindow(runtime, data), second = introWindow(runtime, data);
+  first.ctx.scheduleSevenTvIntro();
+  second.ctx.scheduleSevenTvIntro();
+  await flush();
+  assert.deepEqual([first.shown, second.shown, ports.size], [1, 0, 1]);
+  first.pulse();
+  const manual = second.ctx.openSevenTvIntro({ markSeen: false });
+  second.dialog.dispatchEvent(new Event('cancel'));
+  await manual;
+  assert.deepEqual([second.writes, ports.size], [0, 1]);
+  const write = Promise.withResolvers();
+  const save = first.ctx.safeStorageSet;
+  first.ctx.safeStorageSet = delta => write.promise.then(() => save(delta));
+  first.advance();
+  first.dialog.dispatchEvent(new Event('cancel'));
+  second.ctx.scheduleSevenTvIntro();
+  await flush();
+  assert.deepEqual([first.dialog, second.dialog, first.writes, ports.size], [null, null, 0, 1]);
+  write.resolve();
+  await flush();
+  assert.deepEqual([first.writes, first.pulse, ports.size], [1, null, 0]);
+  // Запоздалое первое чтение вернуло состояние до записи. Получив порт, проверяем ещё раз.
+  const readSeen = second.ctx.safeStorageGet;
+  second.ctx.safeStorageGet = async () => {
+    second.ctx.safeStorageGet = readSeen;
+    return { fpp_7tv_intro_version: '1.0.9' };
+  };
+  second.ctx.scheduleSevenTvIntro();
+  await flush();
+  assert.deepEqual([second.shown, ports.size], [1, 0]);
+});
+
+test('Выгрузка страницы, потеря порта и выключение Forum+ прерывают автопоказ 7TV без отметки', async () => {
+  const { runtime, ports } = createIntroRuntime();
+  const data = { fpp_7tv_intro_version: '1.0.9' };
+  const first = introWindow(runtime, data), second = introWindow(runtime, data);
+  first.ctx.scheduleSevenTvIntro();
+  await flush();
+  assert.ok(first.dialog);
+  first.ctx.window.dispatchEvent(new Event('pagehide'));
+  await flush();
+  assert.deepEqual([first.dialog, first.writes, first.pulse, ports.size], [null, 0, null, 0]);
+  second.ctx.scheduleSevenTvIntro();
+  await flush();
+  assert.ok(second.dialog);
+  [...ports][0].drop();
+  await flush();
+  assert.deepEqual([second.dialog, second.writes, second.pulse], [null, 0, null]);
+  second.ctx.scheduleSevenTvIntro();
+  await flush();
+  second.advance();
+  vm.runInContext(transformSync(read('content/seven-tv.ts'), { loader: 'ts' }).code, second.ctx);
+  second.ctx.isForumPlusActive = () => false;
+  second.ctx.syncSevenTvState();
+  await flush();
+  assert.deepEqual([second.dialog, second.writes, second.pulse, ports.size], [null, 0, null, 0]);
+});
+
+test('Анонс с одной карточкой 7TV помнит закрытие и не пишет отметку при повторе или прерывании (#135)', async () => {
+  const { runtime, ports } = createIntroRuntime();
+  const data = { fpp_7tv_intro_version: '1.0.9' };
+  const page = introWindow(runtime, data);
+  const { ctx, motion, document } = page;
+  document.hidden = true;
   ctx.scheduleSevenTvIntro();
-  assert.equal(locked, false);
+  await flush();
+  assert.equal(ports.size, 0);
   document.hidden = false;
   document.dispatchEvent(new Event('visibilitychange'));
   ctx.scheduleSevenTvIntro();
   await flush();
-  assert.equal(shown, 1);
-  dialog.close();
+  assert.equal(page.shown, 1);
+  page.dialog.close();
   await flush();
-  assert.equal(writes, 0);
+  assert.equal(page.writes, 0);
   ctx.scheduleSevenTvIntro();
   await flush();
-  const [heading, title, image, , actions] = dialog.children[0].children;
+  const [heading, title, image, , actions] = page.dialog.children[0].children;
   const [back, next] = actions.children;
   assert.equal(heading.textContent, 'Что нового в Forum+');
   assert.equal(title.textContent, 'Смайлы 7TV');
@@ -2050,27 +2150,26 @@ test('Анонс с одной карточкой 7TV помнит закрыт�
   motion.matches = true;
   motion.dispatchEvent(new Event('change'));
   assert.equal(image.src, 'setting-examples/seven-tv-picker.png');
-  now = 5000;
-  timer();
+  page.advance();
   assert.equal(next.textContent, 'Понятно');
   next.click();
   await flush();
-  assert.equal(dialog, null);
+  assert.equal(page.dialog, null);
   assert.equal(data.fpp_last_seen_version, '1.0.9');
   ctx.scheduleSevenTvIntro();
   await flush();
-  assert.equal(shown, 2);
+  assert.equal(page.shown, 2);
   const replay = ctx.openSevenTvIntro({ markSeen: false });
-  assert.equal(dialog.children[0].children[4].children[1].disabled, false);
-  dialog.dispatchEvent(new Event('cancel'));
+  assert.equal(page.dialog.children[0].children[4].children[1].disabled, false);
+  page.dialog.dispatchEvent(new Event('cancel'));
   await replay;
-  assert.equal(shown, 3);
-  assert.equal(writes, 1);
+  assert.equal(page.shown, 3);
+  assert.equal(page.writes, 1);
 
   // Навигация для будущих выпусков с несколькими новинками.
   vm.runInContext("releaseIntroCards.push({ ...releaseIntroCards[0], title: 'Второй пример' })", ctx);
   const multiple = ctx.openSevenTvIntro({ markSeen: false });
-  const [counter, cardTitle, , , controls] = dialog.children[0].children;
+  const [counter, cardTitle, , , controls] = page.dialog.children[0].children;
   const [prev, forward] = controls.children;
   assert.equal(forward.textContent, 'Далее');
   forward.click();
@@ -2083,7 +2182,8 @@ test('Анонс с одной карточкой 7TV помнит закрыт�
   forward.click();
   forward.click();
   await multiple;
-  assert.equal(writes, 1);
+  assert.equal(page.writes, 1);
+  assert.equal(ports.size, 0);
 });
 
 test('Прямой вызов просмотрщика из превью учитывает оба выключателя (#140)', () => {

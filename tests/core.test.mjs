@@ -604,7 +604,9 @@ test('7TV соблюдает Retry-After для очереди и новых в�
     restarted.clock.now = until - 1;
     assert.equal((await restarted.search('Cat')).retryAt, until);
     assert.equal((await restarted.lookup('Other')).retryAt, until);
-    assert.equal((await restarted.globals()).emotes.Saved, 'a'.repeat(24));
+    const globals = await restarted.globals();
+    assert.equal(globals.emotes.Saved, 'a'.repeat(24));
+    assert.equal(globals.retryAt, until);
     assert.equal(restarted.calls.length, 0);
     restarted.clock.now++;
     await restarted.lookup('Other');
@@ -638,12 +640,13 @@ function sevenTvTab(worker, names, options = {}) {
       observe() {}
       disconnect() {}
     },
-    chrome: { runtime: { sendMessage: () => options.catalog ?? null, connect: worker.connect } },
+    chrome: { runtime: { sendMessage: () => options.loadCatalog?.() ?? options.catalog ?? null, connect: worker.connect } },
     createSevenTvPicker: () => ({ mount() {}, destroy() {} }),
+    refreshSevenTvShortCodes() {},
     createSevenTvPostRenderer: (getId, resolve) => post => post.names.forEach(name => {
       const id = getId(name);
       if (id) rendered.push([name, id]);
-      else resolve(name, post);
+      else if (!post.editing) resolve(name, post);
     })
   };
   vm.runInNewContext(transformSync(profileModule('../seven-tv'), { loader: 'ts' }).code, ctx);
@@ -661,6 +664,117 @@ function sevenTvTab(worker, names, options = {}) {
   }
   return { document, window: ctx.window, bodies, rendered, observe, session, drain, hasTimer: () => Boolean(timer) };
 }
+
+test('После 429 вкладка повторяет загрузку каталога 7TV до поиска по имени, в том числе со старым набором', async () => {
+  const globalId = 'a'.repeat(24), fallback = 'b'.repeat(24);
+  for (const stale of [false, true]) {
+    const storage = stale ? { 'fpp_mod_seven-tv_globalEmotes': { timestamp: 0, emotes: { Old: fallback } } } : {};
+    const worker = sevenTvWorkerFixture(({ global, query }) => {
+      if (!global) return sevenTvPage([{ defaultName: query, id: fallback }]);
+      if (worker.calls.length === 1) return new Response(null, { status: 429, headers: { 'Retry-After': '45' } });
+      return Response.json({ emotes: [{ name: 'AYAYA', id: globalId }] });
+    }, storage);
+    const started = worker.clock.now;
+    const tab = sevenTvTab(worker, ['AYAYA', 'Other'], { loadCatalog: worker.globals, storage });
+    await new Promise(setImmediate);
+    tab.observe(true);
+    await new Promise(setImmediate);
+    assert.deepEqual(worker.calls, [{ global: true }]);
+    assert.deepEqual(tab.rendered, []);
+    await tab.drain();
+    assert.equal(worker.clock.now, started + 45000);
+    assert.deepEqual(worker.calls.map(call => call.query ?? 'global'), ['global', 'global', 'Other']);
+    assert.ok(tab.rendered.some(([name, id]) => name === 'AYAYA' && id === globalId));
+    assert.ok(!tab.rendered.some(([name, id]) => name === 'AYAYA' && id === fallback));
+    tab.session.destroy();
+  }
+});
+
+test('Загрузка каталога 7TV и её повтор после 429 ждут открытия вкладки и отменяются при выключении', async () => {
+  for (const disable of [true, false]) {
+    const worker = sevenTvWorkerFixture(() => worker.calls.length === 1
+      ? new Response(null, { status: 429 }) : Response.json({ emotes: [{ name: 'Cat', id: 'a'.repeat(24) }] }));
+    const tab = sevenTvTab(worker, ['Cat'], { loadCatalog: worker.globals });
+    tab.document.hidden = true;
+    await tab.drain();
+    assert.equal(worker.calls.length, 0);
+    tab.document.hidden = false;
+    tab.document.dispatchEvent(new Event('visibilitychange'));
+    await new Promise(setImmediate);
+    tab.observe(true);
+    assert.ok(tab.hasTimer());
+    if (disable) tab.session.destroy();
+    else {
+      tab.document.hidden = true;
+      tab.document.dispatchEvent(new Event('visibilitychange'));
+    }
+    await tab.drain();
+    assert.equal(worker.calls.length, 1);
+    if (!disable) {
+      tab.document.hidden = false;
+      tab.document.dispatchEvent(new Event('visibilitychange'));
+      await tab.drain();
+      assert.deepEqual(worker.calls, [{ global: true }, { global: true }]);
+      assert.ok(tab.rendered.some(([name]) => name === 'Cat'));
+      tab.session.destroy();
+    }
+  }
+});
+
+test('Повторная ошибка 429 каталога 7TV не зацикливает загрузку и не запускает ранний поиск', async () => {
+  const worker = sevenTvWorkerFixture(() => new Response(null, { status: 429 }));
+  const tab = sevenTvTab(worker, ['AYAYA'], { loadCatalog: worker.globals });
+  await new Promise(setImmediate);
+  tab.observe(true);
+  await tab.drain();
+  assert.deepEqual(worker.calls, [{ global: true }, { global: true }]);
+  tab.session.destroy();
+});
+
+test('После 503 поиск 7TV повторяется один раз без прокрутки, пропускает пустую выдачу и не мешает остальным', async () => {
+  const id = 'a'.repeat(24);
+  const worker = sevenTvWorkerFixture(({ query }) => {
+    if (query === 'Empty' || query === 'Other') return sevenTvPage();
+    if (query === 'Found' && worker.calls.filter(call => call.query === query).length === 2) {
+      return sevenTvPage([{ defaultName: query, id }]);
+    }
+    return new Response(null, { status: 503 });
+  });
+  const started = worker.clock.now;
+  const tab = sevenTvTab(worker, ['Found', 'Empty', 'Offline', 'Other', 'Last']);
+  await new Promise(setImmediate);
+  tab.observe(true);
+  await tab.drain();
+  assert.equal(worker.clock.now, started + 60_000);
+  assert.deepEqual(worker.calls.map(call => call.query), ['Found', 'Empty', 'Offline', 'Other', 'Last', 'Found', 'Offline', 'Last']);
+  assert.ok(tab.rendered.some(([name, value]) => name === 'Found' && value === id));
+  tab.session.destroy();
+});
+
+test('Повтор поиска 7TV после сбоя требует видимый опубликованный код и активную вкладку', async () => {
+  for (const action of ['hide', 'scroll', 'removed', 'edit', 'disable', 'route']) {
+    const worker = sevenTvWorkerFixture(() => new Response(null, { status: 503 }));
+    const tab = sevenTvTab(worker, ['AYAYA']);
+    await new Promise(setImmediate);
+    tab.observe(true);
+    await new Promise(setImmediate);
+    assert.ok(tab.hasTimer());
+    if (action === 'hide') {
+      tab.document.hidden = true;
+      tab.document.dispatchEvent(new Event('visibilitychange'));
+    } else if (action === 'scroll') tab.observe(false);
+    else if (action === 'removed') tab.bodies[0].names = [];
+    else if (action === 'edit') tab.bodies[0].editing = true;
+    else if (action === 'disable') tab.session.destroy();
+    else {
+      tab.window.location.pathname = '/d/2';
+      tab.document.dispatchEvent(new Event('fpp-qr:route-change'));
+    }
+    await tab.drain();
+    assert.equal(worker.calls.length, 1, action);
+    if (action !== 'disable') tab.session.destroy();
+  }
+});
 
 test('Официальный ID 7TV приоритетнее кэша имён и раннего поиска при любом порядке ответов (#139)', async () => {
   const globalId = 'a'.repeat(24), cachedId = 'b'.repeat(24);

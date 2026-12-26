@@ -31,24 +31,49 @@ function scheduleSevenTvIntro() {
     return;
   }
 
-  async function checkVersion() {
+  async function shouldShow() {
     const data = await safeStorageGet(['fpp_7tv_intro_version', sevenTvSeenKey], 'local');
+    if (!data || document.hidden || !isForumPlusActive()) return false;
     const version = chrome.runtime.getManifest().version;
-    if (!document.hidden && isForumPlusActive() && data?.fpp_7tv_intro_version === version && data[sevenTvSeenKey] !== version) {
-      await openSevenTvIntro();
-    }
+    return data.fpp_7tv_intro_version === version && data[sevenTvSeenKey] !== version;
   }
 
-  // Удерживаем блокировку до записи версии, чтобы несколько вкладок не показали окно одновременно.
-  whenForumAppReady(() => {
+  // В Firefox Web Locks не удерживает Promise из изолированного мира контентного скрипта.
+  whenForumAppReady(async () => {
     if (document.hidden) return scheduleSevenTvIntro();
-    if (navigator.locks) {
-      void navigator.locks.request('forumplus-7tv-intro', { ifAvailable: true }, lock => {
-        if (lock) return checkVersion();
-      });
-    } else {
-      void checkVersion();
+    let port;
+    try {
+      if (!await shouldShow()) return;
+      port = chrome.runtime.connect({ name: 'FP_RELEASE_INTRO' });
+    } catch { return; } // Расширение перезапущено.
+    const owner = new AbortController();
+    let keepAlive;
+    function release() {
+      if (owner.signal.aborted) return;
+      owner.abort();
+      window.removeEventListener('pagehide', release);
+      window.clearInterval(keepAlive);
+      try { port.disconnect(); } catch { /* Порт уже закрыт. */ }
     }
+    window.addEventListener('pagehide', release);
+    port.onDisconnect.addListener(() => {
+      void chrome.runtime.lastError;
+      release();
+    });
+    port.onMessage.addListener(async granted => {
+      if (granted !== true || owner.signal.aborted) return;
+      try {
+        // Пока открывался порт, другая вкладка могла успеть завершить показ.
+        if (!await shouldShow() || owner.signal.aborted) return;
+        keepAlive = window.setInterval(() => {
+          try { port.postMessage(true); } catch { release(); }
+        }, 20000);
+        await openSevenTvIntro({ signal: owner.signal });
+      } finally {
+        // В том числе дожидаемся записи отметки при штатном закрытии.
+        release();
+      }
+    });
   });
 }
 
@@ -76,7 +101,7 @@ function startOnboardingSimulation(navigatedUrl?: string) {
   return true;
 }
 
-function openSevenTvIntro({ markSeen = true } = {}) {
+function openSevenTvIntro({ markSeen = true, signal = null } = {}) {
   if (!isForumPlusActive() || document.getElementById('fp-7tv-intro')) return;
   const version = chrome.runtime.getManifest().version;
   const dialog = document.createElement('dialog');
@@ -170,12 +195,17 @@ function openSevenTvIntro({ markSeen = true } = {}) {
     if (button.disabled) back.focus();
   });
   return new Promise<void>(resolve => {
+    const interrupt = () => dialog.close();
+    signal?.addEventListener('abort', interrupt);
     dialog.addEventListener('close', async () => {
+      signal?.removeEventListener('abort', interrupt);
       window.clearTimeout(timer);
       motion.removeEventListener('change', syncMotion);
       window.removeEventListener('keydown', onEscape, true);
       dialog.remove();
-      if (completed && markSeen) await safeStorageSet({ [sevenTvSeenKey]: version }, 'local');
+      if (completed && markSeen && !signal?.aborted && isForumPlusActive()) {
+        await safeStorageSet({ [sevenTvSeenKey]: version }, 'local');
+      }
       resolve();
     }, { once: true });
   });

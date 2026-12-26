@@ -747,10 +747,27 @@ function queueSevenTvFavoritesWrite(port) {
   });
 }
 
+// Один автоматический показ на профиль, в том числе между окнами Firefox.
+var releaseIntroOwner = null;
 chrome.runtime.onConnect?.addListener(function (port) {
-  if (port.name !== 'FP_RESOLVE_7TV_EMOTE' && port.name !== 'FP_EDIT_7TV_FAVORITES') return;
+  if (port.name !== 'FP_RESOLVE_7TV_EMOTE' && port.name !== 'FP_EDIT_7TV_FAVORITES' && port.name !== 'FP_RELEASE_INTRO') return;
   if (port.sender?.id !== chrome.runtime.id || !port.sender?.url?.startsWith(FORUM_HOME_URL)) {
     port.disconnect();
+    return;
+  }
+  if (port.name === 'FP_RELEASE_INTRO') {
+    if (releaseIntroOwner) {
+      port.disconnect();
+      return;
+    }
+    releaseIntroOwner = port;
+    function releaseIntro() {
+      if (releaseIntroOwner === port) releaseIntroOwner = null;
+    }
+    port.onDisconnect.addListener(releaseIntro);
+    // Вкладка поддерживает service worker сообщениями, пока открыто окно.
+    port.onMessage.addListener(function () {});
+    try { port.postMessage(true); } catch (_err) { releaseIntro(); }
     return;
   }
   if (port.name === 'FP_EDIT_7TV_FAVORITES') {
@@ -789,11 +806,13 @@ async function loadSevenTvGlobalEmotes(signal) {
     cached = null;
   }
   var age = cached ? Date.now() - cached.timestamp : Infinity;
-  if (age >= 0 && age < sevenTvCacheTtl) return cached;
+  // Пауза других запросов в общем кэше не требует перезагрузки свежего набора.
+  if (age >= 0 && age < sevenTvCacheTtl) return { timestamp: cached.timestamp, emotes: cached.emotes };
 
   try {
     var response = await fetchSevenTv('https://api.7tv.app/v3/emote-sets/global', {}, signal);
     if (!response) return cached;
+    if (response.retryAt) return { ...cached, retryAt: response.retryAt };
     if (!response.ok) throw new Error('7TV HTTP ' + response.status);
     var payload = await response.json();
     if (!Array.isArray(payload?.emotes)) throw new Error('Invalid 7TV emote set');
