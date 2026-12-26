@@ -854,6 +854,46 @@ test('Студия сохраняет ссылку после ручного г�
   assert.doesNotMatch(core.renderComposerMarkupPreview('[' + label + '](javascript:alert(1))'), /<a\b/);
 });
 
+test('Студия сохраняет многострочную подпись ссылки при просмотре и окраске (#119, #151)', () => {
+  const url = 'https://forum.exbo.net/a_b?x=1&y=2';
+  const stops = ['#000000', '#ffffff'];
+  const anchor = '<a class="fp-prev-link" href="https://forum.exbo.net/a_b?x=1&amp;y=2" target="_blank" rel="noopener noreferrer">';
+  for (const newline of ['\n', '\r\n']) {
+    const label = 'А' + newline + 'Б';
+    const link = '[' + label + '](' + url + ')';
+    const colored = core.buildComposerGradientBbcode(link, stops, undefined, 1, 1 + label.length);
+    const coloredLink = link.replace(label, colored);
+    assert.equal(core.renderComposerMarkupPreview(link), anchor + 'А<br>Б</a>');
+    assert.equal(core.renderComposerMarkupPreview(coloredLink),
+      anchor + '<span style="color:#000000">А</span><br><span style="color:#ffffff">Б</span></a>');
+    for (const item of [link, coloredLink]) {
+      const text = 'Я ' + item + ' Ю';
+      assert.equal(core.applyAutoGradientToComposerText(text, stops),
+        '[color=#000000]Я[/color] ' + item + ' [color=#ffffff]Ю[/color]');
+      assert.equal(core.applyAutoSolidColorToComposerText(text, '#000000'),
+        '[color=#000000]Я[/color] ' + item + ' [color=#000000]Ю[/color]');
+    }
+  }
+  assert.doesNotMatch(core.renderComposerMarkupPreview('[А\nБ](javascript:alert(1))'), /<a\b/);
+});
+
+test('Предпросмотр сохраняет подчёркивания в упоминаниях и именах авторов цитат (#119)', () => {
+  const render = core.renderComposerMarkupPreview;
+  for (const mention of ['@"_Player_"#p123', '@"_Player_"', '@_Player_', '@&_Player_#g1',
+    '@&"_Player_"#g1', '#"_Player_"#3', '#&_Player_#u2', '#_Player_#4', '#&"__Игрок__"#g1']) {
+    const escaped = mention.replaceAll('&', '&amp;').replaceAll('"', '&quot;');
+    assert.equal(render(mention + ' _курсив_'), '<span class="fp-prev-mention">' + escaped + '</span> <em>курсив</em>');
+  }
+  assert.equal(render('[quote="_Player_"]Ответ[/quote]'),
+    '<blockquote class="fp-prev-quote"><div class="fp-prev-quote-author">_Player_</div>Ответ</blockquote>');
+  assert.equal(render('[quote=__Игрок__]_:cat_JAM:_ и __текст__[/quote]'),
+    '<blockquote class="fp-prev-quote"><div class="fp-prev-quote-author">__Игрок__</div><em>:cat_JAM:</em> и <strong>текст</strong></blockquote>');
+  assert.equal(render('_@Player_ _@"_Player_"#p123_ &#95;'),
+    '<em><span class="fp-prev-mention">@Player</span></em> <em><span class="fp-prev-mention">@&quot;_Player_&quot;#p123</span></em> &amp;#95;');
+  assert.match(render('[upl-image-preview url=https://forum.exbo.net/@_Player_#p123 alt={TEXT?}]'),
+    /src="https:\/\/forum\.exbo\.net\/@_Player_#p123"/);
+});
+
 test('Предпросмотр Студии отделяет подчёркивания Markdown от имён 7TV (#119)', () => {
   const render = core.renderComposerMarkupPreview;
   assert.equal(render('_:Kappa:_ __:cat_JAM:__ (___:Texas.Time:___)'),

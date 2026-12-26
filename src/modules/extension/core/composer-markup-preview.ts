@@ -66,12 +66,15 @@ function renderComposerMarkupPreview(rawText) {
       return stashCode(inner, false);
     });
 
+  // В уже экранированном тексте временно прячем подчёркивания имён от Markdown.
+  // Введённое вручную &#95; здесь имеет вид &amp;#95; и останется буквальным.
+  var protectPreviewName = function (name) { return name.replace(/_/g, '&#95;'); };
   var html = escapePreviewHtml(staged);
 
   // Blockquotes & spoilers (BBCode + Markdown > quote)
   html = html.replace(/\[quote(?:=([^\]]+))?\]([\s\S]*?)\[\/quote\]/gi, function (_m, author, body) {
     var cleanAuthor = author ? author.trim().replace(/^(?:&quot;|&#39;|"|')+|(?:&quot;|&#39;|"|')+$/g, '').trim() : '';
-    var head = cleanAuthor ? '<div class="fp-prev-quote-author">' + cleanAuthor + '</div>' : '';
+    var head = cleanAuthor ? '<div class="fp-prev-quote-author">' + protectPreviewName(cleanAuthor) + '</div>' : '';
     return '<blockquote class="fp-prev-quote">' + head + body.trim() + '</blockquote>';
   });
   html = html.replace(/\[spoiler(?:=([^\]]+))?\]([\s\S]*?)\[\/spoiler\]/gi, function (_m, title, body) {
@@ -188,6 +191,11 @@ function renderComposerMarkupPreview(rawText) {
     var element = marker === '^' ? 'sup' : 'sub';
     return '<' + element + '>' + value + '</' + element + '>';
   });
+  var previewMentionPattern = /(?:@(?:&amp;)?(?:&quot;(?:(?!&quot;)[^\n])+&quot;|"[^"\n]+"|[a-zA-Zа-яА-ЯёЁ0-9_.-]{1,64}#[pgu]?\d+|[a-zA-Zа-яА-ЯёЁ0-9_-]{2,32})(?:#[pgu]?\d+)?|#(?:&amp;)?(?:&quot;(?:(?!&quot;)[^\n])+&quot;|"[^"\n]+"|[a-zA-Zа-яА-ЯёЁ0-9_.-]{1,64})#[pgu]?\d+)/g;
+  // В простом @ник начало выделения уже запрещено после @. Оставляем закрывающий _ у _@ник_.
+  html = html.replace(previewMentionPattern, function (mention) {
+    return /[&#]/.test(mention) ? protectPreviewName(mention) : mention;
+  });
   // Пропускаем адреса, HTML-теги и сами коды смайлов. Между парными _, __ или ___
   // разрешаем cat_JAM, но останавливаемся перед началом следующего выделения после пробела.
   var previewEmphasis = new RegExp([
@@ -201,6 +209,7 @@ function renderComposerMarkupPreview(rawText) {
       if (marks.length >= 2) inner = '<strong>' + inner + '</strong>';
       return marks.length === 2 ? inner : '<em>' + inner + '</em>';
     })
+    .replace(/&#95;/g, '_')
     .replace(/\[center\]([\s\S]*?)\[\/center\]/gi, '<div class="fp-prev-center">$1</div>')
     .replace(/\[size=(\d{1,2})\]([\s\S]*?)\[\/size\]/gi, function (_m, sz, inner) {
       var clamped = clampNumber(sz, 10, 32, 14);
@@ -217,7 +226,7 @@ function renderComposerMarkupPreview(rawText) {
     .replace(/(^|[\s(])\*([^*\n]+)\*(?=[\s).,!?:;]|$)/g, '$1<em>$2</em>')
     .replace(/~~([^~\n]+)~~/g, '<del>$1</del>')
     .replace(
-      /(<[^>]+>)|((?<=^|[\s(>])(?:@(?:&amp;)?(?:&quot;(?:(?!&quot;)[^\n])+&quot;|"[^"\n]+"|[a-zA-Zа-яА-ЯёЁ0-9_.-]{1,64}#[pgu]?\d+|[a-zA-Zа-яА-ЯёЁ0-9_-]{2,32})(?:#[pgu]?\d+)?|#(?:&amp;)?(?:&quot;(?:(?!&quot;)[^\n])+&quot;|"[^"\n]+"|[a-zA-Zа-яА-ЯёЁ0-9_.-]{1,64})#[pgu]?\d+))/g,
+      new RegExp('(<[^>]+>)|(?<=^|[\\s(>])(' + previewMentionPattern.source + ')', 'g'),
       function (match, tag, mention) {
         if (tag) return match;
         return '<span class="fp-prev-mention">' + mention + '</span>';

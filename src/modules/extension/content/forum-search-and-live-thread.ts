@@ -553,6 +553,16 @@ function openForumSearch(input) {
     return true;
   }
 
+  // Между восстановлением списка и переходом Flarum может изменить поле без input.
+  function guardSearchResult(event) {
+    if (!discardChangedSearch()) return;
+    event.preventDefault();
+    event.stopPropagation();
+  }
+  ['click', 'auxclick', 'contextmenu', 'dragstart'].forEach(function (type) {
+    list.addEventListener(type, guardSearchResult, true);
+  });
+
   async function runSearch(nextPage, automatic) {
     if (!nextPage && !automatic) {
       clearResults();

@@ -90,9 +90,9 @@ function findBalancedQuoteBlockEnd(text, openEndIdx) {
 // Не захватываем разметку и двоеточие из https://, разрешаем точки в именах (Texas.Time).
 var composerEmotePattern = /:7tv~[A-Za-z0-9]{24,26}~[A-Za-z0-9%-]{1,1200}:|(?<=(?:^|[^\p{L}\p{N}_])_{0,3}):[^\s:\[\]<>\x60/]{1,100}:(?!\/\/)(?=_{0,3}(?:$|[^\p{L}\p{N}_]))/gu;
 
-// В подписи Markdown-ссылки могут быть теги [color=…] и [/color] от ручного градиента.
+// В подписи Markdown-ссылки могут быть переносы строк и теги [color=…] от ручного градиента.
 // Один уровень вложенных скобок одинаково разбираем при окраске и в предпросмотре.
-var composerMarkdownLabelPattern = /(?:[^\[\]\n]|\[[^\[\]\n]*\])+/;
+var composerMarkdownLabelPattern = /(?:[^\[\]]|\[[^\[\]\n]*\])+/;
 
 function splitComposerGradientParts(rawText, selectionStart, selectionEnd) {
   var text = String(rawText == null ? '' : rawText);

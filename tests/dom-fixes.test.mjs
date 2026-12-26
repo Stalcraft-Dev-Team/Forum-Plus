@@ -490,6 +490,32 @@ test('Листание после смены строки без input сбра�
   }
 });
 
+test('Старая ссылка после восстановления поиска не открывается при смене строки без input (#119)', async () => {
+  for (const type of ['click', 'auxclick', 'contextmenu', 'dragstart']) {
+    const { ctx, input, open, requests } = forumSearchContext();
+    input.value = 'старый';
+    const panel = open();
+    panel.form.fields.author.value = 'Tester';
+    panel.search('mouse');
+    requests[0].resolve({ ok: true, rows: [{ path: '/d/5/2' }], next: 35 });
+    await flush();
+    ctx.closeForumSearch();
+    const current = open();
+    assert.equal(current.results.children[0].children[0].href, '/d/5/2');
+    const activate = () => current.results.dispatchEvent(new Event(type, { cancelable: true }));
+    assert.equal(activate(), true);
+    input.value = 'новый';
+    assert.equal(activate(), false);
+    assert.equal(current.results.children.length, 0);
+    assert.equal(requests.length, 1);
+    assert.equal(current.submit.textContent, 'Найти');
+    current.search('touch');
+    assert.deepEqual([requests[1].query, requests[1].author, requests[1].offset], ['новый', 'Tester', 0]);
+    requests[1].resolve({ ok: true, rows: [], next: null });
+    await flush();
+  }
+});
+
 test('Повторное открытие поиска синхронизирует пустое поле с моделью Flarum ровно один раз (#119)', () => {
   const { ctx, input, open } = forumSearchContext();
   const writes = [];
