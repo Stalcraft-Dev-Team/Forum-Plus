@@ -13,7 +13,7 @@ function escapePreviewHtml(str) {
 
 function sanitizePreviewHref(rawUrl) {
   var s = String(rawUrl || '').trim();
-  if (!/^https?:\/\/[^\s"'<>]+$/i.test(s)) {
+  if (!/^https?:\/\/[^\s"'<>]+$/i.test(s) || /&#FP(?:CODE|INLINE)/.test(s)) {
     return '';
   }
   return s;
@@ -55,35 +55,23 @@ function renderComposerMarkupPreview(rawText) {
   }
 
   var codeTokens = [];
-  var stashCode = function (codeContent, isBlock) {
-    var token = '@@FPCODE' + codeTokens.length + '@@';
-    codeTokens.push(
-      isBlock
-        ? '<pre class="fp-prev-code"><code>' + escapePreviewHtml(codeContent.replace(/^\n+|\n+$/g, '')) + '</code></pre>'
-        : '<code class="fp-prev-inline-code">' + escapePreviewHtml(codeContent) + '</code>'
-    );
-    return token;
-  };
-
-  var staged = text
-    .replace(/```([a-z0-9_-]*)\n?([\s\S]*?)```/gi, function (_m, _lang, inner) {
-      return stashCode(inner, true);
-    })
-    .replace(/~~~([a-z0-9_-]*)\n?([\s\S]*?)~~~/gi, function (_m, _lang, inner) {
-      return stashCode(inner, true);
-    })
-    .replace(/\[code\]([\s\S]*?)\[\/code\]/gi, function (_m, inner) {
-      return stashCode(inner, true);
-    })
-    .replace(/`([^`\n]+)`/g, function (_m, inner) {
-      return stashCode(inner, false);
+  // Метки ставим после экранирования, поэтому буквальная метка из сообщения
+  // не превратится в разметку. Для alt берём текст кода, для сообщения — тег.
+  var html = escapePreviewHtml(text).replace(composerCodePattern, function (_match, fence, tilde, bbcode, inline) {
+    var code = inline ?? (fence ?? tilde ?? bbcode).replace(/^\n+|\n+$/g, '');
+    codeTokens.push({
+      text: code,
+      html: inline != null
+        ? '<code class="fp-prev-inline-code">' + code + '</code>'
+        : '<pre class="fp-prev-code"><code>' + code + '</code></pre>'
     });
+    return '&#FPCODE' + (codeTokens.length - 1) + ';';
+  });
 
   // В уже экранированном тексте временно прячем служебные символы от Markdown и BBCode.
   // Введённое вручную &#95; здесь имеет вид &amp;#95; и останется буквальным.
   var protectPreviewChar = function (ch) { return '&#' + ch.charCodeAt(0) + ';'; };
   var protectPreviewName = function (name) { return name.replace(/_/g, protectPreviewChar); };
-  var html = escapePreviewHtml(staged);
 
   // Blockquotes & spoilers (BBCode + Markdown > quote)
   html = html.replace(/\[quote(?:=([^\]]+))?\]([\s\S]*?)\[\/quote\]/gi, function (_m, author, body) {
@@ -168,8 +156,20 @@ function renderComposerMarkupPreview(rawText) {
   function stashPreviewInline(value) {
     return '&#FPINLINE' + (inlineTokens.push(value) - 1) + ';';
   }
-  function previewImage(url, alt) {
-    return stashPreviewInline('<img class="fp-prev-img" src="' + url + '" alt="' + alt + '" referrerpolicy="no-referrer">');
+  function previewAttribute(value) {
+    return value.replace(/<[^>]*>/g, '').replace(/"/g, '&quot;')
+      .replace(/&#FPCODE(\d+);/g, function (_m, index) { return codeTokens[index].text; });
+  }
+  function previewTitle(value) {
+    return value ? ' title="' + previewAttribute(value) + '"' : '';
+  }
+  function previewImage(url, alt, title) {
+    return stashPreviewInline('<img class="fp-prev-img" src="' + url + '" alt="' + previewAttribute(alt) + '"' + previewTitle(title) + ' referrerpolicy="no-referrer">');
+  }
+  function previewLink(url, label, title) {
+    // Маркеры позволяют выделить и подпись, и целую фразу со ссылкой.
+    return stashPreviewInline('<a class="fp-prev-link" href="' + url + '"' + previewTitle(title) + ' target="_blank" rel="noopener noreferrer">') +
+      label + stashPreviewInline('</a>');
   }
   function markdownLinks(value, images) {
     var links = scanComposerMarkdownLinks(value);
@@ -179,16 +179,16 @@ function renderComposerMarkupPreview(rawText) {
     for (var i = 0; i < value.length; i++) {
       var link = links.get(i);
       if (!link || link.image !== images) continue;
-      var url = value.slice(link.labelEnd + 2, link.end - 1).replace(/\\([\\()[\]])/g, '$1');
+      var url = value.slice(link.labelEnd + 2, link.urlEnd ?? link.end - 1).replace(/\\([\\()[\]])/g, '$1');
       var safe = sanitizePreviewHref(url);
       if (!safe) continue;
       var label = value.slice(link.labelStart, link.labelEnd);
       out += value.slice(offset, i);
       if (images) {
-        out += previewImage(safe, label.replace(/<[^>]*>/g, '').replace(/"/g, '&quot;'));
+        out += previewImage(safe, label, link.title);
       } else {
         label = label.replace(/\\([\\[\]])/g, function (_m, ch) { return protectPreviewChar(ch); });
-        out += '<a class="fp-prev-link" href="' + stashPreviewInline(safe) + '" target="_blank" rel="noopener noreferrer">' + label + '</a>';
+        out += previewLink(safe, label, link.title);
       }
       offset = link.end;
       i = offset - 1;
@@ -202,24 +202,24 @@ function renderComposerMarkupPreview(rawText) {
     return previewImage(safe, 'Изображение');
   });
   html = html.replace(/\[upl-image-preview\b([^\]]*)\]/gi, function (_m, attrs) {
-    var urlM = attrs.match(/\burl=(?:&quot;|&#39;|"|')?(https?:\/\/[^\s"'\]<>]+)(?:&quot;|&#39;|"|')?/i);
-    var rawUrl = urlM ? urlM[1].replace(/&amp;/g, '&') : '';
-    var safe = sanitizePreviewHref(rawUrl);
+    var values = {};
+    var attr = /(?:^|\s)(url|alt)=(?:&quot;([\s\S]*?)&quot;|&#39;([\s\S]*?)&#39;|([\s\S]*?)(?=\s+[\w-]+=|$))/gi;
+    var part;
+    while ((part = attr.exec(attrs))) values[part[1].toLowerCase()] = (part[2] ?? part[3] ?? part[4]).trim();
+    var safe = sanitizePreviewHref(values.url);
     if (!safe) return '';
-    var altM = attrs.match(/\balt=(?:&quot;|&#39;|"|')?([^"'\]]+)/i);
-    var altTxt = altM && altM[1] && altM[1] !== '{TEXT?}' ? altM[1].trim() : 'Изображение';
-    return previewImage(safe.replace(/&/g, '&amp;'), altTxt);
+    return previewImage(safe, values.alt && values.alt !== '{TEXT?}' ? values.alt : 'Изображение');
   });
   html = markdownLinks(html, false);
   html = html.replace(/\[url=(https?:\/\/[^\s\]]+)\]([\s\S]*?)\[\/url\]/gi, function (_m, url, label) {
     var safe = sanitizePreviewHref(url);
     if (!safe) return label;
-    return '<a class="fp-prev-link" href="' + safe + '" target="_blank" rel="noopener noreferrer">' + label + '</a>';
+    return previewLink(safe, label);
   });
   html = html.replace(/\[url\](https?:\/\/[^\s\[]+)\[\/url\]/gi, function (_m, url) {
     var safe = sanitizePreviewHref(url);
     if (!safe) return url;
-    return '<a class="fp-prev-link" href="' + safe + '" target="_blank" rel="noopener noreferrer">' + safe + '</a>';
+    return previewLink(safe, stashPreviewInline(safe));
   });
 
   // Inline BBCode + Markdown emphasis
@@ -279,11 +279,7 @@ function renderComposerMarkupPreview(rawText) {
     .replace(/<\/ol><br>/g, '</ol>');
 
   html = html.replace(/&#FPINLINE(\d+);/g, function (_m, index) { return inlineTokens[index]; });
-  for (var i = 0; i < codeTokens.length; i++) {
-    // split/join instead of replace: a string replacement would expand `$$`, `$&` and `$'` in code.
-    html = html.split('@@FPCODE' + i + '@@').join(codeTokens[i]);
-  }
-  return html;
+  return html.replace(/&#FPCODE(\d+);/g, function (_m, index) { return codeTokens[index].html; });
 }
 
 function sanitizeGalleryImageUrl(rawUrl) {
