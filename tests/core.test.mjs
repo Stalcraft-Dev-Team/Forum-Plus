@@ -1189,6 +1189,44 @@ test('Окраска и предпросмотр не обрезают влож�
   }
 });
 
+test('Окраска различает ссылку и картинку сразу после открытия спойлера', () => {
+  const stops = ['#000000', '#ffffff'];
+  const link = '[сайт](https://site.ru)';
+  const image = '![сайт](https://site.ru/map.png)';
+  for (const body of [link, image, '[Карта [b]зоны[/b]](https://site.ru/a_(b) "Карта)")',
+    '[' + image + '](https://site.ru)', link + image, 'https://site.ru' + image]) {
+    const spoiler = '>!' + body + '!<';
+    const sample = 'А' + spoiler + 'Б';
+    const expected = '[color=#000000]А[/color]' + spoiler + '[color=#ffffff]Б[/color]';
+    assert.equal(core.applyAutoSolidColorToComposerText(sample, stops[0]), expected.replace('#ffffff', '#000000'));
+    assert.equal(core.applyAutoGradientToComposerText(sample, stops), expected);
+    assert.equal(core.buildComposerGradientBbcode(sample, stops), expected);
+    const start = sample.indexOf('site.ru');
+    assert.equal(core.buildComposerGradientBbcode(sample, stops, undefined, start, start + 7), 'site.ru');
+  }
+  const selectLabel = body => {
+    const text = '>!' + body + '!<';
+    const start = text.indexOf('сайт');
+    return core.buildComposerGradientBbcode(text, stops, undefined, start, start + 4);
+  };
+  assert.equal(selectLabel(link), core.buildComposerGradientBbcode('сайт', stops));
+  assert.equal(selectLabel(image), 'сайт');
+  assert.match(core.renderComposerMarkupPreview('>!' + link + '!<'), /<div><a [^>]+>сайт<\/a><\/div>/);
+  assert.match(core.renderComposerMarkupPreview('>!' + image + '!<'), /<div><img [^>]+><\/div>/);
+});
+
+test('Окраска сохраняет границы спойлера после обычного URL и знаки внутри адреса', () => {
+  const stops = ['#000000', '#ffffff'];
+  for (const spoiler of ['>!https://site.ru!<', '>!https://site.ru/a!b_(c)?x=1&y=2!!<',
+    '>!https://site.ru...!<', '||https://site.ru||']) {
+    const text = 'А' + spoiler + 'Б';
+    const expected = '[color=#000000]А[/color]' + spoiler + '[color=#ffffff]Б[/color]';
+    assert.equal(core.applyAutoGradientToComposerText(text, stops), expected);
+    assert.equal(core.applyAutoSolidColorToComposerText(text, stops[0]), expected.replace('#ffffff', '#000000'));
+    assert.equal(core.buildComposerGradientBbcode(text, stops), expected);
+  }
+});
+
 test('Градиент внутри вложенной подписи не разрывает ссылку при отправке (#164)', () => {
   const stops = ['#000000', '#ffffff'];
   const url = 'https://example.org/path_(one)/Map';
@@ -4531,7 +4569,7 @@ test('PNG card: 7TV остаётся в строке поста и цитаты,
   const body = element('DIV', text('A'), emote(), emote(), text('B'), quote);
   const raw = png.extractPostBlocksForPng(body);
   const { blocks } = await png.loadPngImagesForBlocks(raw);
-  assert.deepEqual(requests, [{ type: 'FP_FETCH_IMAGE_DATA_URL', url: src }]);
+  assert.deepEqual(requests, [{ type: 'FP_FETCH_IMAGE_DATA_URL', url: src, sevenTv: true }]);
   assert.equal(raw[0].runs[1].loadedImg, undefined, 'исходные блоки пригодны для повтора без изображений');
   for (const wide of [false, true]) {
     const [post, cited] = png.buildSingleColumnLayoutBlocks(fakeMeasure, blocks, 240, pngFonts, wide);

@@ -770,9 +770,10 @@ test('Быстрые реакции не переписывают неизмен
   assert.equal(actions.querySelector('.exbo-qr-status').style.display, 'none');
 });
 
-async function sevenTvPostFixture(editing) {
+async function sevenTvPostFixture(editing, options = {}) {
   const { scope, document, timers } = environment();
   const opened = [], requests = [];
+  let openPicker;
   const item = new ElementStub('div', 'PostStream-item');
   item.setAttribute('data-id', '321');
   item.setAttribute('data-number', '44');
@@ -785,7 +786,7 @@ async function sevenTvPostFixture(editing) {
     ElementStub.prototype.matches.call(comment, s);
   body.matches = s => s === '.PostStream-item[data-number] .CommentPost .Post-body' ||
     ElementStub.prototype.matches.call(body, s);
-  const code = editing ? ':Fresh:' : ':7tv~' + 'a'.repeat(24) + '~Cat:';
+  const code = options.code ?? (editing ? ':Fresh:' : ':7tv~' + 'a'.repeat(24) + '~Cat:');
   const text = { data: code, nodeValue: code, parentElement: body,
     replaceWith(fragment) { body.append(fragment.span); } };
   document.createElement = tag => Object.assign(new ElementStub(tag), { dataset: {} });
@@ -799,9 +800,10 @@ async function sevenTvPostFixture(editing) {
     queueMicrotask, NodeFilter: { SHOW_TEXT: 4, FILTER_ACCEPT: 1, FILTER_REJECT: 2 },
     isForumPlusActive: () => true, settings: { ui: { sevenTvEnabled: true } },
     getExtensionStorage: () => null, safeStorageGet: async () => ({}),
-    createSevenTvPicker: () => ({ mount() {}, destroy() {} }),
+    Date: options.clock ?? Date,
+    createSevenTvPicker(load) { openPicker = load; return { mount() {}, destroy() {} }; },
     openMediaLightboxHook: ([media]) => opened.push(media),
-    chrome: { runtime: { sendMessage() {}, connect() {
+    chrome: { runtime: { sendMessage: options.loadCatalog ?? (() => null), connect() {
       return { postMessage: ({ name }) => requests.push(name), disconnect() {},
         onMessage: { addListener() {} }, onDisconnect: { addListener() {} } };
     } } },
@@ -820,8 +822,81 @@ async function sevenTvPostFixture(editing) {
       callback();
     }
   }
-  return { scope, document, item, comment, body, opened, requests, timers, changeClass, frame };
+  return { scope, document, item, comment, body, opened, requests, timers, changeClass, frame, session, text, openPicker };
 }
+
+test('7TV после третьего 429 ждёт нового кода или открытия каталога даже при возврате на вкладку (#163)', async () => {
+  for (const picker of [false, true]) {
+    let now = 0;
+    const calls = [];
+    const { scope, document, session, text, timers, frame, requests, openPicker } = await sevenTvPostFixture(false, {
+      code: ':Fresh:', clock: { now: () => now },
+      loadCatalog() {
+        calls.push(now);
+        if (calls.length <= 3) return { retryAt: now + 1000, rateLimited: true };
+        return { timestamp: now, emotes: { Fresh: 'a'.repeat(24), Other: 'b'.repeat(24) } };
+      },
+    });
+    for (const tick of [1000, 2000]) {
+      now = tick;
+      frame();
+      await flush();
+    }
+    assert.deepEqual(calls, [0, 1000, 2000]);
+    assert.equal(timers.size, 0);
+    now = 2500;
+    const redraw = () => {
+      session.sync([{ type: 'characterData', target: text }]);
+      frame();
+    };
+    redraw();
+    assert.equal(timers.size, 0, 'повторный обход того же имени не запускает загрузку');
+    for (const hidden of [true, false]) {
+      document.hidden = hidden;
+      document.dispatchEvent(new Event('visibilitychange'));
+    }
+    assert.equal(timers.size, 0, 'возврат на вкладку сохраняет паузу');
+    scope.window.dispatchEvent(new Event('pagehide'));
+    scope.window.dispatchEvent(new Event('pageshow'));
+    assert.equal(timers.size, 0);
+    if (picker) await openPicker();
+    else {
+      text.data = text.nodeValue = ':Other:';
+      redraw();
+    }
+    assert.equal(timers.size, 1);
+    frame();
+    await flush();
+    assert.equal(calls.length, 3, 'до конца Retry-After запросов нет');
+    now = 3000;
+    frame();
+    await flush();
+    assert.deepEqual(calls, [0, 1000, 2000, 3000]);
+    assert.deepEqual(requests, []);
+    session.destroy();
+  }
+});
+
+test('7TV обновляет привязку смайла при смене одного data-id без замены текста (#149)', async () => {
+  const { scope, document, item, body, opened, session, frame } = await sevenTvPostFixture(false);
+  const button = body.querySelector('button');
+  const changeId = id => {
+    if (id) item.setAttribute('data-id', id);
+    else item.removeAttribute('data-id');
+    session.sync([{ type: 'attributes', attributeName: 'data-id', target: item }]);
+    frame();
+    button.click();
+  };
+  changeId('322');
+  assert.deepEqual(opened.map(m => m.postId), ['322']);
+  scope.window.location.pathname = '/d/99';
+  document.dispatchEvent(new Event('fpp-qr:route-change'));
+  changeId(null);
+  changeId('322');
+  assert.equal(opened.length, 1, 'прежняя лента ещё в DOM');
+  changeId('999');
+  assert.deepEqual(opened.map(m => m.postId), ['322', '999']);
+});
 
 test('7TV не открывает смайл старой ленты под адресом новой темы (#149)', async () => {
   const { scope, document, item, comment, body, opened } = await sevenTvPostFixture(false);

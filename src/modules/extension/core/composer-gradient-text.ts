@@ -95,7 +95,7 @@ var composerCodePattern = /\x60{3}(?:[a-z0-9_-]*\r?\n)?([\s\S]*?)\x60{3}|~~~(?:[
 
 // Один проход для редактора и предпросмотра. В подписи допустимы вложенные
 // скобки и BBCode, в адресе — парные круглые скобки, но не перенос строки.
-function scanComposerMarkdownLinks(text) {
+function scanComposerMarkdownLinks(text, rawSpoilers) {
   var links = new Map();
   if (text.indexOf('](') < 0) return links;
   var labels = [];
@@ -112,6 +112,10 @@ function scanComposerMarkdownLinks(text) {
     }
     var ch = text[i];
     if (ch === '\\' && i + 1 < text.length && !/[\r\n]/.test(text[i + 1])) {
+      i++;
+    } else if (rawSpoilers && ch === '>' && text[i + 1] === '!') {
+      // В >![текст](...) после открытия спойлера идёт ссылка, в >!![...] — картинка.
+      // В предпросмотре спойлер уже заменён HTML, и «>» может завершать тег перед картинкой.
       i++;
     } else if (ch === '[' || (ch === '!' && text[i + 1] === '[')) {
       labels.push({ start: i, image: ch === '!', labelStart: i + (ch === '!' ? 2 : 1) });
@@ -175,7 +179,7 @@ function splitComposerGradientParts(rawText, selectionStart, selectionEnd, inLin
   var start = selectionStart == null ? 0 : selectionStart;
   var end = selectionEnd == null ? text.length : selectionEnd;
   var partial = start > 0 || end < text.length;
-  var links = scanComposerMarkdownLinks(text);
+  var links = scanComposerMarkdownLinks(text, true);
   var colors = collectComposerColorBlocks(text);
   var tokenRx = new RegExp([
     composerCodePattern.source,
@@ -197,7 +201,8 @@ function splitComposerGradientParts(rawText, selectionStart, selectionEnd, inLin
     '^[ \\t]*[-*+][ \\t]+',
     '^[ \\t]*\\d+[.)][ \\t]+',
     '<https?:\\/\\/[^\\s>]+>',
-    'https?:\\/\\/[^\\s<>\\[\\]]+'
+    // Оставляем закрывающие !< и || отдельными токенами, сохраняя одиночные ! в URL.
+    '(?<bareUrl>https?:\\/\\/(?:(?!!<|\\|\\|)[^\\s<>\\[\\]])+)'
   ].concat(getComposerMentionPatterns(), [
     composerEmotePattern.source,
     '\\\\[\\\\`*_{}\\[\\]()#+\\-.!>|~]',
@@ -228,6 +233,10 @@ function splitComposerGradientParts(rawText, selectionStart, selectionEnd, inLin
     if (link) {
       keepText = text.slice(match.index, link.end);
       tokenRx.lastIndex = link.end;
+    } else if (match.groups.bareUrl && links.has(tokenRx.lastIndex - 1)) {
+      // В URL![фото](...) без пробела последний «!» принадлежит картинке.
+      keepText = keepText.slice(0, -1);
+      tokenRx.lastIndex--;
     } else if (color && (color.end <= start || (match.index >= start && color.end <= end))) {
       // Когда граница выделения внутри блока, защищаем отдельно его теги,
       // а текст между ними обрабатываем обычным разбором.

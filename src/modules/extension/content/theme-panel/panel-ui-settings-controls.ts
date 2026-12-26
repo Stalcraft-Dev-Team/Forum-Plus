@@ -28,10 +28,53 @@ panel.querySelectorAll('[data-user-list]').forEach(function (input) {
   });
 });
 
+// Согласие на 7TV остаётся в этом браузере. Меняем только одно поле без
+// новой облачной ревизии. При отзыве удаляем ключ (по умолчанию выключено),
+// чтобы запись помещалась даже при полностью исчерпанной квоте.
+async function saveSevenTvChoice(input) {
+  var enabled = input.checked;
+  input.disabled = true;
+  input.checked = settings.ui.sevenTvEnabled;
+  try {
+    if (pendingLocalSettingsWrite) await pendingLocalSettingsWrite;
+    var storage = getExtensionStorage('local');
+    var local = await safeStorageGet([SETTINGS_KEY], 'local');
+    if (!storage || !local) {
+      setStatus('Не удалось прочитать настройки. Выбор 7TV не сохранён.');
+      return;
+    }
+    var stored = local[SETTINGS_KEY];
+    if (pendingLocalSettingsWrite || getSettingsStorageTimestamp(stored) !== settingsStorageUpdatedAt) {
+      setStatus('Настройки изменились. Повторите выбор 7TV.');
+      return;
+    }
+    var before = stored || settings;
+    var next = Object.assign({}, before, { ui: Object.assign({}, before.ui) });
+    if (enabled) next.ui.sevenTvEnabled = true;
+    else delete next.ui.sevenTvEnabled;
+    // Без служебных ключей и записи в sync. Обычный onChanged применит
+    // подтверждённое значение сразу во всех вкладках, включая текущую.
+    var saving = storage.set({ [SETTINGS_KEY]: next });
+    var pending = saving.then(function () { return true; }, function () { return false; });
+    pendingLocalSettingsWrite = pending;
+    await saving;
+    setStatus('Настройка 7TV сохранена');
+  } catch (error) {
+    var reason = /quota|disk full|out of space/i.test(String(error))
+      ? 'Недостаточно места в хранилище расширения.' : 'Ошибка хранилища расширения.';
+    setStatus(reason + (enabled ? ' Не удалось включить 7TV.' : ' Не удалось выключить 7TV.'));
+  } finally {
+    if (pendingLocalSettingsWrite === pending) pendingLocalSettingsWrite = null;
+    input.checked = settings.ui.sevenTvEnabled;
+    input.disabled = false;
+  }
+}
+
 // Appearance & Feature toggles / ranges / segmented controls
 panel.querySelectorAll('[data-ui-toggle]').forEach(function (input) {
   input.addEventListener('change', function () {
     var key = input.dataset.uiToggle;
+    if (key === 'sevenTvEnabled') return saveSevenTvChoice(input);
     var nextUi = Object.assign({}, settings.ui, { [key]: input.checked });
     settings = core.normalizeSettings(Object.assign({}, settings, {
       ui: nextUi,

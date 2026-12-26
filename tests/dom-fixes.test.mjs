@@ -680,7 +680,7 @@ function sevenTvLightboxContext() {
   document.querySelectorAll = () => buttons;
   ctx.window.addEventListener = () => {};
   Object.assign(ctx, {
-    settings: { enabled: true, ui: { mediaLightboxEnabled: true } }, globalEnabled: true,
+    settings: { enabled: true, ui: { mediaLightboxEnabled: true, sevenTvEnabled: true } }, globalEnabled: true, AbortController,
     clearTimeout, markFeatureSeen() {}, resolvePngImageUrl: url => url, isTinyPlaceholderDataUrl: () => false
   });
   run(ctx, 'content/lightbox-media-collection', 'content/theme-panel/media-lightbox-dom-and-zoom',
@@ -1017,6 +1017,135 @@ function emoteDownloadContext() {
   };
   return { ctx, download, requests, saved, opened, permissions };
 }
+
+function connectImageWorker(ctx) {
+  const requests = [];
+  let handler, changed, reads = 0;
+  const stored = { exboQrSettings: { ui: { sevenTvEnabled: true } } };
+  const chrome = {
+    runtime: {
+      onInstalled: { addListener() {} }, onMessage: { addListener(fn) { handler = fn; } },
+      sendMessage(msg, done) { handler(msg, {}, done); }
+    },
+    storage: {
+      onChanged: { addListener(fn) { changed = fn; } },
+      local: { get: async () => { reads++; return structuredClone(stored); } }
+    }
+  };
+  const fetch = (url, options) => {
+    const pending = Promise.withResolvers();
+    requests.push({ ...pending, url, ...options });
+    options.signal.addEventListener('abort', () => pending.reject(options.signal.reason), { once: true });
+    return pending.promise;
+  };
+  vm.runInNewContext(read('../../background.js'), { chrome, AbortController, AbortSignal, btoa, fetch });
+  ctx.chrome = chrome;
+  run(ctx, 'content/png-image-loading');
+  return {
+    requests, chrome, reads: () => reads,
+    toggle(global, enabled) {
+      const key = global ? 'fpp_global_enabled' : 'exboQrSettings';
+      stored[key] = global ? enabled : { ui: { sevenTvEnabled: enabled } };
+      changed({ [key]: { newValue: stored[key] } }, 'local');
+    }
+  };
+}
+
+test('Выключение 7TV или Forum+ отменяет 64 загрузки PNG, сохраняя обычную картинку с тем же URL', async () => {
+  const runs = Array.from({ length: 65 }, (_, i) => ({
+    text: ':Cat:', emoteSrc: 'https://cdn.7tv.app/emote/' + String(i).padStart(24, 'a') + '/1x.webp'
+  }));
+  for (const global of [false, true]) {
+    const { ctx } = sevenTvLightboxContext();
+    const worker = connectImageWorker(ctx);
+    const card = ctx.loadPngImagesForBlocks([{ type: 'text', runs }]);
+    const ordinary = ctx.fetchImageDataUrlViaExtension(runs[0].emoteSrc);
+    await flush();
+    assert.equal(worker.reads(), 1);
+    assert.equal(worker.requests.length, 65);
+    const emotes = worker.requests.filter(r => r.referrerPolicy === 'no-referrer');
+    assert.equal(emotes.length, 64);
+    assert.ok(emotes.every(r => r.credentials === 'omit' && !r.signal.aborted));
+    worker.toggle(global, false);
+    assert.ok(emotes.every(r => r.signal.aborted));
+    assert.ok((await card).blocks[0].runs.every(r => !r.loadedImg));
+    const image = worker.requests.find(r => !r.signal.aborted);
+    assert.equal(image.url, runs[0].emoteSrc);
+    image.resolve(new Response('photo'));
+    assert.match(await ordinary, /^data:image\/webp;base64,/);
+    // Вкладка ещё не получила изменение настроек.
+    assert.equal(await ctx.fetchImageDataUrlViaExtension(image.url, true), null);
+    assert.equal(worker.requests.length, 65);
+    worker.toggle(global, true);
+    const next = ctx.fetchImageDataUrlViaExtension(image.url, true);
+    await flush();
+    assert.equal(worker.requests.length, 66);
+    worker.requests.at(-1).resolve(new Response('emote'));
+    assert.match(await next, /^data:image\/webp;base64,/);
+  }
+});
+
+test('Старая проверка настроек 7TV не запускает загрузку после выключения и повторного включения', async () => {
+  const { ctx } = sevenTvLightboxContext();
+  const worker = connectImageWorker(ctx);
+  const delayed = Promise.withResolvers();
+  worker.chrome.storage.local.get = () => delayed.promise;
+  const old = ctx.fetchImageDataUrlViaExtension('https://cdn.7tv.app/emote/test/1x.webp', true);
+  worker.toggle(false, false);
+  worker.toggle(false, true);
+  delayed.resolve({ exboQrSettings: { ui: { sevenTvEnabled: true } } });
+  assert.equal(await old, null);
+  assert.equal(worker.requests.length, 0);
+});
+
+test('Выключение закрывает смайл и отменяет скачивание 4x и 1x без сохранения и запасных запросов', async () => {
+  for (const global of [false, true]) {
+    const { ctx, saved, opened } = emoteDownloadContext();
+    const requests = [], pending = Promise.withResolvers();
+    const item = ctx.mlbItems[0];
+    ctx.fetch = (url, { signal }) => {
+      requests.push({ url, signal });
+      if (global && requests.length === 1) return new Response('', { status: 404 });
+      return pending.promise;
+    };
+    ctx.fetchImageDataUrlViaExtension = () => assert.fail('запасная загрузка после отключения');
+    ctx.mlbDownloadBtn.dispatchEvent(new Event('click'));
+    await flush();
+    assert.equal(requests.length, global ? 2 : 1);
+    if (global) ctx.globalEnabled = false;
+    else ctx.settings.ui.sevenTvEnabled = false;
+    ctx.closeSevenTvMediaHook();
+    assert.ok(requests.every(r => r.signal.aborted));
+    ctx.openMediaLightbox([item], 0);
+    assert.ok(ctx.mediaLightbox.hidden);
+    ctx.globalEnabled = ctx.settings.ui.sevenTvEnabled = true;
+    ctx.openMediaLightbox([item], 0);
+    pending.resolve(new Response('late', { status: global ? 200 : 404 }));
+    await flush();
+    assert.equal(requests.length, global ? 2 : 1);
+    assert.deepEqual([saved, opened], [[], []]);
+    ctx.fetch = (url, { signal }) => {
+      requests.push({ url, signal });
+      return new Response('fresh');
+    };
+    ctx.mlbDownloadBtn.dispatchEvent(new Event('click'));
+    await flush();
+    assert.ok(!requests.at(-1).signal.aborted);
+    assert.deepEqual(saved, [global ? '1x.webp' : '4x.webp']);
+  }
+});
+
+test('Отмена фоновой загрузки 7TV в другой вкладке не открывает запасную вкладку с CDN', async () => {
+  const { ctx, download, saved, opened } = emoteDownloadContext();
+  const worker = connectImageWorker(ctx);
+  await download(0);
+  assert.equal(worker.requests.length, 1);
+  worker.toggle(false, false);
+  assert.ok(worker.requests[0].signal.aborted);
+  await flush();
+  assert.equal(ctx.mlbDownloadBtn.textContent, 'Смайл недоступен');
+  assert.deepEqual([saved, opened], [[], []]);
+});
 
 test('Скачивание и запасное открытие 7TV не передают адрес форума и не запрашивают доступ (#147)', async () => {
   const { ctx, download, requests, saved, opened, permissions } = emoteDownloadContext();
@@ -1388,6 +1517,105 @@ function installCloudRestore(ctx, incoming) {
   ctx.chrome.storage.sync.get = async () => structuredClone(incoming);
   vm.runInContext(read('content/content-init.ts').split('// Fast non-blocking boot')[0], ctx);
 }
+
+test('Автоотключение темы не отправляет старые заметки поверх новых при запуске (#166)', async () => {
+  for (const expired of [false, true]) {
+    const { ctx, local, timers, writes } = backupImportContext();
+    ctx.core = { ...core, getNewYearCountdown: () => core.getNewYearCountdown('2027-01-12T12:00:00') };
+    Object.assign(local.settings.ui, {
+      cloudSyncEnabled: true, sevenTvEnabled: true, userNotes: { bob: 'До' },
+      newYearMode: expired, newYearAutoStopJan11: true, extensionTheme: 'newyear'
+    });
+    const initial = structuredClone(local);
+    ctx.settings = core.normalizeSettings(initial.settings);
+    installCloudRestore(ctx, { settings: { storageUpdatedAt: 456, ui: {
+      cloudSyncEnabled: true, userNotes: { bob: 'После' }, vipUsers: ['Bob'],
+      newYearMode: true, extensionTheme: 'newyear'
+    } } });
+    const stopped = ctx.stopExpiredNewYearMode(ctx.settings.ui);
+    assert.equal(stopped, expired);
+    assert.equal(await ctx.restoreStartupSettings(initial, stopped), true);
+    assert.deepEqual(local.settings.ui.userNotes, { bob: 'После' });
+    assert.deepEqual(local.settings.ui.vipUsers, ['Bob']);
+    assert.equal(local.settings.ui.sevenTvEnabled, true);
+    assert.equal(local.settings.ui.newYearMode, false);
+    assert.equal(local.settings.ui.extensionTheme, 'classic');
+    assert.deepEqual([writes.length, timers.length, local.settings.storageUpdatedAt], [1, 0, 456]);
+  }
+});
+
+test('Автоотключение сохраняет возраст копии и неподтверждённую запись при сбоях синхронизации (#166)', async () => {
+  for (const pending of [false, true]) {
+    const { ctx, local, timers } = backupImportContext();
+    ctx.core = { ...core, getNewYearCountdown: () => ({ isHolidaySeason: false }) };
+    ctx.settingsStorageUpdatedAt = local.settings.storageUpdatedAt = 0;
+    if (pending) local.settings.cloudWriteId = 'local:1';
+    Object.assign(local.settings.ui, { newYearMode: true, cloudSyncEnabled: true, userNotes: { bob: 'Локально' } });
+    const initial = structuredClone(local);
+    ctx.settings = core.normalizeSettings(initial.settings);
+    const fresh = { settings: { storageUpdatedAt: 456, ui: { cloudSyncEnabled: true } } };
+    installCloudRestore(ctx, fresh);
+    if (!pending) ctx.chrome.storage.sync.get = async () => { throw new Error('offline'); };
+    assert.equal(await ctx.restoreStartupSettings(initial, ctx.stopExpiredNewYearMode(ctx.settings.ui)), false);
+    assert.equal(local.settings.ui.newYearMode, false);
+    assert.equal(local.settings.ui.userNotes.bob, 'Локально');
+    assert.equal(local.settings.cloudWriteId, initial.settings.cloudWriteId);
+    assert.equal(local.settings.storageUpdatedAt, 0);
+    assert.equal(timers.length, 0);
+    ctx.chrome.storage.sync.get = async () => fresh;
+    assert.equal(await ctx.restoreCloudSettings(false), !pending);
+    assert.equal(ctx.stopExpiredNewYearMode({ newYearMode: true, newYearAutoStopJan11: false }), false);
+  }
+});
+
+test('Частичный импорт применяет старые поля выделения и погоды, не затрагивая списки (#119)', async () => {
+  const { local, restore } = backupImportContext();
+  local.settings.ui.userNotes = { bob: 'Заметка' };
+  await restore({ settings: { ui: { hoverHighlight: true, ambientEffect: 'rain' } } });
+  assert.equal(local.settings.highlightHoveredPost, true);
+  assert.equal(local.settings.ui.hoverHighlight, true);
+  assert.deepEqual(local.settings.ui.ambientEffects, ['rain']);
+  await restore({ settings: { highlightHoveredPost: false, ui: { hoverHighlight: true, ambientEffect: 'rain', ambientEffects: [] } } });
+  assert.equal(local.settings.ui.hoverHighlight, false);
+  assert.deepEqual(local.settings.ui.ambientEffects, []);
+  assert.deepEqual(local.settings.ui.userNotes, { bob: 'Заметка' });
+});
+
+test('Отзыв 7TV уменьшает размер записи, а отказ записи не меняет переключатель и не вызывает sync (#168)', async () => {
+  const { ctx, local, timers, status, area } = backupImportContext();
+  const input = Object.assign(new EventTarget(), { dataset: { uiToggle: 'sevenTvEnabled' }, checked: true });
+  ctx.panel.querySelectorAll = sel => sel === '[data-ui-toggle]' ? [input] : [];
+  Object.assign(local.settings.ui, { sevenTvEnabled: true, cloudSyncEnabled: true, userNotes: { alice: 'До' } });
+  local.settings.cloudWriteId = 'saved:1';
+  ctx.settings = core.normalizeSettings(local.settings);
+  run(ctx, 'content/theme-panel/panel-ui-settings-controls');
+  const before = structuredClone(local);
+  const toggle = async value => {
+    input.checked = value;
+    input.dispatchEvent(new Event('change'));
+    await flush();
+    assert.equal(input.disabled, false);
+  };
+  area.set = async () => { throw new Error('QUOTA_BYTES'); };
+  await toggle(false);
+  assert.equal(input.checked, true);
+  assert.match(status.at(-1), /Недостаточно места.*выключить 7TV/);
+  assert.deepEqual(local, before);
+  area.set = async data => {
+    assert.ok(JSON.stringify({ ...local, ...data }).length < JSON.stringify(local).length);
+    Object.assign(local, structuredClone(data));
+    ctx.settings = core.normalizeSettings(local.settings); // storage.onChanged
+  };
+  await toggle(false);
+  assert.equal(input.checked, false);
+  delete before.settings.ui.sevenTvEnabled;
+  assert.deepEqual(local, before);
+  area.set = async () => { throw new Error('disk full'); };
+  await toggle(true);
+  assert.equal(input.checked, false);
+  assert.match(status.at(-1), /Недостаточно места.*включить 7TV/);
+  assert.equal(timers.length, 0);
+});
 
 test('Облако игнорирует выбор 7TV на чужом устройстве и при первой установке (#160)', async () => {
   for (const before of [true, false, undefined]) {
@@ -1866,6 +2094,7 @@ test('Исчезнувший из набора короткий код 7TV по�
 
 test('Отключение 7TV возвращает код в чужой пост и закрывает только смайл (#129, #131)', async () => {
   const { ctx, document } = sevenTvLightboxContext();
+  ctx.settings.ui.sevenTvEnabled = false;
   const original = ':7tv~' + 'a'.repeat(24) + '~AYAYA:';
   let content = original, picker = false, calls = 0;
   const post = { isConnected: true, querySelector: () => null, closest: () => null };

@@ -66,6 +66,7 @@ function startSevenTv() {
   let pauseUntil = 0;
   let catalogRetry: 'waiting' | 'loading' | 'paused' | null = null;
   let catalogFailures = 0;
+  const catalogWaitNames = new Set<string>();
   let request: Promise<void> | null = null;
 
   // Готовые ID работают сразу. По сети ищем только рядом с экраном.
@@ -158,9 +159,12 @@ function startSevenTv() {
       }
       return;
     }
-    // После исчерпания автоматических попыток новый видимый код может
-    // запустить ещё одну загрузку каталога с соблюдением общей паузы.
-    if (catalogRetry === 'paused' && !request) catalogRetry = 'waiting';
+    // В отличие от очереди DOM-узлов, имена переживают скрытие вкладки
+    // и перерисовку постов. Только новый видимый код снимает остановку.
+    if (catalogRetry) {
+      if (catalogRetry === 'paused' && !request && !catalogWaitNames.has(name)) catalogRetry = 'waiting';
+      catalogWaitNames.add(name);
+    }
     if (catalogRetry || pending.size >= 4 || pauseUntil > Date.now()) {
       deferLookup(body, name);
       resumeLookups();
@@ -230,6 +234,7 @@ function startSevenTv() {
     // и при переиспользовании того же узла Mithril по его стабильному data-id.
     const id = item.getAttribute('data-id');
     const previous = postRoutes.get(body);
+    if (previous?.id && !id) return false;
     if (previous && previous.id === id) return previous.discussion === discussion;
     if (previous) missed.delete(body);
     postRoutes.set(body, { discussion, id });
@@ -276,7 +281,6 @@ function startSevenTv() {
     if (document.hidden || pageHidden) suspendLookups();
     else if (!cacheReady) void initCatalog();
     else {
-      if (catalogRetry && !request) catalogRetry = 'waiting';
       renderLoadedPosts();
       resumeLookups();
     }
@@ -294,7 +298,6 @@ function startSevenTv() {
 
   function leavePage() {
     suspendLookups();
-    if (catalogRetry && !request) catalogRetry = 'waiting';
     viewport?.disconnect();
     nearby = new WeakMap();
     posts.clear();
@@ -340,6 +343,12 @@ function startSevenTv() {
     }
   }
 
+  function resetCatalogRetry() {
+    catalogRetry = null;
+    catalogFailures = 0;
+    catalogWaitNames.clear();
+  }
+
   let receivedNamesChange = false;
   function onNamesChanged(changes, area) {
     if (stopped || area !== 'local') return;
@@ -349,8 +358,7 @@ function startSevenTv() {
       readGlobalSet(data);
       if (catalogRetry && before !== timestamp && !data.retryAt) {
         // Успешная загрузка в другой вкладке также снимает ожидание.
-        catalogRetry = null;
-        catalogFailures = 0;
+        resetCatalogRetry();
         resumeLookups();
       }
     }
@@ -391,16 +399,15 @@ function startSevenTv() {
       if (stopped) return;
       if (Number.isSafeInteger(data?.retryAt) && data.retryAt > Date.now()) {
         if (data.rateLimited) catalogFailures++;
-        catalogRetry = catalogFailures >= 3 ? 'paused' : 'waiting';
+        catalogRetry = data.rateLimited && catalogFailures >= 3 ? 'paused' : 'waiting';
         pauseUntil = Math.max(pauseUntil, data.retryAt);
       } else {
-        catalogRetry = null;
-        catalogFailures = 0;
+        resetCatalogRetry();
       }
       readGlobalSet(data);
     } catch {
       // Контекст расширения мог исчезнуть, пока вкладка оставалась открытой.
-      catalogRetry = null;
+      resetCatalogRetry();
     }
   }
 
@@ -412,7 +419,16 @@ function startSevenTv() {
     return request;
   }
 
-  const picker = createSevenTvPicker(load, () => catalog);
+  async function loadPickerCatalog() {
+    if (catalogRetry && pauseUntil > Date.now()) {
+      catalogRetry = 'waiting';
+      resumeLookups();
+      return;
+    }
+    await load();
+  }
+
+  const picker = createSevenTvPicker(loadPickerCatalog, () => catalog);
   document.querySelectorAll(sevenTvToolbar).forEach(picker.mount);
   const tools = new Set<Element>();
   let frame = 0;
@@ -436,6 +452,11 @@ function startSevenTv() {
       const target = mutation.target instanceof Element ? mutation.target : mutation.target.parentElement;
       if (!target || target.closest('[data-fpp-plugin-node]')) continue;
       if (mutation.type === 'attributes') {
+        // Mithril может переиспользовать весь пост, включая уже готовую кнопку смайла.
+        if (mutation.attributeName === 'data-id' && target.matches('.PostStream-item')) {
+          target.querySelectorAll('.Post-body').forEach(body => posts.add(body));
+          continue;
+        }
         if (mutation.attributeName !== 'class') continue;
         // Flarum может оставить текст предпросмотра и только снять editing.
         if (editingPosts.has(target) && !target.classList.contains('editing')) {

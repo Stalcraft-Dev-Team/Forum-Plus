@@ -398,6 +398,30 @@ async function readImageWithinLimit(resp, maxBytes) {
   return bytes.buffer;
 }
 
+// До 64 смайлов одной PNG-карточки могут ждать одного чтения настроек.
+var sevenTvImageSettings = null;
+async function fetchBackgroundImage(rawUrl, session) {
+  var isForumHost = /^https:\/\/([a-z0-9-]+\.)*exbo\.net(\/|$)/i.test(rawUrl);
+  var options = {
+    credentials: isForumHost ? 'include' : 'omit',
+    cache: 'default',
+    redirect: 'follow',
+    signal: AbortSignal.timeout(IMAGE_REQUEST_TIMEOUT_MS)
+  };
+  if (session) {
+    if (!sevenTvImageSettings) {
+      sevenTvImageSettings = chrome.storage.local.get(['fpp_global_enabled', 'exboQrSettings'])
+        .then(isSevenTvEnabled, function () { return false; })
+        .finally(function () { if (!session.aborted) sevenTvImageSettings = null; });
+    }
+    if (!await sevenTvImageSettings || session.aborted) return null;
+    options.credentials = 'omit';
+    options.referrerPolicy = 'no-referrer';
+    options.signal = AbortSignal.any([session, options.signal]);
+  }
+  return fetch(rawUrl, options);
+}
+
 function handleImageFetchMessage(msg, sendResponse) {
   var isSample = msg.type === 'FP_SAMPLE_IMAGE_PIXELS';
   var rawUrl = typeof msg.url === 'string' ? msg.url.trim() : '';
@@ -406,19 +430,16 @@ function handleImageFetchMessage(msg, sendResponse) {
     return false;
   }
 
-  var isForumHost = /^https:\/\/([a-z0-9-]+\.)*exbo\.net(\/|$)/i.test(rawUrl);
+  var session = msg.sevenTv === true && !isSample ? sevenTvSessionSignal() : null;
   var maxBytes = isSample ? 32 * 1024 * 1024 : 20 * 1024 * 1024;
-  fetch(rawUrl, {
-    credentials: isForumHost ? 'include' : 'omit',
-    cache: 'default',
-    redirect: 'follow',
-    signal: AbortSignal.timeout(IMAGE_REQUEST_TIMEOUT_MS)
-  }).then(function (resp) {
+  fetchBackgroundImage(rawUrl, session).then(function (resp) {
+    if (session && (!resp || session.aborted)) return sendResponse({ ok: false, cancelled: true });
     if (!resp || !resp.ok) {
       throw new Error('HTTP ' + (resp ? resp.status : 0));
     }
     var headerMime = (resp.headers && resp.headers.get('content-type')) || '';
     return readImageWithinLimit(resp, maxBytes).then(function (buf) {
+      session?.throwIfAborted();
       var bytes = new Uint8Array(buf);
       var mime = detectImageMime(bytes, rawUrl, headerMime);
       if (!mime) {
@@ -461,7 +482,7 @@ function handleImageFetchMessage(msg, sendResponse) {
       sendResponse({ ok: true, dataUrl: dataUrl });
     });
   }).catch(function () {
-    sendResponse({ ok: false });
+    sendResponse(session?.aborted ? { ok: false, cancelled: true } : { ok: false });
   });
 
   return true;
@@ -587,6 +608,7 @@ chrome.storage?.onChanged?.addListener(function (changes, area) {
   if (!disabled && changes.fpp_global_enabled?.newValue !== false) return;
   sevenTvController?.abort();
   sevenTvController = null;
+  sevenTvImageSettings = null;
   sevenTvPendingNames.clear();
   sevenTvRequest = null;
 });
@@ -607,11 +629,15 @@ function saveSevenTvGlobalCache(result) {
   return sevenTvCacheWrite;
 }
 
+function isSevenTvEnabled(stored) {
+  return stored.fpp_global_enabled !== false && stored.exboQrSettings?.ui?.sevenTvEnabled === true;
+}
+
 async function fetchSevenTv(url, options, signal, automatic = false) {
   // В очереди могут оставаться запросы из вкладок, открытых до выключения.
   signal.throwIfAborted();
   var stored = await chrome.storage.local.get(['fpp_global_enabled', 'exboQrSettings', sevenTvCacheKey]);
-  if (stored.fpp_global_enabled === false || stored.exboQrSettings?.ui?.sevenTvEnabled !== true) return null;
+  if (!isSevenTvEnabled(stored)) return null;
   signal.throwIfAborted();
   var now = Date.now();
   var savedPause = stored[sevenTvCacheKey]?.retryAt;

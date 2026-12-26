@@ -45,7 +45,7 @@ function loadImageElementFromUrl(src, useAnonymousCors) {
   });
 }
 
-function fetchImageDataUrlViaExtension(url) {
+function fetchImageDataUrlViaExtension(url, sevenTv) {
   return new Promise(function (resolve) {
     var settled = false;
     var timer = window.setTimeout(function () {
@@ -58,11 +58,16 @@ function fetchImageDataUrlViaExtension(url) {
       if (settled) return;
       settled = true;
       window.clearTimeout(timer);
-      resolve(val || '');
+      resolve(val);
     };
     try {
       if (typeof chrome !== 'undefined' && chrome.runtime && typeof chrome.runtime.sendMessage === 'function') {
-        chrome.runtime.sendMessage({ type: 'FP_FETCH_IMAGE_DATA_URL', url: url }, function (resp) {
+        var message = { type: 'FP_FETCH_IMAGE_DATA_URL', url: url };
+        if (sevenTv) message.sevenTv = true;
+        chrome.runtime.sendMessage(message, function (resp) {
+          // Отмена в другой вкладке может прийти раньше локального выключателя.
+          // В этом случае просмотрщик не должен повторять запрос через window.open.
+          if (sevenTv && resp?.cancelled) return finish(null);
           if (chrome.runtime.lastError || !resp || !resp.ok || !resp.dataUrl) {
             finish('');
             return;
@@ -207,7 +212,7 @@ function loadPngImagesForBlocks(blocks) {
     if (!src || !isForumPlusActive() || !settings.ui.sevenTvEnabled) return run;
     if (!emotes.has(src)) {
       if (emotes.size >= 64) return run;
-      emotes.set(src, fetchImageDataUrlViaExtension(src).then(function (dataUrl) {
+      emotes.set(src, fetchImageDataUrlViaExtension(src, true).then(function (dataUrl) {
         return dataUrl ? loadImageElementFromUrl(dataUrl, false) : null;
       }).catch(function () { return null; }));
     }

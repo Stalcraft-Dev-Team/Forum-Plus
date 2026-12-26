@@ -38,11 +38,14 @@ if (mlbDownloadBtn) {
     var cur = mlbItems[mlbIndex];
     if (!cur || !cur.src) return;
     var src = cur.src;
+    var isEmote = !!cur.sevenTvCaption;
+    if (isEmote && (!isForumPlusActive() || !settings.ui.sevenTvEnabled || !mlbEmoteController)) return;
     var request = ++mlbDownloadRequest;
     function isCurrentDownload() {
-      return mlbDownloadBtn.isConnected && request === mlbDownloadRequest;
+      return mlbDownloadBtn.isConnected && request === mlbDownloadRequest &&
+        (!isEmote || (isForumPlusActive() && settings.ui.sevenTvEnabled));
     }
-    var isSevenTv = !!cur.sevenTvCaption || /^https:\/\/cdn\.7tv\.app\//i.test(src);
+    var isSevenTv = isEmote || /^https:\/\/cdn\.7tv\.app\//i.test(src);
     var fname = extractMediaFilename(src) || ('forumplus-media-' + (mlbIndex + 1) + (cur.kind === 'video' ? '.mp4' : '.png'));
     mlbDownloadBtn.textContent = '⏳';
     var done = function (lbl) {
@@ -63,21 +66,28 @@ if (mlbDownloadBtn) {
     };
     if (src.indexOf('data:') === 0) return saveDataUrl(src);
     var options = isSevenTv ? { referrerPolicy: 'no-referrer', credentials: 'omit' } : undefined;
+    if (isEmote) options.signal = mlbEmoteController.signal;
     try {
       var response = await fetch(src, options);
+      if (isEmote && !isCurrentDownload()) return;
       if (!response.ok && src !== cur.thumbSrc && useMlbEmoteThumbnail(cur)) {
         src = cur.src;
         fname = extractMediaFilename(src) || fname;
         response = await fetch(src, options);
+        if (!isCurrentDownload()) return;
       }
       if (isSevenTv && !response.ok) return done('Смайл недоступен');
       if (!response.ok) throw new Error('HTTP ' + response.status);
-      downloadPngBlob(await response.blob(), fname);
+      var blob = await response.blob();
+      if (isEmote && !isCurrentDownload()) return;
+      downloadPngBlob(blob, fname);
       done('✓ Сохранено');
     } catch (_errDownload) {
       if (isSevenTv && !isCurrentDownload()) return;
       if (cur.kind === 'image' && typeof fetchImageDataUrlViaExtension === 'function') {
-        var dataUrl = await fetchImageDataUrlViaExtension(cur.src);
+        var dataUrl = await fetchImageDataUrlViaExtension(cur.src, isEmote);
+        if (isEmote && !isCurrentDownload()) return;
+        if (isEmote && dataUrl === null) return done('Смайл недоступен');
         if (dataUrl) return saveDataUrl(dataUrl);
         if (!isSevenTv && await requestExternalImageAccess(cur.src, 'save')) return done('Нужен доступ');
       }

@@ -281,6 +281,14 @@ function parseFullBackup(rawText, current) {
       customTheme: { ...before.customTheme, ...patch.customTheme },
       ui: { ...before.ui, ...patch.ui, panelLayout: { ...before.ui.panelLayout, ...patch.ui.panelLayout } }
     };
+    // Устаревшие поля из файла важнее их новых аналогов из текущей конфигурации.
+    // Если файл содержит обе формы, оставляем обычный приоритет нормализатора.
+    if (patch.ui.hoverHighlight !== undefined && patch.highlightHoveredPost === undefined) {
+      parsed.settings.highlightHoveredPost = patch.ui.hoverHighlight;
+    }
+    if (patch.ui.ambientEffect !== undefined && patch.ui.ambientEffects === undefined) {
+      delete parsed.settings.ui.ambientEffects;
+    }
     parsed.gradient = { ...current.gradient, ...parsed.gradient };
     if (parsed.presets === undefined) parsed.presets = current.presets;
   }

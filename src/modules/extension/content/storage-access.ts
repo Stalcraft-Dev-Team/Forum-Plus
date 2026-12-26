@@ -89,7 +89,7 @@ function isCloudPayloadTooLarge(payload, storage) {
 function prepareStorageWritePayload(values, areaName, settingsTimestamp) {
   var payload = Object.assign({}, values);
   if (payload[SETTINGS_KEY]) {
-    var timestamp = settingsTimestamp || Math.max(Date.now(), settingsStorageUpdatedAt + 1);
+    var timestamp = settingsTimestamp ?? Math.max(Date.now(), settingsStorageUpdatedAt + 1);
     payload[SETTINGS_KEY] = Object.assign({}, payload[SETTINGS_KEY], { storageUpdatedAt: timestamp });
     if (areaName !== 'sync') settingsStorageUpdatedAt = timestamp;
   }

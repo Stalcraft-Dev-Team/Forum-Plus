@@ -6,6 +6,31 @@
 // otherwise the next save would overwrite the user's settings with defaults.
 var bootSettingsLoaded = false;
 
+function stopExpiredNewYearMode(ui) {
+  if (ui?.newYearMode !== true || ui.newYearAutoStopJan11 === false) return false;
+  var countdown = core.getNewYearCountdown();
+  if (countdown.isHolidaySeason && countdown.remainingMs > 0) return false;
+  ui.newYearMode = false;
+  if (ui.extensionTheme === 'newyear') ui.extensionTheme = 'classic';
+  return true;
+}
+
+async function restoreStartupSettings(localData, expired) {
+  var initial = localData[SETTINGS_KEY];
+  if ((settings.ui.cloudSyncEnabled || !initial) && await restoreCloudSettings(!initial, true)) return true;
+  if (!expired || pendingLocalSettingsWrite) return false;
+  // Автоотключение не является правкой пользователя. Не меняем ни возраст
+  // локальной копии, ни метку её синхронизации, даже если облако недоступно.
+  var current = (await safeStorageGet([SETTINGS_KEY], 'local'))?.[SETTINGS_KEY];
+  if (current && !pendingLocalSettingsWrite && settingsStorageUpdatedAt === getSettingsStorageTimestamp(current) &&
+      safeJsonSignature(current) === safeJsonSignature(initial)) {
+    if (stopExpiredNewYearMode(current.ui)) {
+      await safeStorageSet({ [SETTINGS_KEY]: current }, 'local', settingsStorageUpdatedAt);
+    }
+  }
+  return false;
+}
+
 function restoreCloudSettings(allowFreshRestore, onStartup) {
   var keys = [SETTINGS_KEY, GRADIENT_KEY, PRESET_KEY];
   return Promise.all([safeStorageGet(keys.concat(CLOUD_ACK_KEY), 'local'), safeStorageGet(keys, 'sync')]).then(function (data) {
@@ -47,6 +72,7 @@ function restoreCloudSettings(allowFreshRestore, onStartup) {
       next.ui.bgImageEnabled = localUi.bgImageEnabled;
     }
     next.enabled = true;
+    stopExpiredNewYearMode(next.ui);
     var restored = { [SETTINGS_KEY]: next };
     if (cloud[GRADIENT_KEY]) restored[GRADIENT_KEY] = core.normalizeGradient(cloud[GRADIENT_KEY]);
     if (Array.isArray(cloud[PRESET_KEY])) restored[PRESET_KEY] = core.normalizePresetsArray(cloud[PRESET_KEY]);
@@ -360,16 +386,7 @@ safeStorageGet([SETTINGS_KEY, GRADIENT_KEY, PRESET_KEY, ONBOARDING_KEY, THREADS_
   };
   seenFeaturesSet = new Set(core.normalizeSeenFeatures(localData && localData[SEEN_BADGES_KEY]));
 
-  if (settings.ui.newYearMode && settings.ui.newYearAutoStopJan11) {
-    var cdInit = core.getNewYearCountdown();
-    if (!cdInit.isHolidaySeason || cdInit.remainingMs <= 0) {
-      settings.ui.newYearMode = false;
-      if (settings.ui.extensionTheme === 'newyear') {
-        settings.ui.extensionTheme = 'classic';
-      }
-      safeStorageSet({ [SETTINGS_KEY]: settings }, 'local');
-    }
-  }
+  var expired = stopExpiredNewYearMode(settings.ui);
 
   syncForumThemeRoot();
   mountThemeEditor();
@@ -424,8 +441,8 @@ safeStorageGet([SETTINGS_KEY, GRADIENT_KEY, PRESET_KEY, ONBOARDING_KEY, THREADS_
   }
 
   // Restore an opted-in profile when it is newer or this browser has no local settings.
-  if (localData && (settings.ui.cloudSyncEnabled || !hasLocal)) {
-    restoreCloudSettings(!hasLocal, true).then(showStarterSettings, function () { showStarterSettings(false); });
+  if (localData && (expired || settings.ui.cloudSyncEnabled || !hasLocal)) {
+    restoreStartupSettings(localData, expired).then(showStarterSettings, function () { showStarterSettings(false); });
   } else {
     showStarterSettings(false);
   }

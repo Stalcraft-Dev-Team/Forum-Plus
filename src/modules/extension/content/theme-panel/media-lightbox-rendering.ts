@@ -4,8 +4,14 @@
 
 // Догрузка страниц пересоздаёт объекты галереи, но сохраняет текущий показ файла.
 var mlbDownloadRequest = 0;
+var mlbEmoteController = null;
 function stopMlbActivePlayback() {
   mlbDownloadRequest++;
+  if (mlbEmoteController) {
+    mlbEmoteController.abort();
+    mlbEmoteController = null;
+    mlbActiveMediaEl?.removeAttribute('src');
+  }
   if (mlbActiveMediaEl && mlbActiveMediaEl.tagName === 'VIDEO') {
     try {
       mlbActiveMediaEl.pause();
@@ -199,6 +205,7 @@ function renderMlbItem() {
     img.decoding = 'async';
     img.referrerPolicy = 'no-referrer';
     img.draggable = false;
+    if (item.sevenTvCaption) mlbEmoteController = new AbortController();
     mlbActiveMediaEl = img;
     if (item.domEl && item.domEl.naturalWidth > 0) {
       mlbNaturalW = item.domEl.naturalWidth;
@@ -226,7 +233,9 @@ function renderMlbItem() {
 
 function openMediaLightbox(items, initialIdx) {
   if (!isForumPlusActive() || settings.ui.mediaLightboxEnabled === false) return;
-  var list = Array.isArray(items) ? items.filter(function (it) { return it && it.src; }) : [];
+  var list = Array.isArray(items) ? items.filter(function (it) {
+    return it && it.src && (!it.sevenTvCaption || settings.ui.sevenTvEnabled);
+  }) : [];
   if (!list.length) return;
   // Запоминаем страницу открытия. У картинки из превью может быть своя целевая тема.
   mlbThreadKey = core.extractThreadKeyFromPath(window.location.pathname);
