@@ -397,7 +397,9 @@ function startSevenTv() {
     try {
       const data = await chrome.runtime.sendMessage({ type: 'FP_GET_7TV_GLOBAL_EMOTES' });
       if (stopped) return;
-      if (Number.isSafeInteger(data?.retryAt) && data.retryAt > Date.now()) {
+      // Пока вкладка была приостановлена, Retry-After мог истечь. Учитываем
+      // сам 429, но не истёкшую паузу из кэша без нового отказа.
+      if (Number.isSafeInteger(data?.retryAt) && (data.rateLimited === true || data.retryAt > Date.now())) {
         if (data.rateLimited) catalogFailures++;
         catalogRetry = data.rateLimited && catalogFailures >= 3 ? 'paused' : 'waiting';
         pauseUntil = Math.max(pauseUntil, data.retryAt);

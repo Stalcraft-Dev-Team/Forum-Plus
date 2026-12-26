@@ -1617,6 +1617,50 @@ test('Отзыв 7TV уменьшает размер записи, а отказ
   assert.equal(timers.length, 0);
 });
 
+test('Отключение 7TV во время чтения облака переживает и запуск, и позднее обновление (#168)', async () => {
+  for (const startup of [false, true]) {
+    const { ctx, local } = backupImportContext();
+    Object.assign(local.settings.ui, { sevenTvEnabled: true, cloudSyncEnabled: true });
+    const initial = structuredClone(local);
+    ctx.settings = core.normalizeSettings(initial.settings);
+    installCloudRestore(ctx);
+    const waiting = Promise.withResolvers();
+    ctx.chrome.storage.sync.get = () => waiting.promise;
+    const loading = startup ? ctx.restoreStartupSettings(initial, false) : ctx.restoreCloudSettings(false);
+    await flush();
+    // В другой вкладке отозвали согласие без изменения облачной метки.
+    delete local.settings.ui.sevenTvEnabled;
+    waiting.resolve({ settings: { storageUpdatedAt: 456, ui: { cloudSyncEnabled: true, userNotes: { bob: 'После' } } } });
+    assert.equal(await loading, true);
+    assert.equal(local.settings.ui.userNotes.bob, 'После');
+    assert.equal(ctx.settings.ui.sevenTvEnabled, false);
+    assert.equal(local.settings.ui.sevenTvEnabled, false);
+  }
+});
+
+test('Соседняя правка во время отзыва 7TV не включает его обратно до onChanged (#168)', async () => {
+  const { ctx, local, area } = backupImportContext();
+  local.settings.ui.sevenTvEnabled = true;
+  ctx.settings = core.normalizeSettings(local.settings);
+  ctx.panel.querySelectorAll = () => [];
+  run(ctx, 'content/theme-panel/panel-ui-settings-controls');
+  const gate = Promise.withResolvers();
+  area.beforeWrite = () => gate.promise;
+  const input = { checked: false };
+  const toggle = ctx.saveSevenTvChoice(input);
+  await flush();
+  ctx.settings = core.normalizeSettings({ ui: { ...ctx.settings.ui, hoverHighlight: true } });
+  const saving = ctx.saveStorage();
+  gate.resolve();
+  await Promise.all([toggle, saving]);
+  assert.equal(input.checked, false);
+  assert.equal(ctx.settings.ui.sevenTvEnabled, false);
+  assert.equal(local.settings.ui.sevenTvEnabled, false);
+  assert.equal(local.settings.ui.hoverHighlight, true);
+  await ctx.saveStorage();
+  assert.equal(local.settings.ui.sevenTvEnabled, false);
+});
+
 test('Облако игнорирует выбор 7TV на чужом устройстве и при первой установке (#160)', async () => {
   for (const before of [true, false, undefined]) {
     const { ctx, local } = backupImportContext();

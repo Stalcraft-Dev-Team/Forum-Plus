@@ -52,18 +52,24 @@ async function saveSevenTvChoice(input) {
     var next = Object.assign({}, before, { ui: Object.assign({}, before.ui) });
     if (enabled) next.ui.sevenTvEnabled = true;
     else delete next.ui.sevenTvEnabled;
-    // Без служебных ключей и записи в sync. Обычный onChanged применит
-    // подтверждённое значение сразу во всех вкладках, включая текущую.
+    // В других вкладках выбор применит onChanged. Здесь сразу после
+    // подтверждения записи меняем только один флаг, сохраняя другие правки.
     var saving = storage.set({ [SETTINGS_KEY]: next });
-    var pending = saving.then(function () { return true; }, function () { return false; });
-    pendingLocalSettingsWrite = pending;
+    var pending = saving.then(function () { return enabled; }, function () { return undefined; });
+    pendingSevenTvChoice = pendingLocalSettingsWrite = pending;
     await saving;
+    if (settings.ui.sevenTvEnabled !== enabled) {
+      settings.ui.sevenTvEnabled = enabled;
+      syncForumThemeRoot();
+      applyPostEnhancements(true);
+    }
     setStatus('Настройка 7TV сохранена');
   } catch (error) {
     var reason = /quota|disk full|out of space/i.test(String(error))
       ? 'Недостаточно места в хранилище расширения.' : 'Ошибка хранилища расширения.';
     setStatus(reason + (enabled ? ' Не удалось включить 7TV.' : ' Не удалось выключить 7TV.'));
   } finally {
+    if (pendingSevenTvChoice === pending) pendingSevenTvChoice = null;
     if (pendingLocalSettingsWrite === pending) pendingLocalSettingsWrite = null;
     input.checked = settings.ui.sevenTvEnabled;
     input.disabled = false;

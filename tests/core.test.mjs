@@ -1227,6 +1227,40 @@ test('Окраска сохраняет границы спойлера посл
   }
 });
 
+test('Окраска отличает конец автоссылки перед картинкой от открытия спойлера', () => {
+  const stops = ['#000000', '#ffffff'];
+  const pair = '<https://a.ru>![фото](https://b.ru/x.jpg)';
+  for (const body of [pair, '>!' + pair + '!<', '||' + pair + '||', '[url=https://c.ru]' + pair + '[/url]']) {
+    const text = 'А' + body + 'Б';
+    const expected = '[color=#000000]А[/color]' + body + '[color=#ffffff]Б[/color]';
+    assert.equal(core.applyAutoSolidColorToComposerText(text, stops[0]), expected.replace('#ffffff', '#000000'));
+    assert.equal(core.applyAutoGradientToComposerText(text, stops), expected);
+    assert.equal(core.buildComposerGradientBbcode(text, stops), expected);
+    const start = text.indexOf('фото');
+    assert.equal(core.buildComposerGradientBbcode(text, stops, undefined, start, start + 4), 'фото');
+  }
+  const link = '>![url=https://a.ru](текст)[/url]!<';
+  const start = link.indexOf('текст');
+  assert.equal(core.buildComposerGradientBbcode(link, stops, undefined, start, start + 5),
+    core.buildComposerGradientBbcode('текст', stops));
+});
+
+test('Разделитель завершает обычный URL только внутри соответствующего спойлера на той же строке', () => {
+  const stops = ['#000000', '#ffffff'];
+  const query = 'https://site.ru/?query=A||B&foo=true';
+  const adjacent = 'https://site.ru!<https://site2.ru>';
+  for (const body of [query, adjacent, '>!' + query + '!<', '||' + adjacent + '||',
+    '||https://site.ru||' + query, '||\n' + query, '>!\n' + adjacent,
+    query + '![фото](https://site.ru/pic.jpg)']) {
+    assert.equal(core.applyAutoSolidColorToComposerText(body, stops[0]), body);
+    assert.equal(core.applyAutoGradientToComposerText(body, stops), body);
+    assert.equal(core.buildComposerGradientBbcode(body, stops), body);
+    const word = body.includes('foo') ? 'foo' : 'site2';
+    const start = body.indexOf(word);
+    assert.equal(core.buildComposerGradientBbcode(body, stops, undefined, start, start + word.length), word);
+  }
+});
+
 test('Градиент внутри вложенной подписи не разрывает ссылку при отправке (#164)', () => {
   const stops = ['#000000', '#ffffff'];
   const url = 'https://example.org/path_(one)/Map';

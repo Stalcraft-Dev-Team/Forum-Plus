@@ -825,6 +825,46 @@ async function sevenTvPostFixture(editing, options = {}) {
   return { scope, document, item, comment, body, opened, requests, timers, changeClass, frame, session, text, openPicker };
 }
 
+test('7TV учитывает запоздалый 429 каталога даже после окончания паузы (#163)', async () => {
+  for (const failures of [2, 3]) {
+    let now = 0, calls = 0;
+    const { frame, timers, requests, body, session } = await sevenTvPostFixture(false, {
+      code: ':Fresh:', clock: { now: () => now },
+      loadCatalog() {
+        if (++calls > failures) return { timestamp: now, emotes: { Fresh: 'a'.repeat(24) } };
+        const retryAt = now + 1000;
+        now += 1500; // Вкладка обработала ответ уже после Retry-After.
+        return { retryAt, rateLimited: true };
+      },
+    });
+    // Два повтора и обработка отложенных имён после успешной загрузки.
+    for (let i = 0; i < 3; i++) {
+      frame();
+      await flush();
+    }
+    assert.deepEqual(requests, [], 'точный поиск не подменяет глобальный набор');
+    assert.equal(calls, 3);
+    assert.equal(timers.size, 0);
+    assert.equal(!!body.querySelector('button'), failures === 2);
+    session.destroy();
+  }
+});
+
+test('7TV не повторяет загрузку из-за истёкшей паузы в кэше без нового 429 (#163)', async () => {
+  let calls = 0;
+  const { timers, requests, session } = await sevenTvPostFixture(false, {
+    code: ':Fresh:', clock: { now: () => 1500 },
+    loadCatalog() {
+      calls++;
+      return { timestamp: 0, retryAt: 1000, emotes: { Other: 'b'.repeat(24) } };
+    },
+  });
+  assert.equal(calls, 1);
+  assert.equal(timers.size, 0);
+  assert.deepEqual(requests, ['Fresh']);
+  session.destroy();
+});
+
 test('7TV после третьего 429 ждёт нового кода или открытия каталога даже при возврате на вкладку (#163)', async () => {
   for (const picker of [false, true]) {
     let now = 0;

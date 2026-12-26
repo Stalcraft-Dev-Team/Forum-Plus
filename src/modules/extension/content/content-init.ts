@@ -31,11 +31,13 @@ async function restoreStartupSettings(localData, expired) {
   return false;
 }
 
-function restoreCloudSettings(allowFreshRestore, onStartup) {
+async function restoreCloudSettings(allowFreshRestore, onStartup) {
   var keys = [SETTINGS_KEY, GRADIENT_KEY, PRESET_KEY];
-  return Promise.all([safeStorageGet(keys.concat(CLOUD_ACK_KEY), 'local'), safeStorageGet(keys, 'sync')]).then(function (data) {
-    var local = data[0];
-    var cloud = data[1];
+  // Локальное согласие не меняет облачную метку времени. Пока ждали sync,
+  // пользователь мог отозвать его, в том числе в другой вкладке.
+  var cloud = await safeStorageGet(keys, 'sync');
+  if (pendingSevenTvChoice) await pendingSevenTvChoice;
+  return safeStorageGet(keys.concat(CLOUD_ACK_KEY), 'local').then(function (local) {
     if (!local) return false;
     var localSettings = local[SETTINGS_KEY];
     var pending = localSettings?.cloudWriteId && localSettings.cloudWriteId !== local[CLOUD_ACK_KEY];

@@ -3,6 +3,7 @@
 // Часть общей области видимости content-скрипта: имена из других файлов видны без import, порядок файлов задаёт bundles.json.
 
 var pendingLocalSettingsWrite = null;
+var pendingSevenTvChoice = null;
 var scheduleCloudSaveHook = null;
 var showCloudStatusHook = null;
 
@@ -111,6 +112,16 @@ function safeStorageSet(values, areaName, settingsTimestamp, onError) {
 }
 
 async function persistStorageWrite(values, areaName, settingsTimestamp, onError) {
+  // Соседний переключатель мог собрать снимок ещё до подтверждения выбора
+  // 7TV. Не дадим отложенной записи вернуть отозванное согласие.
+  if (pendingSevenTvChoice && areaName !== 'sync' && values[SETTINGS_KEY] && settingsTimestamp === undefined) {
+    var choice = await pendingSevenTvChoice;
+    if (choice !== undefined) {
+      var snapshot = values[SETTINGS_KEY];
+      var ui = Object.assign({}, snapshot.ui, { sevenTvEnabled: choice });
+      values = Object.assign({}, values, { [SETTINGS_KEY]: Object.assign({}, snapshot, { ui: ui }) });
+    }
+  }
   var storage = getExtensionStorage(areaName);
   if (!storage) {
     if (onError) onError();

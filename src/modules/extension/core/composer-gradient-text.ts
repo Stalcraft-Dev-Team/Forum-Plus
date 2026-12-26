@@ -95,7 +95,7 @@ var composerCodePattern = /\x60{3}(?:[a-z0-9_-]*\r?\n)?([\s\S]*?)\x60{3}|~~~(?:[
 
 // Один проход для редактора и предпросмотра. В подписи допустимы вложенные
 // скобки и BBCode, в адресе — парные круглые скобки, но не перенос строки.
-function scanComposerMarkdownLinks(text, rawSpoilers) {
+function scanComposerMarkdownLinks(text) {
   var links = new Map();
   if (text.indexOf('](') < 0) return links;
   var labels = [];
@@ -112,10 +112,6 @@ function scanComposerMarkdownLinks(text, rawSpoilers) {
     }
     var ch = text[i];
     if (ch === '\\' && i + 1 < text.length && !/[\r\n]/.test(text[i + 1])) {
-      i++;
-    } else if (rawSpoilers && ch === '>' && text[i + 1] === '!') {
-      // В >![текст](...) после открытия спойлера идёт ссылка, в >!![...] — картинка.
-      // В предпросмотре спойлер уже заменён HTML, и «>» может завершать тег перед картинкой.
       i++;
     } else if (ch === '[' || (ch === '!' && text[i + 1] === '[')) {
       labels.push({ start: i, image: ch === '!', labelStart: i + (ch === '!' ? 2 : 1) });
@@ -179,7 +175,7 @@ function splitComposerGradientParts(rawText, selectionStart, selectionEnd, inLin
   var start = selectionStart == null ? 0 : selectionStart;
   var end = selectionEnd == null ? text.length : selectionEnd;
   var partial = start > 0 || end < text.length;
-  var links = scanComposerMarkdownLinks(text, true);
+  var links = scanComposerMarkdownLinks(text);
   var colors = collectComposerColorBlocks(text);
   var tokenRx = new RegExp([
     composerCodePattern.source,
@@ -200,9 +196,8 @@ function splitComposerGradientParts(rawText, selectionStart, selectionEnd, inLin
     '^[ \\t]*[-*+][ \\t]+\\[[ xX]\\][ \\t]+',
     '^[ \\t]*[-*+][ \\t]+',
     '^[ \\t]*\\d+[.)][ \\t]+',
-    '<https?:\\/\\/[^\\s>]+>',
-    // Оставляем закрывающие !< и || отдельными токенами, сохраняя одиночные ! в URL.
-    '(?<bareUrl>https?:\\/\\/(?:(?!!<|\\|\\|)[^\\s<>\\[\\]])+)'
+    '<https?:\\/\\/[^\\s<>]+>',
+    '(?<bareUrl>https?:\\/\\/(?=[^\\s<>\\[\\]]))'
   ].concat(getComposerMentionPatterns(), [
     composerEmotePattern.source,
     '\\\\[\\\\`*_{}\\[\\]()#+\\-.!>|~]',
@@ -214,6 +209,11 @@ function splitComposerGradientParts(rawText, selectionStart, selectionEnd, inLin
   var parts = [];
   var plainCharTotal = 0;
   var lastIdx = start;
+  var spoilerStart = -1;
+  var pipeSpoiler = false;
+  var checkedTo = 0;
+  var urlTail = /[^\s<>\[\]]+/y;
+  var pipeUrlTail = /(?:(?!\|\|)[^\s<>\[\]])+/y;
   var match;
   while ((match = tokenRx.exec(text)) !== null) {
     if (match.index >= end) break;
@@ -221,7 +221,18 @@ function splitComposerGradientParts(rawText, selectionStart, selectionEnd, inLin
       tokenRx.lastIndex += 1;
       continue;
     }
+    // Спойлеры действуют до конца строки. Учитываем и токены до начала выделения.
+    if ((spoilerStart >= 0 || pipeSpoiler) && /[\r\n]/.test(text.slice(checkedTo, match.index))) {
+      spoilerStart = -1;
+      pipeSpoiler = false;
+    }
+    checkedTo = match.index;
     var link = links.get(match.index);
+    if (match.index === spoilerStart && match.groups.urlLabel == null) {
+      // Только если «!» уже вошёл в токен >!, за ним ссылка. После <URL> и в >!![фото] это картинка.
+      var image = links.get(match.index - 1);
+      if (image && image.image) link = { ...image, start: match.index, image: false };
+    }
     if (!link && (match[0] === '[' || match[0] === '!')) continue;
     if (match.index > lastIdx) {
       var plain = text.slice(lastIdx, match.index);
@@ -233,10 +244,22 @@ function splitComposerGradientParts(rawText, selectionStart, selectionEnd, inLin
     if (link) {
       keepText = text.slice(match.index, link.end);
       tokenRx.lastIndex = link.end;
-    } else if (match.groups.bareUrl && links.has(tokenRx.lastIndex - 1)) {
-      // В URL![фото](...) без пробела последний «!» принадлежит картинке.
-      keepText = keepText.slice(0, -1);
-      tokenRx.lastIndex--;
+    } else if (keepText === '>!') {
+      spoilerStart = tokenRx.lastIndex;
+    } else if (keepText === '!<') {
+      spoilerStart = -1;
+    } else if (keepText === '||') {
+      pipeSpoiler = !pipeSpoiler;
+    } else if (match.groups.bareUrl) {
+      // Вне спойлера || и ! могут быть частью адреса. Читаем хвост только до нужного разделителя.
+      var tailRx = pipeSpoiler ? pipeUrlTail : urlTail;
+      tailRx.lastIndex = tokenRx.lastIndex;
+      if (tailRx.test(text)) tokenRx.lastIndex = tailRx.lastIndex;
+      if (text[tokenRx.lastIndex - 1] === '!' &&
+          ((spoilerStart >= 0 && text[tokenRx.lastIndex] === '<') || links.has(tokenRx.lastIndex - 1))) {
+        tokenRx.lastIndex--;
+      }
+      keepText = text.slice(match.index, tokenRx.lastIndex);
     } else if (color && (color.end <= start || (match.index >= start && color.end <= end))) {
       // Когда граница выделения внутри блока, защищаем отдельно его теги,
       // а текст между ними обрабатываем обычным разбором.

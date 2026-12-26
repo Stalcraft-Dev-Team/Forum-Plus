@@ -83,8 +83,16 @@ try {
         if (typeof refreshComposerTemplatesUiHook === 'function') refreshComposerTemplatesUiHook();
       }
       var dirty = false;
-      if (changes[SETTINGS_KEY] && !isSelfStorageWrite(area, SETTINGS_KEY, changes)) {
-        var storedSettings = changes[SETTINGS_KEY].newValue;
+      var settingChange = changes[SETTINGS_KEY];
+      var storedSettings = settingChange?.newValue;
+      if (settingChange && !changes[WRITE_META_KEY] && storedSettings?.ui &&
+          (settingChange.oldValue?.ui?.sevenTvEnabled === true) !== (storedSettings.ui.sevenTvEnabled === true) &&
+          getSettingsStorageTimestamp(settingChange.oldValue) === getSettingsStorageTimestamp(storedSettings)) {
+        // Локальный тумблер не создаёт облачную ревизию. Пока доставлялось
+        // событие, соседняя настройка могла уже измениться в этой вкладке.
+        settings.ui.sevenTvEnabled = storedSettings.ui.sevenTvEnabled === true;
+        dirty = true;
+      } else if (settingChange && !isSelfStorageWrite(area, SETTINGS_KEY, changes)) {
         settingsStorageUpdatedAt = getSettingsStorageTimestamp(storedSettings);
         settings = core.normalizeSettings(storedSettings);
         if (!storedSettings?.cloudWriteId && showCloudStatusHook) showCloudStatusHook('');
