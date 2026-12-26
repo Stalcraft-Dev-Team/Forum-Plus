@@ -139,20 +139,10 @@ scheduleCloudSaveHook = function (stored) {
     if (timestamp !== settingsStorageUpdatedAt) return;
     var payload = await safeStorageGet([SETTINGS_KEY, GRADIENT_KEY, PRESET_KEY], 'local');
     if (!payload || payload[SETTINGS_KEY]?.cloudWriteId !== stored.cloudWriteId || timestamp !== settingsStorageUpdatedAt) return;
-    var syncSettings = payload[SETTINGS_KEY];
-    delete syncSettings.cloudWriteId;
-    delete syncSettings.ui.sevenTvEnabled;
-    if (core.isLocalFontId(syncSettings.ui.postFontFamily)) syncSettings.ui.postFontFamily = 'system';
-    if (syncSettings.ui && typeof syncSettings.ui.bgImageUrl === 'string' && syncSettings.ui.bgImageUrl.indexOf('data:') === 0 && syncSettings.ui.bgImageUrl.length > 4096) {
-      syncSettings.ui.bgImageUrl = '';
-      syncSettings.ui.bgImageEnabled = false;
-    }
     var tooLarge = false;
-    var synced = await safeStorageSet({
-      [SETTINGS_KEY]: syncSettings,
-      [GRADIENT_KEY]: payload[GRADIENT_KEY] || core.normalizeGradient(null),
-      [PRESET_KEY]: payload[PRESET_KEY] || []
-    }, 'sync', timestamp, function (error) { tooLarge = /QUOTA_BYTES_PER_ITEM/i.test(String(error)); });
+    var synced = await safeStorageSet(buildCloudSyncPayload(payload), 'sync', timestamp, function (error) {
+      tooLarge = /QUOTA_BYTES_PER_ITEM/i.test(String(error));
+    });
     if (timestamp !== settingsStorageUpdatedAt) return;
     if (synced) {
       // Поздний ответ не должен заменять ни настройки другой вкладки, ни её подтверждение.

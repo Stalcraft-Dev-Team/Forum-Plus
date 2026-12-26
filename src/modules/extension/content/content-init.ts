@@ -17,6 +17,15 @@ function restoreCloudSettings(allowFreshRestore, onStartup) {
       if (onStartup && showCloudStatusHook) showCloudStatusHook('Есть несинхронизированные изменения. Повторите сохранение настроек.');
       return false;
     }
+    // У 1.0.8 ещё нет cloudWriteId. Если даже без локальных полей запись
+    // превышает квоту, более новая облачная копия не содержит этих правок.
+    if (localSettings?.ui?.cloudSyncEnabled && !localSettings.cloudWriteId &&
+        isCloudPayloadTooLarge(buildCloudSyncPayload(local), getExtensionStorage('sync'))) {
+      if (onStartup && showCloudStatusHook) {
+        showCloudStatusHook('Настройки остались на этом устройстве. Превышен лимит синхронизации. Скачайте резервную копию перед уменьшением объёма данных.');
+      }
+      return false;
+    }
     if (!cloud || !cloud[SETTINGS_KEY] || pendingLocalSettingsWrite ||
         getSettingsStorageTimestamp(localSettings) < settingsStorageUpdatedAt) return false;
     var cloudTimestamp = getSettingsStorageTimestamp(cloud[SETTINGS_KEY]);

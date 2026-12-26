@@ -1377,6 +1377,54 @@ test('Первое восстановление облачной копии бе
   assert.equal(timers.length, 0);
 });
 
+test('Обновление с 1.0.8 защищает 98 локальных заметок без cloudWriteId и возобновляет синхронизацию (#162)', async () => {
+  const { ctx, local, status, writes, timers, cloud } = backupImportContext();
+  const notes = Object.fromEntries(Array.from({ length: 98 }, (_, i) => ['test' + i, 'x'.repeat(78)]));
+  const newer = { settings: { storageUpdatedAt: Date.now() + 50000, ui: { cloudSyncEnabled: true, userNotes: { bob: 'Из облака' } } } };
+  ctx.chrome.storage.sync.QUOTA_BYTES_PER_ITEM = 8192;
+  ctx.settings = core.normalizeSettings({ ui: { cloudSyncEnabled: true, userNotes: notes } });
+  local.settings = structuredClone(ctx.settings);
+  local.settings.storageUpdatedAt = 123;
+  delete local.settings.ui.sevenTvEnabled;
+  assert.equal(local.settings.cloudWriteId, undefined);
+  assert.ok(Buffer.byteLength(JSON.stringify(local.settings)) > 8192);
+  installCloudRestore(ctx, newer);
+  assert.equal(await ctx.restoreCloudSettings(false, true), false);
+  assert.match(status.at(-1), /лимит/);
+  assert.equal(await ctx.restoreCloudSettings(false), false);
+  assert.deepEqual(local.settings.ui.userNotes, notes);
+  assert.deepEqual([writes.length, timers.length, cloud.length], [0, 0, 0]);
+  ctx.settings.ui.userNotes = { alice: 'Осталась одна запись' };
+  await ctx.saveStorage();
+  await timers.at(-1)();
+  assert.equal(cloud.length, 1);
+  assert.ok(local.cloudAck);
+  assert.equal(await ctx.restoreCloudSettings(false), true);
+  assert.deepEqual(local.settings.ui.userNotes, { bob: 'Из облака' });
+});
+
+test('Лимит при обновлении проверяется в UTF-8 по каждому ключу, без локального фона и 7TV (#162)', async () => {
+  for (const kind of ['notes', 'presets', 'background', 'exact', 'over']) {
+    const { ctx, local, status } = backupImportContext();
+    const ui = { cloudSyncEnabled: true, sevenTvEnabled: true };
+    if (kind === 'notes') ui.userNotes = Object.fromEntries(Array.from({ length: 60 }, (_, i) => ['u' + i, 'Я'.repeat(76)]));
+    if (kind === 'presets') local.presets = [{ name: 'Тема', theme: { bgImageUrl: 'x'.repeat(8192) } }];
+    if (kind === 'background') Object.assign(ui, { bgImageEnabled: true, bgImageUrl: 'data:image/png;base64,' + 'A'.repeat(12000) });
+    local.settings.ui = ui;
+    ctx.settings = core.normalizeSettings(local.settings);
+    const exact = Buffer.byteLength('settings' + JSON.stringify({ storageUpdatedAt: 123, ui: { cloudSyncEnabled: true } }));
+    ctx.chrome.storage.sync.QUOTA_BYTES_PER_ITEM = kind === 'exact' ? exact : kind === 'over' ? exact - 1 : 8192;
+    installCloudRestore(ctx, { settings: { storageUpdatedAt: 456, ui: { cloudSyncEnabled: true, cardRadius: 19 } } });
+    const allowed = kind === 'background' || kind === 'exact';
+    assert.equal(await ctx.restoreCloudSettings(false, true), allowed, kind);
+    if (allowed) {
+      assert.equal(local.settings.ui.cardRadius, 19);
+      assert.equal(local.settings.ui.sevenTvEnabled, true);
+      if (kind === 'background') assert.equal(local.settings.ui.bgImageUrl, ui.bgImageUrl);
+    } else assert.match(status.at(-1), /лимит/);
+  }
+});
+
 test('Квота в байтах и отказ sync защищают локальные заметки после перезагрузки до успешной записи (#156)', async () => {
   for (const quota of [true, false]) {
     const { ctx, local, timers, cloud, status } = backupImportContext();

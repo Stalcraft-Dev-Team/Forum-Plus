@@ -55,6 +55,35 @@ function getSettingsStorageTimestamp(storedSettings) {
   return Number.isSafeInteger(timestamp) && timestamp > 0 ? timestamp : 0;
 }
 
+// Для проверки старой записи и для отправки нужен один и тот же набор полей.
+// Не меняем локальные значения, в том числе выбор 7TV и фон из файла.
+function buildCloudSyncPayload(local) {
+  var stored = local[SETTINGS_KEY];
+  var ui = Object.assign({}, stored.ui);
+  var syncSettings = Object.assign({}, stored, { ui: ui });
+  delete syncSettings.cloudWriteId;
+  delete ui.sevenTvEnabled;
+  if (core.isLocalFontId(ui.postFontFamily)) ui.postFontFamily = 'system';
+  if (typeof ui.bgImageUrl === 'string' && ui.bgImageUrl.length > 4096 && ui.bgImageUrl.indexOf('data:') === 0) {
+    ui.bgImageUrl = '';
+    ui.bgImageEnabled = false;
+  }
+  return {
+    [SETTINGS_KEY]: syncSettings,
+    [GRADIENT_KEY]: local[GRADIENT_KEY] || core.normalizeGradient(null),
+    [PRESET_KEY]: local[PRESET_KEY] || []
+  };
+}
+
+function isCloudPayloadTooLarge(payload, storage) {
+  var limit = storage?.QUOTA_BYTES_PER_ITEM;
+  if (!(limit > 0)) return false;
+  var encoder = new TextEncoder();
+  return Object.keys(payload).some(function (key) {
+    return encoder.encode(key + JSON.stringify(payload[key])).length > limit;
+  });
+}
+
 function prepareStorageWritePayload(values, areaName, settingsTimestamp) {
   var payload = Object.assign({}, values);
   if (payload[SETTINGS_KEY]) {
@@ -89,12 +118,7 @@ async function persistStorageWrite(values, areaName, settingsTimestamp, onError)
   var previousTimestamp = settingsStorageUpdatedAt;
   var payload = prepareStorageWritePayload(values, areaName, settingsTimestamp);
   try {
-    if (areaName === 'sync' && storage.QUOTA_BYTES_PER_ITEM > 0) {
-      var encoder = new TextEncoder();
-      if (Object.keys(payload).some(function (key) {
-        return encoder.encode(key + JSON.stringify(payload[key])).length > storage.QUOTA_BYTES_PER_ITEM;
-      })) throw new Error('QUOTA_BYTES_PER_ITEM');
-    }
+    if (areaName === 'sync' && isCloudPayloadTooLarge(payload, storage)) throw new Error('QUOTA_BYTES_PER_ITEM');
     await storage.set(payload);
   } catch (error) {
     // У отклонённой записи не будет onChanged. Не снимаем метки более новых записей.
