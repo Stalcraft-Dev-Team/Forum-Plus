@@ -823,6 +823,30 @@ test('Невалидный ответ 7TV не вытесняет исправн
   assert.equal(worker.calls.length, 1);
 });
 
+test('Кэш 7TV после перевода часов и частично повреждённый набор не подменяют новый ответ (#163)', async () => {
+  const key = 'fpp_mod_seven-tv_globalEmotes', saved = 'b'.repeat(24), fresh = 'a'.repeat(24);
+  for (const kind of ['clock', 'invalid']) {
+    const data = {};
+    const worker = sevenTvWorkerFixture(params => params.global
+      ? Response.json({ emotes: [{ name: 'Global', id: fresh }] })
+      : sevenTvPage([{ defaultName: 'Global', id: fresh }]), data);
+    const cached = { timestamp: worker.clock.now + (kind === 'clock' ? 3600000 : 0), emotes: { Global: saved } };
+    if (kind === 'invalid') cached.emotes.Oops = 'broken';
+    data[key] = cached;
+    const tab = sevenTvTab(worker, ['Global'], { storage: { [key]: cached }, loadCatalog: () => worker.globals() });
+    await new Promise(setImmediate);
+    assert.deepEqual(tab.rendered, [['Global', fresh]], kind);
+    assert.equal(data[key].emotes.Global, fresh);
+    assert.equal(worker.calls.length, 1);
+    tab.session.destroy();
+    if (kind === 'invalid') {
+      data[key] = cached;
+      assert.equal(await worker.lookup('Global'), fresh);
+      assert.equal(worker.calls.length, 2);
+    }
+  }
+});
+
 test('После второго 429 скрытие вкладки и выключение 7TV отменяют следующую попытку (#163)', async () => {
   const worker = sevenTvWorkerFixture(() => new Response(null, { status: 429, headers: { 'Retry-After': '1' } }));
   const tab = sevenTvTab(worker, ['AYAYA'], { loadCatalog: async () => {

@@ -680,6 +680,16 @@ function validSevenTvId(id) {
   return typeof id === 'string' && /^[a-z\d]{24,26}$/i.test(id);
 }
 
+// И полный набор, и подбор по имени должны видеть один и тот же кэш.
+function readSevenTvGlobalCache(entry) {
+  if (!Number.isSafeInteger(entry?.timestamp) || entry.timestamp < 0 ||
+      !entry.emotes || typeof entry.emotes !== 'object' || Array.isArray(entry.emotes)) return null;
+  var names = Object.entries(entry.emotes);
+  if (!names.length || !names.every(function ([name, id]) { return validSevenTvName(name) && validSevenTvId(id); })) return null;
+  // После перевода часов старый набор годится только на случай отказа API.
+  return entry.timestamp > Date.now() ? { ...entry, timestamp: 0 } : entry;
+}
+
 function sevenTvKnownNames(value) {
   return Array.isArray(value) ? value.filter(function (item) {
     return validSevenTvName(item?.name) && validSevenTvId(item.id);
@@ -704,8 +714,8 @@ function rememberSevenTvEmote(emote) {
 async function fetchSevenTvEmoteId(name, page, signal) {
   signal.throwIfAborted();
   var stored = await chrome.storage.local.get([sevenTvKnownNamesKey, sevenTvCacheKey]).catch(function () { return {}; });
-  var globals = stored[sevenTvCacheKey]?.emotes;
-  if (globals && Object.hasOwn(globals, name) && validSevenTvId(globals[name])) return globals[name];
+  var globals = readSevenTvGlobalCache(stored[sevenTvCacheKey])?.emotes;
+  if (globals && Object.hasOwn(globals, name)) return globals[name];
   var named = sevenTvKnownNames(stored[sevenTvKnownNamesKey]).find(function (item) { return item.name === name; });
   if (named) return named.id;
   if ((sevenTvUnresolvedNames.get(name) || 0) > Date.now()) return { missing: true };
@@ -810,14 +820,7 @@ chrome.runtime.onConnect?.addListener(function (port) {
 
 async function loadSevenTvGlobalEmotes(signal) {
   var stored = await chrome.storage.local.get(sevenTvCacheKey).catch(function () { return {}; });
-  var cached = stored[sevenTvCacheKey];
-  if (!cached || !Number.isFinite(cached.timestamp) || !cached.emotes ||
-      typeof cached.emotes !== 'object' || Array.isArray(cached.emotes) ||
-      !Object.keys(cached.emotes).length || Object.entries(cached.emotes).some(function (entry) {
-        return !validSevenTvName(entry[0]) || !validSevenTvId(entry[1]);
-      })) {
-    cached = null;
-  }
+  var cached = readSevenTvGlobalCache(stored[sevenTvCacheKey]);
   var age = cached ? Date.now() - cached.timestamp : Infinity;
   // Пауза других запросов в общем кэше не требует перезагрузки свежего набора.
   if (age >= 0 && age < sevenTvCacheTtl) return { timestamp: cached.timestamp, emotes: cached.emotes };

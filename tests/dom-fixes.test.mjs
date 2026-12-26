@@ -908,6 +908,21 @@ test('Открытый каталог 7TV обновляет имена и вс�
   p.session.destroy();
 });
 
+test('Каталог 7TV после перевода часов принимает свежую запись и отвергает повреждённую (#163)', async () => {
+  const a = 'a'.repeat(24), b = 'b'.repeat(24);
+  const p = sevenTvPickerContext(0);
+  await flush();
+  p.updateCatalog(Date.now() + 3600000, { Future: b });
+  assert.deepEqual(p.names(), ['Global']);
+  p.updateCatalog(3, { Broken: 'incorrect', Old: a });
+  assert.deepEqual(p.names(), ['Global']);
+  p.updateCatalog(2, { New: a });
+  assert.deepEqual(p.names(), ['New']);
+  p.updateCatalog(1, { Old: b });
+  assert.deepEqual(p.names(), ['New']);
+  p.session.destroy();
+});
+
 test('Обновление 7TV не подменяет избранное и сетевой поиск, старый набор не возвращается (#154)', async () => {
   const pending = Promise.withResolvers();
   const p = sevenTvPickerContext(1, null, pending.promise);

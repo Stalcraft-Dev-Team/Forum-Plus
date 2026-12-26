@@ -320,11 +320,18 @@ function startSevenTv() {
   window.addEventListener('pageshow', onPageShow);
 
   function readGlobalSet(data: unknown) {
+    const now = Date.now();
+    // После перевода часов метка в будущем не должна мешать свежей загрузке.
     if (!data || typeof data !== 'object' || !('timestamp' in data) || typeof data.timestamp !== 'number' ||
-        !Number.isFinite(data.timestamp) || (timestamp !== undefined && data.timestamp <= timestamp) ||
+        !Number.isSafeInteger(data.timestamp) || data.timestamp < 0 || data.timestamp > now ||
+        (timestamp !== undefined && timestamp <= now && data.timestamp <= timestamp) ||
         !('emotes' in data) || !data.emotes || typeof data.emotes !== 'object' || Array.isArray(data.emotes)) return;
-    catalog = new Map(Object.entries(data.emotes)
-      .filter((entry): entry is [string, string] => /^[^\s:]{1,100}$/u.test(entry[0]) && isSevenTvEmoteId(entry[1])));
+    const next: SevenTvCatalog = new Map();
+    for (const [name, id] of Object.entries(data.emotes)) {
+      if (!/^[^\s:]{1,100}$/u.test(name) || !isSevenTvEmoteId(id)) return;
+      next.set(name, id);
+    }
+    catalog = next;
     timestamp = data.timestamp;
     picker.refreshCatalog?.();
     if (cacheReady) {
