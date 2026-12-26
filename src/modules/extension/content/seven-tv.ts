@@ -63,7 +63,7 @@ function startSevenTv() {
   let resuming: Set<string> | null = null;
   let resumeTimer = 0;
   let pauseUntil = 0;
-  let request: Promise<SevenTvCatalog | null> | null = null;
+  let request: Promise<void> | null = null;
 
   // Готовые ID работают сразу. По сети ищем только рядом с экраном.
   let pageHidden = false;
@@ -285,6 +285,7 @@ function startSevenTv() {
     catalog = new Map(Object.entries(data.emotes)
       .filter((entry): entry is [string, string] => /^[^\s:]{1,100}$/u.test(entry[0]) && isSevenTvEmoteId(entry[1])));
     timestamp = data.timestamp;
+    picker.refreshCatalog?.();
     if (cacheReady) {
       refreshSevenTvShortCodes(getId);
       renderLoadedPosts();
@@ -329,12 +330,11 @@ function startSevenTv() {
   async function loadCatalog() {
     try {
       const data = await chrome.runtime.sendMessage({ type: 'FP_GET_7TV_GLOBAL_EMOTES' });
-      if (stopped) return null;
+      if (stopped) return;
       readGlobalSet(data);
     } catch {
       // The extension context can disappear while a forum tab stays open.
     }
-    return catalog;
   }
 
   function load() {
@@ -342,7 +342,7 @@ function startSevenTv() {
     return request;
   }
 
-  const picker = createSevenTvPicker(load);
+  const picker = createSevenTvPicker(load, () => catalog);
   document.querySelectorAll(sevenTvToolbar).forEach(picker.mount);
   const tools = new Set<Element>();
   let frame = 0;

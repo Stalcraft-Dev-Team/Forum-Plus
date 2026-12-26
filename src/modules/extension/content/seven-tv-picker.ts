@@ -62,7 +62,7 @@ function insertSevenTvEmote(textarea: HTMLTextAreaElement, emote: SevenTvEmote) 
   return document.execCommand('insertText', false, prefix + code + suffix);
 }
 
-function createSevenTvPicker(load: () => Promise<SevenTvCatalog | null>) {
+function createSevenTvPicker(load: () => Promise<void>, getCatalog: () => SevenTvCatalog | null) {
   const panel = document.createElement('div');
   panel.id = sevenTvPickerId;
   panel.dataset.fppPluginNode = 'seven-tv';
@@ -132,12 +132,12 @@ function createSevenTvPicker(load: () => Promise<SevenTvCatalog | null>) {
 
   let anchor: HTMLButtonElement | null = null;
   let field: HTMLTextAreaElement | null = null;
-  let catalog: SevenTvCatalog | null = null;
   let opening = 0;
   let searchTimer: number | undefined;
   let searchVersion = 0;
   let nextPage = 0;
   let online = false;
+  let showingSearchResults = false;
   const choices = new WeakMap<HTMLButtonElement, SevenTvEmote>();
   const displayedIds = new Set<string>();
 
@@ -254,14 +254,23 @@ function createSevenTvPicker(load: () => Promise<SevenTvCatalog | null>) {
   }
 
   function renderLocalItems() {
+    showingSearchResults = false;
     const query = search.value.trim().toLowerCase();
     if (showingFavorites) return renderFavorites(query);
-    const matches = [...(catalog ?? [])]
+    const matches = [...(getCatalog() ?? [])]
       .filter(([name]) => name.toLowerCase().includes(query))
       .map(([name, id]) => ({ name, id }));
     renderItems(matches);
-    showStatus(matches.length ? '' : query ? 'Поиск в каталоге 7TV…' : 'Введите имя смайла для поиска в 7TV.');
+    if (!online) showStatus(matches.length ? '' : query ? 'Поиск в каталоге 7TV…' : 'Введите имя смайла для поиска в 7TV.');
     position();
+  }
+
+  function refreshCatalog() {
+    // Пока поиск идёт или недоступен, под его статусом остаются локальные совпадения.
+    if (panel.hidden || showingFavorites || showingSearchResults) return;
+    const scrollTop = grid.scrollTop;
+    renderLocalItems();
+    grid.scrollTop = scrollTop;
   }
 
   async function searchOnline(page: number) {
@@ -287,6 +296,7 @@ function createSevenTvPicker(load: () => Promise<SevenTvCatalog | null>) {
       return;
     }
     if (result) {
+      showingSearchResults = true;
       renderItems(result.items, page > 1);
       showStatus(displayedIds.size ? '' : 'Смайлы не найдены.');
     } else {
@@ -314,9 +324,10 @@ function createSevenTvPicker(load: () => Promise<SevenTvCatalog | null>) {
       if (opening === request && favorites === initialFavorites && data) syncFavorites(data[sevenTvFavoritesKey]);
     });
     online = false;
+    showingSearchResults = false;
     more.hidden = true;
     panel.hidden = false;
-    if (catalog) {
+    if (getCatalog()) {
       renderLocalItems();
     } else {
       renderItems([]);
@@ -324,10 +335,9 @@ function createSevenTvPicker(load: () => Promise<SevenTvCatalog | null>) {
       position();
     }
     if (shouldFocusSearch(event)) search.focus({ preventScroll: true });
-    const loaded = await load();
-    if (opening !== request) return;
-    catalog = loaded;
-    if (!online && !showingFavorites) renderLocalItems();
+    await load();
+    // Новый набор уже показан из readGlobalSet. Снимаем индикатор при ошибке первой загрузки.
+    if (opening === request && !getCatalog()) refreshCatalog();
   }
 
   function mount(controls: Element) {
@@ -436,6 +446,7 @@ function createSevenTvPicker(load: () => Promise<SevenTvCatalog | null>) {
 
   return {
     mount,
+    refreshCatalog,
     destroy() {
       close();
       if (getExtensionStorage('local')) chrome.storage.onChanged.removeListener(onFavoritesChanged);

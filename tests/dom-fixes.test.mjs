@@ -677,10 +677,12 @@ function sevenTvWritePort({ name }, onRelease = () => {}) {
   };
 }
 
-function sevenTvPickerContext(count, initialRead) {
+function sevenTvPickerContext(count, initialRead, globals = { timestamp: 1, emotes: { Global: 'a'.repeat(24) } }) {
   const key = 'fpp_7tv_favorites';
   const items = Array.from({ length: count }, (_, i) => ({ id: String(i).padStart(24, '0'), name: 'Face' + i }));
-  let stored = items, changed, images = 0;
+  let stored = items, images = 0;
+  const listeners = new Set();
+  const changed = (key, newValue) => listeners.forEach(fn => fn({ [key]: { newValue } }, 'local'));
   const requests = [];
   class Element extends EventTarget {
     children = [];
@@ -712,31 +714,38 @@ function sevenTvPickerContext(count, initialRead) {
     getBoundingClientRect() { return { left: 20, top: 500, bottom: 530 }; }
   }
   const document = Object.assign(new EventTarget(), {
-    body: new Element(), querySelectorAll: () => [],
+    body: new Element(), querySelectorAll: () => [], createTreeWalker() {},
     createElement(tag) { if (tag === 'img') images++; return new Element(); },
+    execCommand(command, _, code) {
+      assert.equal(command, 'insertText');
+      this.activeElement.value = code;
+      return true;
+    },
   });
   const update = value => {
     stored = value;
-    changed?.({ [key]: { newValue: value } }, 'local');
+    changed(key, value);
   };
   const ctx = vm.createContext({
     core, Element, document, navigator: {}, shouldFocusSearch: () => false,
-    window: Object.assign(new EventTarget(), { innerWidth: 800, innerHeight: 700, clearTimeout, setTimeout }),
+    queueMicrotask, settings: { ui: { sevenTvEnabled: true } }, isForumPlusActive: () => true,
+    window: Object.assign(new EventTarget(), { location: { pathname: '/' }, innerWidth: 800, innerHeight: 700, clearTimeout, setTimeout }),
     chrome: {
       storage: { onChanged: {
-        addListener(fn) { changed = fn; },
-        removeListener(fn) { assert.equal(fn, changed); changed = null; },
+        addListener(fn) { listeners.add(fn); },
+        removeListener(fn) { assert.ok(listeners.delete(fn)); },
       } },
-      runtime: { connect: sevenTvWritePort, sendMessage: msg => new Promise(resolve => requests.push({ ...msg, resolve })) },
+      runtime: { connect: sevenTvWritePort, sendMessage: msg => msg.type === 'FP_GET_7TV_GLOBAL_EMOTES' ? globals
+        : new Promise(resolve => requests.push({ ...msg, resolve })) },
     },
     getExtensionStorage: () => true,
     safeStorageGet: async () => ({ [key]: initialRead ? await initialRead : stored }),
     safeStorageSet: async data => { update(data[key]); return true; },
   });
-  for (const file of ['seven-tv-renderer', 'seven-tv-picker']) {
+  for (const file of ['seven-tv-renderer', 'seven-tv-picker', 'seven-tv']) {
     vm.runInContext(transformSync(read('content/' + file + '.ts'), { loader: 'ts' }).code, ctx);
   }
-  const picker = ctx.createSevenTvPicker(async () => new Map([['Global', 'a'.repeat(24)]]));
+  const session = ctx.startSevenTv();
   const panel = document.body.firstElementChild;
   const [header, status, grid, more] = panel.children;
   const [tabs, search] = header.children;
@@ -746,11 +755,14 @@ function sevenTvPickerContext(count, initialRead) {
     node.dispatchEvent(event);
   };
   const trigger = new Element();
-  trigger.closest = selector => selector === '.TextEditor' ? { querySelector: () => ({ isConnected: true }) } : trigger;
+  const field = { value: '', isConnected: true, selectionStart: 0, selectionEnd: 0,
+    focus() { document.activeElement = this; }, setSelectionRange() {} };
+  trigger.closest = selector => selector === '.TextEditor' ? { querySelector: () => field } : trigger;
   click(document, trigger);
   return {
-    items, grid, status, more, search, requests, click, update, picker, panel,
-    images: () => images, listening: () => !!changed,
+    items, grid, status, more, search, requests, click, update, session, panel, field,
+    updateCatalog: (timestamp, emotes) => changed('fpp_mod_seven-tv_globalEmotes', { timestamp, emotes }),
+    images: () => images, listening: () => listeners.size > 0,
     saved: () => click(tabs, tabs.children[1]), all: () => click(tabs, tabs.children[0]),
     filter(value) { search.value = value; search.dispatchEvent(new Event('input')); },
     names: () => grid.children.map(cell => cell.firstElementChild.title),
@@ -843,9 +855,75 @@ test('Вкладки 7TV разделяют локальную и сетевую
   assert.equal(p.search.value, '');
   assert.equal(p.grid.children.length, 100);
   assert.equal(p.more.hidden, false);
-  p.picker.destroy();
+  p.session.destroy();
   assert.equal(p.panel.parentElement, null);
   assert.equal(p.listening(), false);
+});
+
+test('Открытый каталог 7TV обновляет имена и вставляет новый ID, сохраняя фильтр и прокрутку (#154)', async () => {
+  const a = 'a'.repeat(24), b = 'b'.repeat(24), c = 'c'.repeat(24);
+  const p = sevenTvPickerContext(0);
+  await flush();
+  p.updateCatalog(2, { Global: a, Gone: b });
+  assert.deepEqual(p.names(), ['Global', 'Gone']);
+  p.updateCatalog(3, { Global: b, Glare: c, Hidden: a });
+  assert.deepEqual(p.names(), ['Global', 'Glare', 'Hidden']);
+  p.filter('  gL  ');
+  p.grid.scrollTop = 90;
+  p.updateCatalog(4, { Global: c, Glare: b, Hidden: a });
+  assert.equal(p.search.value, '  gL  ');
+  assert.equal(p.grid.scrollTop, 90);
+  assert.deepEqual(p.names(), ['Global', 'Glare']);
+  const button = p.grid.firstElementChild.firstElementChild;
+  assert.equal(button.firstElementChild.src, 'https://cdn.7tv.app/emote/' + c + '/1x.webp');
+  p.click(p.grid, button);
+  assert.equal(p.field.value, ':7tv~' + c + '~Global:');
+  assert.equal(p.panel.hidden, true);
+  p.session.destroy();
+});
+
+test('Обновление 7TV не подменяет избранное и сетевой поиск, старый набор не возвращается (#154)', async () => {
+  const pending = Promise.withResolvers();
+  const p = sevenTvPickerContext(1, null, pending.promise);
+  const a = 'a'.repeat(24), b = 'b'.repeat(24);
+  p.updateCatalog(2, { Current: a });
+  assert.deepEqual(p.names(), ['Current']);
+  pending.resolve({ timestamp: 1, emotes: { Old: b } });
+  await flush();
+  assert.deepEqual(p.names(), ['Current']);
+  p.saved();
+  p.updateCatalog(3, { New: b });
+  assert.deepEqual(p.names(), ['Face0']);
+  p.all();
+  assert.deepEqual(p.names(), ['New']);
+  p.filter('Face');
+  p.search.dispatchEvent(Object.assign(new Event('keydown'), { key: 'Enter' }));
+  p.updateCatalog(4, { Face: a });
+  assert.deepEqual(p.names(), ['Face']);
+  assert.match(p.status.textContent, /Поиск в каталоге/);
+  p.requests[0].resolve({ items: [p.items[0]], hasMore: true });
+  await flush();
+  p.updateCatalog(5, { FaceNew: b });
+  assert.deepEqual(p.names(), ['Face0']);
+  assert.equal(p.more.hidden, false);
+  p.filter('');
+  assert.deepEqual(p.names(), ['FaceNew']);
+  p.updateCatalog(6, {});
+  assert.deepEqual(p.names(), []);
+  p.session.destroy();
+});
+
+test('После ошибки поиска 7TV обновляются локальные совпадения, предупреждение остаётся (#154)', async () => {
+  const p = sevenTvPickerContext(0);
+  await flush();
+  p.filter('Global');
+  p.search.dispatchEvent(Object.assign(new Event('keydown'), { key: 'Enter' }));
+  p.requests[0].resolve(null);
+  await flush();
+  p.updateCatalog(2, { GlobalNew: 'b'.repeat(24) });
+  assert.deepEqual(p.names(), ['GlobalNew']);
+  assert.match(p.status.textContent, /недоступен/);
+  p.session.destroy();
 });
 
 function emoteDownloadContext() {
