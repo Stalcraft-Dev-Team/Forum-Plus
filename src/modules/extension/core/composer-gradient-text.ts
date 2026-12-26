@@ -85,9 +85,10 @@ function findBalancedQuoteBlockEnd(text, openEndIdx) {
   return -1;
 }
 
-// Границы коротких имён как у sevenTvTokens: в «Ответ:(:AYAYA:)» код начинается после скобки.
+// В Markdown между кодом и границей слова могут стоять _, __ или их сочетание ___.
+// Проверяем символ за ними, чтобы сохранить __:AYAYA:__, но не принять host_:name: за смайл.
 // Не захватываем разметку и двоеточие из https://, разрешаем точки в именах (Texas.Time).
-var composerEmotePattern = /:7tv~[A-Za-z0-9]{24,26}~[A-Za-z0-9%-]{1,1200}:|(?<![\p{L}\p{N}_]):[^\s:\[\]<>\x60/]{1,100}:(?![\p{L}\p{N}_]|\/\/)/gu;
+var composerEmotePattern = /:7tv~[A-Za-z0-9]{24,26}~[A-Za-z0-9%-]{1,1200}:|(?<=(?:^|[^\p{L}\p{N}_])_{0,3}):[^\s:\[\]<>\x60/]{1,100}:(?!\/\/)(?=_{0,3}(?:$|[^\p{L}\p{N}_]))/gu;
 
 function splitComposerGradientParts(rawText, selectionStart, selectionEnd) {
   var text = String(rawText == null ? '' : rawText);

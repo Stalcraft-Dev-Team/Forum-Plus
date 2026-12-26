@@ -751,6 +751,44 @@ test('Двоеточие перед скобкой не отнимает нач�
   }
 });
 
+test('Градиент, цвет, раскладка и регистр сохраняют смайлы внутри Markdown (#146)', () => {
+  const codes = '__:AYAYA:__ _:Kappa:_ __:smile:__ _:cat_JAM:_ __:Texas.Time:__ ___:wave:___ __:7tv~' + 'a'.repeat(24) + '~Cat%5FJAM:__';
+  const text = 'А ' + codes + ' Б';
+  const gradient = '[color=#000000]А[/color] ' + codes + ' [color=#ffffff]Б[/color]';
+  assert.equal(core.applyAutoGradientToComposerText(text, '#000000', '#ffffff'), gradient);
+  assert.equal(core.buildComposerGradientBbcode(text, '#000000', '#ffffff'), gradient);
+  assert.equal(core.applyAutoSolidColorToComposerText(text, '#000000'), gradient.replace('#ffffff', '#000000'));
+  assert.equal(core.convertKeyboardLayout('руддщ ' + codes), 'hello ' + codes);
+  assert.equal(core.convertKeyboardLayout(codes + ' ghbdtn'), codes + ' привет');
+  assert.equal(core.cycleComposerTextCase('да ' + codes), 'ДА ' + codes);
+  assert.equal(core.cycleComposerTextCase('__:Kappa: да :smile:__'), '__:Kappa: ДА :smile:__');
+  assert.equal(core.stripComposerFormatting('__:cat_JAM:__'), ':cat_JAM:');
+});
+
+test('Выделение внутри смайлов в Markdown сохраняет их части по краям (#146)', () => {
+  const text = '__:Kappa:__ ghbdtn _:smile:_';
+  const start = 4;
+  const end = text.length - 3;
+  const selected = (word) => ('__:Kappa:__ ' + word + ' _:smile:_').slice(start, -3);
+  assert.equal(core.convertKeyboardLayout(text, 'auto', start, end), selected('привет'));
+  assert.equal(core.cycleComposerTextCase(text, start, end), selected('GHBDTN'));
+  assert.equal(core.buildComposerGradientBbcode(text, '#000000', '#ffffff', start, end),
+    selected(core.buildComposerGradientBbcode('ghbdtn', '#000000', '#ffffff')));
+});
+
+test('Подчёркивания в словах не создают смайлы и не разрывают ссылки (#146)', () => {
+  for (const word of ['host_:Demo42:', ':Demo42:_host', 'имя__:Demo42:', ':Demo42:__2', 'a:Demo42:b']) {
+    assert.equal(core.cycleComposerTextCase(word), word.toUpperCase());
+    assert.ok(!core.applyAutoGradientToComposerText(word, '#000000', '#ffffff').includes(':Demo42:'), word);
+  }
+  assert.equal(core.applyAutoSolidColorToComposerText('snake_case', '#000000'), '[color=#000000]snake_case[/color]');
+  const url = 'https://forum.exbo.net/a_b/:Demo42:_host';
+  for (const link of [url, '[сайт](' + url + ')', '[url=' + url + ']сайт[/url]']) {
+    const text = '_:' + link + ' рядом';
+    assert.ok(core.buildComposerGradientBbcode(text, '#000000', '#ffffff').includes(link), text);
+  }
+});
+
 test('Отложенный поиск 7TV читает только видимые посты и завершает длинную очередь без повторов (#128)', async () => {
   const worker = sevenTvWorkerFixture(() => sevenTvPage());
   const names = Array.from({ length: 60 }, (_, i) => 'Name' + i);
