@@ -400,6 +400,8 @@ function openForumSearch(input) {
   function clearResults() {
     revision++;
     window.clearTimeout(retryTimer);
+    if (!closed && (document.activeElement === cancel || pager.contains(document.activeElement) ||
+        list.contains(document.activeElement))) moveSearchFocus();
     results = [];
     pageIndex = 0;
     pageStarts = [0];
@@ -415,6 +417,7 @@ function openForumSearch(input) {
     coverage.textContent = '';
     status.textContent = '';
     pager.hidden = true;
+    back.disabled = more.disabled = true;
     list.replaceChildren();
     updateSearchActions();
   }
@@ -519,7 +522,7 @@ function openForumSearch(input) {
     more.disabled = true;
     back.disabled = true;
     function tick() {
-      if (request !== revision || closed) return;
+      if (request !== revision || closed || discardChangedSearch()) return;
       var remaining = until - Date.now();
       progress.value = progress.max - Math.max(0, remaining);
       if (remaining > 0) {
@@ -543,12 +546,14 @@ function openForumSearch(input) {
     return input.value.trim().slice(0, 160);
   }
 
+  // Flarum может перезаписать строку без input, в том числе между страницами.
+  function discardChangedSearch() {
+    if (!activeQuery || activeQuery.query === currentSearchText()) return false;
+    clearResults();
+    return true;
+  }
+
   async function runSearch(nextPage, automatic) {
-    if (activeQuery && activeQuery.query !== currentSearchText()) {
-      clearResults();
-      if (automatic) return;
-      nextPage = false;
-    }
     if (!nextPage && !automatic) {
       clearResults();
       var fields = new FormData(form);
@@ -609,15 +614,16 @@ function openForumSearch(input) {
     progress.max = forumSearchBatchSize;
     progress.value = 0;
     countdown.textContent = '';
-    var response = await findForumSearchPage(activeQuery, cursor, function () {
-      return request === revision && !closed;
-    }, function (seeking, step) {
+    function isCurrentSearchRequest() {
+      return request === revision && !closed && !discardChangedSearch();
+    }
+    var response = await findForumSearchPage(activeQuery, cursor, isCurrentSearchRequest, function (seeking, step) {
       renderSearchCoverage(cursor);
       status.textContent = seeking ? 'Переходим к выбранной дате…' : 'Проверяем сообщения…';
       progress.value = step - 1;
       countdown.textContent = 'Шаг ' + step + ' из ' + forumSearchBatchSize + ' · Подождите';
     });
-    if (!response) return;
+    if (!response || !isCurrentSearchRequest()) return;
     loading = false;
     renderSearchCoverage(cursor);
     if (document.activeElement === cancel) moveSearchFocus();
@@ -667,6 +673,7 @@ function openForumSearch(input) {
     event.preventDefault();
     dismissAuthors();
     dismissHint();
+    discardChangedSearch();
     if (!loading && !waiting) {
       if (touchSearch && document.activeElement?.matches('input')) moveSearchFocus();
       void runSearch(Boolean(nextOffset));
@@ -674,6 +681,7 @@ function openForumSearch(input) {
     }
   });
   cancel.addEventListener('click', function () {
+    if (discardChangedSearch()) return;
     revision++;
     window.clearTimeout(retryTimer);
     loading = false;
@@ -693,12 +701,12 @@ function openForumSearch(input) {
     moveSearchFocus();
   });
   back.addEventListener('click', function () {
-    if (loading || !pageIndex) return;
+    if (discardChangedSearch() || loading || waiting || !pageIndex) return;
     pageIndex--;
     renderResults();
   });
   more.addEventListener('click', function () {
-    if (loading) return;
+    if (discardChangedSearch() || loading || waiting) return;
     if (pageEnd() < results.length) {
       if (pageStarts[pageIndex + 1] == null) pageStarts.push(pageEnd());
       pageIndex++;
@@ -799,8 +807,7 @@ function openForumSearch(input) {
     closed = true;
     window.clearTimeout(retryTimer);
     dismissAuthors();
-    // Flarum может перезаписать строку без input перед сменой маршрута.
-    if (activeQuery && activeQuery.query !== currentSearchText()) clearResults();
+    discardChangedSearch();
     var paused = loading || waiting;
     forumSearchSnapshot = {
       query: input.value, fields: new FormData(form), activeQuery: activeQuery,

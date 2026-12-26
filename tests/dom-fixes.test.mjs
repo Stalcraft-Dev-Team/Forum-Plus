@@ -445,6 +445,51 @@ test('Программная смена строки без input сбрасыв
   }
 });
 
+test('Смена строки без input во время поиска отбрасывает запоздалый ответ и его продолжение (#119)', async () => {
+  for (const rows of [[], [{ path: '/d/2' }]]) {
+    const { input, open, requests, document } = forumSearchContext();
+    input.value = 'старый';
+    const panel = open();
+    panel.form.fields.author.value = 'Tester';
+    panel.search('touch');
+    panel.tools.querySelector('[data-search-cancel]').focus();
+    input.value = 'новый';
+    requests[0].resolve({ ok: true, rows, next: 35 });
+    await flush();
+    assert.equal(requests.length, 1);
+    assert.equal(panel.results.children.length, 0);
+    assert.equal(panel.tools.querySelector('.fp-search-progress').hidden, true);
+    assert.equal(panel.submit.disabled, false);
+    assert.equal(panel.submit.textContent, 'Найти');
+    assert.equal(document.activeElement, panel.form);
+    panel.search('touch');
+    assert.deepEqual([requests[1].query, requests[1].author, requests[1].offset], ['новый', 'Tester', 0]);
+    requests[1].resolve({ ok: true, rows: [], next: null });
+    await flush();
+  }
+});
+
+test('Листание после смены строки без input сбрасывает сохранённые страницы, не запрашивая старые (#119)', async () => {
+  for (const direction of ['back', 'more']) {
+    const { ctx, input, open, requests } = forumSearchContext();
+    input.value = 'старый';
+    const panel = open();
+    panel.search('mouse');
+    const rows = Array.from({ length: 5 }, (_, i) => ({ path: '/d/1/' + (i + 1) }));
+    requests[0].resolve({ ok: true, rows, next: 35 });
+    await flush();
+    const click = key => panel.tools.querySelector('[data-search-' + key + ']').dispatchEvent(new Event('click'));
+    if (direction === 'back') click('more');
+    input.value = 'новый';
+    click(direction);
+    assert.equal(panel.results.children.length, 0);
+    assert.equal(panel.submit.textContent, 'Найти');
+    assert.equal(requests.length, 1);
+    ctx.closeForumSearch();
+    assert.equal(open().results.children.length, 0);
+  }
+});
+
 test('Повторное открытие поиска синхронизирует пустое поле с моделью Flarum ровно один раз (#119)', () => {
   const { ctx, input, open } = forumSearchContext();
   const writes = [];
@@ -886,6 +931,43 @@ test('Смайл 7TV показывает автора и номер тольк�
   button.dispatchEvent(new Event('click'));
   assert.equal(ctx.mlbAuthorEl.textContent, 'AYAYA · Предпросмотр');
   assert.ok(ctx.mlbJumpBtn.hidden && ctx.mlbPostEl.hidden);
+});
+
+test('В предпросмотре 7TV нет кнопки и номера от ранее открытого поста (#145)', () => {
+  const { ctx, emote } = sevenTvLightboxContext();
+  ctx.openMediaLightbox([{ kind: 'image', src: 'photo.png', postNumber: 42 }], 0);
+  assert.equal(ctx.mlbJumpBtn.textContent, 'К посту #42');
+  ctx.closeMediaLightbox();
+  const button = emote();
+  button.children[0].closest = selector => selector.includes('.Post-preview') ? button : null;
+  button.dispatchEvent(new Event('click'));
+  assert.ok(ctx.mlbJumpBtn.hidden && ctx.mlbPostEl.hidden);
+  assert.equal(ctx.mlbJumpBtn.textContent, '');
+  assert.equal(ctx.mlbPostEl.textContent, '');
+  assert.match(read('styles/media-lightbox.css'), /#forumplus-media-lightbox \[hidden\]\s*\{\s*display:\s*none\s*!important/);
+});
+
+test('Смена темы закрывает 7TV и исключает переход к посту в другой теме (#145)', () => {
+  const { ctx, document, emote } = sevenTvLightboxContext();
+  const button = emote();
+  const post = { getAttribute: key => key === 'data-number' ? '44' : '321', querySelector: () => null };
+  button.children[0].closest = selector => selector === '.PostStream-item' ? post : null;
+  const route = () => document.dispatchEvent(new Event('fpp-qr:route-change'));
+  const jumps = [];
+  ctx.jumpToGalleryPost = item => jumps.push(item.postNumber);
+  button.dispatchEvent(new Event('click'));
+  ctx.window.location.pathname = '/d/32-slug/45';
+  route();
+  assert.ok(!ctx.mediaLightbox.hidden && !ctx.mlbJumpBtn.hidden);
+  ctx.window.location.pathname = '/d/99';
+  route();
+  assert.ok(ctx.mediaLightbox.hidden);
+  ctx.window.location.pathname = '/d/32';
+  button.dispatchEvent(new Event('click'));
+  ctx.window.location.pathname = '/d/99';
+  ctx.mlbJumpBtn.dispatchEvent(new Event('click'));
+  assert.ok(ctx.mediaLightbox.hidden);
+  assert.deepEqual(jumps, []);
 });
 
 test('Подсветка оставляет целыми текстовые коды 7TV и разбитый Flarum код с sub (#138)', () => {

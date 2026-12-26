@@ -2,6 +2,13 @@
 // Просмотрщик медиа: кнопки, горячие клавиши и перехват кликов по медиа.
 // Часть общей области видимости content-скрипта: имена из других файлов видны без import, порядок файлов задаёт bundles.json.
 
+function closeMlbOnThreadChange() {
+  if (!mediaLightbox.hidden && mlbThreadKey !== core.extractThreadKeyFromPath(window.location.pathname)) {
+    closeMediaLightbox();
+  }
+}
+
+document.addEventListener('fpp-qr:route-change', closeMlbOnThreadChange);
 if (mlbCloseBtn) mlbCloseBtn.addEventListener('click', closeMediaLightbox);
 if (mlbPrevBtn) {
   mlbPrevBtn.addEventListener('click', function () {
@@ -19,9 +26,11 @@ if (mlbNextBtn) {
 }
 if (mlbJumpBtn) {
   mlbJumpBtn.addEventListener('click', function () {
+    closeMlbOnThreadChange();
     var cur = mlbItems[mlbIndex];
+    if (!(Number(cur?.postNumber) > 0)) return;
     closeMediaLightbox();
-    if (cur) jumpToGalleryPost(cur);
+    jumpToGalleryPost(cur);
   });
 }
 if (mlbDownloadBtn) {

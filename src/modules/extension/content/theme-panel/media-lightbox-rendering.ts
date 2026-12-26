@@ -26,6 +26,7 @@ function updateMlbDimLabel(w, h) {
   }
 }
 
+var mlbThreadKey = '';
 var mlbStripSource = null;
 var mlbStripEntries = new Map();
 var mlbStripActive = null;
@@ -127,12 +128,12 @@ function renderMlbItem() {
   if (mlbPostSepEl) mlbPostSepEl.hidden = !hasPost;
   if (mlbPostEl) {
     mlbPostEl.hidden = !hasPost;
-    mlbPostEl.textContent = '#' + item.postNumber;
+    mlbPostEl.textContent = hasPost ? '#' + item.postNumber : '';
   }
   syncMlbNavigation();
   if (mlbJumpBtn) {
     mlbJumpBtn.hidden = !hasPost;
-    if (hasPost) mlbJumpBtn.textContent = 'К посту #' + item.postNumber;
+    mlbJumpBtn.textContent = hasPost ? 'К посту #' + item.postNumber : '';
   }
   var origUrl = item.href || (/^https?:\/\//i.test(item.src) ? item.src : '');
   if (mlbOrigLink) {
@@ -215,6 +216,8 @@ function openMediaLightbox(items, initialIdx) {
   if (!isForumPlusActive() || settings.ui.mediaLightboxEnabled === false) return;
   var list = Array.isArray(items) ? items.filter(function (it) { return it && it.src; }) : [];
   if (!list.length) return;
+  // Запоминаем страницу открытия. У картинки из превью может быть своя целевая тема.
+  mlbThreadKey = core.extractThreadKeyFromPath(window.location.pathname);
   mlbItems = list;
   mlbIndex = Math.max(0, Math.min(list.length - 1, Number(initialIdx) || 0));
   applyExtensionThemeAttrs();
@@ -226,6 +229,7 @@ function openMediaLightbox(items, initialIdx) {
 function closeMediaLightbox() {
   if (mediaLightbox.hidden) return;
   mediaLightbox.hidden = true;
+  mlbThreadKey = '';
   mlbPointers.clear();
   mlbDragOrigin = null;
   mlbPinchOrigin = null;
