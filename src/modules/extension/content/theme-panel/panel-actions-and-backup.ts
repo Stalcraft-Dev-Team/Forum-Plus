@@ -299,13 +299,16 @@ var backupMaxBytes = 5 * 1024 * 1024;
 
 if (backupExportBtn) {
   backupExportBtn.addEventListener('click', async function () {
-    var data = await safeStorageGet([sevenTvFavoritesKey, COMPOSER_TEMPLATES_KEY], 'local');
+    var data = await safeStorageGet([sevenTvFavoritesKey, COMPOSER_TEMPLATES_KEY, SETTINGS_KEY], 'local');
     if (!data) {
-      setStatus('Не удалось прочитать шаблоны и избранное 7TV. Резервная копия не создана.');
+      setStatus('Не удалось прочитать данные расширения. Резервная копия не создана.');
       return;
     }
+    var exportSettings = Object.assign({}, settings, {
+      ui: Object.assign({}, settings.ui, { userNotes: core.normalizeUserNotesMap(data[SETTINGS_KEY]?.ui?.userNotes) })
+    });
     var makeBlob = function (compact) {
-      var json = core.exportFullBackup(settings, gradient, presets, data[COMPOSER_TEMPLATES_KEY], data[sevenTvFavoritesKey], compact);
+      var json = core.exportFullBackup(exportSettings, gradient, presets, data[COMPOSER_TEMPLATES_KEY], data[sevenTvFavoritesKey], compact);
       return new Blob([json], { type: 'application/json;charset=utf-8' });
     };
     var blob = makeBlob(false);

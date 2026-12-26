@@ -142,7 +142,11 @@ async function persistStorageWrite(values, areaName, settingsTimestamp, onError,
     return false;
   }
   var previousTimestamp = settingsStorageUpdatedAt;
-  var queuedBehindEdit = !!pendingLocalSettingsWrite;
+  // Запоминаем только действие пользователя. Список в панели ещё может
+  // измениться, пока вкладка ждёт своей очереди.
+  var noteKey = options?.noteKey;
+  var noteText = noteKey && values[SETTINGS_KEY]?.ui?.userNotes?.[noteKey];
+  var confirmedNotes;
   var payload = prepareStorageWritePayload(values, areaName, settingsTimestamp);
   try {
     if (areaName === 'sync' && isCloudPayloadTooLarge(payload, storage)) throw new Error('QUOTA_BYTES_PER_ITEM');
@@ -179,19 +183,17 @@ async function persistStorageWrite(values, areaName, settingsTimestamp, onError,
             // метка у существующей копии сама по себе такого права не даёт.
             if (current ? !cloudEnabled : !options.freshRestore) throw new Error('Settings changed');
           } else {
-            // Снимок мог быть собран до окончания записи тумблера или до
-            // onChanged. К свежим заметкам применяем только правку одного автора.
-            if (settingsTimestamp === undefined && current && (queuedBehindEdit ||
-                previousTimestamp !== getSettingsStorageTimestamp(current) || !!next.ui.cloudSyncEnabled !== cloudEnabled)) {
-              var notes = core.normalizeUserNotesMap(current.ui?.userNotes);
-              var key = options?.noteKey;
-              if (key) {
-                if (Object.hasOwn(next.ui.userNotes, key)) {
-                  if (!Object.hasOwn(notes, key) && Object.keys(notes).length >= core.MAX_USER_NOTES) throw new Error('Notes full');
-                  notes[key] = next.ui.userNotes[key];
-                } else delete notes[key];
-              }
-              next.ui.userNotes = notes;
+            // Совпадение времени не гарантирует, что в панели актуальные
+            // заметки. Обычная настройка никогда не заменяет их своим снимком.
+            if (settingsTimestamp === undefined) {
+              confirmedNotes = core.normalizeUserNotesMap(current?.ui?.userNotes);
+              if (noteKey && typeof noteText === 'string') {
+                if (!Object.hasOwn(confirmedNotes, noteKey) && Object.keys(confirmedNotes).length >= core.MAX_USER_NOTES) {
+                  throw new Error('Notes full');
+                }
+                confirmedNotes[noteKey] = noteText;
+              } else if (noteKey) delete confirmedNotes[noteKey];
+              next.ui = Object.assign({}, next.ui, { userNotes: confirmedNotes });
             }
             next.ui.cloudSyncEnabled = cloudEnabled;
           }
@@ -214,6 +216,11 @@ async function persistStorageWrite(values, areaName, settingsTimestamp, onError,
         }
         return storage.set(payload);
       }, replacingTemplates ? [COMPOSER_TEMPLATES_KEY] : []);
+      if (confirmedNotes && pendingSelfWriteByKey['local:' + SETTINGS_KEY]?.writeId === payload[WRITE_META_KEY].writeId) {
+        settings.ui.userNotes = confirmedNotes;
+        settings.ui.cloudSyncEnabled = payload[SETTINGS_KEY].ui.cloudSyncEnabled;
+        settings.ui.sevenTvEnabled = payload[SETTINGS_KEY].ui.sevenTvEnabled;
+      }
     } else {
       await storage.set(payload);
     }

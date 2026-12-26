@@ -110,6 +110,14 @@ try {
         if (!storedSettings?.cloudWriteId && showCloudStatusHook) showCloudStatusHook('');
         settings.enabled = true;
         dirty = true;
+      } else if (settingChange && storedSettings?.ui) {
+        // Запоздалое событие из другой вкладки могло заменить список между
+        // подтверждением нашей записи и доставкой её собственного события.
+        var savedNotes = core.normalizeUserNotesMap(storedSettings.ui.userNotes);
+        if (safeJsonSignature(savedNotes) !== safeJsonSignature(settings.ui.userNotes)) {
+          settings.ui.userNotes = savedNotes;
+          dirty = true;
+        }
       }
       if (changes[GRADIENT_KEY] && !isSelfStorageWrite(area, GRADIENT_KEY, changes)) {
         gradient = core.normalizeGradient(changes[GRADIENT_KEY].newValue);

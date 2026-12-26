@@ -1734,7 +1734,7 @@ function listenForLocalWrites(ctx) {
   let onChanged;
   ctx.chrome.storage.onChanged = { addListener(fn) { onChanged = fn; } };
   Object.assign(ctx, {
-    window: { __FORUM_PLUS_SPA_HOOKED: true }, togglePanel() {}, syncLocalFontStorageChanges() {},
+    window: Object.assign(new EventTarget(), { __FORUM_PLUS_SPA_HOOKED: true }), togglePanel() {}, syncLocalFontStorageChanges() {},
     GLOBAL_ENABLED_KEY: 'global', ONBOARDING_KEY: 'onboarding', SEEN_BADGES_KEY: 'badges',
     THREADS_DATA_KEY: 'threads', USER_PROFILE_CACHE_KEY: 'cache'
   });
@@ -1743,13 +1743,48 @@ function listenForLocalWrites(ctx) {
     [key, { oldValue: key === 'settings' ? oldValue : undefined, newValue: structuredClone(newValue) }])), 'local');
 }
 
+test('Обычное событие другой вкладки во время и после записи не стирает заметку при следующем сохранении (#169)', async () => {
+  for (const pending of [true, false]) {
+    const { ctx, local, second, writes, timers, cloud } = cloudSyncTabs();
+    const deliver = listenForLocalWrites(ctx);
+    ctx.notePopover = { querySelector: () => null };
+    ctx.getCurrentSessionUsername = () => '';
+    run(ctx, 'content/post-enhancements', 'content/theme-panel/user-notes');
+    ctx.applyPostEnhancements = () => {};
+    const before = structuredClone(local.settings);
+    second.ctx.settings.ui.userNotes.bob = 'Соседняя';
+    assert.equal(await second.ctx.saveStorage('bob'), true);
+
+    const release = delaySettingsLock(ctx);
+    const saving = ctx.saveUserNote('alice', 'Моя');
+    await flush();
+    if (pending) deliver(writes[0], before);
+    release();
+    await saving;
+    const expected = { bob: 'Соседняя', alice: 'Моя' };
+    assert.deepEqual(local.settings.ui.userNotes, expected);
+    if (!pending) deliver(writes[0], before);
+    deliver(writes[1], writes[0].settings);
+    await flush();
+    assert.deepEqual(structuredClone(ctx.settings.ui.userNotes), expected);
+
+    ctx.settings.ui.compactFeedEnabled = true;
+    assert.equal(await ctx.saveStorage(), true);
+    assert.deepEqual(local.settings.ui.userNotes, expected);
+    for (const send of timers.filter(Boolean)) await send();
+    assert.equal(cloud.length, 1);
+    assert.deepEqual(cloud[0].settings.ui.userNotes, expected);
+    assert.equal(local.cloudAck, local.settings.cloudWriteId);
+  }
+});
+
 test('Позднее событие соседней вкладки не отменяет отправку при явном включении облака (#169)', async () => {
   const { ctx, local, second, input, timers, writes, cloud } = cloudSyncTabs();
   const deliver = listenForLocalWrites(ctx);
   local.settings.ui.cloudSyncEnabled = ctx.settings.ui.cloudSyncEnabled = second.ctx.settings.ui.cloudSyncEnabled = false;
   const before = structuredClone(local.settings);
   second.ctx.settings.ui.userNotes = { bob: 'Свежая' };
-  await second.ctx.saveStorage();
+  await second.ctx.saveStorage('bob');
   ctx.settingsStorageUpdatedAt = local.settings.storageUpdatedAt + 1;
   const release = delaySettingsLock(ctx);
   input.checked = true;
@@ -1767,7 +1802,7 @@ test('Позднее событие соседней вкладки не отм�
 test('Правка после переключения облака не возвращает устаревшие заметки до onChanged (#169)', async () => {
   const { ctx, local, second, toggle } = cloudSyncTabs();
   second.ctx.settings.ui.userNotes = { bob: 'Свежая' };
-  await second.ctx.saveStorage();
+  await second.ctx.saveStorage('bob');
   await toggle(false);
   ctx.settings.ui.compactFeedEnabled = true;
   await ctx.saveStorage();
@@ -1780,7 +1815,7 @@ test('Быстрая правка во время переключения не 
   for (const editNote of [false, true]) {
     const { ctx, local, second, input } = cloudSyncTabs();
     second.ctx.settings.ui.userNotes = { bob: 'Свежая' };
-    await second.ctx.saveStorage();
+    await second.ctx.saveStorage('bob');
     const release = delaySettingsLock(ctx);
     input.checked = false;
     const toggle = ctx.saveCloudSyncChoice(input);
@@ -1840,7 +1875,7 @@ test('Позднее событие об отключении облака не 
 test('Отключение облака сохраняет свежую заметку и отменяет отложенную отправку другой вкладки (#169)', async () => {
   const { local, cloud, second, timers, toggle } = cloudSyncTabs();
   second.ctx.settings.ui.userNotes = { bob: 'Свежая' };
-  await second.ctx.saveStorage();
+  await second.ctx.saveStorage('bob');
   await toggle(false);
   await second.timers.at(-1)();
   assert.equal(cloud.length, 0);
@@ -1857,7 +1892,7 @@ test('Отключение облака сохраняет свежую заме
 test('Таймер, сработавший во время отключения облака, проверяет согласие после очереди (#169)', async () => {
   const { local, cloud, second, toggle } = cloudSyncTabs();
   second.ctx.settings.ui.userNotes = { bob: 'Только здесь' };
-  await second.ctx.saveStorage();
+  await second.ctx.saveStorage('bob');
   const release = delaySettingsLock(second.ctx);
   const disabling = toggle(false);
   const sending = second.timers.at(-1)();
@@ -2024,6 +2059,15 @@ test('Первое восстановление облачной копии бе
   assert.equal(timers.length, 0);
 });
 
+async function replaceNotesOneByOne(ctx, key, text) {
+  for (const author of Object.keys(ctx.settings.ui.userNotes)) {
+    delete ctx.settings.ui.userNotes[author];
+    assert.equal(await ctx.saveStorage(author), true);
+  }
+  ctx.settings.ui.userNotes[key] = text;
+  assert.equal(await ctx.saveStorage(key), true);
+}
+
 test('Обновление с 1.0.8 защищает 98 локальных заметок без cloudWriteId и возобновляет синхронизацию (#162)', async () => {
   const { ctx, local, status, writes, timers, cloud } = backupImportContext();
   const notes = Object.fromEntries(Array.from({ length: 98 }, (_, i) => ['test' + i, 'x'.repeat(78)]));
@@ -2041,8 +2085,8 @@ test('Обновление с 1.0.8 защищает 98 локальных за�
   assert.equal(await ctx.restoreCloudSettings(false), false);
   assert.deepEqual(local.settings.ui.userNotes, notes);
   assert.deepEqual([writes.length, timers.length, cloud.length], [0, 0, 0]);
-  ctx.settings.ui.userNotes = { alice: 'Осталась одна запись' };
-  await ctx.saveStorage();
+  await replaceNotesOneByOne(ctx, 'alice', 'Осталась одна запись');
+  assert.deepEqual(local.settings.ui.userNotes, { alice: 'Осталась одна запись' });
   await timers.at(-1)();
   assert.equal(cloud.length, 1);
   assert.ok(local.cloudAck);
@@ -2071,8 +2115,8 @@ test('Firefox без константы квоты не заменяет 98 за
   assert.equal(await ctx.restoreCloudSettings(false, true), false);
   assert.match(status.at(-1), /лимит/);
   assert.deepEqual(local.settings.ui.userNotes, notes);
-  ctx.settings.ui.userNotes = { small: 'Локальная' };
-  await ctx.saveStorage();
+  await replaceNotesOneByOne(ctx, 'small', 'Локальная');
+  assert.deepEqual(local.settings.ui.userNotes, { small: 'Локальная' });
   await timers.at(-1)();
   assert.equal(cloud.length, 1);
   assert.equal(local.settings.cloudWriteId, local.cloudAck);
@@ -2108,6 +2152,7 @@ test('Квота в байтах и отказ sync защищают локал�
     const incoming = { settings: { storageUpdatedAt: Date.now() + 50000, ui: { cloudSyncEnabled: true, userNotes: { bob: 'Из облака' } } } };
     const notes = Object.fromEntries(Array.from({ length: quota ? 40 : 10 }, (_, i) => ['user' + i, 'Я'.repeat(75)]));
     local.settings.ui.cloudSyncEnabled = true;
+    local.settings.ui.userNotes = structuredClone(notes);
     ctx.settings = core.normalizeSettings({ ui: { cloudSyncEnabled: true, userNotes: notes } });
     const sync = ctx.chrome.storage.sync, write = sync.set;
     let attempts = 0;
@@ -2131,8 +2176,8 @@ test('Квота в байтах и отказ sync защищают локал�
     assert.match(other.status.at(-1), /несинхронизированные/);
     assert.deepEqual(local.settings.ui.userNotes, notes);
     sync.set = write;
-    ctx.settings.ui.userNotes = { alice: 'Меньше данных' };
-    await ctx.saveStorage();
+    await replaceNotesOneByOne(ctx, 'alice', 'Меньше данных');
+    assert.deepEqual(local.settings.ui.userNotes, { alice: 'Меньше данных' });
     await timers.at(-1)();
     assert.equal(cloud.length, 1);
     assert.equal(local.cloudAck, local.settings.cloudWriteId);
@@ -2338,12 +2383,14 @@ test('Полная копия с большим избранным помеща�
   const input = new EventTarget(), button = new EventTarget(), files = [], reads = [];
   let status = '', clicks = 0;
   const ctx = vm.createContext({
-    core, Blob, settings: { ui: { bgImageUrl } }, gradient: null, presets: [], composerTemplates: [], COMPOSER_TEMPLATES_KEY: 'templates',
+    core, Blob, settings: { ui: { bgImageUrl, userNotes: { bob: 'Устаревшая' } } }, gradient: null, presets: [], composerTemplates: [],
+    SETTINGS_KEY: 'settings', COMPOSER_TEMPLATES_KEY: 'templates',
     panel: { querySelector: s => s === '[data-backup-export]' ? button : input },
     document: { body: { appendChild() {} }, createElement: () => ({ click() { clicks++; }, remove() {} }) },
     window: { setTimeout() {} }, URL: { createObjectURL(blob) { files.push(blob); return 'blob:backup'; } },
     sevenTvFavoritesKey: key, safeStorageGet: async keys => ({
-      [key]: favorites, templates: keys.includes('templates') ? [{ id: 'one', name: 'Шаблон', body: 'Свежий' }] : []
+      [key]: favorites, templates: keys.includes('templates') ? [{ id: 'one', name: 'Шаблон', body: 'Свежий' }] : [],
+      settings: keys.includes('settings') ? { ui: { bgImageUrl, userNotes: { bob: 'Свежая' } } } : undefined
     }),
     setStatus(msg) { status = msg; }
   });
@@ -2356,6 +2403,7 @@ test('Полная копия с большим избранным помеща�
   assert.ok(files[0].size <= limit);
   const parsed = core.parseFullBackup(await files[0].text()).backup;
   assert.equal(parsed.settings.ui.bgImageUrl, bgImageUrl);
+  assert.deepEqual(structuredClone(parsed.settings.ui.userNotes), { bob: 'Свежая' });
   assert.equal(parsed.templates[0]?.body, 'Свежий');
   assert.deepEqual(JSON.parse(JSON.stringify(parsed.sevenTvFavorites)), favorites);
   for (const size of [files[0].size, limit, limit + 1]) {
