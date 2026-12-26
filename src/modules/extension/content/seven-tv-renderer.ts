@@ -55,7 +55,6 @@ function canResolveSevenTvName(node: Text, name: string) {
 
 function createSevenTvEmoteImage(name: string, id: string): HTMLImageElement {
   const image = document.createElement('img');
-  image.src = 'https://cdn.7tv.app/emote/' + id + '/1x.webp';
   image.className = 'emoji fp-7tv-emote';
   image.alt = name;
   image.title = name + ' (7TV)';
@@ -63,6 +62,8 @@ function createSevenTvEmoteImage(name: string, id: string): HTMLImageElement {
   image.height = 28;
   image.loading = 'lazy';
   image.referrerPolicy = 'no-referrer';
+  // При повторном показе Chromium может начать запрос сразу при присваивании src.
+  image.src = 'https://cdn.7tv.app/emote/' + id + '/1x.webp';
   return image;
 }
 

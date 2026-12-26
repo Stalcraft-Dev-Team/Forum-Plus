@@ -952,6 +952,32 @@ test('После ошибки поиска 7TV обновляются локал
   p.session.destroy();
 });
 
+test('Смайлы и миниатюры задают no-referrer до первого присваивания src, включая повторы (#165)', () => {
+  const { ctx, document, emote } = sevenTvLightboxContext();
+  const original = document.createElement;
+  const starts = [];
+  document.createElement = tag => {
+    const el = original(tag);
+    if (tag === 'img') {
+      let url = '';
+      Object.defineProperty(el, 'src', {
+        get() { return url; },
+        set(value) {
+          url = value;
+          starts.push([value, el.referrerPolicy, el.loading]);
+        }
+      });
+    }
+    return el;
+  };
+  const url = 'https://cdn.7tv.app/emote/' + 'a'.repeat(24) + '/1x.webp';
+  for (let i = 0; i < 2; i++) {
+    emote();
+    ctx.createMlbThumb({ kind: 'image', thumbSrc: url });
+  }
+  assert.deepEqual(starts, Array.from({ length: 4 }, () => [url, 'no-referrer', 'lazy']));
+});
+
 function emoteDownloadContext() {
   const { ctx, emote } = sevenTvLightboxContext();
   const requests = [], saved = [], opened = [], permissions = [];

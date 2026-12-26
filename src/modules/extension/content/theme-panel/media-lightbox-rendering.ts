@@ -41,11 +41,11 @@ function createMlbThumb(item) {
   var thumbUrl = item.thumbSrc || (item.kind === 'image' ? item.src : '');
   if (thumbUrl) {
     var tImg = document.createElement('img');
-    tImg.src = thumbUrl;
     tImg.alt = '';
     tImg.loading = 'lazy';
     tImg.decoding = 'async';
     tImg.referrerPolicy = 'no-referrer';
+    tImg.src = thumbUrl;
     btn.appendChild(tImg);
   }
   if (item.kind === 'video' || item.kind === 'youtube' || item.kind === 'embed') {
