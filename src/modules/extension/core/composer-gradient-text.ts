@@ -90,21 +90,70 @@ function findBalancedQuoteBlockEnd(text, openEndIdx) {
 // Не захватываем разметку и двоеточие из https://, разрешаем точки в именах (Texas.Time).
 var composerEmotePattern = /:7tv~[A-Za-z0-9]{24,26}~[A-Za-z0-9%-]{1,1200}:|(?<=(?:^|[^\p{L}\p{N}_])_{0,3}):[^\s:\[\]<>\x60/]{1,100}:(?!\/\/)(?=_{0,3}(?:$|[^\p{L}\p{N}_]))/gu;
 
-// В подписи Markdown-ссылки могут быть переносы строк и теги [color=…] от ручного градиента.
-// Экранированный символ читаем парой с обратным слешем на обоих уровнях вложенности.
-var composerMarkdownLabelPattern = /(?:\\[\s\S]|[^\[\]\\]|\[(?:\\[\s\S]|[^\[\]\\])*\])+/;
+// Один проход для редактора и предпросмотра. В подписи допустимы вложенные
+// скобки и BBCode, в адресе — парные круглые скобки, но не перенос строки.
+function scanComposerMarkdownLinks(text) {
+  var links = new Map();
+  if (text.indexOf('](') < 0) return links;
+  var labels = [];
+  var targets = [];
+  for (var i = 0; i < text.length; i++) {
+    var ch = text[i];
+    if (ch === '\\' && i + 1 < text.length && !/[\r\n]/.test(text[i + 1])) {
+      i++;
+    } else if (ch === '[' || (ch === '!' && text[i + 1] === '[')) {
+      labels.push({ start: i, image: ch === '!', labelStart: i + (ch === '!' ? 2 : 1) });
+      if (ch === '!') i++;
+    } else if (ch === ']') {
+      var label = labels.pop();
+      if (label && text[i + 1] === '(') {
+        label.labelEnd = i;
+        targets.push(label);
+        i++;
+      }
+    } else if (targets.length && ch === '(') {
+      targets.push(null);
+    } else if (targets.length && ch === ')') {
+      var link = targets.pop();
+      if (link && i > link.labelEnd + 2) {
+        link.end = i + 1;
+        links.set(link.start, link);
+      }
+    } else if (ch === '\r' || ch === '\n') {
+      targets.length = 0;
+    }
+  }
+  return links;
+}
+
+// Ручной градиент внутри уже окрашенного текста создаёт вложенные пары тегов.
+function collectComposerColorBlocks(text) {
+  var blocks = new Map();
+  var stack = [];
+  var tags = /\[color=([^\]\r\n]+)\]|\[\/color\]/gi;
+  var match;
+  while ((match = tags.exec(text))) {
+    if (match[1]) stack.push(match);
+    else if (stack.length) {
+      var open = stack.pop();
+      blocks.set(open.index, { color: open[1], close: match.index, end: tags.lastIndex });
+    }
+  }
+  return blocks;
+}
 
 function splitComposerGradientParts(rawText, selectionStart, selectionEnd) {
   var text = String(rawText == null ? '' : rawText);
   var start = selectionStart == null ? 0 : selectionStart;
   var end = selectionEnd == null ? text.length : selectionEnd;
   var partial = start > 0 || end < text.length;
+  var links = scanComposerMarkdownLinks(text);
+  var colors = collectComposerColorBlocks(text);
   var tokenRx = new RegExp([
     '```[\\s\\S]*?```',
     '~~~[\\s\\S]*?~~~',
     '`[^`\\n]+`',
     '\\[upl-[a-z0-9-]+(?:\\s+[^\\]]*)?\\](?:[^\\[\\]]*\\[\\/upl-[a-z0-9-]+\\])?',
-    '\\[color=[^\\]]+\\][\\s\\S]*?\\[\\/color\\]',
     '\\[code\\][\\s\\S]*?\\[\\/code\\]',
     '\\[url=[^\\]]+\\](?<urlLabel>[\\s\\S]*?)\\[\\/url\\]',
     '\\[url\\][\\s\\S]*?\\[\\/url\\]',
@@ -112,9 +161,8 @@ function splitComposerGradientParts(rawText, selectionStart, selectionEnd) {
     '\\[media(?:=[^\\]]*|\\s+[^\\]]*)?\\][\\s\\S]*?\\[\\/media\\]',
     '\\[video(?:=[^\\]]*|\\s+[^\\]]*)?\\][\\s\\S]*?\\[\\/video\\]',
     '\\[audio(?:=[^\\]]*|\\s+[^\\]]*)?\\][\\s\\S]*?\\[\\/audio\\]',
-    '!\\[[^\\]]*\\]\\([^)\\n]+\\)',
-    '\\[(?<mdLabel>' + composerMarkdownLabelPattern.source + ')\\]\\([^)\\n]+\\)',
     '\\[\\/?[a-zA-Z0-9_*-]+(?:(?:\\s+|=)[^\\]]*)?\\]',
+    '!(?=\\[)|\\[',
     '>!|!<|\\|\\|',
     '^[ \\t]*\\|?(?:[ \\t]*:?-{2,}:?[ \\t]*\\|)+[ \\t]*(?::?-{2,}:?[ \\t]*\\|?)?[ \\t]*(?=\\r?\\n|$)',
     '^[ \\t]*(?:---+|___+|\\*\\*\\*+)[ \\t]*(?=\\r?\\n|$)',
@@ -143,13 +191,24 @@ function splitComposerGradientParts(rawText, selectionStart, selectionEnd) {
       tokenRx.lastIndex += 1;
       continue;
     }
+    var link = links.get(match.index);
+    if (!link && (match[0] === '[' || match[0] === '!')) continue;
     if (match.index > lastIdx) {
       var plain = text.slice(lastIdx, match.index);
       parts.push({ type: 'plain', text: plain });
       plainCharTotal += plain.replace(/\s+/g, '').length;
     }
     var keepText = match[0];
-    if (/^\[quote(?:\s|=|\])/i.test(keepText)) {
+    var color = colors.get(match.index);
+    if (link) {
+      keepText = text.slice(match.index, link.end);
+      tokenRx.lastIndex = link.end;
+    } else if (color && (color.end <= start || (match.index >= start && color.end <= end))) {
+      // Когда граница выделения внутри блока, защищаем отдельно его теги,
+      // а текст между ними обрабатываем обычным разбором.
+      keepText = text.slice(match.index, color.end);
+      tokenRx.lastIndex = color.end;
+    } else if (/^\[quote(?:\s|=|\])/i.test(keepText)) {
       var quoteEndIdx = findBalancedQuoteBlockEnd(text, match.index + keepText.length);
       // Если граница выделения внутри цитаты, разбираем её содержимое между тегами.
       if (quoteEndIdx > match.index && (quoteEndIdx <= start || (match.index >= start && quoteEndIdx <= end))) {
@@ -165,7 +224,7 @@ function splitComposerGradientParts(rawText, selectionStart, selectionEnd) {
     if (partial && (start > match.index || end < tokenEnd)) {
       // Разбираем всю подпись или строку цитаты, чтобы распознать и обрезанные выделением смайлы.
       var ranges = match.indices.groups;
-      var body = ranges.mdQuote || ranges.mdLabel || ranges.urlLabel;
+      var body = link ? (!link.image && [link.labelStart, link.labelEnd]) : ranges.mdQuote || ranges.urlLabel;
       if (body && tokenStart < body[1] && lastIdx > body[0]) {
         var from = Math.max(tokenStart, body[0]);
         var to = Math.min(lastIdx, body[1]);

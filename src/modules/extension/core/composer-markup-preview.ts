@@ -30,6 +30,19 @@ function countComposerStats(rawText) {
   };
 }
 
+function renderPreviewColors(html) {
+  var colors = collectComposerColorBlocks(html);
+  if (!colors.size) return html;
+  var closing = new Set();
+  return html.replace(/\[(?:color=[^\]\r\n]+|\/color)\]/gi, function (tag, index) {
+    if (closing.has(index)) return '</span>';
+    var block = colors.get(index);
+    if (!block || !/^(?:#[0-9a-f]{3,6}|rgb\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}\s*\)|[a-z]{3,20})$/i.test(block.color)) return tag;
+    closing.add(block.close);
+    return '<span style="color:' + block.color + '">';
+  });
+}
+
 function renderComposerMarkupPreview(rawText) {
   var text = String(rawText || '');
   if (!text.trim()) {
@@ -149,16 +162,44 @@ function renderComposerMarkupPreview(rawText) {
     return lead + '<ol class="fp-prev-list">' + items + '</ol>';
   });
 
-  // Images & links (https/http only)
-  html = html.replace(/!\[([^\]]*)\]\((https?:\/\/[^\s)]+)\)/gi, function (_m, alt, url) {
-    var safe = sanitizePreviewHref(url);
-    if (!safe) return alt;
-    return '<img class="fp-prev-img" src="' + safe + '" alt="' + alt + '" referrerpolicy="no-referrer">';
-  });
+  // Картинка — единый элемент внутри выделения. Не даём разметке менять
+  // её атрибуты и адреса ссылок. Пользовательский амперсанд уже экранирован.
+  var inlineTokens = [];
+  function stashPreviewInline(value) {
+    return '&#FPINLINE' + (inlineTokens.push(value) - 1) + ';';
+  }
+  function previewImage(url, alt) {
+    return stashPreviewInline('<img class="fp-prev-img" src="' + url + '" alt="' + alt + '" referrerpolicy="no-referrer">');
+  }
+  function markdownLinks(value, images) {
+    var links = scanComposerMarkdownLinks(value);
+    if (!links.size) return value;
+    var out = '';
+    var offset = 0;
+    for (var i = 0; i < value.length; i++) {
+      var link = links.get(i);
+      if (!link || link.image !== images) continue;
+      var url = value.slice(link.labelEnd + 2, link.end - 1).replace(/\\([\\()[\]])/g, '$1');
+      var safe = sanitizePreviewHref(url);
+      if (!safe) continue;
+      var label = value.slice(link.labelStart, link.labelEnd);
+      out += value.slice(offset, i);
+      if (images) {
+        out += previewImage(safe, label.replace(/<[^>]*>/g, '').replace(/"/g, '&quot;'));
+      } else {
+        label = label.replace(/\\([\\[\]])/g, function (_m, ch) { return protectPreviewChar(ch); });
+        out += '<a class="fp-prev-link" href="' + stashPreviewInline(safe) + '" target="_blank" rel="noopener noreferrer">' + label + '</a>';
+      }
+      offset = link.end;
+      i = offset - 1;
+    }
+    return out + value.slice(offset);
+  }
+  html = markdownLinks(html, true);
   html = html.replace(/\[img\](https?:\/\/[^\s\[]+)\[\/img\]/gi, function (_m, url) {
     var safe = sanitizePreviewHref(url);
     if (!safe) return '';
-    return '<img class="fp-prev-img" src="' + safe + '" alt="Изображение" referrerpolicy="no-referrer">';
+    return previewImage(safe, 'Изображение');
   });
   html = html.replace(/\[upl-image-preview\b([^\]]*)\]/gi, function (_m, attrs) {
     var urlM = attrs.match(/\burl=(?:&quot;|&#39;|"|')?(https?:\/\/[^\s"'\]<>]+)(?:&quot;|&#39;|"|')?/i);
@@ -167,16 +208,9 @@ function renderComposerMarkupPreview(rawText) {
     if (!safe) return '';
     var altM = attrs.match(/\balt=(?:&quot;|&#39;|"|')?([^"'\]]+)/i);
     var altTxt = altM && altM[1] && altM[1] !== '{TEXT?}' ? altM[1].trim() : 'Изображение';
-    return '<img class="fp-prev-img" src="' + safe.replace(/&/g, '&amp;') + '" alt="' + altTxt + '" referrerpolicy="no-referrer">';
+    return previewImage(safe.replace(/&/g, '&amp;'), altTxt);
   });
-  var markdownLink = new RegExp('\\[(' + composerMarkdownLabelPattern.source + ')\\]\\((https?://[^\\s)]+)\\)', 'gi');
-  html = html.replace(markdownLink, function (_m, label, url) {
-    var safe = sanitizePreviewHref(url);
-    if (!safe) return label;
-    // Показываем литералы без обратного слеша, но не даём им стать тегами BBCode.
-    label = label.replace(/\\([\\[\]])/g, function (_m, ch) { return protectPreviewChar(ch); });
-    return '<a class="fp-prev-link" href="' + safe + '" target="_blank" rel="noopener noreferrer">' + label + '</a>';
-  });
+  html = markdownLinks(html, false);
   html = html.replace(/\[url=(https?:\/\/[^\s\]]+)\]([\s\S]*?)\[\/url\]/gi, function (_m, url, label) {
     var safe = sanitizePreviewHref(url);
     if (!safe) return label;
@@ -216,7 +250,6 @@ function renderComposerMarkupPreview(rawText) {
       var clamped = clampNumber(sz, 10, 32, 14);
       return '<span style="font-size:' + clamped + 'px">' + inner + '</span>';
     })
-    .replace(/\[color=(#[0-9a-f]{3,6}|rgb\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}\s*\)|[a-z]{3,20})\]([\s\S]*?)\[\/color\]/gi, '<span style="color:$1">$2</span>')
     .replace(/\[sup\]([\s\S]*?)\[\/sup\]/gi, '<sup>$1</sup>')
     .replace(/\[sub\]([\s\S]*?)\[\/sub\]/gi, '<sub>$1</sub>')
     .replace(/\[b\]([\s\S]*?)\[\/b\]/gi, '<strong>$1</strong>')
@@ -225,7 +258,8 @@ function renderComposerMarkupPreview(rawText) {
     .replace(/\[s\]([\s\S]*?)\[\/s\]/gi, '<del>$1</del>')
     .replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>')
     .replace(/(^|[\s(])\*([^*\n]+)\*(?=[\s).,!?:;]|$)/g, '$1<em>$2</em>')
-    .replace(/~~([^~\n]+)~~/g, '<del>$1</del>')
+    .replace(/~~([^~\n]+)~~/g, '<del>$1</del>');
+  html = renderPreviewColors(html)
     .replace(/&#(42|91|92|93|94|95|126);/g, function (_m, code) { return String.fromCharCode(code); })
     .replace(
       new RegExp('(<[^>]+>)|(?<=^|[\\s(>])(' + previewMentionPattern.source + ')', 'g'),
@@ -244,6 +278,7 @@ function renderComposerMarkupPreview(rawText) {
     .replace(/<\/ul><br>/g, '</ul>')
     .replace(/<\/ol><br>/g, '</ol>');
 
+  html = html.replace(/&#FPINLINE(\d+);/g, function (_m, index) { return inlineTokens[index]; });
   for (var i = 0; i < codeTokens.length; i++) {
     // split/join instead of replace: a string replacement would expand `$$`, `$&` and `$'` in code.
     html = html.split('@@FPCODE' + i + '@@').join(codeTokens[i]);

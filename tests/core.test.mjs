@@ -1140,6 +1140,98 @@ test('Ручной градиент меняет только буквы, даж
   assert.equal(render('[' + part), anchor + '<span style="color:#000000">Д</span><span style="color:#ffffff">а</span>[</a>');
 });
 
+test('Окраска и предпросмотр не обрезают вложенные и экранированные скобки в адресах (#164)', () => {
+  const stops = ['#000000', '#ffffff'];
+  for (const [path, expected] of [
+    ['wiki/Zone_(Game)/Map', 'wiki/Zone_(Game)/Map'],
+    ['a(b(c(d)))?x=(1)&y=2', 'a(b(c(d)))?x=(1)&amp;y=2'],
+    ['a\\(b\\)/file\\).png', 'a(b)/file).png'],
+    ['img(1)/a_(b)~~c~~.png', 'img(1)/a_(b)~~c~~.png']
+  ]) {
+    const url = 'https://example.org/' + path;
+    for (const image of [true, false]) {
+      const link = (image ? '!' : '') + '[Карта [День]](' + url + ')';
+      const sample = 'А ' + link + ' Б';
+      const gradient = '[color=#000000]А[/color] ' + link + ' [color=#ffffff]Б[/color]';
+      assert.equal(core.applyAutoSolidColorToComposerText(sample, stops[0]), gradient.replace('#ffffff', '#000000'));
+      assert.equal(core.applyAutoGradientToComposerText(sample, stops), gradient);
+      assert.equal(core.buildComposerGradientBbcode(sample, stops), gradient);
+      const start = sample.indexOf(path);
+      assert.equal(core.buildComposerGradientBbcode(sample, stops, undefined, start, start + path.length), path);
+      const preview = core.renderComposerMarkupPreview(link);
+      assert.ok(preview.includes((image ? 'src' : 'href') + '="https://example.org/' + expected + '"'), preview);
+      assert.ok(preview.endsWith(image ? 'referrerpolicy="no-referrer">' : '>Карта [День]</a>'));
+    }
+  }
+});
+
+test('Градиент внутри вложенной подписи не разрывает ссылку при отправке (#164)', () => {
+  const stops = ['#000000', '#ffffff'];
+  const url = 'https://example.org/path_(one)/Map';
+  for (const label of ['Путь [Да]', 'Путь [Раз [Да]]', 'Текст \\[ [Да] :Kappa:\nдальше']) {
+    const link = '[' + label + '](' + url + ')';
+    const i = link.indexOf('Да');
+    const selection = core.buildComposerGradientBbcode(link, stops, undefined, i, i + 2);
+    assert.equal(selection, core.buildComposerGradientBbcode('Да', stops));
+    const colored = link.replace('Да', selection);
+    assert.equal(core.applyAutoSolidColorToComposerText(colored, '#abcdef'), colored);
+    assert.equal(core.applyAutoGradientToComposerText(colored, stops), colored);
+    const preview = core.renderComposerMarkupPreview(colored);
+    assert.ok(preview.startsWith('<a class="fp-prev-link" href="' + url + '"'), preview);
+    assert.ok(preview.includes('[<span style="color:#000000">Д</span><span style="color:#ffffff">а</span>]'));
+    assert.ok(preview.endsWith('</a>'));
+  }
+});
+
+test('Соседние Markdown-ссылки, код и обычный текст сохраняют свои границы (#164)', () => {
+  const a = '[A](https://example.org/a_(x))', b = '[Б](https://example.org/(b))';
+  const value = a + b + ' конец';
+  assert.equal(core.applyAutoSolidColorToComposerText(value, '#abcdef'), a + b + ' [color=#abcdef]конец[/color]');
+  assert.equal(core.renderComposerMarkupPreview(value).match(/<a class=/g).length, 2);
+  const escaped = '[\\[color=red\\]слово\\[/color\\]](https://example.org/a_(x))';
+  assert.ok(core.renderComposerMarkupPreview(escaped).endsWith('>[color=red]слово[/color]</a>'));
+  const standalone = '[Карта](https://example.org/wiki/Zone_(Game)/Map)';
+  assert.equal(core.applyAutoSolidColorToComposerText(standalone, '#abcdef'), standalone);
+  assert.match(core.renderComposerMarkupPreview(standalone), /href="https:\/\/example\.org\/wiki\/Zone_\(Game\)\/Map"/);
+  assert.equal(core.renderComposerMarkupPreview('[[А](https://example.org/a)'), '[<a class="fp-prev-link" href="https://example.org/a" target="_blank" rel="noopener noreferrer">А</a>');
+  assert.doesNotMatch(core.renderComposerMarkupPreview('[Текст](javascript:alert(1))'), /<a\b/);
+  assert.doesNotMatch(core.renderComposerMarkupPreview('![Текст](file:///a_(b).png)'), /<img\b/);
+  assert.doesNotMatch(core.renderComposerMarkupPreview('[Текст](https://example.org/a_(b)'), /<a\b/);
+  assert.equal(core.renderComposerMarkupPreview('\x60' + a + '\x60'), '<code class="fp-prev-inline-code">' + a + '</code>');
+});
+
+test('Ручной градиент действует внутри цвета, автоматическое оформление оставляет весь блок как есть (#119)', () => {
+  const stops = ['#000000', '#ffffff'];
+  const sample = '[color=#00ff00]Ещё Да :Kappa: [А](https://example.org/(a)) здесь[/color]';
+  const apply = word => core.buildComposerGradientBbcode(sample, stops, undefined, sample.indexOf(word), sample.indexOf(word) + word.length);
+  const inner = apply('Да');
+  assert.equal(inner, '[color=#000000]Д[/color][color=#ffffff]а[/color]');
+  for (const part of ['#00ff00', 'app', 'example', '(a)', '/color']) assert.equal(apply(part), part);
+  const nested = sample.replace('Да', inner);
+  for (const text of [sample, nested]) {
+    assert.equal(core.applyAutoGradientToComposerText(text, stops), text);
+    assert.equal(core.applyAutoSolidColorToComposerText(text, stops[0]), text);
+    assert.equal(core.buildComposerGradientBbcode(text, stops), text);
+  }
+  const preview = core.renderComposerMarkupPreview(nested);
+  assert.ok(preview.startsWith('<span style="color:#00ff00">Ещё <span style="color:#000000">Д</span><span style="color:#ffffff">а</span> :Kappa: '), preview);
+  assert.ok(preview.endsWith(' здесь</span>'));
+  assert.equal(core.renderComposerMarkupPreview('[color=red]Нет конца'), '[color=red]Нет конца');
+});
+
+test('Курсив и жирный текст в предпросмотре могут включать фото Markdown, BBCode и вложения форума (#119)', () => {
+  const url = 'https://site.ru/a_(b)~~c~~.png';
+  for (const image of ['![Фото](' + url + ')', '[img]' + url + '[/img]', '[upl-image-preview url=' + url + ' alt={TEXT?}]']) {
+    for (const [marks, open, close] of [['_', '<em>', '</em>'], ['__', '<strong>', '</strong>'], ['___', '<em><strong>', '</strong></em>']]) {
+      const preview = core.renderComposerMarkupPreview(marks + 'Текст ' + image + marks);
+      assert.ok(preview.startsWith(open + 'Текст <img class="fp-prev-img" src="' + url + '"'), preview);
+      assert.ok(preview.endsWith('referrerpolicy="no-referrer">' + close), preview);
+    }
+  }
+  assert.equal(core.renderComposerMarkupPreview('&#FPINLINE0;'), '&amp;#FPINLINE0;');
+  assert.match(core.renderComposerMarkupPreview('__Текст ![Фото](https://site.ru/a.png)__'), /^<strong>Текст <img .*><\/strong>$/);
+});
+
 test('Предпросмотр совмещает выделение с нижним и верхним индексом (#119)', () => {
   const render = core.renderComposerMarkupPreview;
   assert.equal(render('__H~(2)O__ и __м^(2)__'), '<strong>H<sub>2</sub>O</strong> и <strong>м<sup>2</sup></strong>');
