@@ -24,7 +24,7 @@ document.addEventListener('pointerdown', function (e) {
     return;
   }
   var target = e.target;
-  if (!target || typeof target.closest !== 'function') {
+  if (!target || typeof target.closest !== 'function' || target.closest('#fp-7tv-intro')) {
     return;
   }
   if (cpPopover && !cpPopover.hidden) {

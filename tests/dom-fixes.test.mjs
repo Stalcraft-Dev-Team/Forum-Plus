@@ -668,6 +668,177 @@ function sevenTvLightboxContext() {
   return { ctx, document, emote };
 }
 
+function sevenTvPickerContext(count, initialRead) {
+  const key = 'fpp_7tv_favorites';
+  const items = Array.from({ length: count }, (_, i) => ({ id: String(i).padStart(24, '0'), name: 'Face' + i }));
+  let stored = items, changed, images = 0;
+  const requests = [];
+  class Element extends EventTarget {
+    children = [];
+    dataset = {};
+    style = {};
+    scrollTop = 0;
+    classList = { contains: cls => this.className === cls };
+    get firstElementChild() { return this.children[0] ?? null; }
+    get nextElementSibling() {
+      const siblings = this.parentElement.children;
+      return siblings[siblings.indexOf(this) + 1] ?? null;
+    }
+    insertBefore(child, before) {
+      if (child.parentElement) child.remove();
+      this.children.splice(before ? this.children.indexOf(before) : this.children.length, 0, child);
+      child.parentElement = this;
+    }
+    append(...children) { children.forEach(child => this.insertBefore(child, null)); }
+    replaceChildren() { this.children = []; this.scrollTop = 0; }
+    remove() {
+      const siblings = this.parentElement.children;
+      siblings.splice(siblings.indexOf(this), 1);
+      this.parentElement = null;
+    }
+    closest(selector) { return selector === 'button' ? this : null; }
+    querySelectorAll(selector) { return selector === '.fp-7tv-star' ? this.children.map(cell => cell.children[1]) : []; }
+    setAttribute(name, value) { this[name] = value; }
+    toggleAttribute() {}
+    getBoundingClientRect() { return { left: 20, top: 500, bottom: 530 }; }
+  }
+  const document = Object.assign(new EventTarget(), {
+    body: new Element(), querySelectorAll: () => [],
+    createElement(tag) { if (tag === 'img') images++; return new Element(); },
+  });
+  const update = value => {
+    stored = value;
+    changed?.({ [key]: { newValue: value } }, 'local');
+  };
+  const ctx = vm.createContext({
+    core, Element, document, navigator: {}, shouldFocusSearch: () => false,
+    window: Object.assign(new EventTarget(), { innerWidth: 800, innerHeight: 700, clearTimeout, setTimeout }),
+    chrome: {
+      storage: { onChanged: {
+        addListener(fn) { changed = fn; },
+        removeListener(fn) { assert.equal(fn, changed); changed = null; },
+      } },
+      runtime: { sendMessage: msg => new Promise(resolve => requests.push({ ...msg, resolve })) },
+    },
+    getExtensionStorage: () => true,
+    safeStorageGet: async () => ({ [key]: initialRead ? await initialRead : stored }),
+    safeStorageSet: async data => { update(data[key]); return true; },
+  });
+  for (const file of ['seven-tv-renderer', 'seven-tv-picker']) {
+    vm.runInContext(transformSync(read('content/' + file + '.ts'), { loader: 'ts' }).code, ctx);
+  }
+  const picker = ctx.createSevenTvPicker(async () => new Map([['Global', 'a'.repeat(24)]]));
+  const panel = document.body.firstElementChild;
+  const [header, status, grid, more] = panel.children;
+  const [tabs, search] = header.children;
+  const click = (node, target = node) => {
+    const event = new Event('click');
+    Object.defineProperty(event, 'target', { value: target });
+    node.dispatchEvent(event);
+  };
+  const trigger = new Element();
+  trigger.closest = selector => selector === '.TextEditor' ? { querySelector: () => ({ isConnected: true }) } : trigger;
+  click(document, trigger);
+  return {
+    items, grid, status, more, search, requests, click, update, picker, panel,
+    images: () => images, listening: () => !!changed,
+    saved: () => click(tabs, tabs.children[1]), all: () => click(tabs, tabs.children[0]),
+    filter(value) { search.value = value; search.dispatchEvent(new Event('input')); },
+    names: () => grid.children.map(cell => cell.firstElementChild.title),
+  };
+}
+
+test('Избранное 7TV догружается порциями, снятие звезды сохраняет прокрутку и остальные картинки (#152)', async () => {
+  const p = sevenTvPickerContext(1000);
+  await flush();
+  const before = p.images();
+  p.saved();
+  assert.equal(p.images() - before, 100);
+  assert.equal(p.more.hidden, false);
+  p.grid.scrollTop = 450;
+  p.click(p.more);
+  assert.equal(p.grid.children.length, 200);
+  assert.equal(p.grid.scrollTop, 450);
+  const cells = [...p.grid.children];
+  p.click(p.grid, cells[55].children[1]);
+  await flush();
+  cells.splice(55, 1);
+  assert.equal(p.grid.scrollTop, 450);
+  assert.equal(p.images() - before, 201);
+  cells.forEach((cell, i) => assert.equal(p.grid.children[i], cell));
+  assert.equal(p.names().at(-1), 'Face200');
+  for (let i = 0; i < 8; i++) p.click(p.more);
+  assert.equal(p.more.hidden, true);
+  assert.deepEqual(p.names(), p.items.filter((_, i) => i !== 55).map(item => item.name));
+  assert.equal(p.images() - before, 1000);
+  assert.equal(p.requests.length, 0);
+});
+
+test('Поиск охватывает все 14 000 избранных 7TV, внешний список обновляет только изменённые ячейки (#152)', async () => {
+  const p = sevenTvPickerContext(14000);
+  await flush();
+  const before = p.images();
+  p.saved();
+  assert.equal(p.images() - before, 100);
+  p.click(p.more);
+  p.grid.scrollTop = 450;
+  p.filter('  fAce139  ');
+  assert.equal(p.grid.scrollTop, 0);
+  assert.equal(p.grid.children.length, 100);
+  assert.equal(p.more.hidden, false);
+  p.click(p.more);
+  assert.deepEqual(p.names(), p.items.map(item => item.name).filter(name => name.startsWith('Face139')));
+  assert.equal(p.more.hidden, true);
+  p.filter('Face13999');
+  assert.deepEqual(p.names(), ['Face13999']);
+  p.update(p.items.slice(0, -1));
+  assert.deepEqual(p.names(), []);
+  assert.match(p.status.textContent, /ничего не найдено/);
+  p.filter('');
+  const [first, second] = p.grid.children;
+  const loaded = p.images();
+  p.update([p.items[1], { ...p.items[2], name: 'New' }, p.items[0]]);
+  assert.deepEqual(p.names(), ['Face1', 'New', 'Face0']);
+  assert.equal(p.grid.children[0], second);
+  assert.equal(p.grid.children[2], first);
+  assert.equal(p.images() - loaded, 1);
+  p.update([]);
+  assert.deepEqual(p.names(), []);
+  assert.match(p.status.textContent, /Нажмите ☆/);
+  assert.equal(p.more.hidden, true);
+  assert.equal(p.requests.length, 0);
+});
+
+test('Вкладки 7TV разделяют локальную и сетевую пагинацию, запоздалые ответы и отключение безопасны (#152)', async () => {
+  const initial = Promise.withResolvers();
+  const p = sevenTvPickerContext(1000, initial.promise);
+  p.saved();
+  p.update(p.items);
+  p.click(p.more);
+  initial.resolve([]);
+  await flush();
+  assert.equal(p.grid.children.length, 200);
+  p.all();
+  assert.deepEqual(p.names(), ['Global']);
+  assert.equal(p.more.hidden, true);
+  p.filter(' Find ');
+  p.search.dispatchEvent(Object.assign(new Event('keydown'), { key: 'Enter' }));
+  p.requests[0].resolve({ items: [p.items[0]], hasMore: true });
+  await flush();
+  assert.equal(p.more.hidden, false);
+  p.click(p.more);
+  assert.deepEqual(p.requests.map(r => [r.query, r.page]), [['Find', 1], ['Find', 2]]);
+  p.saved();
+  p.requests[1].resolve({ items: [p.items[999]], hasMore: false });
+  await flush();
+  assert.equal(p.search.value, '');
+  assert.equal(p.grid.children.length, 100);
+  assert.equal(p.more.hidden, false);
+  p.picker.destroy();
+  assert.equal(p.panel.parentElement, null);
+  assert.equal(p.listening(), false);
+});
+
 function emoteDownloadContext() {
   const { ctx, emote } = sevenTvLightboxContext();
   const requests = [], saved = [], opened = [], permissions = [];
@@ -1369,6 +1540,25 @@ test('При сокращении движения анонс 7TV статиче
   await closed;
   ctx.openSevenTvIntro({ markSeen: false });
   assert.equal(dialog, null);
+});
+
+test('Нажатия в окне новинок сохраняют панель настроек, нажатие вне панели по-прежнему закрывает её (#119)', () => {
+  let outside, closed = 0;
+  const ctx = vm.createContext({
+    document: { addEventListener(type, fn) { if (type === 'pointerdown') outside = fn; } },
+    panel: { classList: { contains: () => true }, contains: () => false },
+    suppressOutsideCloseUntil: 0, cpPopover: null, fontPopover: null, notePopover: null,
+    fontPreviewPopup: null, fontCatalogModal: null, bookmarksFeedModal: null, galleryModal: null,
+    layoutEditorModal: null, profileEditorModal: null, launch: null, closePanel() { closed++; }
+  });
+  const src = read('content/theme-panel/panel-initial-render.ts');
+  vm.runInContext(src.slice(src.indexOf("document.addEventListener('pointerdown'")), ctx);
+  for (const pointerType of ['mouse', 'touch', 'pen']) {
+    outside({ pointerType, target: { closest: selector => selector.includes('#fp-7tv-intro') } });
+  }
+  assert.equal(closed, 0);
+  outside({ target: { closest: () => null } });
+  assert.equal(closed, 1);
 });
 
 test('Анонс с одной карточкой 7TV помнит закрытие и не пишет отметку при повторе или прерывании (#135)', async () => {

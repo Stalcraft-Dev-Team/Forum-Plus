@@ -87,6 +87,8 @@ function createSevenTvPicker(load: () => Promise<SevenTvCatalog | null>) {
 
   let favorites = new Map<string, string>();
   let showingFavorites = false;
+  const favoritePageSize = 100;
+  let favoriteLimit = favoritePageSize;
 
   function updateStar(star: HTMLButtonElement, emote: SevenTvEmote) {
     const active = favorites.has(emote.id);
@@ -176,6 +178,22 @@ function createSevenTvPicker(load: () => Promise<SevenTvCatalog | null>) {
     status.textContent = message;
   }
 
+  function createEmoteCell(emote: SevenTvEmote) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.title = emote.name;
+    button.append(createSevenTvEmoteImage(emote.name, emote.id));
+    choices.set(button, emote);
+    const star = document.createElement('button');
+    star.type = 'button';
+    star.className = 'fp-7tv-star';
+    choices.set(star, emote);
+    updateStar(star, emote);
+    const cell = document.createElement('div');
+    cell.append(button, star);
+    return cell;
+  }
+
   function renderItems(items: SevenTvEmote[], append = false) {
     if (!append) {
       grid.replaceChildren();
@@ -185,33 +203,46 @@ function createSevenTvPicker(load: () => Promise<SevenTvCatalog | null>) {
     for (const emote of items) {
       if (displayedIds.has(emote.id)) continue;
       displayedIds.add(emote.id);
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.title = emote.name;
-      button.append(createSevenTvEmoteImage(emote.name, emote.id));
-      choices.set(button, emote);
-      const star = document.createElement('button');
-      star.type = 'button';
-      star.className = 'fp-7tv-star';
-      choices.set(star, emote);
-      updateStar(star, emote);
-      const cell = document.createElement('div');
-      cell.append(button, star);
-      buttons.push(cell);
+      buttons.push(createEmoteCell(emote));
     }
     grid.append(...buttons);
   }
 
+  function renderFavorites(query: string) {
+    const scrollTop = grid.scrollTop;
+    const visible = new Map<string, string>();
+    more.hidden = true;
+    for (const [id, name] of favorites) {
+      if (query && !name.toLowerCase().includes(query)) continue;
+      if (visible.size === favoriteLimit) {
+        more.hidden = false;
+        break;
+      }
+      visible.set(id, name);
+    }
+
+    // Удаляем пропавшие ячейки до сверки порядка, чтобы снятие звезды
+    // не сдвигало остальные узлы DOM и не перезапускало загрузку картинок.
+    const cells = new Map<string, Element>();
+    for (const cell of Array.from(grid.children)) {
+      const emote = choices.get(cell.firstElementChild);
+      if (visible.get(emote.id) === emote.name) cells.set(emote.id, cell);
+      else cell.remove();
+    }
+    let cursor = grid.firstElementChild;
+    for (const [id, name] of visible) {
+      const cell = cells.get(id) ?? createEmoteCell({ id, name });
+      if (cell !== cursor) grid.insertBefore(cell, cursor);
+      cursor = cell.nextElementSibling;
+    }
+    showStatus(visible.size ? '' : query ? 'В избранном ничего не найдено.' : 'Нажмите ☆ на смайле в каталоге, чтобы добавить его сюда.');
+    position();
+    grid.scrollTop = scrollTop;
+  }
+
   function renderLocalItems() {
     const query = search.value.trim().toLowerCase();
-    if (showingFavorites) {
-      const items = Array.from(favorites, ([id, name]) => ({ id, name }))
-        .filter(item => item.name.toLowerCase().includes(query));
-      renderItems(items);
-      showStatus(items.length ? '' : query ? 'В избранном ничего не найдено.' : 'Нажмите ☆ на смайле в каталоге, чтобы добавить его сюда.');
-      position();
-      return;
-    }
+    if (showingFavorites) return renderFavorites(query);
     const matches = [...(catalog ?? [])]
       .filter(([name]) => name.toLowerCase().includes(query))
       .map(([name, id]) => ({ name, id }));
@@ -265,8 +296,9 @@ function createSevenTvPicker(load: () => Promise<SevenTvCatalog | null>) {
     field = textarea;
     anchor.setAttribute('aria-expanded', 'true');
     setSection(false);
+    const initialFavorites = favorites;
     void safeStorageGet([sevenTvFavoritesKey], 'local').then(data => {
-      if (opening === request && data) syncFavorites(data[sevenTvFavoritesKey]);
+      if (opening === request && favorites === initialFavorites && data) syncFavorites(data[sevenTvFavoritesKey]);
     });
     online = false;
     more.hidden = true;
@@ -282,7 +314,7 @@ function createSevenTvPicker(load: () => Promise<SevenTvCatalog | null>) {
     const loaded = await load();
     if (opening !== request) return;
     catalog = loaded;
-    if (!online) renderLocalItems();
+    if (!online && !showingFavorites) renderLocalItems();
   }
 
   function mount(controls: Element) {
@@ -338,6 +370,8 @@ function createSevenTvPicker(load: () => Promise<SevenTvCatalog | null>) {
     window.clearTimeout(searchTimer);
     online = false;
     more.hidden = true;
+    favoriteLimit = favoritePageSize;
+    grid.scrollTop = 0;
     renderLocalItems();
     if (!showingFavorites && search.value.trim()) searchTimer = window.setTimeout(() => { void searchOnline(1); }, sevenTvSearchDelayMs);
   }
@@ -371,7 +405,14 @@ function createSevenTvPicker(load: () => Promise<SevenTvCatalog | null>) {
     window.clearTimeout(searchTimer);
     void searchOnline(1);
   });
-  more.addEventListener('click', () => { void searchOnline(nextPage); });
+  more.addEventListener('click', () => {
+    if (showingFavorites) {
+      favoriteLimit += favoritePageSize;
+      renderLocalItems();
+    } else {
+      void searchOnline(nextPage);
+    }
+  });
   document.addEventListener('click', onClick, true);
   document.addEventListener('keydown', onEscape, true);
   window.addEventListener('resize', position);
