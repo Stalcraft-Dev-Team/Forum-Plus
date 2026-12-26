@@ -90,6 +90,10 @@ function findBalancedQuoteBlockEnd(text, openEndIdx) {
 // Не захватываем разметку и двоеточие из https://, разрешаем точки в именах (Texas.Time).
 var composerEmotePattern = /:7tv~[A-Za-z0-9]{24,26}~[A-Za-z0-9%-]{1,1200}:|(?<=(?:^|[^\p{L}\p{N}_])_{0,3}):[^\s:\[\]<>\x60/]{1,100}:(?!\/\/)(?=_{0,3}(?:$|[^\p{L}\p{N}_]))/gu;
 
+// В подписи Markdown-ссылки могут быть теги [color=…] и [/color] от ручного градиента.
+// Один уровень вложенных скобок одинаково разбираем при окраске и в предпросмотре.
+var composerMarkdownLabelPattern = /(?:[^\[\]\n]|\[[^\[\]\n]*\])+/;
+
 function splitComposerGradientParts(rawText, selectionStart, selectionEnd) {
   var text = String(rawText == null ? '' : rawText);
   var start = selectionStart == null ? 0 : selectionStart;
@@ -109,7 +113,7 @@ function splitComposerGradientParts(rawText, selectionStart, selectionEnd) {
     '\\[video(?:=[^\\]]*|\\s+[^\\]]*)?\\][\\s\\S]*?\\[\\/video\\]',
     '\\[audio(?:=[^\\]]*|\\s+[^\\]]*)?\\][\\s\\S]*?\\[\\/audio\\]',
     '!\\[[^\\]]*\\]\\([^)\\n]+\\)',
-    '\\[(?<mdLabel>[^\\]\\n]+)\\]\\([^)\\n]+\\)',
+    '\\[(?<mdLabel>' + composerMarkdownLabelPattern.source + ')\\]\\([^)\\n]+\\)',
     '\\[\\/?[a-zA-Z0-9_*-]+(?:(?:\\s+|=)[^\\]]*)?\\]',
     '>!|!<|\\|\\|',
     '^[ \\t]*\\|?(?:[ \\t]*:?-{2,}:?[ \\t]*\\|)+[ \\t]*(?::?-{2,}:?[ \\t]*\\|?)?[ \\t]*(?=\\r?\\n|$)',

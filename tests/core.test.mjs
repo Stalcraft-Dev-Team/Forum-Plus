@@ -776,6 +776,46 @@ test('В цитатах и ссылках градиент сохраняет р
   assert.equal(selected(link, 1, link.length - 1), '[color=#000000]Д[/color][color=#ffffff]а[/color]](' + url);
 });
 
+test('Студия сохраняет ссылку после ручного градиента подписи и пропускает её при автоцвете (#151)', () => {
+  const url = 'https://forum.exbo.net/';
+  const stops = ['#000000', '#ffffff'];
+  const original = '[Да](' + url + ')';
+  const label = core.buildComposerGradientBbcode(original, stops, undefined, 1, 3);
+  const link = original.replace('Да', label);
+  const anchor = '<a class="fp-prev-link" href="' + url + '" target="_blank" rel="noopener noreferrer">';
+  const spans = '<span style="color:#000000">Д</span><span style="color:#ffffff">а</span>';
+  assert.equal(core.renderComposerMarkupPreview(link), anchor + spans + '</a>');
+  assert.equal(core.renderComposerMarkupPreview('[url=' + url + ']' + label + '[/url]'), anchor + spans + '</a>');
+  for (const item of [link, '[ещё **' + label + '**](' + url + 'a_b?x=1&y=2)']) {
+    const text = 'А ' + item + ' Б';
+    const gradient = '[color=#000000]А[/color] ' + item + ' [color=#ffffff]Б[/color]';
+    assert.equal(core.applyAutoGradientToComposerText(text, stops), gradient);
+    assert.equal(core.applyAutoSolidColorToComposerText(text, '#000000'),
+      '[color=#000000]А[/color] ' + item + ' [color=#000000]Б[/color]');
+    const start = item.indexOf('forum');
+    assert.equal(core.buildComposerGradientBbcode(item, stops, undefined, start, start + 5), 'forum');
+  }
+  assert.equal(core.renderComposerMarkupPreview('[<script>' + label + '](' + url + ')'),
+    anchor + '&lt;script&gt;' + spans + '</a>');
+  assert.doesNotMatch(core.renderComposerMarkupPreview('[' + label + '](javascript:alert(1))'), /<a\b/);
+});
+
+test('Предпросмотр Студии отделяет подчёркивания Markdown от имён 7TV (#119)', () => {
+  const render = core.renderComposerMarkupPreview;
+  assert.equal(render('_:Kappa:_ __:cat_JAM:__ (___:Texas.Time:___)'),
+    '<em>:Kappa:</em> <strong>:cat_JAM:</strong> (<em><strong>:Texas.Time:</strong></em>)');
+  assert.equal(render('__привет :cat_JAM:__ и _:cat_JAM:_!'),
+    '<strong>привет :cat_JAM:</strong> и <em>:cat_JAM:</em>!');
+  assert.equal(render('_:Kappa:_host _:cat_JAM:_'), '_:Kappa:_host <em>:cat_JAM:</em>');
+  for (const plain of ['snake_case', 'имя__:Kappa:__2', 'a_b_c', 'host_:Kappa:_', '_:Kappa:_host',
+    ':_cat_JAM_:', '\\_:Kappa:\\_', 'https://forum.exbo.net/__example__/a_b']) {
+    assert.equal(render(plain), plain);
+  }
+  assert.equal(render('`_:Kappa:_`'), '<code class="fp-prev-inline-code">_:Kappa:_</code>');
+  assert.equal(render('[__сайт__](https://forum.exbo.net/__example__/_a_b_)'),
+    '<a class="fp-prev-link" href="https://forum.exbo.net/__example__/_a_b_" target="_blank" rel="noopener noreferrer"><strong>сайт</strong></a>');
+});
+
 test('Двоеточие перед скобкой не отнимает начало смайла у цвета, градиента и Alt+R (#141)', () => {
   for (const code of [':AYAYA:', ':Texas.Time:', ':7tv~' + 'b'.repeat(24) + '~AYAYA:']) {
     const text = 'Ответ:(' + code + ')';

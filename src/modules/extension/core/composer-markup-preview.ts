@@ -165,7 +165,8 @@ function renderComposerMarkupPreview(rawText) {
     var altTxt = altM && altM[1] && altM[1] !== '{TEXT?}' ? altM[1].trim() : 'Изображение';
     return '<img class="fp-prev-img" src="' + safe.replace(/&/g, '&amp;') + '" alt="' + altTxt + '" referrerpolicy="no-referrer">';
   });
-  html = html.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/gi, function (_m, label, url) {
+  var markdownLink = new RegExp('\\[(' + composerMarkdownLabelPattern.source + ')\\]\\((https?://[^\\s)]+)\\)', 'gi');
+  html = html.replace(markdownLink, function (_m, label, url) {
     var safe = sanitizePreviewHref(url);
     if (!safe) return label;
     return '<a class="fp-prev-link" href="' + safe + '" target="_blank" rel="noopener noreferrer">' + label + '</a>';
@@ -187,7 +188,19 @@ function renderComposerMarkupPreview(rawText) {
     var element = marker === '^' ? 'sup' : 'sub';
     return '<' + element + '>' + value + '</' + element + '>';
   });
+  // Пропускаем адреса, HTML-теги и сами коды смайлов. Между парными _, __ или ___
+  // разрешаем cat_JAM, но останавливаемся перед началом следующего выделения после пробела.
+  var previewEmphasis = new RegExp([
+    /<[^>]+>|https?:\/\/[^\s<>]+/.source,
+    composerEmotePattern.source,
+    /(?<![\\@\p{L}\p{N}_])(_{1,3})(?![\s_])((?:[^\n<>_]|(?<=\S)_)+?)(?<![\\\s_])\1(?![\p{L}\p{N}_])/.source
+  ].join('|'), 'giu');
   html = html
+    .replace(previewEmphasis, function (match, marks, inner) {
+      if (!marks) return match;
+      if (marks.length >= 2) inner = '<strong>' + inner + '</strong>';
+      return marks.length === 2 ? inner : '<em>' + inner + '</em>';
+    })
     .replace(/\[center\]([\s\S]*?)\[\/center\]/gi, '<div class="fp-prev-center">$1</div>')
     .replace(/\[size=(\d{1,2})\]([\s\S]*?)\[\/size\]/gi, function (_m, sz, inner) {
       var clamped = clampNumber(sz, 10, 32, 14);
@@ -201,7 +214,6 @@ function renderComposerMarkupPreview(rawText) {
     .replace(/\[u\]([\s\S]*?)\[\/u\]/gi, '<u>$1</u>')
     .replace(/\[s\]([\s\S]*?)\[\/s\]/gi, '<del>$1</del>')
     .replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>')
-    .replace(/__([^_\n]+)__/g, '<strong>$1</strong>')
     .replace(/(^|[\s(])\*([^*\n]+)\*(?=[\s).,!?:;]|$)/g, '$1<em>$2</em>')
     .replace(/~~([^~\n]+)~~/g, '<del>$1</del>')
     .replace(
