@@ -1429,6 +1429,36 @@ test('Обновление с 1.0.8 защищает 98 локальных за�
   assert.deepEqual(local.settings.ui.userNotes, { bob: 'Из облака' });
 });
 
+test('Firefox без константы квоты не заменяет 98 заметок при старте и объясняет причину после повторной записи (#162)', async () => {
+  const { ctx, local, status, writes, timers, cloud } = backupImportContext();
+  const notes = Object.fromEntries(Array.from({ length: 98 }, (_, i) => ['test' + i, 'Я'.repeat(78)]));
+  delete ctx.chrome.storage.sync.QUOTA_BYTES_PER_ITEM;
+  ctx.settings = core.normalizeSettings({ ui: { cloudSyncEnabled: true, userNotes: notes } });
+  local.settings = structuredClone(ctx.settings);
+  local.settings.storageUpdatedAt = 123;
+  delete local.settings.ui.sevenTvEnabled;
+  const incoming = { settings: { storageUpdatedAt: Date.now() + 50000, ui: { cloudSyncEnabled: true, userNotes: { bob: 'Новая' } } } };
+  installCloudRestore(ctx, incoming);
+  assert.equal(await ctx.restoreCloudSettings(false, true), false);
+  assert.match(status.at(-1), /лимит/);
+  assert.deepEqual(local.settings.ui.userNotes, notes);
+  assert.equal(writes.length, 0);
+  await ctx.saveStorage();
+  await timers.at(-1)();
+  assert.equal(cloud.length, 0);
+  assert.match(status.at(-1), /лимит/);
+  assert.equal(await ctx.restoreCloudSettings(false, true), false);
+  assert.match(status.at(-1), /лимит/);
+  assert.deepEqual(local.settings.ui.userNotes, notes);
+  ctx.settings.ui.userNotes = { small: 'Локальная' };
+  await ctx.saveStorage();
+  await timers.at(-1)();
+  assert.equal(cloud.length, 1);
+  assert.equal(local.settings.cloudWriteId, local.cloudAck);
+  assert.equal(await ctx.restoreCloudSettings(false), true);
+  assert.deepEqual(local.settings.ui.userNotes, { bob: 'Новая' });
+});
+
 test('Лимит при обновлении проверяется в UTF-8 по каждому ключу, без локального фона и 7TV (#162)', async () => {
   for (const kind of ['notes', 'presets', 'background', 'exact', 'over']) {
     const { ctx, local, status } = backupImportContext();
@@ -1455,7 +1485,7 @@ test('Квота в байтах и отказ sync защищают локал�
   for (const quota of [true, false]) {
     const { ctx, local, timers, cloud, status } = backupImportContext();
     const incoming = { settings: { storageUpdatedAt: Date.now() + 50000, ui: { cloudSyncEnabled: true, userNotes: { bob: 'Из облака' } } } };
-    const notes = Object.fromEntries(Array.from({ length: 40 }, (_, i) => ['user' + i, 'Я'.repeat(75)]));
+    const notes = Object.fromEntries(Array.from({ length: quota ? 40 : 10 }, (_, i) => ['user' + i, 'Я'.repeat(75)]));
     ctx.settings = core.normalizeSettings({ ui: { cloudSyncEnabled: true, userNotes: notes } });
     const sync = ctx.chrome.storage.sync, write = sync.set;
     let attempts = 0;
@@ -1463,7 +1493,7 @@ test('Квота в байтах и отказ sync защищают локал�
     sync.set = async () => { attempts++; throw new Error('sync unavailable'); };
     await ctx.saveStorage();
     assert.ok(JSON.stringify(local.settings).length < 8192);
-    assert.ok(Buffer.byteLength(JSON.stringify(local.settings)) > 8192);
+    assert.equal(Buffer.byteLength(JSON.stringify(local.settings)) > 8192, quota);
     await timers.at(-1)();
     assert.equal(attempts, quota ? 0 : 1);
     assert.match(status.at(-1), quota ? /лимит/ : /подтвердить не удалось/);

@@ -76,8 +76,10 @@ function buildCloudSyncPayload(local) {
 }
 
 function isCloudPayloadTooLarge(payload, storage) {
-  var limit = storage?.QUOTA_BYTES_PER_ITEM;
-  if (!(limit > 0)) return false;
+  // Firefox применяет квоту storage.sync, но может не публиковать константу.
+  // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/storage/sync
+  var reported = storage?.QUOTA_BYTES_PER_ITEM;
+  var limit = Number.isSafeInteger(reported) && reported > 0 ? reported : 8192;
   var encoder = new TextEncoder();
   return Object.keys(payload).some(function (key) {
     return encoder.encode(key + JSON.stringify(payload[key])).length > limit;
