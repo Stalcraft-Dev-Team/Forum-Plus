@@ -107,8 +107,8 @@ function saveStorage() {
   });
 }
 
-function savePanelStorage(payload, onError) {
-  return safeStorageSet(payload, 'local', undefined, onError);
+function savePanelStorage(payload, onError, options) {
+  return safeStorageSet(payload, 'local', undefined, onError, options);
 }
 
 var cloudSyncProgress = 'Сохраняем настройки для синхронизации…';

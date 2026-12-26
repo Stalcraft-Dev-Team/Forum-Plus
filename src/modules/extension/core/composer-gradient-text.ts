@@ -212,7 +212,9 @@ function splitComposerGradientParts(rawText, selectionStart, selectionEnd, inLin
   var spoilerStart = -1;
   var pipeSpoiler = false;
   var checkedTo = 0;
-  var urlTail = /[^\s<>\[\]]+/y;
+  // После адреса без пробела может начинаться ||спойлер||. Ищем пару до первой
+  // следующей «|» или переноса строки. В запросе и фрагменте сохраняем «||» как часть URL.
+  var urlTail = /(?:(?!\|\|[^|\r\n]+\|\|)[^\s<>\[\]?#])*(?:[?#][^\s<>\[\]]*)?/y;
   var pipeUrlTail = /(?:(?!\|\|)[^\s<>\[\]])+/y;
   var match;
   while ((match = tokenRx.exec(text)) !== null) {
@@ -251,7 +253,7 @@ function splitComposerGradientParts(rawText, selectionStart, selectionEnd, inLin
     } else if (keepText === '||') {
       pipeSpoiler = !pipeSpoiler;
     } else if (match.groups.bareUrl) {
-      // Вне спойлера || и ! могут быть частью адреса. Читаем хвост только до нужного разделителя.
+      // Внутри спойлера ближайшее || закрывает его, даже если за ним идёт текст.
       var tailRx = pipeSpoiler ? pipeUrlTail : urlTail;
       tailRx.lastIndex = tokenRx.lastIndex;
       if (tailRx.test(text)) tokenRx.lastIndex = tailRx.lastIndex;

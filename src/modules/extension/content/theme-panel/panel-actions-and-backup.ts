@@ -400,10 +400,16 @@ async function restoreFullBackup(backup, raw, before, keys) {
     if (favorites) payload[sevenTvFavoritesKey] = favorites;
     previousTemplates = composerTemplates;
     var saving = savePanelStorage(payload, function (error) {
+      if (error?.message === 'Consent changed') {
+        errorMessage = 'Выбор 7TV изменился в другой вкладке. Проверьте настройки и выберите файл ещё раз.';
+      }
+      if (error?.message === 'Settings changed') {
+        errorMessage = 'Настройки изменились во время восстановления. Проверьте их и выберите файл ещё раз.';
+      }
       if (/quota|disk full|out of space/i.test(String(error))) {
         errorMessage = 'Недостаточно места в хранилище расширения. Импорт прерван, прежние данные сохранены.';
       }
-    });
+    }, { importing: true, sevenTvEnabled: beforeUi?.sevenTvEnabled === true, settingsBefore: JSON.stringify(local[SETTINGS_KEY]) });
     importTimestamp = settingsStorageUpdatedAt;
     return saving;
   }
@@ -425,6 +431,7 @@ async function restoreFullBackup(backup, raw, before, keys) {
   // Пока ждали запись, другая вкладка или редактор могли сохранить более свежие данные.
   var changed = importTimestamp !== settingsStorageUpdatedAt || previousTemplates !== composerTemplates;
   if (changed) {
+    if (pendingLocalSettingsWrite) await pendingLocalSettingsWrite;
     var current = await safeStorageGet([SETTINGS_KEY, GRADIENT_KEY, PRESET_KEY, COMPOSER_TEMPLATES_KEY], 'local');
     if (!current) {
       setStatus('Копия сохранена. Обновите страницу для загрузки актуальных настроек.');

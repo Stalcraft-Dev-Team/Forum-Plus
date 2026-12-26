@@ -778,7 +778,7 @@ function startSevenTvLookup(name, page) {
 // Только сигнал очереди. Сами настройки и избранное читает и сохраняет вкладка.
 // Отключение порта освобождает очередь и при закрытии вкладки до начала записи.
 var sevenTvFavoritesQueue = Promise.resolve();
-function queueSevenTvFavoritesWrite(port) {
+function queueForumWrite(port, previous) {
   var connected = true;
   var done = new Promise(function (resolve) {
     port.onDisconnect.addListener(function () {
@@ -786,7 +786,7 @@ function queueSevenTvFavoritesWrite(port) {
       resolve();
     });
   });
-  sevenTvFavoritesQueue = sevenTvFavoritesQueue.then(function () {
+  return previous.then(function () {
     if (!connected) return;
     try { port.postMessage(true); } catch (_err) { return; }
     return done;
@@ -796,7 +796,7 @@ function queueSevenTvFavoritesWrite(port) {
 // Один автоматический показ на профиль, в том числе между окнами Firefox.
 var releaseIntroOwner = null;
 chrome.runtime.onConnect?.addListener(function (port) {
-  if (port.name !== 'FP_RESOLVE_7TV_EMOTE' && port.name !== 'FP_EDIT_7TV_FAVORITES' && port.name !== 'FP_RELEASE_INTRO') return;
+  if (!['FP_RESOLVE_7TV_EMOTE', 'FP_EDIT_7TV_FAVORITES', 'FP_EDIT_SETTINGS', 'FP_RELEASE_INTRO'].includes(port.name)) return;
   if (port.sender?.id !== chrome.runtime.id || !port.sender?.url?.startsWith(FORUM_HOME_URL)) {
     port.disconnect();
     return;
@@ -817,7 +817,13 @@ chrome.runtime.onConnect?.addListener(function (port) {
     return;
   }
   if (port.name === 'FP_EDIT_7TV_FAVORITES') {
-    queueSevenTvFavoritesWrite(port);
+    sevenTvFavoritesQueue = queueForumWrite(port, sevenTvFavoritesQueue);
+    return;
+  }
+  if (port.name === 'FP_EDIT_SETTINGS') {
+    // У импорта уже может быть блокировка избранного. Настройки и
+    // стартовые наборы используют свою очередь и не ждут избранное.
+    moduleSelectionQueue = queueForumWrite(port, moduleSelectionQueue);
     return;
   }
   // Прерываем общий запрос имени, только если он больше никому не нужен.

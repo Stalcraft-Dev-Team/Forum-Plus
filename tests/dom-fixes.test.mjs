@@ -695,7 +695,7 @@ function sevenTvLightboxContext() {
 }
 
 function sevenTvWritePort({ name }, onRelease = () => {}) {
-  assert.equal(name, 'FP_EDIT_7TV_FAVORITES');
+  assert.ok(['FP_EDIT_7TV_FAVORITES', 'FP_EDIT_SETTINGS'].includes(name));
   return {
     onMessage: { addListener(fn) { queueMicrotask(() => fn(true)); } },
     onDisconnect: { addListener() {} },
@@ -1661,6 +1661,75 @@ test('Соседняя правка во время отзыва 7TV не вкл
   assert.equal(local.settings.ui.sevenTvEnabled, false);
 });
 
+test('Старая вкладка не возвращает отозванное согласие из своего снимка до onChanged (#168)', async () => {
+  const { ctx, local } = backupImportContext();
+  local.settings.ui.sevenTvEnabled = true;
+  ctx.settings = core.normalizeSettings(local.settings);
+  delete local.settings.ui.sevenTvEnabled; // Другая вкладка сохранила отзыв.
+  ctx.settings.ui.compactFeedEnabled = true;
+  assert.equal(await ctx.saveStorage(), true);
+  assert.equal(local.settings.ui.sevenTvEnabled, false);
+  assert.equal(local.settings.ui.compactFeedEnabled, true);
+  assert.equal(ctx.settings.ui.sevenTvEnabled, false);
+});
+
+test('Облако сверяет согласие под блокировкой после задержки чтения local (#168)', async () => {
+  const { ctx, local, area } = backupImportContext();
+  Object.assign(local.settings.ui, { sevenTvEnabled: true, cloudSyncEnabled: true });
+  ctx.settings = core.normalizeSettings(local.settings);
+  installCloudRestore(ctx, { settings: { storageUpdatedAt: 456, ui: { cloudSyncEnabled: true, cardRadius: 19 } } });
+  const gate = Promise.withResolvers();
+  const get = area.get;
+  area.get = async keys => {
+    const snapshot = await get(keys);
+    if (keys.includes('cloudAck')) await gate.promise;
+    return snapshot;
+  };
+  const restore = ctx.restoreCloudSettings(false);
+  await flush();
+  delete local.settings.ui.sevenTvEnabled;
+  gate.resolve();
+  assert.equal(await restore, true);
+  assert.equal(local.settings.ui.sevenTvEnabled, false);
+  assert.equal(ctx.settings.ui.sevenTvEnabled, false);
+  assert.equal(local.settings.ui.cardRadius, 19);
+});
+
+test('Ожидающее восстановление не заменяет свежую заметку из другой вкладки (#166)', async () => {
+  const { ctx, local, writes } = backupImportContext();
+  local.settings.ui.cloudSyncEnabled = true;
+  installCloudRestore(ctx, { settings: { storageUpdatedAt: 456, ui: { cloudSyncEnabled: true } } });
+  const gate = Promise.withResolvers();
+  ctx.chrome.runtime.connect = options => ({
+    ...sevenTvWritePort(options), onMessage: { addListener(fn) { gate.promise.then(() => fn(true)); } }
+  });
+  const saving = ctx.restoreCloudSettings(false);
+  await flush();
+  local.settings.storageUpdatedAt = 789;
+  local.settings.ui.userNotes = { bob: 'Из другой вкладки' };
+  gate.resolve();
+  assert.equal(await saving, false);
+  assert.equal(writes.length, 0);
+  assert.equal(local.settings.ui.userNotes.bob, 'Из другой вкладки');
+});
+
+test('Отзыв 7TV во время ожидания очереди не позволяет импорту вернуть согласие (#168)', async () => {
+  const { ctx, local, file, writes, status, restore } = backupImportContext();
+  local.settings.ui.sevenTvEnabled = file.settings.ui.sevenTvEnabled = true;
+  const gate = Promise.withResolvers();
+  ctx.chrome.runtime.connect = options => options.name === 'FP_EDIT_SETTINGS'
+    ? { ...sevenTvWritePort(options), onMessage: { addListener(fn) { gate.promise.then(() => fn(true)); } } }
+    : sevenTvWritePort(options);
+  const saving = restore();
+  await flush();
+  delete local.settings.ui.sevenTvEnabled;
+  gate.resolve();
+  await saving;
+  await flush();
+  assert.equal(writes.length, 0);
+  assert.match(status.at(-1), /Выбор 7TV изменился/);
+});
+
 test('Облако игнорирует выбор 7TV на чужом устройстве и при первой установке (#160)', async () => {
   for (const before of [true, false, undefined]) {
     const { ctx, local } = backupImportContext();
@@ -1875,7 +1944,9 @@ test('Очередь избранного удерживается до запи
   assert.match(status.at(-1), /Импорт прерван/);
   const delayed = Promise.withResolvers();
   area.beforeWrite = () => delayed.promise;
-  ctx.chrome.runtime.connect = options => sevenTvWritePort(options, () => releaseCount++);
+  ctx.chrome.runtime.connect = options => sevenTvWritePort(options, () => {
+    if (options.name === 'FP_EDIT_7TV_FAVORITES') releaseCount++;
+  });
   await restore();
   assert.equal(writes.length, 1);
   assert.equal(releaseCount, 0);

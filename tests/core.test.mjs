@@ -195,7 +195,7 @@ test('open forum tabs keep a local settings edit when cloud sync is behind', asy
     },
   });
   const chrome = {
-    runtime: { id: 'forum-plus' },
+    runtime: { id: 'forum-plus', connect: sevenTvWorkerFixture(() => assert.fail('локальная запись')).connect },
     storage: {
       local: storageArea('local', local),
       sync: storageArea('sync', sync),
@@ -545,26 +545,28 @@ function sevenTvWorkerFixture(respond, data = {}) {
   };
 }
 
-test('Фоновая очередь избранного пропускает закрытые вкладки и допускает только одну запись (#153)', async () => {
-  const worker = sevenTvWorkerFixture(() => assert.fail('Изменение избранного не требует сети'));
-  const ready = [];
-  function enqueue(id) {
-    const port = worker.connect({ name: 'FP_EDIT_7TV_FAVORITES' });
-    port.onMessage.addListener(value => { assert.equal(value, true); ready.push(id); });
-    return port;
-  }
-  const first = enqueue(1), closed = enqueue(2), third = enqueue(3);
-  await new Promise(setImmediate);
-  assert.deepEqual(ready, [1]);
-  closed.disconnect();
-  await new Promise(setImmediate);
-  assert.deepEqual(ready, [1]);
-  first.disconnect();
-  await new Promise(setImmediate);
-  assert.deepEqual(ready, [1, 3]);
-  third.disconnect();
-  assert.deepEqual(worker.calls, []);
-});
+for (const name of ['FP_EDIT_7TV_FAVORITES', 'FP_EDIT_SETTINGS']) {
+  test('Очередь ' + name + ' пропускает закрытые вкладки и допускает только одну запись (#153, #168)', async () => {
+    const worker = sevenTvWorkerFixture(() => assert.fail('Запись настроек и избранного не требует сети'));
+    const ready = [];
+    function enqueue(id) {
+      const port = worker.connect({ name });
+      port.onMessage.addListener(value => { assert.equal(value, true); ready.push(id); });
+      return port;
+    }
+    const first = enqueue(1), closed = enqueue(2), third = enqueue(3);
+    await new Promise(setImmediate);
+    assert.deepEqual(ready, [1]);
+    closed.disconnect();
+    await new Promise(setImmediate);
+    assert.deepEqual(ready, [1]);
+    first.disconnect();
+    await new Promise(setImmediate);
+    assert.deepEqual(ready, [1, 3]);
+    third.disconnect();
+    assert.deepEqual(worker.calls, []);
+  });
+}
 
 function sevenTvPage(items = [], pageCount = 1) {
   return Response.json({ data: { emotes: { search: { items, pageCount } } } });
@@ -1258,6 +1260,27 @@ test('Разделитель завершает обычный URL только 
     const word = body.includes('foo') ? 'foo' : 'site2';
     const start = body.indexOf(word);
     assert.equal(core.buildComposerGradientBbcode(body, stops, undefined, start, start + word.length), word);
+  }
+});
+
+test('Парный спойлер сразу после URL окрашивается целиком и не разрывает следующий запрос', () => {
+  const stops = ['#000000', '#ffffff'];
+  const url = 'https://site.ru';
+  const query = 'https://site.ru/?query=A||B&foo=true';
+  for (const body of ['секрет', 'секрет в тексте']) {
+    const text = url + '||' + body + '||Б ' + query;
+    const solid = url + '||[color=#000000]' + body + '[/color]||[color=#000000]Б[/color] ' + query;
+    assert.equal(core.applyAutoSolidColorToComposerText(text, stops[0]), solid);
+    const gradient = url + core.buildComposerGradientBbcode('||' + body + '||Б', stops) + ' ' + query;
+    assert.equal(core.applyAutoGradientToComposerText(text, stops), gradient);
+    assert.equal(core.buildComposerGradientBbcode(text, stops), gradient);
+    const start = text.indexOf('секрет');
+    assert.equal(core.buildComposerGradientBbcode(text, stops, undefined, start, start + body.length),
+      core.buildComposerGradientBbcode(body, stops));
+  }
+  for (const text of [query + '||C', url + '/a||b\n' + url + '/c||d']) {
+    assert.equal(core.applyAutoSolidColorToComposerText(text, stops[0]), text);
+    assert.equal(core.applyAutoGradientToComposerText(text, stops), text);
   }
 });
 

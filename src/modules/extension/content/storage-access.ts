@@ -99,9 +99,32 @@ function prepareStorageWritePayload(values, areaName, settingsTimestamp) {
   return payload;
 }
 
-function safeStorageSet(values, areaName, settingsTimestamp, onError) {
+// Все вкладки сохраняют согласие в том же объекте, что и остальные настройки.
+// Между последней проверкой и set другая вкладка не должна успеть его отозвать.
+async function withLocalSettingsLock(storage, write) {
+  var port = chrome.runtime.connect({ name: 'FP_EDIT_SETTINGS' });
+  var disconnected = false;
+  try {
+    var ready = await new Promise(function (resolve) {
+      port.onMessage.addListener(function (value) { resolve(value === true); });
+      port.onDisconnect.addListener(function () {
+        disconnected = true;
+        void chrome.runtime.lastError;
+        resolve(false);
+      });
+    });
+    if (!ready) throw new Error('Settings queue closed');
+    var local = await storage.get([SETTINGS_KEY]);
+    if (disconnected || !local) throw new Error('Settings unavailable');
+    return await write(local[SETTINGS_KEY]);
+  } finally {
+    if (!disconnected) port.disconnect();
+  }
+}
+
+function safeStorageSet(values, areaName, settingsTimestamp, onError, options) {
   var localEdit = areaName !== 'sync' && values[SETTINGS_KEY] && settingsTimestamp === undefined;
-  var saving = persistStorageWrite(values, areaName, settingsTimestamp, onError);
+  var saving = persistStorageWrite(values, areaName, settingsTimestamp, onError, options);
   if (localEdit) {
     pendingLocalSettingsWrite = saving;
     saving.then(function () {
@@ -111,17 +134,7 @@ function safeStorageSet(values, areaName, settingsTimestamp, onError) {
   return saving;
 }
 
-async function persistStorageWrite(values, areaName, settingsTimestamp, onError) {
-  // Соседний переключатель мог собрать снимок ещё до подтверждения выбора
-  // 7TV. Не дадим отложенной записи вернуть отозванное согласие.
-  if (pendingSevenTvChoice && areaName !== 'sync' && values[SETTINGS_KEY] && settingsTimestamp === undefined) {
-    var choice = await pendingSevenTvChoice;
-    if (choice !== undefined) {
-      var snapshot = values[SETTINGS_KEY];
-      var ui = Object.assign({}, snapshot.ui, { sevenTvEnabled: choice });
-      values = Object.assign({}, values, { [SETTINGS_KEY]: Object.assign({}, snapshot, { ui: ui }) });
-    }
-  }
+async function persistStorageWrite(values, areaName, settingsTimestamp, onError, options) {
   var storage = getExtensionStorage(areaName);
   if (!storage) {
     if (onError) onError();
@@ -132,7 +145,25 @@ async function persistStorageWrite(values, areaName, settingsTimestamp, onError)
   var payload = prepareStorageWritePayload(values, areaName, settingsTimestamp);
   try {
     if (areaName === 'sync' && isCloudPayloadTooLarge(payload, storage)) throw new Error('QUOTA_BYTES_PER_ITEM');
-    await storage.set(payload);
+    if (areaName !== 'sync' && payload[SETTINGS_KEY]) {
+      await withLocalSettingsLock(storage, function (current) {
+        var consent = current?.ui?.sevenTvEnabled === true;
+        if (options?.importing) {
+          if (consent !== options.sevenTvEnabled) throw new Error('Consent changed');
+          if (safeJsonSignature(current) !== options.settingsBefore) throw new Error('Settings changed');
+        } else if (!options?.reset) {
+          if (settingsTimestamp !== undefined && getSettingsStorageTimestamp(current) !== (options?.fromTimestamp ?? settingsTimestamp)) {
+            throw new Error('Settings changed');
+          }
+          // Обычное сохранение и облачное восстановление не меняют согласие.
+          // В том числе если событие из другой вкладки ещё не пришло.
+          payload[SETTINGS_KEY].ui.sevenTvEnabled = consent;
+        }
+        return storage.set(payload);
+      });
+    } else {
+      await storage.set(payload);
+    }
   } catch (error) {
     // У отклонённой записи не будет onChanged. Не снимаем метки более новых записей.
     var meta = payload[WRITE_META_KEY];
@@ -146,7 +177,7 @@ async function persistStorageWrite(values, areaName, settingsTimestamp, onError)
       settingsStorageUpdatedAt = previousTimestamp;
     }
     if (onError) onError(error);
-    else if (areaName !== 'sync') showStorageUnavailable();
+    else if (areaName !== 'sync' && error?.message !== 'Settings changed') showStorageUnavailable();
     return false;
   }
   if (areaName !== 'sync' && settingsTimestamp === undefined && payload[SETTINGS_KEY] && scheduleCloudSaveHook) {

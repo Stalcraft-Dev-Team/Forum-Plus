@@ -38,24 +38,20 @@ async function saveSevenTvChoice(input) {
   try {
     if (pendingLocalSettingsWrite) await pendingLocalSettingsWrite;
     var storage = getExtensionStorage('local');
-    var local = await safeStorageGet([SETTINGS_KEY], 'local');
-    if (!storage || !local) {
+    if (!storage) {
       setStatus('Не удалось прочитать настройки. Выбор 7TV не сохранён.');
       return;
     }
-    var stored = local[SETTINGS_KEY];
-    if (pendingLocalSettingsWrite || getSettingsStorageTimestamp(stored) !== settingsStorageUpdatedAt) {
-      setStatus('Настройки изменились. Повторите выбор 7TV.');
-      return;
-    }
-    var before = stored || settings;
-    var next = Object.assign({}, before, { ui: Object.assign({}, before.ui) });
-    if (enabled) next.ui.sevenTvEnabled = true;
-    else delete next.ui.sevenTvEnabled;
+    var saving = withLocalSettingsLock(storage, function (stored) {
+      var before = stored || settings;
+      var next = Object.assign({}, before, { ui: Object.assign({}, before.ui) });
+      if (enabled) next.ui.sevenTvEnabled = true;
+      else delete next.ui.sevenTvEnabled;
+      return storage.set({ [SETTINGS_KEY]: next });
+    });
     // В других вкладках выбор применит onChanged. Здесь сразу после
     // подтверждения записи меняем только один флаг, сохраняя другие правки.
-    var saving = storage.set({ [SETTINGS_KEY]: next });
-    var pending = saving.then(function () { return enabled; }, function () { return undefined; });
+    var pending = saving.then(function () { return true; }, function () { return false; });
     pendingSevenTvChoice = pendingLocalSettingsWrite = pending;
     await saving;
     if (settings.ui.sevenTvEnabled !== enabled) {
@@ -159,7 +155,7 @@ if (resetUiBtn) {
         [GRADIENT_KEY]: gradient,
         [PRESET_KEY]: presets.slice(0, 5),
         [ONBOARDING_KEY]: STARTER_RESET_PENDING
-      }, 'local');
+      }, 'local', undefined, undefined, { reset: true });
       if (!saved) {
         setStatus('Не удалось сбросить вид и функции');
         return;
