@@ -738,17 +738,20 @@ test('Импорт 7TV объединяет избранное под блоки
       try { return await fn(); } finally { locked = false; }
     } } },
     FileReader: class { readAsText(file) { this.result = file.json; this.onload(); } },
-    safeStorageGet: async () => saved, COMPOSER_TEMPLATES_KEY: 'templates',
-    async safeStorageSet(data) {
+    safeStorageGet: async () => saved, COMPOSER_TEMPLATES_KEY: 'templates', composerTemplates: [], settingsStorageUpdatedAt: 0,
+    SETTINGS_KEY: 'settings', GRADIENT_KEY: 'gradient', PRESET_KEY: 'presets',
+    async savePanelStorage(data) {
+      assert.ok(data.settings && data.gradient && data.presets && data.templates);
       if (key in data) {
         assert.ok(locked);
         writes++;
         if (!writable) return false;
         saved[key] = JSON.parse(JSON.stringify(data[key]));
       }
+      imports++;
       return true;
     },
-    setStatus(msg) { status = msg; }, saveStorage() { imports++; },
+    setStatus(msg) { status = msg; },
     syncForumThemeRoot() {}, syncUiControls() {}, syncGradientControls() {}, renderColorControls() {},
     refreshPresets() {}, applyPostEnhancements() {}
   });
@@ -769,6 +772,144 @@ test('Импорт 7TV объединяет избранное под блоки
   await restore([{ id: 'c'.repeat(24), name: 'Failed' }]);
   assert.match(status, /Импорт прерван/);
   assert.deepEqual([writes, imports, saved[key].length], [2, 3, 2]);
+});
+
+function backupImportContext() {
+  const key = 'fpp_7tv_favorites', writes = [], cloud = [], status = [], timers = [];
+  const local = {
+    settings: { storageUpdatedAt: 123, ui: { compactFeedEnabled: false } },
+    gradient: { enabled: false }, presets: [{ name: 'Прежняя тема' }],
+    templates: [{ id: 'one', name: 'Первый', body: 'До' }],
+    [key]: [{ id: 'a'.repeat(24), name: 'Local' }]
+  };
+  const file = {
+    settings: { ui: { compactFeedEnabled: true, cloudSyncEnabled: true, bgImageUrl: 'data:image/png;base64,' + 'A'.repeat(5000) } },
+    gradient: { enabled: true }, presets: [{ name: 'Новая тема' }],
+    templates: [{ id: 'two', name: 'Второй', body: 'После' }],
+    sevenTvFavorites: [{ id: 'b'.repeat(24), name: 'Imported' }]
+  };
+  const input = new EventTarget(), button = new EventTarget(), controls = { inert: false };
+  const area = {
+    get: async () => structuredClone(local),
+    async set(data) {
+      writes.push(structuredClone(data));
+      await area.beforeWrite?.();
+      Object.assign(local, structuredClone(data));
+    }
+  };
+  const ctx = vm.createContext({
+    core, navigator: {}, chrome: { runtime: { id: 'test' }, storage: {
+      local: area, sync: { set: async data => cloud.push(structuredClone(data)) }
+    } },
+    panel: { querySelector: s => s === '[data-backup-file]' ? input : s === '[data-backup-import]' ? button : s === '.fp-scroll' ? controls : null },
+    FileReader: class { readAsText(f) { this.result = f.json; this.onload(); } },
+    SETTINGS_KEY: 'settings', GRADIENT_KEY: 'gradient', PRESET_KEY: 'presets', COMPOSER_TEMPLATES_KEY: 'templates',
+    WRITE_META_KEY: 'meta', TAB_WRITE_TOKEN: 'test', writeSeqCounter: 0, pendingSelfWriteByKey: {},
+    settingsStorageUpdatedAt: 123, extensionStorageUnavailable: false,
+    settings: local.settings, gradient: local.gradient, presets: local.presets, selectedPreset: 0,
+    composerTemplates: local.templates, saveTimer: null, clone: structuredClone,
+    setTimeout(fn) { return timers.push(fn) - 1; }, clearTimeout(id) { delete timers[id]; },
+    setStatus(msg) { status.push(msg); }, syncForumThemeRoot() {}, syncUiControls() {},
+    syncGradientControls() {}, renderColorControls() {}, refreshPresets() {}, applyPostEnhancements() {}
+  });
+  run(ctx, 'content/storage-self-write-tracking', 'content/storage-access');
+  const helpers = read('content/theme-panel/panel-state-and-helpers.ts');
+  vm.runInContext(helpers.slice(helpers.indexOf('function saveStorage()'), helpers.indexOf('function syncContrastIndicator()')), ctx);
+  vm.runInContext(transformSync(read('content/seven-tv-picker.ts'), { loader: 'ts' }).code, ctx);
+  const src = read('content/theme-panel/panel-actions-and-backup.ts');
+  vm.runInContext(src.slice(src.indexOf('var backupExportBtn')), ctx);
+  const restore = async () => {
+    input.files = [{ json: JSON.stringify(file), size: 6000 }];
+    input.dispatchEvent(new Event('change'));
+    await flush();
+  };
+  return { ctx, local, area, file, key, button, controls, status, writes, cloud, timers, restore };
+}
+
+test('Отказ хранилища при импорте сохраняет прежние данные, интерфейс и метки синхронизации (#150)', async () => {
+  for (const withFavorites of [true, false]) {
+    const { ctx, local, area, file, button, status, writes, cloud, timers, restore } = backupImportContext();
+    if (!withFavorites) delete file.sevenTvFavorites;
+    const before = structuredClone(local);
+    area.beforeWrite = () => { throw new Error('Resource::kQuotaBytes quota exceeded'); };
+    await restore();
+    assert.equal(writes.length, 1);
+    assert.deepEqual(local, before);
+    assert.deepEqual([ctx.settings, ctx.gradient, ctx.presets, ctx.composerTemplates, ctx.selectedPreset],
+      [before.settings, before.gradient, before.presets, before.templates, 0]);
+    assert.equal(ctx.settingsStorageUpdatedAt, 123);
+    assert.deepEqual(ctx.pendingSelfWriteByKey, {});
+    assert.deepEqual([ctx.extensionStorageUnavailable, button.disabled, timers.length, cloud.length], [false, false, 0, 0]);
+    assert.equal(status.length, 1);
+    assert.match(status[0], /Недостаточно места/);
+    area.beforeWrite = () => { throw new Error('Other storage error'); };
+    await restore();
+    assert.match(status.at(-1), /Не удалось сохранить/);
+    assert.deepEqual(local, before);
+  }
+});
+
+test('Импорт дожидается общей записи, а в синхронизацию не отправляет избранное, шаблоны и большой фон (#150)', async () => {
+  const { ctx, local, area, key, button, status, writes, cloud, timers, restore } = backupImportContext();
+  let finish;
+  area.beforeWrite = () => new Promise(resolve => { finish = resolve; });
+  await restore();
+  assert.deepEqual([status.length, button.disabled, ctx.selectedPreset, ctx.composerTemplates[0].body], [0, true, 0, 'До']);
+  assert.equal(writes.length, 1);
+  assert.deepEqual(Object.keys(writes[0]).sort(), [key, 'gradient', 'meta', 'presets', 'settings', 'templates']);
+  finish();
+  await flush();
+  assert.match(status[0], /успешно/);
+  assert.deepEqual([button.disabled, ctx.selectedPreset, ctx.composerTemplates[0].body], [false, -1, 'После']);
+  assert.deepEqual(local[key].map(item => item.name), ['Local', 'Imported']);
+  assert.equal(local.settings.ui.compactFeedEnabled, true);
+  assert.ok(local.settings.ui.bgImageUrl.length > 4096);
+  assert.equal(local.templates[0].body, 'После');
+  assert.equal(local.gradient.enabled, true);
+  assert.equal(local.presets[0].name, 'Новая тема');
+  timers.forEach(fn => fn());
+  await flush();
+  assert.equal(cloud.length, 1);
+  assert.deepEqual(Object.keys(cloud[0]).sort(), ['gradient', 'meta', 'presets', 'settings']);
+  assert.equal(cloud[0].settings.ui.bgImageUrl, '');
+  assert.equal(cloud[0].settings.storageUpdatedAt, local.settings.storageUpdatedAt);
+});
+
+test('Во время импорта панель блокирует ввод, а после него подхватывает более свежие настройки (#150)', async () => {
+  const { ctx, local, area, controls, status, restore } = backupImportContext();
+  let finish;
+  area.beforeWrite = () => new Promise(resolve => { finish = resolve; });
+  await restore();
+  assert.equal(controls.inert, true);
+  // Отложенное сохранение настроек успевает попасть в очередь после импорта.
+  ctx.settings = { ui: { cardRadius: 15, compactFeedEnabled: false } };
+  area.beforeWrite = null;
+  finish();
+  await ctx.saveStorage();
+  await flush();
+  assert.equal(controls.inert, false);
+  assert.equal(ctx.settings.ui.cardRadius, 15);
+  assert.equal(ctx.settings.ui.compactFeedEnabled, local.settings.ui.compactFeedEnabled);
+  assert.equal(ctx.presets[0].name, local.presets[0].name);
+  assert.equal(ctx.composerTemplates[0].body, 'После');
+  assert.match(status.at(-1), /последующих изменений/);
+});
+
+test('Отказ импорта не отменяет ожидающую синхронизацию предыдущих настроек (#150)', async () => {
+  const { ctx, area, timers, cloud, controls, restore } = backupImportContext();
+  ctx.settings = { ui: { cloudSyncEnabled: true, cardRadius: 15 } };
+  await ctx.saveStorage();
+  let fail;
+  area.beforeWrite = () => new Promise((_, reject) => { fail = reject; });
+  await restore();
+  const syncing = timers[0]();
+  fail(new Error('quota exceeded'));
+  await syncing;
+  await flush();
+  assert.equal(controls.inert, false);
+  assert.equal(cloud.length, 1);
+  assert.equal(cloud[0].settings.ui.cardRadius, 15);
+  assert.equal(cloud[0].settings.storageUpdatedAt, ctx.settingsStorageUpdatedAt);
 });
 
 test('Полная копия с большим избранным помещается после уплотнения JSON, слишком большие файлы отклоняются в обе стороны (#119)', async () => {

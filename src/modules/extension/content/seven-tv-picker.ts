@@ -12,13 +12,16 @@ function readSevenTvFavorites(value: unknown): Map<string, string> {
 }
 
 // Импорт и звёздочки из разных вкладок изменяют один список под общей блокировкой.
-async function updateSevenTvFavorites(change: (items: Map<string, string>) => void) {
+async function updateSevenTvFavorites(
+  change: (items: Map<string, string>) => void,
+  persist = (favorites: SevenTvEmote[]) => safeStorageSet({ [sevenTvFavoritesKey]: favorites }, 'local')
+) {
   async function write() {
     const data = await safeStorageGet([sevenTvFavoritesKey], 'local');
     if (!data) return false;
     const items = readSevenTvFavorites(data[sevenTvFavoritesKey]);
     change(items);
-    return safeStorageSet({ [sevenTvFavoritesKey]: Array.from(items, ([id, name]) => ({ id, name })) }, 'local');
+    return persist(Array.from(items, ([id, name]) => ({ id, name })));
   }
   try {
     return navigator.locks ? await navigator.locks.request(sevenTvFavoritesKey, write) : await write();

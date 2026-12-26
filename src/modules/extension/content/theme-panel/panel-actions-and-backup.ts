@@ -322,6 +322,72 @@ if (backupExportBtn) {
   });
 }
 
+// До успешной записи не меняем ни состояние панели, ни отдельные ключи хранилища.
+async function restoreFullBackup(backup) {
+  backup.settings.enabled = true;
+  var payload = {
+    [SETTINGS_KEY]: backup.settings,
+    [GRADIENT_KEY]: backup.gradient,
+    [PRESET_KEY]: backup.presets,
+    [COMPOSER_TEMPLATES_KEY]: backup.templates
+  };
+  var errorMessage = 'Не удалось сохранить данные. Импорт прерван.';
+  var importTimestamp, previousTemplates;
+  function persistBackup(favorites) {
+    if (favorites) payload[sevenTvFavoritesKey] = favorites;
+    previousTemplates = composerTemplates;
+    var saving = savePanelStorage(payload, function (error) {
+      if (/quota|disk full|out of space/i.test(String(error))) {
+        errorMessage = 'Недостаточно места в хранилище расширения. Импорт прерван, прежние данные сохранены.';
+      }
+    });
+    importTimestamp = settingsStorageUpdatedAt;
+    return saving;
+  }
+  var saved;
+  if (backup.sevenTvFavorites.length) {
+    // Удерживаем блокировку избранного до завершения общей записи.
+    saved = await updateSevenTvFavorites(function (items) {
+      for (var item of backup.sevenTvFavorites) {
+        if (!items.has(item.id)) items.set(item.id, item.name);
+      }
+    }, persistBackup);
+  } else {
+    saved = await persistBackup();
+  }
+  if (!saved) {
+    setStatus(errorMessage);
+    return;
+  }
+  // Пока ждали запись, другая вкладка или редактор могли сохранить более свежие данные.
+  var changed = importTimestamp !== settingsStorageUpdatedAt || previousTemplates !== composerTemplates;
+  if (changed) {
+    var current = await safeStorageGet([SETTINGS_KEY, GRADIENT_KEY, PRESET_KEY, COMPOSER_TEMPLATES_KEY], 'local');
+    if (!current) {
+      setStatus('Копия сохранена. Обновите страницу для загрузки актуальных настроек.');
+      return;
+    }
+    settings = core.normalizeSettings(current[SETTINGS_KEY]);
+    gradient = core.normalizeGradient(current[GRADIENT_KEY]);
+    presets = core.normalizePresetsArray(current[PRESET_KEY]);
+    composerTemplates = core.normalizeComposerTemplates(current[COMPOSER_TEMPLATES_KEY]);
+  } else {
+    settings = backup.settings;
+    gradient = backup.gradient;
+    presets = backup.presets;
+    composerTemplates = backup.templates;
+  }
+  selectedPreset = -1;
+  if (typeof refreshComposerTemplatesUiHook === 'function') refreshComposerTemplatesUiHook();
+  syncForumThemeRoot();
+  syncUiControls();
+  syncGradientControls();
+  renderColorControls();
+  refreshPresets();
+  applyPostEnhancements();
+  setStatus(changed ? 'Копия восстановлена с учётом последующих изменений.' : 'Резервная копия успешно восстановлена');
+}
+
 if (backupImportBtn && backupFileInput) {
   backupImportBtn.addEventListener('click', function () {
     backupFileInput.value = '';
@@ -344,35 +410,15 @@ if (backupImportBtn && backupFileInput) {
         setStatus(res.error);
         return;
       }
-      if (res.backup.sevenTvFavorites.length) {
-        var saved = await updateSevenTvFavorites(function (items) {
-          for (var item of res.backup.sevenTvFavorites) {
-            if (!items.has(item.id)) items.set(item.id, item.name);
-          }
-        });
-        if (!saved) {
-          setStatus('Не удалось сохранить избранное 7TV. Импорт прерван.');
-          return;
-        }
+      var controls = panel.querySelector('.fp-scroll');
+      if (controls) controls.inert = true;
+      backupImportBtn.disabled = true;
+      try {
+        await restoreFullBackup(res.backup);
+      } finally {
+        if (controls) controls.inert = false;
+        backupImportBtn.disabled = false;
       }
-      settings = res.backup.settings;
-      settings.enabled = true;
-      gradient = res.backup.gradient;
-      presets = res.backup.presets;
-      selectedPreset = -1;
-      if (Array.isArray(res.backup.templates)) {
-        composerTemplates = res.backup.templates;
-        safeStorageSet({ [COMPOSER_TEMPLATES_KEY]: composerTemplates }, 'local');
-        if (typeof refreshComposerTemplatesUiHook === 'function') refreshComposerTemplatesUiHook();
-      }
-      syncForumThemeRoot();
-      syncUiControls();
-      syncGradientControls();
-      renderColorControls();
-      refreshPresets();
-      applyPostEnhancements();
-      saveStorage();
-      setStatus('Резервная копия успешно восстановлена');
     };
     reader.onerror = function () {
       setStatus('Не удалось прочитать файл');

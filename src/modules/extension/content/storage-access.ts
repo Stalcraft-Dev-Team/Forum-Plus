@@ -63,28 +63,32 @@ function prepareStorageWritePayload(values, areaName, settingsTimestamp) {
   return payload;
 }
 
-function safeStorageSet(values, areaName, settingsTimestamp) {
+async function safeStorageSet(values, areaName, settingsTimestamp, onError) {
   var storage = getExtensionStorage(areaName);
   if (!storage) {
-    if (areaName !== 'sync') {
-      showStorageUnavailable();
-    }
-    return Promise.resolve(false);
+    if (onError) onError();
+    else if (areaName !== 'sync') showStorageUnavailable();
+    return false;
   }
+  var previousTimestamp = settingsStorageUpdatedAt;
   var payload = prepareStorageWritePayload(values, areaName, settingsTimestamp);
   try {
-    return Promise.resolve(storage.set(payload)).then(function () {
-      return true;
-    }).catch(function () {
-      if (areaName !== 'sync') {
-        showStorageUnavailable();
-      }
-      return false;
-    });
-  } catch (_error) {
-    if (areaName !== 'sync') {
-      showStorageUnavailable();
+    await storage.set(payload);
+    return true;
+  } catch (error) {
+    // У отклонённой записи не будет onChanged. Не снимаем метки более новых записей.
+    var meta = payload[WRITE_META_KEY];
+    if (meta) {
+      meta.keys.forEach(function (key) {
+        var index = (areaName === 'sync' ? 'sync:' : 'local:') + key;
+        if (pendingSelfWriteByKey[index]?.writeId === meta.writeId) delete pendingSelfWriteByKey[index];
+      });
     }
-    return Promise.resolve(false);
+    if (areaName !== 'sync' && payload[SETTINGS_KEY]?.storageUpdatedAt === settingsStorageUpdatedAt) {
+      settingsStorageUpdatedAt = previousTimestamp;
+    }
+    if (onError) onError(error);
+    else if (areaName !== 'sync') showStorageUnavailable();
+    return false;
   }
 }

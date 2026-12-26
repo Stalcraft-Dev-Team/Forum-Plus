@@ -100,32 +100,41 @@ function setStatus(msg) {
 }
 
 function saveStorage() {
-  clearTimeout(saveTimer);
-  var payload = {
+  return savePanelStorage({
     [SETTINGS_KEY]: settings,
     [GRADIENT_KEY]: gradient,
     [PRESET_KEY]: presets.slice(0, 5)
-  };
-  var savedLocally = safeStorageSet(payload, 'local');
-  if (!settings.ui.cloudSyncEnabled) return savedLocally;
+  });
+}
+
+var pendingPanelSave = null;
+async function savePanelStorage(payload, onError) {
+  var savedLocally = safeStorageSet(payload, 'local', undefined, onError);
+  pendingPanelSave = savedLocally;
   var timestamp = settingsStorageUpdatedAt;
-  saveTimer = setTimeout(function () {
-    savedLocally.then(function (saved) {
-      if (!saved || timestamp !== settingsStorageUpdatedAt) return;
-      var syncSettings = clone(payload[SETTINGS_KEY]);
-      if (core.isLocalFontId(syncSettings.ui.postFontFamily)) syncSettings.ui.postFontFamily = 'system';
-      if (syncSettings.ui && typeof syncSettings.ui.bgImageUrl === 'string' && syncSettings.ui.bgImageUrl.indexOf('data:') === 0 && syncSettings.ui.bgImageUrl.length > 4096) {
-        syncSettings.ui.bgImageUrl = '';
-        syncSettings.ui.bgImageEnabled = false;
-      }
-      safeStorageSet({
-        [SETTINGS_KEY]: syncSettings,
-        [GRADIENT_KEY]: payload[GRADIENT_KEY],
-        [PRESET_KEY]: payload[PRESET_KEY]
-      }, 'sync', timestamp);
-    });
+  var saved = await savedLocally;
+  if (pendingPanelSave === savedLocally) pendingPanelSave = null;
+  if (!saved || timestamp !== settingsStorageUpdatedAt) return saved;
+  clearTimeout(saveTimer);
+  if (!payload[SETTINGS_KEY].ui.cloudSyncEnabled) return true;
+  saveTimer = setTimeout(async function () {
+    // Если следующая запись отклонена, синхронизируем предыдущие сохранённые настройки.
+    if (pendingPanelSave) await pendingPanelSave;
+    if (timestamp !== settingsStorageUpdatedAt) return;
+    // Даже при полном импорте шаблоны и избранное остаются только в этом браузере.
+    var syncSettings = clone(payload[SETTINGS_KEY]);
+    if (core.isLocalFontId(syncSettings.ui.postFontFamily)) syncSettings.ui.postFontFamily = 'system';
+    if (syncSettings.ui && typeof syncSettings.ui.bgImageUrl === 'string' && syncSettings.ui.bgImageUrl.indexOf('data:') === 0 && syncSettings.ui.bgImageUrl.length > 4096) {
+      syncSettings.ui.bgImageUrl = '';
+      syncSettings.ui.bgImageEnabled = false;
+    }
+    safeStorageSet({
+      [SETTINGS_KEY]: syncSettings,
+      [GRADIENT_KEY]: payload[GRADIENT_KEY],
+      [PRESET_KEY]: payload[PRESET_KEY]
+    }, 'sync', timestamp);
   }, 120);
-  return savedLocally;
+  return true;
 }
 
 function syncContrastIndicator() {
