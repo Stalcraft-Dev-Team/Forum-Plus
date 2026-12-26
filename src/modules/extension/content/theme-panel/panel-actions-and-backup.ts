@@ -290,6 +290,7 @@ onPanelClick('[data-import-json]', function () {
 var backupExportBtn = panel.querySelector('[data-backup-export]');
 var backupImportBtn = panel.querySelector('[data-backup-import]');
 var backupFileInput = panel.querySelector('[data-backup-file]');
+var backupMaxBytes = 5 * 1024 * 1024;
 
 if (backupExportBtn) {
   backupExportBtn.addEventListener('click', async function () {
@@ -298,8 +299,17 @@ if (backupExportBtn) {
       setStatus('Не удалось прочитать избранное 7TV. Резервная копия не создана.');
       return;
     }
-    var json = core.exportFullBackup(settings, gradient, presets, composerTemplates, data[sevenTvFavoritesKey]);
-    var blob = new Blob([json], { type: 'application/json;charset=utf-8' });
+    var makeBlob = function (compact) {
+      var json = core.exportFullBackup(settings, gradient, presets, composerTemplates, data[sevenTvFavoritesKey], compact);
+      return new Blob([json], { type: 'application/json;charset=utf-8' });
+    };
+    var blob = makeBlob(false);
+    // Убираем только отступы JSON. Содержимое копии не сокращаем.
+    if (blob.size > backupMaxBytes) blob = makeBlob(true);
+    if (blob.size > backupMaxBytes) {
+      setStatus('Копия больше 5 МБ. Файл не создан, все данные остались в браузере.');
+      return;
+    }
     var url = URL.createObjectURL(blob);
     var a = document.createElement('a');
     a.href = url;
@@ -323,7 +333,7 @@ if (backupImportBtn && backupFileInput) {
     if (!file) {
       return;
     }
-    if (file.size > 5 * 1024 * 1024) {
+    if (file.size > backupMaxBytes) {
       setStatus('Файл слишком большой (максимум 5 МБ)');
       return;
     }

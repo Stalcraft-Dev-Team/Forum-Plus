@@ -771,6 +771,49 @@ test('Импорт 7TV объединяет избранное под блоки
   assert.deepEqual([writes, imports, saved[key].length], [2, 3, 2]);
 });
 
+test('Полная копия с большим избранным помещается после уплотнения JSON, слишком большие файлы отклоняются в обе стороны (#119)', async () => {
+  const limit = 5 * 1024 * 1024, key = 'fpp_7tv_favorites';
+  const bgImageUrl = 'data:image/png;base64,' + 'A'.repeat(4 * 1024 * 1024);
+  const favorites = Array.from({ length: 14000 }, (_, i) => ({
+    id: i.toString(16).padStart(24, '0'), name: 'Name' + i
+  }));
+  const input = new EventTarget(), button = new EventTarget(), files = [], reads = [];
+  let status = '', clicks = 0;
+  const ctx = vm.createContext({
+    core, Blob, settings: { ui: { bgImageUrl } }, gradient: null, presets: [], composerTemplates: [],
+    panel: { querySelector: s => s === '[data-backup-export]' ? button : input },
+    document: { body: { appendChild() {} }, createElement: () => ({ click() { clicks++; }, remove() {} }) },
+    window: { setTimeout() {} }, URL: { createObjectURL(blob) { files.push(blob); return 'blob:backup'; } },
+    FileReader: class { readAsText(file) { reads.push(file.size); } },
+    sevenTvFavoritesKey: key, safeStorageGet: async () => ({ [key]: favorites }),
+    setStatus(msg) { status = msg; }
+  });
+  const src = read('content/theme-panel/panel-actions-and-backup.ts');
+  vm.runInContext(src.slice(src.indexOf('var backupExportBtn')), ctx);
+  const save = async () => { button.dispatchEvent(new Event('click')); await flush(); };
+  assert.ok(new Blob([core.exportFullBackup(ctx.settings, null, [], [], favorites)]).size > limit);
+  await save();
+  assert.equal(clicks, 1);
+  assert.ok(files[0].size <= limit);
+  const parsed = core.parseFullBackup(await files[0].text()).backup;
+  assert.equal(parsed.settings.ui.bgImageUrl, bgImageUrl);
+  assert.deepEqual(JSON.parse(JSON.stringify(parsed.sevenTvFavorites)), favorites);
+  for (const size of [files[0].size, limit, limit + 1]) {
+    input.files = [{ size }];
+    input.dispatchEvent(new Event('change'));
+  }
+  assert.deepEqual(reads, [files[0].size, limit]);
+  // Длина строки меньше лимита, но в UTF-8 кириллица занимает больше одного байта.
+  for (const item of favorites) item.name = 'Я'.repeat(20);
+  const compact = core.exportFullBackup(ctx.settings, null, [], [], favorites, true);
+  assert.ok(compact.length < limit && new Blob([compact]).size > limit);
+  status = '';
+  await save();
+  assert.match(status, /5 МБ.*Файл не создан/);
+  assert.deepEqual([clicks, files.length, favorites.length], [1, 1, 14000]);
+  assert.equal(ctx.settings.ui.bgImageUrl, bgImageUrl);
+});
+
 test('После восстановления каталога обновляются только короткие коды, новые имена видны в черновике без запросов (#142)', async () => {
   const { ctx, document } = sevenTvLightboxContext();
   const a = 'a'.repeat(24), b = 'b'.repeat(24);

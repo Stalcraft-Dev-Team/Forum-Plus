@@ -737,6 +737,45 @@ test('Частичное выделение в Студии сохраняет �
   assert.deepEqual([field.selectionStart, field.selectionEnd], [start, end - 2]);
 });
 
+test('Ручной градиент окрашивает выделение в цитатах и подписях ссылок (#148)', () => {
+  const stops = ['#000000', '#ffffff'];
+  const url = 'https://forum.exbo.net/';
+  for (const [text, word] of [
+    ['> ответ на вопрос', 'ответ'],
+    ['[quote]Да[/quote]', 'Да'],
+    ['[подпись](' + url + ')', 'подпись'],
+    ['[url=' + url + ']моя ссылка[/url]', 'ссылка'],
+    ['[quote="Автор"][quote]Да[/quote][/quote]', 'Да'],
+    ['> [**текст**](' + url + ')', 'текст']
+  ]) {
+    const start = text.indexOf(word);
+    const result = core.buildComposerGradientBbcode(text, stops, undefined, start, start + word.length);
+    assert.equal(result, core.buildComposerGradientBbcode(word, stops), text);
+    assert.equal(core.buildComposerGradientBbcode(text, stops, undefined, 0, text.length), text);
+    assert.equal(core.applyAutoGradientToComposerText(text, stops), text);
+  }
+});
+
+test('В цитатах и ссылках градиент сохраняет разметку, адреса и части смайлов (#148)', () => {
+  const url = 'https://forum.exbo.net/';
+  const left = '__:Kappa:__ ';
+  const right = ' _:7tv~' + 'a'.repeat(24) + '~Cat%5FJAM:_';
+  const body = left + '**Да**' + right;
+  const selected = (text, start, end) => core.buildComposerGradientBbcode(text, '#000000', '#ffffff', start, end);
+  for (const text of ['> ' + body, '[quote]' + body + '[/quote]', '[' + body + '](' + url + ')']) {
+    const start = text.indexOf(body);
+    assert.equal(selected(text, start + 5, start + body.length - 7),
+      left.slice(5) + '**[color=#000000]Д[/color][color=#ffffff]а[/color]**' + right.slice(0, -7));
+  }
+  for (const text of ['> ' + url, '[quote]' + url + '[/quote]', '[текст](' + url + ')',
+    '[url=' + url + ']текст[/url]', '[url]' + url + '[/url]', '![фото](' + url + ')']) {
+    const start = text.indexOf('forum');
+    assert.equal(selected(text, start, start + 5), 'forum', text);
+  }
+  const link = '[Да](' + url + ')';
+  assert.equal(selected(link, 1, link.length - 1), '[color=#000000]Д[/color][color=#ffffff]а[/color]](' + url);
+});
+
 test('Двоеточие перед скобкой не отнимает начало смайла у цвета, градиента и Alt+R (#141)', () => {
   for (const code of [':AYAYA:', ':Texas.Time:', ':7tv~' + 'b'.repeat(24) + '~AYAYA:']) {
     const text = 'Ответ:(' + code + ')';

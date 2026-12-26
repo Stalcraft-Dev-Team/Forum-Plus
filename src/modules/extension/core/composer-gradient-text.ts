@@ -94,6 +94,7 @@ function splitComposerGradientParts(rawText, selectionStart, selectionEnd) {
   var text = String(rawText == null ? '' : rawText);
   var start = selectionStart == null ? 0 : selectionStart;
   var end = selectionEnd == null ? text.length : selectionEnd;
+  var partial = start > 0 || end < text.length;
   var tokenRx = new RegExp([
     '```[\\s\\S]*?```',
     '~~~[\\s\\S]*?~~~',
@@ -101,19 +102,19 @@ function splitComposerGradientParts(rawText, selectionStart, selectionEnd) {
     '\\[upl-[a-z0-9-]+(?:\\s+[^\\]]*)?\\](?:[^\\[\\]]*\\[\\/upl-[a-z0-9-]+\\])?',
     '\\[color=[^\\]]+\\][\\s\\S]*?\\[\\/color\\]',
     '\\[code\\][\\s\\S]*?\\[\\/code\\]',
-    '\\[url=[^\\]]+\\][\\s\\S]*?\\[\\/url\\]',
+    '\\[url=[^\\]]+\\](?<urlLabel>[\\s\\S]*?)\\[\\/url\\]',
     '\\[url\\][\\s\\S]*?\\[\\/url\\]',
     '\\[img(?:=[^\\]]*|\\s+[^\\]]*)?\\][\\s\\S]*?\\[\\/img\\]',
     '\\[media(?:=[^\\]]*|\\s+[^\\]]*)?\\][\\s\\S]*?\\[\\/media\\]',
     '\\[video(?:=[^\\]]*|\\s+[^\\]]*)?\\][\\s\\S]*?\\[\\/video\\]',
     '\\[audio(?:=[^\\]]*|\\s+[^\\]]*)?\\][\\s\\S]*?\\[\\/audio\\]',
     '!\\[[^\\]]*\\]\\([^)\\n]+\\)',
-    '\\[[^\\]\\n]+\\]\\([^)\\n]+\\)',
+    '\\[(?<mdLabel>[^\\]\\n]+)\\]\\([^)\\n]+\\)',
     '\\[\\/?[a-zA-Z0-9_*-]+(?:(?:\\s+|=)[^\\]]*)?\\]',
     '>!|!<|\\|\\|',
     '^[ \\t]*\\|?(?:[ \\t]*:?-{2,}:?[ \\t]*\\|)+[ \\t]*(?::?-{2,}:?[ \\t]*\\|?)?[ \\t]*(?=\\r?\\n|$)',
     '^[ \\t]*(?:---+|___+|\\*\\*\\*+)[ \\t]*(?=\\r?\\n|$)',
-    '^[ \\t]*>(?!!)[^\\r\\n]*',
+    '^[ \\t]*(?:>(?!!)[ \\t]*)+(?<mdQuote>[^\\r\\n]*)',
     '^[ \\t]*#{1,6}[ \\t]+',
     '^[ \\t]*[-*+][ \\t]+\\[[ xX]\\][ \\t]+',
     '^[ \\t]*[-*+][ \\t]+',
@@ -126,7 +127,7 @@ function splitComposerGradientParts(rawText, selectionStart, selectionEnd) {
     '\\*\\*\\*|\\*\\*|__|~~',
     '(?<=^|[\\s(\\["\'«>])[*_](?=\\S)|(?<=\\S)[*_](?=$|[\\s).,!?:;\\]"\'»<])',
     '\\|'
-  ]).join('|'), 'gmiu');
+  ]).join('|'), partial ? 'dgmiu' : 'gmiu');
 
   var parts = [];
   var plainCharTotal = 0;
@@ -146,7 +147,8 @@ function splitComposerGradientParts(rawText, selectionStart, selectionEnd) {
     var keepText = match[0];
     if (/^\[quote(?:\s|=|\])/i.test(keepText)) {
       var quoteEndIdx = findBalancedQuoteBlockEnd(text, match.index + keepText.length);
-      if (quoteEndIdx > match.index) {
+      // Если граница выделения внутри цитаты, разбираем её содержимое между тегами.
+      if (quoteEndIdx > match.index && (quoteEndIdx <= start || (match.index >= start && quoteEndIdx <= end))) {
         keepText = text.slice(match.index, quoteEndIdx);
         tokenRx.lastIndex = quoteEndIdx;
       }
@@ -155,7 +157,23 @@ function splitComposerGradientParts(rawText, selectionStart, selectionEnd) {
     var tokenEnd = match.index + keepText.length;
     if (tokenEnd <= start) continue;
     lastIdx = Math.min(end, tokenEnd);
-    parts.push({ type: 'keep', text: text.slice(Math.max(start, match.index), lastIdx) });
+    var tokenStart = Math.max(start, match.index);
+    if (partial && (start > match.index || end < tokenEnd)) {
+      // Разбираем всю подпись или строку цитаты, чтобы распознать и обрезанные выделением смайлы.
+      var ranges = match.indices.groups;
+      var body = ranges.mdQuote || ranges.mdLabel || ranges.urlLabel;
+      if (body && tokenStart < body[1] && lastIdx > body[0]) {
+        var from = Math.max(tokenStart, body[0]);
+        var to = Math.min(lastIdx, body[1]);
+        var inner = splitComposerGradientParts(text.slice(body[0], body[1]), from - body[0], to - body[0]);
+        if (tokenStart < from) parts.push({ type: 'keep', text: text.slice(tokenStart, from) });
+        for (var part of inner.parts) parts.push(part);
+        plainCharTotal += inner.plainCharTotal;
+        if (to < lastIdx) parts.push({ type: 'keep', text: text.slice(to, lastIdx) });
+        continue;
+      }
+    }
+    parts.push({ type: 'keep', text: text.slice(tokenStart, lastIdx) });
   }
   if (lastIdx < end) {
     var tail = text.slice(lastIdx, end);

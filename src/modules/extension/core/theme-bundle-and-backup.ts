@@ -153,7 +153,7 @@ function normalizeSevenTvFavorites(value) {
   return Array.from(items.values());
 }
 
-function exportFullBackup(settingsObj, gradientObj, presetsArr, templatesArr, sevenTvFavorites) {
+function exportFullBackup(settingsObj, gradientObj, presetsArr, templatesArr, sevenTvFavorites, compact) {
   var backedUpSettings = normalizeSettings(settingsObj);
   if (isLocalFontId(backedUpSettings.ui.postFontFamily)) backedUpSettings.ui.postFontFamily = 'system';
   return JSON.stringify({
@@ -165,7 +165,7 @@ function exportFullBackup(settingsObj, gradientObj, presetsArr, templatesArr, se
     presets: normalizePresetsArray(presetsArr),
     templates: normalizeComposerTemplates(templatesArr),
     sevenTvFavorites: normalizeSevenTvFavorites(sevenTvFavorites)
-  }, null, 2);
+  }, null, compact ? 0 : 2);
 }
 
 function parseFullBackup(rawText) {
