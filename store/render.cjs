@@ -1,4 +1,4 @@
-// Renders store images (Chrome Web Store + Firefox Add-ons) from store/raw/*.png.
+// Renders store images from store/raw/*.png and the bundled 7TV picker screenshot.
 // Usage: node store/render.cjs   (needs Playwright; set PLAYWRIGHT_PATH if it is not installed here)
 // Output: store/screenshots/*.jpg (1280x800), store/promo/*.jpg (440x280, 1400x560).
 const fs = require('fs');
@@ -43,6 +43,26 @@ function shotHtml(title, sub, img, icon, focusSearch) {
   </style></head><body>
     <header><div><h1>${title}</h1><p>${sub}</p></div><div class="brand"><img src="${icon}"><b>Forum+</b></div></header>
     <div class="shot"></div>
+  </body></html>`;
+}
+
+function sevenTvHtml(icon, picker) {
+  return `<html lang="ru"><head><style>${BASE_CSS}
+    body { display: flex; align-items: center; gap: 30px; padding: 0 54px 0 68px; }
+    .brand img { width: 52px; height: 52px; }
+    .brand b { font-size: 30px; }
+    h1 { margin: 56px 0 26px; font-size: 58px; line-height: 1.12; letter-spacing: -1px; }
+    p { font-size: 25px; line-height: 1.48; color: #d3d5f0; }
+    .hint { margin-top: 40px; font-size: 20px; color: #b9bce0; }
+    .shot { width: 758px; border-radius: 20px; box-shadow: 0 24px 70px rgba(0,0,0,.5), 0 0 0 1px rgba(255,255,255,.1); }
+  </style></head><body>
+    <div>
+      <div class="brand"><img src="${icon}" alt=""><b>Forum+</b></div>
+      <h1>Смайлы 7TV<br>в редакторе</h1>
+      <p>Ищите смайлы по имени.<br>Нажмите звёздочку, чтобы добавить смайл в избранное.</p>
+      <p class="hint">Включите «Смайлы 7TV» в разделе «Сообщения и редактор».</p>
+    </div>
+    <img class="shot" src="${picker}" alt="Каталог 7TV в редакторе Forum+">
   </body></html>`;
 }
 
@@ -91,6 +111,8 @@ async function render(browser, html, width, height, file) {
     await render(browser, shotHtml(title, sub, dataUrl(path.join(DIR, 'raw', raw + '.png')), icon, focusSearch), 1280, 800,
       path.join(DIR, 'screenshots', out + '.jpg'));
   }
+  const picker = dataUrl(path.join(DIR, '..', 'src', 'setting-examples', 'seven-tv-picker.png'));
+  await render(browser, sevenTvHtml(icon, picker), 1280, 800, path.join(DIR, 'screenshots', '08-seven-tv.jpg'));
   await render(browser, smallHtml(icon), 440, 280, path.join(DIR, 'promo', 'small-440x280.jpg'));
   await render(browser, marqueeHtml(icon, dataUrl(path.join(DIR, 'raw', 'feed-look.png'))), 1400, 560,
     path.join(DIR, 'promo', 'marquee-1400x560.jpg'));
