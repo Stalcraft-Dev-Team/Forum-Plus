@@ -31,6 +31,7 @@ var DEFAULT_UI_CONFIG = {
   showDevBadges: true,
   hideRegionBadges: false,
   profileThemesEnabled: true,
+  profileMusicEnabled: true,
   profileEditButtonVisible: true,
   hideProfileBioChip: false,
   hideProfileControls: false,
@@ -123,6 +124,7 @@ var NEW_FEATURE_BADGES = {
   'f-seven-tv': { tab: 'features', label: 'Смайлы 7TV' },
   'f-hide-profile-bio-chip': { tab: 'profiles', label: 'Скрывать плашку «Оформление Forum+» в био' },
   'f-hide-profile-controls': { tab: 'profiles', label: 'Скрывать кнопку «Управление» в профиле' },
+  'f-profile-music': { tab: 'profiles', label: 'Музыка в профилях' },
   'f-hot-flame': { tab: 'features', label: 'Индикатор «Горячей темы» (огонёк)' },
   'f-activity-stats': { tab: 'stats', label: 'Личная статистика активности' }
 };

@@ -150,6 +150,9 @@ function normalizeUiConfig(raw, legacyHighlight) {
     profileThemesEnabled: typeof input.profileThemesEnabled === 'boolean'
       ? input.profileThemesEnabled
       : DEFAULT_UI_CONFIG.profileThemesEnabled,
+    profileMusicEnabled: typeof input.profileMusicEnabled === 'boolean'
+      ? input.profileMusicEnabled
+      : DEFAULT_UI_CONFIG.profileMusicEnabled,
     profileEditButtonVisible: typeof input.profileEditButtonVisible === 'boolean'
       ? input.profileEditButtonVisible
       : DEFAULT_UI_CONFIG.profileEditButtonVisible,

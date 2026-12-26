@@ -23,6 +23,7 @@ function buildProfileCardContext(card, userPage) {
       }
     }
   }
+  var usernameFromCard = Boolean(rawUser);
   if (!rawUser && !isPopover) {
     var pathMatch = String(window.location.pathname || '').match(/^\/u\/([^/?#]+)/i);
     if (pathMatch && pathMatch[1]) {
@@ -44,6 +45,7 @@ function buildProfileCardContext(card, userPage) {
     userPage: userPage,
     card: card,
     username: cleanUser,
+    usernameFromCard: usernameFromCard,
     isOwn: isOwn,
     isProfilePage: isProfilePage,
     isPopover: isPopover
@@ -81,6 +83,64 @@ function applyProfileVisualProps(el, prof) {
   el.style.setProperty('--fp-prof-av-x', ax + '%');
   el.style.setProperty('--fp-prof-av-y', ay + '%');
   el.style.setProperty('--fp-prof-av-zoom', az);
+}
+
+function isMusicProfilePage(ctx) {
+  if (!ctx || !ctx.isProfilePage || ctx.isPopover || !ctx.usernameFromCard ||
+      !isProfileThemesActive() || !settings.ui.profileMusicEnabled) return false;
+  var path = window.location.pathname.match(/^\/u\/([^/]+)\/?$/i);
+  if (!path) return false;
+  try {
+    return core.normalizeProfileCacheUsername(decodeURIComponent(path[1])) === core.normalizeProfileCacheUsername(ctx.username);
+  } catch (_err) {
+    return false;
+  }
+}
+
+function createProfileMusicButton(track, ctx) {
+  var button = document.createElement('button');
+  var service = track.kind === 'youtube' ? 'YouTube' : 'SoundCloud';
+  button.type = 'button';
+  button.className = 'fp-profile-link-btn fp-profile-music';
+  button.textContent = '♫ ' + service + ' ↗';
+  if (!ctx) {
+    button.disabled = true;
+    button.title = 'Предпросмотр кнопки трека';
+    return button;
+  }
+  button.title = 'Открыть трек в новой вкладке · ' + track.url;
+  button.setAttribute('aria-label', 'Открыть трек профиля на ' + service + ' в новой вкладке');
+  // Без iframe, обложек и даже href до клика. URL берём из проверенного кода, не из DOM.
+  button.addEventListener('click', function (event) {
+    event.stopPropagation();
+    if (!event.isTrusted || !button.isConnected || !isMusicProfilePage(ctx)) return;
+    window.open(track.url, '_blank', 'noopener,noreferrer');
+  });
+  return button;
+}
+
+function syncProfileMusicButton(ctx, profile) {
+  var card = ctx.card;
+  var previous = card.querySelector('.fp-profile-music');
+  var track = profile && profile.musicUrl && isMusicProfilePage(ctx) && core.parseProfileMusicUrl(profile.musicUrl);
+  if (previous) {
+    if (track && previous._fpTrack === track.url && previous._fpOwner === ctx.username) return;
+    var row = previous.parentElement;
+    previous.remove();
+    if (row && !row.childElementCount && row.classList.contains('fp-profile-links-bar')) row.remove();
+  }
+  if (!track) return;
+  var bar = card.querySelector('.fp-profile-links-bar');
+  if (!bar) {
+    var host = card.querySelector('.UserCard-info') || card.querySelector('.UserCard-profile') || card;
+    bar = document.createElement(host.tagName === 'UL' ? 'li' : 'div');
+    bar.className = 'fp-profile-links-bar';
+    host.appendChild(bar);
+  }
+  var button = createProfileMusicButton(track, ctx);
+  button._fpTrack = track.url;
+  button._fpOwner = ctx.username;
+  bar.appendChild(button);
 }
 
 function createProfileActionButton(lnk) {

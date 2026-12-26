@@ -121,7 +121,7 @@ function handleBioRemoteExtraction(ctx, bioEl, extracted, forceReapply) {
       if (!profileEditorModal.hidden && ctx.isOwn && ctx.isProfilePage && typeof syncBannerPositionLiveHook === 'function') {
         syncBannerPositionLiveHook(null, null, false);
       }
-      return;
+      return decoded.profile;
     }
   }
   if (!shortResolveInflight[tok]) {

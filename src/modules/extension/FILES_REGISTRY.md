@@ -24,7 +24,7 @@
 - `core/share-codes.ts` — Короткие коды тем `FP1:` (`encodeShareCode`, `decodeShareCode`).
 - `core/profile-presets-and-customization.ts` — Шаблоны профиля и нормализация оформления (`PROFILE_PRESETS`, `normalizeProfileCustomization`).
 - `core/profile-code-encoding.ts` — Кодирование и разбор кода профиля `FPP1:` (`encodeProfileCode`, `decodeProfileCode`).
-- `core/profile-short-links.ts` — Безопасные ссылки профиля, короткие токены `FPP2:` и проверка ссылок (`inspectExternalLink`).
+- `core/profile-short-links.ts` — Ссылки на музыку (`parseProfileMusicUrl`), короткие токены `FPP2:` и проверка ссылок (`inspectExternalLink`).
 - `core/user-profile-cache.ts` — Кэш профилей, разбор биографии Flarum (`buildUserProfileCacheEntry`).
 - `core/profile-code-extraction.ts` — Поиск кода `FPP1`/`FPP2` в тексте и HTML биографии (`extractProfileCodeFromBio`).
 - `core/reading-stats-and-filters.ts` — Время чтения, фильтры закладок и заметок.
@@ -116,7 +116,7 @@
 - `content/theme-panel/media-lightbox-controls.ts` — Просмотрщик медиа: кнопки, горячие клавиши и перехват кликов по медиа.
 - `content/theme-panel/layout-editor.ts` — Конструктор раскладки вкладок, кнопок и секций панели (`openLayoutEditorModal`).
 - `content/theme-panel/profile-draft-and-short-codes.ts` — Черновик профиля и запросы коротких кодов `FPP2` (`requestShortProfilePublish`).
-- `content/theme-panel/profile-card-helpers.ts` — Контекст карточки профиля, кнопки ссылок и текста, маска токена в био (`createProfileActionButton`).
+- `content/theme-panel/profile-card-helpers.ts` — Контекст карточки профиля, кнопки ссылок и текста, отдельная кнопка трека (`syncProfileMusicButton`), маска токена в био.
 - `content/theme-panel/profile-editor-output.ts` — Редактор профиля: копирование, публикация короткого кода, баннер и обрезка (`updateProfileOutputFields`).
 - `content/theme-panel/profile-card-application.ts` — Применение кода профиля к карточке `.UserCard` (`applyParsedProfileToCard`).
 - `content/theme-panel/user-profile-cache-and-post-avatars.ts` — Кэш профилей и замена аватаров в постах (`recordUserProfileCacheEntry`, `applyAvatarToPostItem`).

@@ -962,6 +962,84 @@ test('При сокращении движения анонс 7TV статиче
   assert.equal(dialog, null);
 });
 
+test('Кнопка музыки привязана к полному профилю, повторной отрисовке и явному нажатию (#132)', () => {
+  const opened = [];
+  const window = { location: { pathname: '/u/Demo' }, open: (...args) => opened.push(args) };
+  let button, active = true;
+  const document = { createElement(tag) {
+    assert.equal(tag, 'button', 'плеер и медиаузлы не создаются');
+    return {
+      isConnected: true, setAttribute() {}, addEventListener(type, cb) { this[type] = cb; },
+      remove() { button = null; this.isConnected = false; }
+    };
+  } };
+  const settings = { ui: { profileMusicEnabled: true } };
+  const ctx = vm.createContext({ core, window, document, settings, isProfileThemesActive: () => active });
+  run(ctx, 'content/theme-panel/profile-card-helpers');
+  const bar = { appendChild(child) { button = child; } };
+  const card = { querySelector: selector => selector === '.fp-profile-music' ? button : bar };
+  const owner = { username: 'demo', isProfilePage: true, usernameFromCard: true, card };
+  const track = { musicUrl: 'https://youtu.be/ForumPlus01?si=discard' };
+  const click = { isTrusted: true, stopPropagation() {} };
+  for (const patch of [{ isPopover: true }, { isProfilePage: false }, { usernameFromCard: false }, { username: 'Other' }]) {
+    ctx.syncProfileMusicButton({ ...owner, ...patch }, track);
+    assert.ok(!button);
+  }
+  ctx.syncProfileMusicButton(owner, track);
+  const first = button;
+  ctx.syncProfileMusicButton(owner, track);
+  assert.equal(first, button);
+  button.click({ ...click, isTrusted: false });
+  assert.equal(opened.length, 0);
+  button.click(click);
+  assert.deepEqual(opened, [['https://www.youtube.com/watch?v=ForumPlus01', '_blank', 'noopener,noreferrer']]);
+  window.location.pathname = '/u/Demo/mentions';
+  button.click(click);
+  ctx.syncProfileMusicButton(owner, track);
+  assert.equal(button, null);
+  window.location.pathname = '/u/Demo';
+  ctx.syncProfileMusicButton(owner, { musicUrl: 'https://soundcloud.com/demo/demo' });
+  assert.match(button.textContent, /SoundCloud/);
+  ctx.syncProfileMusicButton(owner, undefined);
+  assert.equal(button, null, 'при ожидании нового FPP2 старый трек убран');
+  settings.ui.profileMusicEnabled = false;
+  ctx.syncProfileMusicButton(owner, track);
+  assert.equal(button, null);
+  active = false;
+  settings.ui.profileMusicEnabled = true;
+  ctx.syncProfileMusicButton(owner, track);
+  assert.equal(button, null);
+  assert.equal(opened.length, 1);
+});
+
+test('Музыка извлекается из текущего FPP2 и не переносится из опоздавшего ответа (#132)', async () => {
+  const musicUrl = 'https://soundcloud.com/demo/demo';
+  const code = core.encodeProfileCode({ musicUrl });
+  let resolveFirst;
+  const pending = new Promise(resolve => { resolveFirst = resolve; });
+  const shortResolveCache = { 'd:New': code };
+  const applied = [];
+  let current = 'd:Old';
+  const ctx = vm.createContext({
+    core, isProfileThemesActive: () => true, shortResolveCache, shortResolveInflight: {}, shortResolveRetryAt: {},
+    requestShortProfileResolve: () => pending, profileEditorModal: { hidden: true },
+    applyParsedProfileToCard(_ctx, extracted) { applied.push(extracted.profile.musicUrl); },
+    resetProfileCardVisuals() {}, maskBioProfileToken() {}, syncProfileEnhancementsHook: () => readCurrent()
+  });
+  run(ctx, 'content/theme-panel/profile-editor-output');
+  function readCurrent() {
+    const extracted = core.extractProfileCodeFromBio('FPP2:' + current, []);
+    return ctx.handleBioRemoteExtraction({ card: {} }, {}, extracted, false);
+  }
+  assert.equal(readCurrent(), undefined);
+  current = 'd:New';
+  assert.equal(readCurrent().musicUrl, musicUrl);
+  shortResolveCache['d:Old'] = core.encodeProfileCode({ musicUrl: 'https://youtu.be/ForumPlus01' });
+  resolveFirst();
+  await flush();
+  assert.deepEqual(applied, [musicUrl, musicUrl]);
+});
+
 test('Прямой вызов просмотрщика из превью учитывает оба выключателя (#140)', () => {
   const { ctx } = sevenTvLightboxContext();
   const open = () => ctx.window.__FPP_OPEN_LIGHTBOX__([{

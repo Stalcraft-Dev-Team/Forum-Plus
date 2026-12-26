@@ -41,6 +41,11 @@ if (peImportBtn && peImportInput) {
 
 profileEditorModal.querySelectorAll('[data-pe-copy]').forEach(function (copyBtn) {
   copyBtn.addEventListener('click', function () {
+    var musicField = profileEditorModal.querySelector('[data-pe-field="musicUrl"]');
+    if (musicField && !validateProfileMusicField(musicField)) {
+      musicField.reportValidity();
+      return;
+    }
     var mode = copyBtn.getAttribute('data-pe-copy');
     var labelNoun = mode === 'code' ? 'Код' : 'Ссылка';
     var targetField = profileEditorModal.querySelector(mode === 'code' ? '[data-pe-out-code]' : '[data-pe-out-link]');

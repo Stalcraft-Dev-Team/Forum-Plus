@@ -5,6 +5,12 @@
 // SPA history listeners for thread switching & bookmarks/history bar
 if (!window.__FORUM_PLUS_SPA_HOOKED) {
   window.__FORUM_PLUS_SPA_HOOKED = true;
+  // Смена вкладки профиля может не перерисовать шапку. Событие моста приходит на document.
+  window.addEventListener('fpp-qr:route-change', function () {
+    if (settings.ui.profileMusicEnabled && (window.location.pathname.startsWith('/u/') || document.querySelector('.UserCard .fp-profile-music'))) {
+      schedulePostEnhancements(false);
+    }
+  }, true);
   var origPushState = window.history.pushState;
   if (typeof origPushState === 'function') {
     window.history.pushState = function () {

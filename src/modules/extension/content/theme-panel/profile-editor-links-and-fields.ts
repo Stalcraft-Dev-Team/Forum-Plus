@@ -81,12 +81,24 @@ function renderProfileLinksInputs() {
   });
 }
 
+function validateProfileMusicField(input) {
+  var invalid = Boolean(input.value.trim() && !core.parseProfileMusicUrl(input.value));
+  var message = invalid ? 'Нужна HTTPS-ссылка на видео YouTube или публичный трек SoundCloud. Чтобы убрать музыку, очистите поле.' : '';
+  input.setCustomValidity(message);
+  input.setAttribute('aria-invalid', String(invalid));
+  var error = profileEditorModal.querySelector('#fp-pe-music-error');
+  error.textContent = message;
+  error.hidden = !invalid;
+  return !invalid;
+}
+
 function syncProfileEditorFieldsFromDraft() {
   profileDraft = core.normalizeProfileCustomization(profileDraft);
   profileEditorModal.querySelectorAll('[data-pe-field]').forEach(function (input) {
     var key = input.getAttribute('data-pe-field');
     if (!key || !Object.prototype.hasOwnProperty.call(profileDraft, key)) return;
     input.value = String(profileDraft[key] == null ? '' : profileDraft[key]);
+    if (key === 'musicUrl') validateProfileMusicField(input);
   });
   profileEditorModal.querySelectorAll('[data-pe-color]').forEach(function (cInput) {
     var key = cInput.getAttribute('data-pe-color');
@@ -111,6 +123,7 @@ profileEditorModal.querySelectorAll('[data-pe-field]').forEach(function (input) 
   var evtName = input.tagName === 'SELECT' ? 'change' : 'input';
   input.addEventListener(evtName, function () {
     if (!key) return;
+    if (key === 'musicUrl' && !validateProfileMusicField(input)) return;
     if (input.type === 'range') {
       if (key === 'bannerPosX' || key === 'bannerPosY' || key === 'bannerZoom') {
         var nextBx = key === 'bannerPosX' ? Number(input.value) : profileDraft.bannerPosX;

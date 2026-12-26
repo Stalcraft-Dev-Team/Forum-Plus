@@ -30,6 +30,31 @@ function sanitizeProfileUrl(raw, maxLength) {
   return /^https?:\/\/[^\s"'<>]+$/i.test(trimmed) ? trimmed : '';
 }
 
+// Источник определяем сами, даже если код профиля собран вручную.
+function parseProfileMusicUrl(raw) {
+  if (typeof raw !== 'string' || raw.length > 512 || !/^https:\/\/[^\s\\]+$/i.test(raw.trim())) return null;
+  try {
+    var u = new URL(raw.trim());
+    if (u.protocol !== 'https:' || u.username || u.password || u.port) return null;
+    var host = u.hostname;
+    if (['www.youtube.com', 'youtube.com', 'm.youtube.com', 'music.youtube.com', 'youtu.be'].includes(host)) {
+      var id = host === 'youtu.be' ? u.pathname.slice(1).replace(/\/$/, '') : u.pathname === '/watch'
+        ? u.searchParams.get('v') : u.pathname.match(/^\/(?:shorts|embed|live)\/([\w-]{11})\/?$/)?.[1];
+      if (!id || !/^[\w-]{11}$/.test(id)) return null;
+      return { kind: 'youtube', url: 'https://www.youtube.com/watch?v=' + id };
+    }
+    if (['soundcloud.com', 'www.soundcloud.com', 'm.soundcloud.com'].includes(host)) {
+      if (!/^\/[\w-]+\/[\w-]+\/?$/.test(u.pathname) ||
+          /^\/(?:discover|search|you|settings|stream|stations|charts|pages|terms-of-use|upload)\//i.test(u.pathname) ||
+          /\/(?:tracks|popular-tracks|albums|sets|likes|followers|following|reposts)\/?$/i.test(u.pathname)) return null;
+      return { kind: 'soundcloud', url: 'https://soundcloud.com' + u.pathname.replace(/\/$/, '') };
+    }
+  } catch (_err) {
+    return null;
+  }
+  return null;
+}
+
 function packProfileUrl(u) {
   return typeof u === 'string' && u.indexOf('https://') === 0 ? '^' + u.slice(8) : u;
 }

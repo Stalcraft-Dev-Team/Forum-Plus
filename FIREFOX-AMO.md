@@ -81,7 +81,9 @@ The source archive contains the build inputs, tests and instructions. Webpack ru
 
 Required host permissions are limited to the forum (forum.exbo.net), its image CDN (forum-cdn.exbo.net) and the short profile code services (dpaste.org, bpa.st, paste.rs). https://*/* and http://*/* are optional_host_permissions: they are never requested at install. Users set background images, banners and GIF avatars from arbitrary image URLs; when a user clicks "pick colours from background", "download" in the image viewer or makes a PNG snapshot of a post and the image cannot be loaded without access, the extension opens permissions.html, which explains why and calls permissions.request() on the user's click. The access is used only to fetch images by URL.
 
-When a user presses "Copy" in the profile editor and the code exceeds 65 characters, the profile design code (image links, colours, status text, buttons) is uploaded to dpaste.org (fallback bpa.st). The data_collection_permissions declaration covers profile codes and website content, including the emote names sent to 7TV after opt-in. No analytics, no own server.
+The optional profile music link is public in FPP1 and FPP2 codes. Forum+ strips extra URL parameters locally. Displaying the link on a full profile does not load a player, artwork or API data. YouTube or SoundCloud opens in a new tab only on click. No new host permission is required.
+
+When a user presses "Copy" in the profile editor and the code exceeds 65 characters, the profile design code (image links, colours, status text, buttons and optional music link) is uploaded to dpaste.org (fallback bpa.st). The data_collection_permissions declaration covers profile codes and website content, including the emote names sent to 7TV after opt-in. No analytics, no own server.
 
 To test, open https://forum.exbo.net/ and click the F+ button in the lower right corner. Themes, the panel and topic previews work without an account; True Ignore and reactions need a logged-in forum account.
 ```
