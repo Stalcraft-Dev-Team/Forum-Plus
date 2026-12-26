@@ -60,25 +60,35 @@ export function createPreviewCardController(options: {
   };
 
   const positionCard = (anchorEl: HTMLElement) => {
-    if (!anchorEl || !anchorEl.isConnected) return;
+    const viewport = window.visualViewport;
+    const vw = viewport?.width || window.innerWidth || 1280;
+    const vh = viewport?.height || window.innerHeight || 800;
+    const x = viewport?.offsetLeft || 0;
+    const y = viewport?.offsetTop || 0;
+    card.style.maxWidth = Math.max(0, vw - 24) + 'px';
+    card.style.maxHeight = Math.max(0, Math.min(520, vh - 28)) + 'px';
     const rect = anchorEl.getBoundingClientRect();
-    const vw = window.innerWidth || 1280;
-    const vh = window.innerHeight || 800;
-    const cardW = Math.min(440, vw - 24);
-    const estH = Math.min(500, Math.max(240, card.offsetHeight || 360));
-
-    let left = rect.right + 12;
-    if (left + cardW > vw - 12) {
-      left = Math.max(12, Math.min(vw - cardW - 12, rect.left + Math.min(180, rect.width * 0.35)));
-    }
-    let top = rect.top - 12;
-    if (top + estH > vh - 12) {
-      top = Math.max(12, vh - estH - 12);
-    }
-    if (top < 12) top = 12;
-    card.style.left = Math.round(left) + 'px';
-    card.style.top = Math.round(top) + 'px';
+    const right = x + vw - (card.offsetWidth || Math.min(440, vw - 24)) - 12;
+    const bottom = y + vh - card.offsetHeight - 12;
+    const left = rect.right + 12 <= right ? rect.right + 12 : rect.left + Math.min(180, rect.width * 0.35);
+    card.style.left = Math.round(Math.max(x + 12, Math.min(right, left))) + 'px';
+    card.style.top = Math.round(Math.max(y + 12, Math.min(bottom, rect.top - 12))) + 'px';
   };
+
+  let positionFrame = 0;
+  const reposition = () => {
+    if (card.hidden || positionFrame) return;
+    positionFrame = window.requestAnimationFrame(() => {
+      positionFrame = 0;
+      if (!card.hidden && currentAnchor) positionCard(currentAnchor);
+    });
+  };
+  // Высота меняется и после загрузки изображений в открытом превью.
+  const sizeObserver = typeof ResizeObserver === 'function' ? new ResizeObserver(reposition) : null;
+  sizeObserver?.observe(card);
+  window.addEventListener('resize', reposition);
+  window.visualViewport?.addEventListener('resize', reposition);
+  window.visualViewport?.addEventListener('scroll', reposition);
 
   card.addEventListener('pointerenter', () => {
     hovered = true;
@@ -93,6 +103,8 @@ export function createPreviewCardController(options: {
   function hide(force = false): void {
     cancelHide();
     if (pinned && !force) return;
+    if (positionFrame) window.cancelAnimationFrame(positionFrame);
+    positionFrame = 0;
     pinned = false;
     hovered = false;
     pickerOpen = false;
@@ -227,7 +239,8 @@ export function createPreviewCardController(options: {
       if (!settings.showImages) {
         body.querySelectorAll('.fp-tp-img-wrap').forEach((n) => n.remove());
       } else {
-        body.querySelectorAll<HTMLElement>('.fp-tp-img-wrap').forEach((imgBtn) => {
+        body.querySelectorAll<HTMLButtonElement>('.fp-tp-img-wrap').forEach((imgBtn) => {
+          imgBtn.disabled = !document.documentElement.classList.contains('fp-media-lightbox-on');
           imgBtn.addEventListener('click', (e) => {
             e.preventDefault();
             e.stopPropagation();
@@ -306,6 +319,10 @@ export function createPreviewCardController(options: {
     getActiveDiscussionId: () => activeId,
     destroy() {
       hide(true);
+      sizeObserver?.disconnect();
+      window.removeEventListener('resize', reposition);
+      window.visualViewport?.removeEventListener('resize', reposition);
+      window.visualViewport?.removeEventListener('scroll', reposition);
       card.remove();
     },
   };

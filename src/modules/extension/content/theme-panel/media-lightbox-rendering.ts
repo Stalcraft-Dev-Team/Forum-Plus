@@ -212,6 +212,7 @@ function renderMlbItem() {
 }
 
 function openMediaLightbox(items, initialIdx) {
+  if (!isForumPlusActive() || settings.ui.mediaLightboxEnabled === false) return;
   var list = Array.isArray(items) ? items.filter(function (it) { return it && it.src; }) : [];
   if (!list.length) return;
   mlbItems = list;

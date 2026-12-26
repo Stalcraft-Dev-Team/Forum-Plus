@@ -526,6 +526,42 @@ async function previewFixture() {
   return { ...env, rows, open, pending, mutations, counts: () => ({ clones, scans }) };
 }
 
+test('Открытая карточка следует за видимой областью при повороте, закрытие снимает отложенный пересчёт (#140)', () => {
+  const { scope, document, load, timers } = environment();
+  const viewport = Object.assign(new EventTarget(), { width: 414, height: 779, offsetLeft: 0, offsetTop: 0 });
+  scope.window.visualViewport = viewport;
+  const anchor = new ElementStub('button');
+  document.body.append(anchor);
+  anchor.getBoundingClientRect = () => ({ top: 740, left: 510, right: 555, width: 45 });
+  const controller = load('thread-preview/cardRenderer').createPreviewCardController({});
+  controller.showLoading(anchor, '777', 'Заголовок', '/d/777');
+  const card = document.getElementById('fp-thread-preview-card');
+  Object.defineProperties(card, {
+    offsetHeight: { get: () => Math.min(520, parseInt(card.style.maxHeight)) },
+    offsetWidth: { get: () => Math.min(440, parseInt(card.style.maxWidth)) }
+  });
+  const resize = (width, height, x, y) => {
+    Object.assign(viewport, { width, height, offsetLeft: x, offsetTop: y });
+    viewport.dispatchEvent(new Event('resize'));
+    scope.window.dispatchEvent(new Event('resize'));
+    assert.equal(timers.size, 1);
+    const [frame] = timers.values();
+    timers.clear();
+    frame();
+    const top = parseInt(card.style.top), left = parseInt(card.style.left);
+    assert.ok(left >= x && left + card.offsetWidth <= x + width);
+    assert.ok(top >= y && top + card.offsetHeight <= y + height);
+  };
+  resize(414, 779, 0, 0);
+  resize(868, 297, 0, 0);
+  resize(335, 400, 18, 30);
+  viewport.dispatchEvent(new Event('scroll'));
+  controller.destroy();
+  assert.equal(timers.size, 0);
+  scope.window.dispatchEvent(new Event('resize'));
+  assert.equal(timers.size, 0);
+});
+
 test('Успех и отказ снова разрешают реакции, ответ другой темы не меняет открытую карточку', async () => {
   const { document, open, pending } = await previewFixture();
   const pill = () => document.querySelector('.fp-tp-react-pill');

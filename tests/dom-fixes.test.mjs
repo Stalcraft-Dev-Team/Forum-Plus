@@ -786,6 +786,28 @@ test('Закладку из одного смайла можно найти по
   assert.equal(ctx.postBookmarkExcerpt({ textContent: '  обычный   текст ', querySelector: () => null }), 'обычный текст');
 });
 
+test('Закладки учитывают тип указателя во всех трёх точках входа (#119)', () => {
+  const buttons = new Map(['[data-fast-open-feed]', '[data-stats-open-feed]', '[data-open-feed]'].map(s => [s, new EventTarget()]));
+  let focused;
+  const modal = Object.assign(new EventTarget(), {
+    querySelectorAll: () => [], querySelector: s => ['[data-bf-search]', '[data-bf-close]'].includes(s)
+      ? Object.assign(new EventTarget(), { focus() { focused = s; } }) : null
+  });
+  const ctx = vm.createContext({
+    core, window: { matchMedia: () => ({ matches: false }) }, panel: { querySelector: s => buttons.get(s), querySelectorAll: () => [] },
+    bookmarksFeedModal: modal, openBookmarksFeedBtn: buttons.get('[data-open-feed]'), applyExtensionThemeAttrs() {}, markFeatureSeen() {}
+  });
+  run(ctx, 'content/shared-state-and-hooks', 'content/theme-panel/bookmarks-feed-modal',
+    'content/theme-panel/fast-action-buttons', 'content/theme-panel/activity-stats');
+  for (const button of buttons.values()) {
+    for (const pointerType of ['mouse', 'pen', 'touch']) {
+      focused = null;
+      button.dispatchEvent(Object.assign(new Event('click'), { pointerType }));
+      assert.equal(focused, pointerType === 'mouse' ? '[data-bf-search]' : '[data-bf-close]');
+    }
+  }
+});
+
 test('При сокращении движения анонс 7TV статичен и закрывается общим выключателем без сессии (#119)', async () => {
   const motion = Object.assign(new EventTarget(), { matches: true });
   const window = Object.assign(new EventTarget(), { matchMedia: () => motion, setTimeout: () => 1, clearTimeout() {} });
@@ -820,6 +842,24 @@ test('При сокращении движения анонс 7TV статиче
   await closed;
   ctx.openSevenTvIntro({ markSeen: false });
   assert.equal(dialog, null);
+});
+
+test('Прямой вызов просмотрщика из превью учитывает оба выключателя (#140)', () => {
+  const { ctx } = sevenTvLightboxContext();
+  const open = () => ctx.window.__FPP_OPEN_LIGHTBOX__([{
+    kind: 'image', src: 'https://forum-cdn.exbo.net/test.png', discussionId: '777', postNumber: 1
+  }], 0);
+  ctx.settings.ui.mediaLightboxEnabled = false;
+  open();
+  assert.ok(ctx.mediaLightbox.hidden);
+  ctx.settings.ui.mediaLightboxEnabled = true;
+  ctx.globalEnabled = false;
+  open();
+  assert.ok(ctx.mediaLightbox.hidden);
+  ctx.globalEnabled = true;
+  open();
+  assert.equal(ctx.mediaLightbox.hidden, false);
+  assert.equal(ctx.mlbItems[0].discussionId, '777');
 });
 
 test('Сенсорный экран с точным указателем не вызывает клавиатуру, мышь сохраняет автофокус (#125)', () => {
