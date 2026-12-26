@@ -130,6 +130,7 @@ var api = {
   inspectExternalLink: inspectExternalLink,
   estimateReadingStats: estimateReadingStats,
   exportFullBackup: exportFullBackup,
+  normalizeSevenTvFavorites: normalizeSevenTvFavorites,
   parseFullBackup: parseFullBackup,
   planJustifiedRows: planJustifiedRows,
   partitionIntoColumns: partitionIntoColumns

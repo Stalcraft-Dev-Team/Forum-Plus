@@ -203,9 +203,9 @@ function ensureComposerSidePanel() {
       }
       else if (kind === 'hr') insertOrWrapComposerSelection(ta, '\n***\n', '', '', false);
       else if (kind === 'case' && typeof core.cycleComposerTextCase === 'function') {
-        applyComposerTransformToSelection(ta, core.cycleComposerTextCase);
+        applyComposerRangeTransform(ta, core.cycleComposerTextCase);
       } else if (kind === 'typography' && typeof core.applyComposerTypography === 'function') {
-        applyComposerTransformToSelection(ta, core.applyComposerTypography);
+        applyComposerRangeTransform(ta, core.applyComposerTypography);
       } else if (kind === 'cleanup' && typeof core.cleanupComposerWhitespace === 'function') {
         applyComposerTransformToSelection(ta, core.cleanupComposerWhitespace);
       } else if (kind === 'strip' && typeof core.stripComposerFormatting === 'function') {

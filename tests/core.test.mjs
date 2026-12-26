@@ -438,6 +438,22 @@ test('Вставка 7TV сохраняет ID и заменяет выделе�
   }
 });
 
+test('Резервная копия переносит только корректные уникальные избранные 7TV и читает старый формат (#143)', () => {
+  const plain = value => JSON.parse(JSON.stringify(value));
+  const a = 'a'.repeat(24), b = 'B'.repeat(26);
+  const json = core.exportFullBackup({ ui: { sevenTvEnabled: false } }, null, [], [], [
+    { name: 'Same', id: a, extra: true }, { name: 'Same', id: b }, { name: 'Same', id: a },
+    { name: 'bad name', id: 'c'.repeat(24) }, { name: 'ok', id: 'short' }, null
+  ]);
+  const payload = JSON.parse(json);
+  const valid = [{ name: 'Same', id: a }, { name: 'Same', id: b }];
+  assert.deepEqual(payload.sevenTvFavorites, valid);
+  assert.equal(payload.settings.ui.sevenTvEnabled, false);
+  payload.sevenTvFavorites.push({ name: ':bad:', id: a }, { name: 'xyz', id: 123 });
+  assert.deepEqual(plain(core.parseFullBackup(JSON.stringify(payload)).backup.sevenTvFavorites), valid);
+  assert.deepEqual(plain(core.parseFullBackup('{"settings":{},"version":3}').backup.sevenTvFavorites), []);
+});
+
 function sevenTvWorkerFixture(respond, data = {}) {
   let handler, onConnect, changed;
   const calls = [];
@@ -545,7 +561,7 @@ function sevenTvTab(worker, names, options = {}) {
   const rendered = [];
   const document = Object.assign(new EventTarget(), {
     body, createTreeWalker() {}, getElementById() {},
-    querySelectorAll: selector => selector.includes('.Post-body') ? bodies : []
+    querySelectorAll: selector => selector.startsWith('.Post-body') ? bodies : []
   });
   let observe, timer = null;
   const ctx = {
@@ -673,6 +689,60 @@ test('Коды 7TV не влияют на выбор раскладки и со�
   assert.equal(core.convertKeyboardLayout(text, 'auto', 9, text.length - 2), (code + ' hello :Texas.Time:').slice(9, -2));
   assert.equal(core.convertKeyboardLayout('ghbdtn :AYAYA: ' + code), 'привет :AYAYA: ' + code);
   assert.equal(core.convertKeyboardLayout(code, 'en-to-ru'), code);
+});
+
+test('Регистр и типографика в Студии сохраняют смайлы и пробелы перед кодами (#141)', () => {
+  const codes = ':7tv~' + 'b'.repeat(24) + '~AYAYA: :PepeLaugh:';
+  assert.equal(core.cycleComposerTextCase('привет ' + codes), 'ПРИВЕТ ' + codes);
+  assert.equal(core.cycleComposerTextCase('ПРИВЕТ ' + codes), 'Привет ' + codes);
+  assert.equal(core.cycleComposerTextCase('Привет ' + codes), 'привет ' + codes);
+  assert.equal(core.cycleComposerTextCase(codes), codes);
+  const mention = '@"Имя"#p45 \uE0000\uE001';
+  assert.equal(core.cycleComposerTextCase(mention + ' да ' + codes), mention + ' ДА ' + codes);
+  assert.equal(core.applyComposerTypography('Привет :AYAYA:'), 'Привет :AYAYA:');
+  assert.equal(core.applyComposerTypography('"Привет ' + codes + '"... Да !'), '«Привет ' + codes + '»… Да!');
+  assert.equal(core.applyComposerTypography('Стоп : всё...'), 'Стоп: всё…');
+});
+
+test('Частичное выделение в Студии сохраняет края кодов и меняет только обычный текст (#141)', () => {
+  const left = ':7tv~' + 'b'.repeat(24) + '~AYAYA:';
+  const right = ':PepeLaugh:';
+  const text = left + ' привет... ' + right;
+  const start = 10;
+  const end = text.length - 4;
+  const selected = (plain) => left.slice(start) + plain + right.slice(0, -4);
+  assert.equal(core.cycleComposerTextCase(text, start, end), selected(' ПРИВЕТ... '));
+  assert.equal(core.applyComposerTypography(text, start, end), selected(' привет… '));
+  assert.equal(core.cycleComposerTextCase(text, start, start + 5), 'bbbbb');
+  const gradient = core.buildComposerGradientBbcode(text, ['#000000', '#ffffff'], undefined, start, end);
+  assert.equal(gradient, selected(' ' + core.buildComposerGradientBbcode('привет...', '#000000', '#ffffff') + ' '));
+
+  const calls = [];
+  const document = { execCommand(...args) { calls.push(args); return true; } };
+  const field = {
+    value: text, selectionStart: start, selectionEnd: end,
+    setSelectionRange(a, b) { this.selectionStart = a; this.selectionEnd = b; },
+    focus() { document.activeElement = this; }
+  };
+  const ctx = { core, document };
+  vm.runInNewContext(profileModule('composer-text-tools'), ctx);
+  assert.equal(ctx.applyComposerRangeTransform(field, core.applyComposerTypography), true);
+  assert.deepEqual(calls, [['insertText', false, selected(' привет… ')]]);
+  assert.deepEqual([field.selectionStart, field.selectionEnd], [start, end - 2]);
+});
+
+test('Двоеточие перед скобкой не отнимает начало смайла у цвета, градиента и Alt+R (#141)', () => {
+  for (const code of [':AYAYA:', ':Texas.Time:', ':7tv~' + 'b'.repeat(24) + '~AYAYA:']) {
+    const text = 'Ответ:(' + code + ')';
+    for (const result of [core.applyAutoSolidColorToComposerText(text, '#ff0000'),
+      core.applyAutoGradientToComposerText(text, '#ff0000', '#ffff00'),
+      core.buildComposerGradientBbcode(text, '#ff0000', '#ffff00')]) {
+      assert.ok(result.includes('[/color]' + code + '[color='), result);
+      assert.equal(result.replace(/\[\/?color(?:=#[a-f0-9]{6})?\]/gi, ''), text);
+    }
+    assert.equal(core.convertKeyboardLayout('ghbdtn:(' + code + ')'), 'приветЖ(' + code + ')');
+    assert.equal(core.convertKeyboardLayout('руддщ:(' + code + ')'), 'hello:(' + code + ')');
+  }
 });
 
 test('Отложенный поиск 7TV читает только видимые посты и завершает длинную очередь без повторов (#128)', async () => {

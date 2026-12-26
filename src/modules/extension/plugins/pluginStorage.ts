@@ -25,6 +25,7 @@ const CORE_PROTECTED_KEYS = new Set([
   'forumPlusThreadsData',
   'forumPlusSeenBadges',
   'forumPlusComposerTemplates',
+  'fpp_7tv_favorites',
   'fpp_global_enabled',
   ENABLED_MODULES_KEY,
 ]);

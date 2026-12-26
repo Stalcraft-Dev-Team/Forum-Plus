@@ -602,6 +602,103 @@ function sevenTvLightboxContext() {
   return { ctx, document, emote };
 }
 
+test('Импорт 7TV объединяет избранное под блокировкой, сохраняет старые данные и сообщает об ошибке записи (#143)', async () => {
+  const key = 'fpp_7tv_favorites', a = 'a'.repeat(24), b = 'b'.repeat(24);
+  const saved = { [key]: [{ id: a, name: 'Local' }] };
+  const input = new EventTarget();
+  let locked = false, writable = true, status = '', imports = 0, writes = 0;
+  const ctx = vm.createContext({
+    core, panel: { querySelector: s => s === '[data-backup-file]' ? input : s === '[data-backup-import]' ? new EventTarget() : null },
+    navigator: { locks: { async request(name, fn) {
+      assert.equal(name, key);
+      locked = true;
+      try { return await fn(); } finally { locked = false; }
+    } } },
+    FileReader: class { readAsText(file) { this.result = file.json; this.onload(); } },
+    safeStorageGet: async () => saved, COMPOSER_TEMPLATES_KEY: 'templates',
+    async safeStorageSet(data) {
+      if (key in data) {
+        assert.ok(locked);
+        writes++;
+        if (!writable) return false;
+        saved[key] = JSON.parse(JSON.stringify(data[key]));
+      }
+      return true;
+    },
+    setStatus(msg) { status = msg; }, saveStorage() { imports++; },
+    syncForumThemeRoot() {}, syncUiControls() {}, syncGradientControls() {}, renderColorControls() {},
+    refreshPresets() {}, applyPostEnhancements() {}
+  });
+  vm.runInContext(transformSync(read('content/seven-tv-picker.ts'), { loader: 'ts' }).code, ctx);
+  const src = read('content/theme-panel/panel-actions-and-backup.ts');
+  vm.runInContext(src.slice(src.indexOf('var backupExportBtn')), ctx);
+  const restore = async sevenTvFavorites => {
+    input.files = [{ json: JSON.stringify({ settings: {}, sevenTvFavorites }), size: 200 }];
+    input.dispatchEvent(new Event('change'));
+    await flush();
+  };
+  await restore([{ id: a, name: 'Other' }, { id: b, name: 'Local' }]);
+  await restore(undefined);
+  await restore([]);
+  assert.deepEqual(saved[key], [{ id: a, name: 'Local' }, { id: b, name: 'Local' }]);
+  assert.deepEqual([writes, imports], [1, 3]);
+  writable = false;
+  await restore([{ id: 'c'.repeat(24), name: 'Failed' }]);
+  assert.match(status, /Импорт прерван/);
+  assert.deepEqual([writes, imports, saved[key].length], [2, 3, 2]);
+});
+
+test('После восстановления каталога обновляются только короткие коды, новые имена видны в черновике без запросов (#142)', async () => {
+  const { ctx, document } = sevenTvLightboxContext();
+  const a = 'a'.repeat(24), b = 'b'.repeat(24);
+  const body = text => ({ text, spans: [], isConnected: true, closest: () => null, querySelector: () => null });
+  const post = body(':Same: :7tv~' + b + '~Same:');
+  const draft = body(':Fresh: :Private:');
+  const create = document.createElement;
+  document.createElement = tag => Object.assign(create(tag), {
+    dataset: {}, replaceChildren(...children) { this.children = children; }
+  });
+  document.createDocumentFragment = () => document.createElement('fragment');
+  document.createTreeWalker = el => {
+    let remaining = !!el.text;
+    return {
+      nextNode() { const hit = remaining; remaining = false; return hit; },
+      currentNode: { data: el.text, parentElement: { closest: s => s.includes('.Post-preview') && el === draft },
+        replaceWith(fragment) {
+          // Явный ID обрабатывается первым, оставшийся текст перед ним — после загрузки кэша.
+          el.spans.unshift(...fragment.children.filter(node => typeof node !== 'string'));
+          el.text = fragment.children.filter(node => typeof node === 'string').join('');
+        } }
+    };
+  };
+  document.body = {};
+  document.querySelectorAll = s => s.includes('.fp-7tv-text') ? [...post.spans, ...draft.spans]
+    : s.startsWith('.Post-body') ? [post, draft] : s.startsWith('.Post-preview') ? [draft] : [];
+  let changed, load, response = null, requests = 0;
+  Object.assign(ctx, {
+    queueMicrotask, NodeFilter: { SHOW_TEXT: 4 }, getExtensionStorage: () => ({}),
+    safeStorageGet: async () => ({ 'fpp_mod_seven-tv_knownNames': [{ name: 'Same', id: b }] }),
+    chrome: { storage: { onChanged: { addListener(fn) { changed = fn; } } },
+      runtime: { sendMessage: async () => response, connect() { requests++; } } },
+    createSevenTvPicker(fn) { load = fn; return { mount() {} }; }
+  });
+  ctx.settings.ui.sevenTvEnabled = true;
+  vm.runInContext(transformSync(read('content/seven-tv.ts'), { loader: 'ts' }).code, ctx);
+  ctx.startSevenTv();
+  await flush();
+  const ids = el => el.spans.map(span => span.children[0].children[0].src.split('/')[4]);
+  assert.deepEqual(ids(post), [b, b]);
+  response = { timestamp: 2, emotes: { Same: a } };
+  await load();
+  assert.deepEqual(ids(post), [a, b]);
+  changed({ 'fpp_mod_seven-tv_globalEmotes': { newValue: { timestamp: 1, emotes: { Same: b } } } }, 'local');
+  assert.deepEqual(ids(post), [a, b]);
+  changed({ 'fpp_mod_seven-tv_knownNames': { newValue: [{ name: 'Fresh', id: b }] } }, 'local');
+  assert.deepEqual(ids(draft), [b]);
+  assert.equal(draft.text.trim(), ':Private:');
+  assert.equal(requests, 0);
+});
+
 test('Отключение 7TV возвращает код в чужой пост и закрывает только смайл (#129, #131)', async () => {
   const { ctx, document } = sevenTvLightboxContext();
   const original = ':7tv~' + 'a'.repeat(24) + '~AYAYA:';

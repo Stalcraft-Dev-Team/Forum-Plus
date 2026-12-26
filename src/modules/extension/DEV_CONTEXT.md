@@ -21,7 +21,7 @@
 - **`FPP2:d:<id>`** (`core/profile-short-links.ts`, `src/background.js`): короткий облачный указатель на `https://dpaste.org/<id>/raw`. Для публикации используется `POST https://dpaste.org/api/` с `lexer=_text`, `expires=31536000` (365 дней) и `format=json`. Основной формат публикации профиля, помещается в короткое био Flarum.
 - **`FPP2:b:<id>`** (`core/profile-short-links.ts`, `src/background.js`): резервный короткий указатель на `https://bpa.st` / `bytebin` (fallback при недоступности `dpaste.org`).
 - **`FP1:<b64url>`** (`core/share-codes.ts`, `content/theme-panel/panel-actions-and-backup.ts`): компактный код шеринга темы оформления (палитра + базовые UI-флаги, `rainFps`, `liquidGlassMode`). В конце массива `u` отдельно хранится флаг своего межстрочного интервала. В старых кодах интервал считается включённым.
-- **Резервная копия (JSON)** (`core/theme-bundle-and-backup.ts`) содержит настройки с заметками и списками, пресеты, градиент и шаблоны сообщений (`templates`, формат версии 3). Закладки, историю и настройки отдельных модулей экспорт не переносит.
+- **Резервная копия (JSON)** (`core/theme-bundle-and-backup.ts`) содержит настройки с заметками и списками, пресеты, градиент, шаблоны сообщений (`templates`) и с версии формата 4 избранное 7TV (`sevenTvFavorites`). При импорте избранное объединяется по ID, локальные записи сохраняются и при чтении старых копий. Служебные кэши 7TV, закладки, историю и настройки отдельных модулей экспорт не переносит.
 
 ## 3. Ключи `chrome.storage` и `localStorage`
 ### `chrome.storage.local` / `chrome.storage.sync` (`content/core-api-and-storage-keys.ts`, `content/storage-access.ts`, `src/background.js`)

@@ -190,23 +190,17 @@ function renderComposerGradientForm(formEl, sideEl) {
     var start = typeof ta.selectionStart === 'number' ? ta.selectionStart : 0;
     var end = typeof ta.selectionEnd === 'number' ? ta.selectionEnd : 0;
     var hasSel = end > start;
-    var sel = hasSel ? String(ta.value || '').slice(start, end) : '';
     var typed = (gText.value || '').trim();
 
-    if (sel) {
-      applyComposerTransformToSelection(ta, function (slice) {
-        return core.buildComposerGradientBbcode(slice, gradColors);
+    if (hasSel || (!typed && String(ta.value || '').trim())) {
+      applyComposerRangeTransform(ta, function (text, start, end) {
+        return core.buildComposerGradientBbcode(text, gradColors, undefined, start, end);
       });
       hintEl.textContent = '';
     } else if (typed) {
       var resTyped = core.buildComposerGradientBbcode(typed, gradColors);
       insertOrWrapComposerSelection(ta, resTyped, '', '', false);
       gText.value = '';
-      hintEl.textContent = '';
-    } else if (String(ta.value || '').trim()) {
-      applyComposerTransformToSelection(ta, function (slice) {
-        return core.buildComposerGradientBbcode(slice, gradColors);
-      });
       hintEl.textContent = '';
     } else {
       hintEl.textContent = 'Введите текст в поле выше или напишите сообщение в редакторе.';

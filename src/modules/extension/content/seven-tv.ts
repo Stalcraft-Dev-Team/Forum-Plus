@@ -145,7 +145,10 @@ function startSevenTv() {
       if (stopped || pending.get(name)?.waiting !== waiting) return;
       pending.delete(name);
       nextPages.delete(name);
-      if (isSevenTvEmoteId(id) && !knownNames.has(name)) knownNames.set(name, id);
+      if (isSevenTvEmoteId(id) && !knownNames.has(name)) {
+        knownNames.set(name, id);
+        renderPreviews();
+      }
       if (getId(name)) {
         retryAt.delete(name);
         waiting.forEach(renderPost);
@@ -207,6 +210,13 @@ function startSevenTv() {
     document.querySelectorAll(sevenTvContentSelector).forEach(renderPost);
   }
 
+  function renderPreviews() {
+    // Черновики не входят в очередь сетевого поиска. Проверяем их отдельно
+    // при пополнении кэша, не обходя все опубликованные сообщения.
+    document.querySelectorAll('.Post-preview, [data-fp-composer-preview], :is(.Composer,.TextEditor,.Post--preview,.CommentPost.editing) .Post-body')
+      .forEach(renderPost);
+  }
+
   function suspendLookups() {
     window.clearTimeout(resumeTimer);
     resumeTimer = 0;
@@ -264,23 +274,34 @@ function startSevenTv() {
     catalog = new Map(Object.entries(data.emotes)
       .filter((entry): entry is [string, string] => /^[^\s:]{1,100}$/u.test(entry[0]) && isSevenTvEmoteId(entry[1])));
     timestamp = data.timestamp;
+    if (cacheReady) {
+      refreshSevenTvShortCodes(getId);
+      renderLoadedPosts();
+    }
   }
 
   let receivedNamesChange = false;
   function onNamesChanged(changes, area) {
+    if (stopped || area !== 'local') return;
+    if (changes[sevenTvGlobalEmotesKey]) readGlobalSet(changes[sevenTvGlobalEmotesKey].newValue);
     const change = changes[sevenTvKnownNamesKey];
-    if (stopped || area !== 'local' || !change) return;
+    if (!change) return;
     receivedNamesChange = true;
     const affected = new Set<Element>();
     let renderMisses = false;
+    let updated = false;
     for (const [name, id] of readSevenTvKnownNames(change.newValue)) {
       if (knownNames.get(name) === id) continue;
       knownNames.set(name, id);
+      updated = true;
       pending.get(name)?.waiting.forEach((body) => affected.add(body));
       if (retryAt.delete(name)) renderMisses = true;
     }
     if (renderMisses) renderLoadedPosts();
-    else affected.forEach(renderPost);
+    else if (updated && cacheReady) {
+      affected.forEach(renderPost);
+      renderPreviews();
+    }
   }
   if (getExtensionStorage('local')) chrome.storage.onChanged.addListener(onNamesChanged);
   const localNames = safeStorageGet([sevenTvKnownNamesKey, sevenTvGlobalEmotesKey], 'local').then((stored) => {
@@ -296,7 +317,6 @@ function startSevenTv() {
       const data = await chrome.runtime.sendMessage({ type: 'FP_GET_7TV_GLOBAL_EMOTES' });
       if (stopped) return null;
       readGlobalSet(data);
-      if (cacheReady) renderLoadedPosts();
     } catch {
       // The extension context can disappear while a forum tab stays open.
     }

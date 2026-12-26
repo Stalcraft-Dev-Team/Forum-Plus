@@ -11,6 +11,7 @@ const sevenTvPreviewSelector = '.Composer, .TextEditor, .Post-preview, .Post--pr
 const sevenTvIdentifiedEmote = ':7tv~([A-Za-z0-9]{24,26})~([A-Za-z0-9%-]{1,1200}):';
 const sevenTvTokens = new RegExp(sevenTvIdentifiedEmote + '|(?<![\\p{L}\\p{N}_]):([^\\s:]{1,100}):(?![\\p{L}\\p{N}_])', 'gu');
 const sevenTvOriginals = new WeakMap<Element, string | DocumentFragment>();
+const sevenTvShortCodes = new WeakMap<Element, SevenTvEmote>();
 
 function canResolveSevenTvName(node: Text, name: string) {
   // Вложенный предпросмотр Flarum тоже может иметь класс Post-body.
@@ -82,6 +83,19 @@ function createSevenTvReplacement(name: string, id: string): HTMLSpanElement {
   span.dataset.fppPluginNode = 'seven-tv';
   span.append(createSevenTvZoomButton(name, id));
   return span;
+}
+
+// Уже подставленные картинки пропускаются при обходе текста. Меняем только
+// короткие коды, сохраняя исходный текст, явные ID и обработчик увеличения.
+function refreshSevenTvShortCodes(getId: (name: string) => string | undefined) {
+  document.querySelectorAll('.fp-7tv-text[data-fpp-plugin-node="seven-tv"]').forEach(span => {
+    const emote = sevenTvShortCodes.get(span);
+    if (!emote) return;
+    const id = getId(emote.name);
+    if (!id || id === emote.id) return;
+    span.replaceChildren(createSevenTvZoomButton(emote.name, id));
+    emote.id = id;
+  });
 }
 
 // Flarum превращает ~ID~ в <sub>ID</sub>. Подсветка и рендерер должны видеть одни границы.
@@ -174,6 +188,7 @@ function createSevenTvPostRenderer(
         output ??= document.createDocumentFragment();
         const span = createSevenTvReplacement(name, id);
         sevenTvOriginals.set(span, match[0]);
+        if (!match[1]) sevenTvShortCodes.set(span, { name, id });
         output.append(text.slice(end, match.index), span);
         end = match.index + match[0].length;
       }

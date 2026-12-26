@@ -5,6 +5,27 @@
 const sevenTvControlsSelector = '.TextEditor-controls';
 const sevenTvPickerId = 'forumplus-7tv-picker';
 const sevenTvSearchDelayMs = 300;
+const sevenTvFavoritesKey = 'fpp_7tv_favorites';
+
+function readSevenTvFavorites(value: unknown): Map<string, string> {
+  return new Map(core.normalizeSevenTvFavorites(value).map(item => [item.id, item.name]));
+}
+
+// Импорт и звёздочки из разных вкладок изменяют один список под общей блокировкой.
+async function updateSevenTvFavorites(change: (items: Map<string, string>) => void) {
+  async function write() {
+    const data = await safeStorageGet([sevenTvFavoritesKey], 'local');
+    if (!data) return false;
+    const items = readSevenTvFavorites(data[sevenTvFavoritesKey]);
+    change(items);
+    return safeStorageSet({ [sevenTvFavoritesKey]: Array.from(items, ([id, name]) => ({ id, name })) }, 'local');
+  }
+  try {
+    return navigator.locks ? await navigator.locks.request(sevenTvFavoritesKey, write) : await write();
+  } catch {
+    return false;
+  }
+}
 
 function getSevenTvComposerField(controls: Element): HTMLTextAreaElement | null {
   return controls.closest('.TextEditor')?.querySelector<HTMLTextAreaElement>('textarea') ?? null;
@@ -61,21 +82,8 @@ function createSevenTvPicker(load: () => Promise<SevenTvCatalog | null>) {
   header.append(tabs, search);
   panel.append(header, status, grid, more);
 
-  const favoritesKey = 'fpp_7tv_favorites';
   let favorites = new Map<string, string>();
   let showingFavorites = false;
-
-  function readFavorites(value: unknown) {
-    const items = new Map<string, string>();
-    if (Array.isArray(value)) {
-      for (const entry of value) {
-        if (isSevenTvEmoteId(entry?.id) && typeof entry.name === 'string' && /^[^\s:]{1,100}$/u.test(entry.name)) {
-          items.set(entry.id, entry.name);
-        }
-      }
-    }
-    return items;
-  }
 
   function updateStar(star: HTMLButtonElement, emote: SevenTvEmote) {
     const active = favorites.has(emote.id);
@@ -86,26 +94,21 @@ function createSevenTvPicker(load: () => Promise<SevenTvCatalog | null>) {
   }
 
   function syncFavorites(value: unknown) {
-    favorites = readFavorites(value);
+    favorites = readSevenTvFavorites(value);
     if (panel.hidden) return;
     if (showingFavorites) renderLocalItems();
     else grid.querySelectorAll('.fp-7tv-star').forEach(star => updateStar(star, choices.get(star)));
   }
 
   function onFavoritesChanged(changes, area) {
-    if (area === 'local' && changes[favoritesKey]) syncFavorites(changes[favoritesKey].newValue);
+    if (area === 'local' && changes[sevenTvFavoritesKey]) syncFavorites(changes[sevenTvFavoritesKey].newValue);
   }
   if (getExtensionStorage('local')) chrome.storage.onChanged.addListener(onFavoritesChanged);
 
   async function toggleFavorite(emote: SevenTvEmote) {
-    async function write() {
-      const data = await safeStorageGet([favoritesKey], 'local');
-      if (!data) return false;
-      const items = readFavorites(data[favoritesKey]);
+    const ok = await updateSevenTvFavorites(items => {
       if (!items.delete(emote.id)) items.set(emote.id, emote.name);
-      return safeStorageSet({ [favoritesKey]: Array.from(items, ([id, name]) => ({ id, name })) }, 'local');
-    }
-    const ok = navigator.locks ? await navigator.locks.request(favoritesKey, write) : await write();
+    });
     if (!ok) showStatus('Не удалось сохранить избранное.');
   }
 
@@ -259,8 +262,8 @@ function createSevenTvPicker(load: () => Promise<SevenTvCatalog | null>) {
     field = textarea;
     anchor.setAttribute('aria-expanded', 'true');
     setSection(false);
-    void safeStorageGet([favoritesKey], 'local').then(data => {
-      if (opening === request && data) syncFavorites(data[favoritesKey]);
+    void safeStorageGet([sevenTvFavoritesKey], 'local').then(data => {
+      if (opening === request && data) syncFavorites(data[sevenTvFavoritesKey]);
     });
     online = false;
     more.hidden = true;
