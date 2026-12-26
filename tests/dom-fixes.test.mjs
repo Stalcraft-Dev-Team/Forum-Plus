@@ -668,6 +668,15 @@ function sevenTvLightboxContext() {
   return { ctx, document, emote };
 }
 
+function sevenTvWritePort({ name }, onRelease = () => {}) {
+  assert.equal(name, 'FP_EDIT_7TV_FAVORITES');
+  return {
+    onMessage: { addListener(fn) { queueMicrotask(() => fn(true)); } },
+    onDisconnect: { addListener() {} },
+    disconnect: onRelease
+  };
+}
+
 function sevenTvPickerContext(count, initialRead) {
   const key = 'fpp_7tv_favorites';
   const items = Array.from({ length: count }, (_, i) => ({ id: String(i).padStart(24, '0'), name: 'Face' + i }));
@@ -718,7 +727,7 @@ function sevenTvPickerContext(count, initialRead) {
         addListener(fn) { changed = fn; },
         removeListener(fn) { assert.equal(fn, changed); changed = null; },
       } },
-      runtime: { sendMessage: msg => new Promise(resolve => requests.push({ ...msg, resolve })) },
+      runtime: { connect: sevenTvWritePort, sendMessage: msg => new Promise(resolve => requests.push({ ...msg, resolve })) },
     },
     getExtensionStorage: () => true,
     safeStorageGet: async () => ({ [key]: initialRead ? await initialRead : stored }),
@@ -896,19 +905,38 @@ test('При ошибке 4x «Оригинал» и скачивание 7TV п
   }
 });
 
+function backupDialogFixture() {
+  const toggle = {}, optIn = {}, summary = {};
+  const dialog = Object.assign(new EventTarget(), {
+    toggle, optIn, summary, opens: 0, choice: 'restore', enable: false,
+    querySelector(selector) {
+      return { '#fp-backup-seven-tv': toggle, '[data-backup-opt-in]': optIn, '#fp-backup-summary': summary }[selector];
+    },
+    showModal() {
+      this.opens++;
+      assert.equal(this.returnValue, '');
+      assert.equal(toggle.checked, false);
+      if (this.enable && !optIn.hidden) toggle.checked = true;
+      if (this.choice !== 'escape') this.returnValue = this.choice;
+      queueMicrotask(() => this.dispatchEvent(new Event('close')));
+    }
+  });
+  return dialog;
+}
+
 test('Импорт 7TV объединяет избранное под блокировкой, сохраняет старые данные и сообщает об ошибке записи (#143)', async () => {
   const key = 'fpp_7tv_favorites', a = 'a'.repeat(24), b = 'b'.repeat(24);
   const saved = { [key]: [{ id: a, name: 'Local' }] };
   const input = new EventTarget();
+  const dialog = backupDialogFixture(), button = Object.assign(new EventTarget(), { focus() {} });
   let locked = false, writable = true, status = '', imports = 0, writes = 0;
   const ctx = vm.createContext({
-    core, panel: { querySelector: s => s === '[data-backup-file]' ? input : s === '[data-backup-import]' ? new EventTarget() : null },
-    navigator: { locks: { async request(name, fn) {
-      assert.equal(name, key);
+    core, panel: { querySelector: s => s === '[data-backup-file]' ? input : s === '[data-backup-import]' ? button : s === '.fp-backup-confirm' ? dialog : null },
+    chrome: { runtime: { connect(options) {
       locked = true;
-      try { return await fn(); } finally { locked = false; }
+      return sevenTvWritePort(options, () => { locked = false; });
     } } },
-    FileReader: class { readAsText(file) { this.result = file.json; this.onload(); } },
+    settings: { ui: {} },
     safeStorageGet: async () => saved, COMPOSER_TEMPLATES_KEY: 'templates', composerTemplates: [], settingsStorageUpdatedAt: 0,
     SETTINGS_KEY: 'settings', GRADIENT_KEY: 'gradient', PRESET_KEY: 'presets',
     async savePanelStorage(data) {
@@ -930,7 +958,7 @@ test('Импорт 7TV объединяет избранное под блоки
   const src = read('content/theme-panel/panel-actions-and-backup.ts');
   vm.runInContext(src.slice(src.indexOf('var backupExportBtn')), ctx);
   const restore = async sevenTvFavorites => {
-    input.files = [{ json: JSON.stringify({ settings: {}, sevenTvFavorites }), size: 200 }];
+    input.files = [{ text: async () => JSON.stringify({ settings: { ui: { sevenTvEnabled: false } }, templates: [], sevenTvFavorites }), size: 200 }];
     input.dispatchEvent(new Event('change'));
     await flush();
   };
@@ -939,10 +967,12 @@ test('Импорт 7TV объединяет избранное под блоки
   await restore([]);
   assert.deepEqual(saved[key], [{ id: a, name: 'Local' }, { id: b, name: 'Local' }]);
   assert.deepEqual([writes, imports], [1, 3]);
+  assert.equal(locked, false);
   writable = false;
   await restore([{ id: 'c'.repeat(24), name: 'Failed' }]);
   assert.match(status, /Импорт прерван/);
   assert.deepEqual([writes, imports, saved[key].length], [2, 3, 2]);
+  assert.equal(locked, false);
 });
 
 function backupImportContext() {
@@ -955,11 +985,13 @@ function backupImportContext() {
   };
   const file = {
     settings: { ui: { compactFeedEnabled: true, cloudSyncEnabled: true, bgImageUrl: 'data:image/png;base64,' + 'A'.repeat(5000) } },
-    gradient: { enabled: true }, presets: [{ name: 'Новая тема' }],
+    gradient: { enabled: true }, presets: [{ name: 'Новая тема', theme: { bg: '#343434' } }],
     templates: [{ id: 'two', name: 'Второй', body: 'После' }],
     sevenTvFavorites: [{ id: 'b'.repeat(24), name: 'Imported' }]
   };
   const input = new EventTarget(), button = new EventTarget(), controls = { inert: false };
+  const dialog = backupDialogFixture();
+  button.focus = () => { button.focused = true; };
   const area = {
     get: async () => structuredClone(local),
     async set(data) {
@@ -969,11 +1001,10 @@ function backupImportContext() {
     }
   };
   const ctx = vm.createContext({
-    core, navigator: {}, chrome: { runtime: { id: 'test' }, storage: {
+    core, navigator: {}, chrome: { runtime: { id: 'test', connect: sevenTvWritePort }, storage: {
       local: area, sync: { set: async data => cloud.push(structuredClone(data)) }
     } },
-    panel: { querySelector: s => s === '[data-backup-file]' ? input : s === '[data-backup-import]' ? button : s === '.fp-scroll' ? controls : null },
-    FileReader: class { readAsText(f) { this.result = f.json; this.onload(); } },
+    panel: { querySelector: s => s === '[data-backup-file]' ? input : s === '[data-backup-import]' ? button : s === '.fp-scroll' ? controls : s === '.fp-backup-confirm' ? dialog : null },
     SETTINGS_KEY: 'settings', GRADIENT_KEY: 'gradient', PRESET_KEY: 'presets', COMPOSER_TEMPLATES_KEY: 'templates',
     WRITE_META_KEY: 'meta', TAB_WRITE_TOKEN: 'test', writeSeqCounter: 0, pendingSelfWriteByKey: {},
     settingsStorageUpdatedAt: 123, extensionStorageUnavailable: false,
@@ -989,13 +1020,125 @@ function backupImportContext() {
   vm.runInContext(transformSync(read('content/seven-tv-picker.ts'), { loader: 'ts' }).code, ctx);
   const src = read('content/theme-panel/panel-actions-and-backup.ts');
   vm.runInContext(src.slice(src.indexOf('var backupExportBtn')), ctx);
-  const restore = async () => {
-    input.files = [{ json: JSON.stringify(file), size: 6000 }];
+  const restore = async (data = file) => {
+    input.files = [{ text: async () => JSON.stringify(data), size: 6000 }];
     input.dispatchEvent(new Event('change'));
     await flush();
   };
-  return { ctx, local, area, file, key, button, controls, status, writes, cloud, timers, restore };
+  return { ctx, local, area, file, key, button, controls, status, writes, cloud, timers, dialog, restore };
 }
+
+test('Тема и повреждённая копия отклоняются до подтверждения и записи данных (#153)', async () => {
+  const { local, dialog, button, status, writes, timers, restore } = backupImportContext();
+  local.settings.ui.userNotes = { tester: 'Заметка' };
+  const initial = structuredClone(local);
+  const theme = JSON.parse(core.exportThemeBundle({}, {}));
+  theme.ui.sevenTvEnabled = true;
+  await restore(theme);
+  assert.match(status.at(-1), /Применить JSON/);
+  await restore({ settings: 'oops' });
+  assert.match(status.at(-1), /повреждены/);
+  assert.deepEqual([dialog.opens, writes.length, timers.length, button.disabled], [0, 0, 0, false]);
+  assert.deepEqual(local, initial);
+});
+
+test('Отмена и Escape не подтверждают импорт, в том числе повторный (#153)', async () => {
+  const { local, file, dialog, button, writes, status, restore } = backupImportContext();
+  await restore();
+  const initial = structuredClone(local);
+  file.settings.ui.sevenTvEnabled = true;
+  dialog.enable = true;
+  for (const choice of ['cancel', 'escape']) {
+    dialog.choice = choice;
+    await restore();
+    assert.match(status.at(-1), /отменено/);
+    assert.equal(writes.length, 1);
+    assert.deepEqual(local, initial);
+    assert.equal(button.focused, true);
+  }
+});
+
+test('Только явное согласие включает 7TV при импорте, избранное объединяется при любом выборе (#153)', async () => {
+  for (const [before, incoming, consent, expected, prompt] of [
+    [false, true, false, false, true], [false, true, true, true, true],
+    [true, true, false, true, false], [true, false, false, false, false], [false, false, false, false, false]
+  ]) {
+    const { ctx, local, file, dialog, key, writes, timers, cloud, restore } = backupImportContext();
+    const sync = [];
+    ctx.syncForumThemeRoot = () => sync.push(ctx.settings.ui.sevenTvEnabled);
+    local.settings.ui.sevenTvEnabled = before;
+    file.settings.ui.sevenTvEnabled = incoming;
+    dialog.enable = consent;
+    await restore();
+    assert.equal(dialog.optIn.hidden, !prompt);
+    assert.deepEqual(sync, [expected]);
+    assert.deepEqual(writes.map(x => x.settings.ui.sevenTvEnabled), [expected]);
+    assert.equal(local.settings.ui.sevenTvEnabled, expected);
+    assert.equal(local.templates[0].body, 'После');
+    assert.deepEqual(local[key].map(item => item.name), ['Local', 'Imported']);
+    timers.forEach(fn => fn());
+    await flush();
+    assert.equal(cloud[0].settings.ui.sevenTvEnabled, expected);
+  }
+});
+
+test('Копия без раздела шаблонов не стирает локальные шаблоны, пустой список заменяет их (#153)', async () => {
+  const { ctx, file, local, dialog, writes, restore } = backupImportContext();
+  delete file.templates;
+  await restore();
+  assert.match(dialog.summary.textContent, /шаблоны сохранятся/);
+  assert.equal('templates' in writes[0], false);
+  assert.equal(local.templates[0].body, 'До');
+  assert.equal(ctx.composerTemplates[0].body, 'До');
+  file.templates = [];
+  await restore();
+  assert.equal(local.templates.length, 0);
+  assert.equal(ctx.composerTemplates.length, 0);
+});
+
+test('Потеря очереди при чтении избранного отменяет запись устаревшей копии (#153)', async () => {
+  const { ctx, local, area, status, writes, restore } = backupImportContext();
+  const before = structuredClone(local);
+  let disconnect;
+  ctx.chrome.runtime.connect = options => ({
+    ...sevenTvWritePort(options),
+    onDisconnect: { addListener(fn) { disconnect = fn; } }
+  });
+  area.get = async () => {
+    disconnect();
+    return structuredClone(local);
+  };
+  await restore();
+  assert.equal(writes.length, 0);
+  assert.deepEqual(local, before);
+  assert.match(status.at(-1), /Импорт прерван/);
+});
+
+test('Очередь избранного удерживается до записи и прерывает импорт при потере связи до начала (#153)', async () => {
+  const { ctx, local, area, status, writes, restore } = backupImportContext();
+  const before = structuredClone(local);
+  let releaseCount = 0;
+  ctx.chrome.runtime.connect = () => ({
+    onMessage: { addListener() {} },
+    onDisconnect: { addListener(fn) { queueMicrotask(fn); } },
+    disconnect() { releaseCount++; }
+  });
+  await restore();
+  assert.equal(writes.length, 0);
+  assert.equal(releaseCount, 0);
+  assert.deepEqual(local, before);
+  assert.match(status.at(-1), /Импорт прерван/);
+  const delayed = Promise.withResolvers();
+  area.beforeWrite = () => delayed.promise;
+  ctx.chrome.runtime.connect = options => sevenTvWritePort(options, () => releaseCount++);
+  await restore();
+  assert.equal(writes.length, 1);
+  assert.equal(releaseCount, 0);
+  delayed.resolve();
+  await flush();
+  assert.equal(releaseCount, 1);
+  assert.match(status.at(-1), /успешно/);
+});
 
 test('Отказ хранилища при импорте сохраняет прежние данные, интерфейс и метки синхронизации (#150)', async () => {
   for (const withFavorites of [true, false]) {
@@ -1096,7 +1239,6 @@ test('Полная копия с большим избранным помеща�
     panel: { querySelector: s => s === '[data-backup-export]' ? button : input },
     document: { body: { appendChild() {} }, createElement: () => ({ click() { clicks++; }, remove() {} }) },
     window: { setTimeout() {} }, URL: { createObjectURL(blob) { files.push(blob); return 'blob:backup'; } },
-    FileReader: class { readAsText(file) { reads.push(file.size); } },
     sevenTvFavoritesKey: key, safeStorageGet: async () => ({ [key]: favorites }),
     setStatus(msg) { status = msg; }
   });
@@ -1111,8 +1253,10 @@ test('Полная копия с большим избранным помеща�
   assert.equal(parsed.settings.ui.bgImageUrl, bgImageUrl);
   assert.deepEqual(JSON.parse(JSON.stringify(parsed.sevenTvFavorites)), favorites);
   for (const size of [files[0].size, limit, limit + 1]) {
-    input.files = [{ size }];
+    input.files = [{ size, text: async () => { reads.push(size); return ''; } }];
+    input.focus = () => {};
     input.dispatchEvent(new Event('change'));
+    await flush();
   }
   assert.deepEqual(reads, [files[0].size, limit]);
   // Длина строки меньше лимита, но в UTF-8 кириллица занимает больше одного байта.

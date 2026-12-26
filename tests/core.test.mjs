@@ -457,7 +457,40 @@ test('Резервная копия переносит только коррек
   assert.equal(payload.settings.ui.sevenTvEnabled, false);
   payload.sevenTvFavorites.push({ name: ':bad:', id: a }, { name: 'xyz', id: 123 });
   assert.deepEqual(plain(core.parseFullBackup(JSON.stringify(payload)).backup.sevenTvFavorites), valid);
-  assert.deepEqual(plain(core.parseFullBackup('{"settings":{},"version":3}').backup.sevenTvFavorites), []);
+  assert.deepEqual(plain(core.parseFullBackup('{"settings":{"ui":{"cardRadius":8}},"version":3}').backup.sevenTvFavorites), []);
+});
+
+test('Полный импорт отклоняет JSON темы, пустые настройки и повреждённые разделы (#153)', () => {
+  const file = JSON.parse(core.exportFullBackup({ ui: { sevenTvEnabled: true } }));
+  const parse = patch => core.parseFullBackup(JSON.stringify({ ...file, ...patch }));
+  const theme = JSON.parse(core.exportThemeBundle({}, {}));
+  theme.ui.sevenTvEnabled = true;
+  assert.match(core.parseFullBackup(JSON.stringify(theme)).error, /JSON темы/);
+  assert.equal(core.parseFullBackup(JSON.stringify({ customTheme: theme.customTheme })).ok, false);
+  assert.equal(core.parseFullBackup('{"settings":"oops"}').ok, false);
+  for (const patch of [
+    { format: 'forum-plus-theme' }, { format: 'unknown' }, { version: undefined }, { version: '4' },
+    { version: 5 }, { version: 0 }, { settings: [] }, { settings: {} }, { settings: { ui: {} } },
+    { settings: { ui: { unknown: true } } }, { settings: { ui: { userNotes: [] } } },
+    { settings: { ui: { sevenTvEnabled: 'yes' } } }, { settings: { ui: { userNotes: { foo: 1 } } } },
+    { gradient: false }, { gradient: { enabled: 'yes' } }, { presets: {} }, { presets: [null] }, { templates: undefined },
+    { settings: { ui: { vipUsers: [false] } } }, { settings: { ui: { panelLayout: [] } } },
+    { templates: ['invalid'] }, { sevenTvFavorites: {} }, { sevenTvFavorites: undefined }
+  ]) assert.equal(parse(patch).ok, false, JSON.stringify(patch));
+});
+
+test('Импорт распознаёт копии форматов 2–4 и отличает отсутствие шаблонов от пустого списка (#153)', () => {
+  const file = JSON.parse(core.exportFullBackup({ ui: { userNotes: { tester: 'Текст' } } }, null, [], []));
+  for (const version of [4, 3, 2]) {
+    file.version = version;
+    if (version < 4) delete file.sevenTvFavorites;
+    if (version < 3) delete file.templates;
+    const restored = core.parseFullBackup(JSON.stringify(file));
+    assert.equal(restored.ok, true);
+    assert.equal(restored.backup.hasTemplates, version >= 3);
+    assert.equal(restored.backup.settings.ui.userNotes.tester, 'Текст');
+    assert.equal(restored.backup.settings.ui.sevenTvEnabled, false);
+  }
 });
 
 function sevenTvWorkerFixture(respond, data = {}) {
@@ -510,6 +543,27 @@ function sevenTvWorkerFixture(respond, data = {}) {
     globals: () => send({ type: 'FP_GET_7TV_GLOBAL_EMOTES' })
   };
 }
+
+test('Фоновая очередь избранного пропускает закрытые вкладки и допускает только одну запись (#153)', async () => {
+  const worker = sevenTvWorkerFixture(() => assert.fail('Изменение избранного не требует сети'));
+  const ready = [];
+  function enqueue(id) {
+    const port = worker.connect({ name: 'FP_EDIT_7TV_FAVORITES' });
+    port.onMessage.addListener(value => { assert.equal(value, true); ready.push(id); });
+    return port;
+  }
+  const first = enqueue(1), closed = enqueue(2), third = enqueue(3);
+  await new Promise(setImmediate);
+  assert.deepEqual(ready, [1]);
+  closed.disconnect();
+  await new Promise(setImmediate);
+  assert.deepEqual(ready, [1]);
+  first.disconnect();
+  await new Promise(setImmediate);
+  assert.deepEqual(ready, [1, 3]);
+  third.disconnect();
+  assert.deepEqual(worker.calls, []);
+});
 
 function sevenTvPage(items = [], pageCount = 1) {
   return Response.json({ data: { emotes: { search: { items, pageCount } } } });
@@ -4422,7 +4476,7 @@ test('шаблоны сообщений входят в полный бэкап 
   const restored = core.parseFullBackup(json);
   assert.equal(restored.ok, true);
   assert.deepEqual(plain(restored.backup.templates), templates);
-  assert.deepEqual(plain(core.parseFullBackup(JSON.stringify({ settings: { ui: {} } })).backup.templates), [], 'старый бэкап без шаблонов не ломает импорт');
+  assert.deepEqual(plain(core.parseFullBackup(JSON.stringify({ settings: { ui: { compactHeader: false } } })).backup.templates), [], 'старый бэкап без шаблонов не ломает импорт');
 });
 
 test('сворачиваемое меню разделов и шаблоны сообщений включаются по умолчанию и выключаются тумблерами', () => {

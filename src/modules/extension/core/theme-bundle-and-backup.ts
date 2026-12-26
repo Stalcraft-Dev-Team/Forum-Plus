@@ -168,6 +168,32 @@ function exportFullBackup(settingsObj, gradientObj, presetsArr, templatesArr, se
   }, null, compact ? 0 : 2);
 }
 
+// Нормализаторы подставляют значения по умолчанию. До их вызова отличаем
+// резервную копию от темы и проверяем разделы, которые заменят местные данные.
+function isBackupRecord(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function isBackupSection(value, defaults) {
+  if (!isBackupRecord(value)) return false;
+  var known = Object.keys(value).filter(function (key) { return Object.hasOwn(defaults, key); });
+  return known.length > 0 && known.every(function (key) {
+    var expected = defaults[key];
+    if (Array.isArray(expected)) {
+      return Array.isArray(value[key]) && value[key].every(function (entry) { return typeof entry === 'string'; });
+    }
+    if (isBackupRecord(expected)) return isBackupRecord(value[key]);
+    return typeof value[key] === typeof expected;
+  });
+}
+
+function isBackupSettings(value) {
+  if (!isBackupSection(value, DEFAULT_SETTINGS) || !isBackupSection(value.ui, DEFAULT_UI_CONFIG)) return false;
+  if (value.customTheme !== undefined && !isBackupSection(value.customTheme, DEFAULT_CUSTOM_THEME)) return false;
+  if (!value.ui.userNotes) return true;
+  return Object.values(value.ui.userNotes).every(function (note) { return typeof note === 'string' && note.trim(); });
+}
+
 function parseFullBackup(rawText) {
   if (typeof rawText !== 'string' || !rawText.trim()) {
     return { ok: false, error: 'Файл резервной копии пуст.' };
@@ -178,30 +204,43 @@ function parseFullBackup(rawText) {
   } catch (_err) {
     return { ok: false, error: 'Некорректный JSON в файле резервной копии.' };
   }
-  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+  if (!isBackupRecord(parsed)) {
     return { ok: false, error: 'Неверная структура резервной копии.' };
   }
-  if (!parsed.settings && !parsed.customTheme) {
-    return { ok: false, error: 'В файле не найдены настройки Forum+.' };
+  if (parsed.format === 'forum-plus-theme' || (!parsed.settings && parsed.customTheme)) {
+    return { ok: false, error: 'Это JSON темы. Откройте «Оформление» и нажмите «Применить JSON».' };
   }
-
-  var cleanSettings = parsed.settings
-    ? normalizeSettings(parsed.settings)
-    : normalizeSettings({
-        forumTheme: parsed.forumTheme || 'custom',
-        customTheme: parsed.customTheme,
-        ui: parsed.ui
-      });
-
-  var cleanGradient = normalizeGradient(parsed.gradient);
-  var cleanPresets = normalizePresetsArray(parsed.presets);
+  var tagged = parsed.format !== undefined;
+  if (tagged && parsed.format !== 'forum-plus-backup') {
+    return { ok: false, error: 'Неизвестный формат резервной копии Forum+.' };
+  }
+  if ((tagged || parsed.version !== undefined) && ![2, 3, 4].includes(parsed.version)) {
+    return { ok: false, error: 'Эта версия резервной копии не поддерживается.' };
+  }
+  // В копиях с меткой формата проверяем все разделы, которые экспортировала эта версия.
+  var invalid = { ok: false, error: 'В резервной копии отсутствуют или повреждены данные. Импорт отменён.' };
+  if (!isBackupSettings(parsed.settings)) return invalid;
+  if ((tagged || parsed.gradient !== undefined) && !isBackupSection(parsed.gradient, DEFAULT_GRADIENT)) return invalid;
+  if (tagged || parsed.presets !== undefined) {
+    if (!Array.isArray(parsed.presets) || parsed.presets.length > 5 || !parsed.presets.every(function (item) {
+      return isBackupRecord(item) && isBackupSection(item.theme, DEFAULT_CUSTOM_THEME);
+    })) return invalid;
+  }
+  if ((tagged && parsed.version >= 3) || parsed.templates !== undefined) {
+    if (!Array.isArray(parsed.templates) || parsed.templates.length > COMPOSER_TEMPLATES_LIMIT ||
+        !parsed.templates.every(function (item) { return isBackupRecord(item) && typeof item.body === 'string' && item.body.trim(); })) return invalid;
+  }
+  if ((tagged && parsed.version >= 4) || parsed.sevenTvFavorites !== undefined) {
+    if (!Array.isArray(parsed.sevenTvFavorites)) return invalid;
+  }
 
   return {
     ok: true,
     backup: {
-      settings: cleanSettings,
-      gradient: cleanGradient,
-      presets: cleanPresets,
+      settings: normalizeSettings(parsed.settings),
+      gradient: normalizeGradient(parsed.gradient),
+      presets: normalizePresetsArray(parsed.presets),
+      hasTemplates: parsed.templates !== undefined,
       templates: normalizeComposerTemplates(parsed.templates),
       sevenTvFavorites: normalizeSevenTvFavorites(parsed.sevenTvFavorites)
     }

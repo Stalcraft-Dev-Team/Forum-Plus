@@ -729,14 +729,35 @@ function startSevenTvLookup(name, page) {
   return job;
 }
 
-// Один порт на ожидаемое имя. Браузер отсоединяет его и при закрытии вкладки.
-// Прерываем общий запрос, только если он больше никому не нужен.
+// Только сигнал очереди. Сами настройки и избранное читает и сохраняет вкладка.
+// Отключение порта освобождает очередь и при закрытии вкладки до начала записи.
+var sevenTvFavoritesQueue = Promise.resolve();
+function queueSevenTvFavoritesWrite(port) {
+  var connected = true;
+  var done = new Promise(function (resolve) {
+    port.onDisconnect.addListener(function () {
+      connected = false;
+      resolve();
+    });
+  });
+  sevenTvFavoritesQueue = sevenTvFavoritesQueue.then(function () {
+    if (!connected) return;
+    try { port.postMessage(true); } catch (_err) { return; }
+    return done;
+  });
+}
+
 chrome.runtime.onConnect?.addListener(function (port) {
-  if (port.name !== 'FP_RESOLVE_7TV_EMOTE') return;
+  if (port.name !== 'FP_RESOLVE_7TV_EMOTE' && port.name !== 'FP_EDIT_7TV_FAVORITES') return;
   if (port.sender?.id !== chrome.runtime.id || !port.sender?.url?.startsWith(FORUM_HOME_URL)) {
     port.disconnect();
     return;
   }
+  if (port.name === 'FP_EDIT_7TV_FAVORITES') {
+    queueSevenTvFavoritesWrite(port);
+    return;
+  }
+  // Прерываем общий запрос имени, только если он больше никому не нужен.
   var job;
   port.onMessage.addListener(function (msg) {
     var name = msg?.name;

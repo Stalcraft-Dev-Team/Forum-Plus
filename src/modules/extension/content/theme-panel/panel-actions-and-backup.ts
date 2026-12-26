@@ -322,15 +322,39 @@ if (backupExportBtn) {
   });
 }
 
+async function confirmBackupImport(backup) {
+  var dialog = panel.querySelector('.fp-backup-confirm');
+  var toggle = dialog.querySelector('#fp-backup-seven-tv');
+  var askSevenTv = backup.settings.ui.sevenTvEnabled && !settings.ui.sevenTvEnabled;
+  dialog.querySelector('[data-backup-opt-in]').hidden = !askSevenTv;
+  toggle.checked = false;
+  dialog.querySelector('#fp-backup-summary').textContent =
+    (backup.hasTemplates
+      ? 'Настройки, заметки, темы и шаблоны будут заменены данными из файла.'
+      : 'Настройки, заметки и темы будут заменены данными из файла. Текущие шаблоны сохранятся.') +
+    ' Избранные смайлы из копии добавятся к вашим.';
+  // Escape при повторном открытии не должен повторять предыдущее решение.
+  dialog.returnValue = '';
+  dialog.showModal();
+  await new Promise(function (resolve) {
+    dialog.addEventListener('close', resolve, { once: true });
+  });
+  if (dialog.returnValue !== 'restore') return false;
+  if (backup.settings.ui.sevenTvEnabled) {
+    backup.settings.ui.sevenTvEnabled = askSevenTv ? toggle.checked : settings.ui.sevenTvEnabled === true;
+  }
+  return true;
+}
+
 // До успешной записи не меняем ни состояние панели, ни отдельные ключи хранилища.
 async function restoreFullBackup(backup) {
   backup.settings.enabled = true;
   var payload = {
     [SETTINGS_KEY]: backup.settings,
     [GRADIENT_KEY]: backup.gradient,
-    [PRESET_KEY]: backup.presets,
-    [COMPOSER_TEMPLATES_KEY]: backup.templates
+    [PRESET_KEY]: backup.presets
   };
+  if (backup.hasTemplates) payload[COMPOSER_TEMPLATES_KEY] = backup.templates;
   var errorMessage = 'Не удалось сохранить данные. Импорт прерван.';
   var importTimestamp, previousTemplates;
   function persistBackup(favorites) {
@@ -375,7 +399,7 @@ async function restoreFullBackup(backup) {
     settings = backup.settings;
     gradient = backup.gradient;
     presets = backup.presets;
-    composerTemplates = backup.templates;
+    if (backup.hasTemplates) composerTemplates = backup.templates;
   }
   selectedPreset = -1;
   if (typeof refreshComposerTemplatesUiHook === 'function') refreshComposerTemplatesUiHook();
@@ -389,40 +413,43 @@ async function restoreFullBackup(backup) {
 }
 
 if (backupImportBtn && backupFileInput) {
+  panel.querySelector('.fp-backup-confirm').addEventListener('keydown', function (event) {
+    event.stopPropagation();
+  });
   backupImportBtn.addEventListener('click', function () {
     backupFileInput.value = '';
     backupFileInput.click();
   });
 
-  backupFileInput.addEventListener('change', function () {
+  backupFileInput.addEventListener('change', async function () {
     var file = backupFileInput.files && backupFileInput.files[0];
-    if (!file) {
+    if (!file || backupImportBtn.disabled) {
       return;
     }
     if (file.size > backupMaxBytes) {
       setStatus('Файл слишком большой (максимум 5 МБ)');
       return;
     }
-    var reader = new FileReader();
-    reader.onload = async function () {
-      var res = core.parseFullBackup(String(reader.result || ''));
+    backupImportBtn.disabled = true;
+    var controls = panel.querySelector('.fp-scroll');
+    try {
+      var res = core.parseFullBackup(await file.text());
       if (!res.ok) {
         setStatus(res.error);
         return;
       }
-      var controls = panel.querySelector('.fp-scroll');
-      if (controls) controls.inert = true;
-      backupImportBtn.disabled = true;
-      try {
-        await restoreFullBackup(res.backup);
-      } finally {
-        if (controls) controls.inert = false;
-        backupImportBtn.disabled = false;
+      if (!await confirmBackupImport(res.backup)) {
+        setStatus('Восстановление отменено. Данные не изменены.');
+        return;
       }
-    };
-    reader.onerror = function () {
-      setStatus('Не удалось прочитать файл');
-    };
-    reader.readAsText(file);
+      if (controls) controls.inert = true;
+      await restoreFullBackup(res.backup);
+    } catch (_error) {
+      setStatus('Не удалось восстановить копию. Проверьте файл и повторите попытку.');
+    } finally {
+      if (controls) controls.inert = false;
+      backupImportBtn.disabled = false;
+      backupImportBtn.focus({ preventScroll: true });
+    }
   });
 }

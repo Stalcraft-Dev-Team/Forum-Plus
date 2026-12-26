@@ -16,17 +16,30 @@ async function updateSevenTvFavorites(
   change: (items: Map<string, string>) => void,
   persist = (favorites: SevenTvEmote[]) => safeStorageSet({ [sevenTvFavoritesKey]: favorites }, 'local')
 ) {
-  async function write() {
+  // В Firefox Web Locks может отклонить Promise контентного скрипта ещё до
+  // завершения записи. Держим порт общей очереди до подтверждения хранилища.
+  let port: chrome.runtime.Port | undefined;
+  let disconnected = false;
+  try {
+    port = chrome.runtime.connect({ name: 'FP_EDIT_7TV_FAVORITES' });
+    const ready = await new Promise<boolean>(resolve => {
+      port.onMessage.addListener(value => resolve(value === true));
+      port.onDisconnect.addListener(() => {
+        disconnected = true;
+        void chrome.runtime.lastError;
+        resolve(false);
+      });
+    });
+    if (!ready) return false;
     const data = await safeStorageGet([sevenTvFavoritesKey], 'local');
-    if (!data) return false;
+    if (!data || disconnected) return false;
     const items = readSevenTvFavorites(data[sevenTvFavoritesKey]);
     change(items);
-    return persist(Array.from(items, ([id, name]) => ({ id, name })));
-  }
-  try {
-    return navigator.locks ? await navigator.locks.request(sevenTvFavoritesKey, write) : await write();
+    return await persist(Array.from(items, ([id, name]) => ({ id, name })));
   } catch {
     return false;
+  } finally {
+    if (!disconnected) port?.disconnect();
   }
 }
 
