@@ -1743,6 +1743,56 @@ function listenForLocalWrites(ctx) {
     [key, { oldValue: key === 'settings' ? oldValue : undefined, newValue: structuredClone(newValue) }])), 'local');
 }
 
+test('Две заметки из разных вкладок уходят в sync с первой попытки при обычной и поздней доставке событий (#171)', async t => {
+  const cases = [
+    { name: 'обычная доставка', earlyFirst: true },
+    { name: 'оба события после записи' },
+    { name: 'таймер между событиями', lateSecond: true },
+    { name: 'отзыв согласия', revoke: true }
+  ];
+  for (const { name, earlyFirst, lateSecond, revoke } of cases) {
+    await t.test(name, async () => {
+      const { ctx, local, second, writes, timers, cloud, toggle } = cloudSyncTabs();
+      const listeners = [listenForLocalWrites(ctx), listenForLocalWrites(second.ctx)];
+      const before = structuredClone(local.settings);
+      const deliver = index => {
+        const previous = index === 0 ? before : writes[index - 1].settings;
+        for (const listener of listeners) listener(writes[index], previous);
+      };
+      ctx.settings.ui.userNotes.alice = 'Первая';
+      assert.equal(await ctx.saveStorage('alice'), true);
+      if (earlyFirst) deliver(0);
+      second.ctx.settings.ui.userNotes.bob = 'Вторая';
+      second.ctx.settings.ui.compactFeedEnabled = !before.ui.compactFeedEnabled;
+      assert.equal(await second.ctx.saveStorage('bob'), true);
+      const expected = { alice: 'Первая', bob: 'Вторая' };
+      assert.deepEqual(local.settings.ui.userNotes, expected);
+      if (!earlyFirst) deliver(0);
+      if (!lateSecond) deliver(1);
+      // При отзыве в A таймер B ещё не получил событие отключения.
+      if (revoke) await toggle(false);
+      for (const send of [...timers, ...second.timers].filter(Boolean)) await send();
+      if (lateSecond) deliver(1);
+      if (revoke) {
+        assert.equal(cloud.length, 0);
+        assert.equal(local.cloudAck, undefined);
+        assert.deepEqual(local.settings.ui.userNotes, expected);
+        return;
+      }
+      assert.equal(cloud.length, 1);
+      assert.deepEqual(cloud[0].settings.ui.userNotes, expected);
+      assert.equal(cloud[0].settings.storageUpdatedAt, local.settings.storageUpdatedAt);
+      assert.ok(local.settings.cloudWriteId);
+      assert.equal(local.cloudAck, local.settings.cloudWriteId);
+      for (const tab of [ctx, second.ctx]) {
+        assert.equal(tab.settingsStorageUpdatedAt, local.settings.storageUpdatedAt);
+        assert.deepEqual(structuredClone(tab.settings.ui.userNotes), expected);
+        assert.equal(tab.settings.ui.compactFeedEnabled, !before.ui.compactFeedEnabled);
+      }
+    });
+  }
+});
+
 test('Обычное событие другой вкладки во время и после записи не стирает заметку при следующем сохранении (#169)', async () => {
   for (const pending of [true, false]) {
     const { ctx, local, second, writes, timers, cloud } = cloudSyncTabs();

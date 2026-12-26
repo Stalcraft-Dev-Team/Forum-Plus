@@ -90,22 +90,29 @@ try {
       var dirty = false;
       var settingChange = changes[SETTINGS_KEY];
       var storedSettings = settingChange?.newValue;
+      // Пока доставлялось событие соседней вкладки, мы могли уже сохранить
+      // более новую ревизию. Откат её метки отменил бы таймер отправки в sync.
+      // Во время записи своя метка ещё предварительная. Другие ключи независимы.
+      var incomingSettingsTimestamp = settingChange && getSettingsStorageTimestamp(storedSettings);
+      if (incomingSettingsTimestamp > 0 && !pendingLocalSettingsWrite && incomingSettingsTimestamp < settingsStorageUpdatedAt) {
+        settingChange = null;
+      }
       if (settingChange && changes[WRITE_META_KEY]?.newValue?.cloudChoice && storedSettings?.ui) {
         // Соседняя вкладка изменила только согласие. Её снимок может быть
         // старше нашей заметки, которая уже ждёт записи или сохранена.
         settings.ui.cloudSyncEnabled = storedSettings.ui.cloudSyncEnabled === true;
-        settingsStorageUpdatedAt = Math.max(settingsStorageUpdatedAt, getSettingsStorageTimestamp(storedSettings));
+        settingsStorageUpdatedAt = Math.max(settingsStorageUpdatedAt, incomingSettingsTimestamp);
         if (!settings.ui.cloudSyncEnabled && showCloudStatusHook) showCloudStatusHook('');
         dirty = true;
       } else if (settingChange && !changes[WRITE_META_KEY] && storedSettings?.ui &&
           (settingChange.oldValue?.ui?.sevenTvEnabled === true) !== (storedSettings.ui.sevenTvEnabled === true) &&
-          getSettingsStorageTimestamp(settingChange.oldValue) === getSettingsStorageTimestamp(storedSettings)) {
+          getSettingsStorageTimestamp(settingChange.oldValue) === incomingSettingsTimestamp) {
         // Локальный тумблер не создаёт облачную ревизию. Пока доставлялось
         // событие, соседняя настройка могла уже измениться в этой вкладке.
         settings.ui.sevenTvEnabled = storedSettings.ui.sevenTvEnabled === true;
         dirty = true;
       } else if (settingChange && !isSelfStorageWrite(area, SETTINGS_KEY, changes)) {
-        if (!pendingLocalSettingsWrite) settingsStorageUpdatedAt = getSettingsStorageTimestamp(storedSettings);
+        if (!pendingLocalSettingsWrite) settingsStorageUpdatedAt = incomingSettingsTimestamp;
         settings = core.normalizeSettings(storedSettings);
         if (!storedSettings?.cloudWriteId && showCloudStatusHook) showCloudStatusHook('');
         settings.enabled = true;
