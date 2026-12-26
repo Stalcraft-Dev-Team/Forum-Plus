@@ -199,8 +199,9 @@ function capturePostAsPng(postComment, postBody, btnEl, rawUsername, postNumber,
         avatarFrameImg: null,
         bgImage: null,
         badges: (headerMeta.badges || []).map(function (b) { return Object.assign({}, b, { loadedIconImg: null }); }),
-        blocks: (loaded.blocks || []).map(function (blk) {
+        blocks: (loaded.blocks || []).map(function (blk, index) {
           if (!blk) return blk;
+          if (blk.runs) blk = Object.assign({}, blk, { runs: rawBlocks[index].runs });
           if (blk.type === 'quote' && Array.isArray(blk.images)) {
             return Object.assign({}, blk, { images: blk.images.map(function (qi) { return Object.assign({}, qi, { loadedImg: null }); }) });
           }

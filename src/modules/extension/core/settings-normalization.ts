@@ -153,6 +153,12 @@ function normalizeUiConfig(raw, legacyHighlight) {
     profileEditButtonVisible: typeof input.profileEditButtonVisible === 'boolean'
       ? input.profileEditButtonVisible
       : DEFAULT_UI_CONFIG.profileEditButtonVisible,
+    hideProfileBioChip: typeof input.hideProfileBioChip === 'boolean'
+      ? input.hideProfileBioChip
+      : DEFAULT_UI_CONFIG.hideProfileBioChip,
+    hideProfileControls: typeof input.hideProfileControls === 'boolean'
+      ? input.hideProfileControls
+      : DEFAULT_UI_CONFIG.hideProfileControls,
     highlightOp: typeof input.highlightOp === 'boolean'
       ? input.highlightOp
       : DEFAULT_UI_CONFIG.highlightOp,

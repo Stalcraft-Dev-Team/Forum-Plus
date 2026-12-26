@@ -1179,6 +1179,8 @@ test('normalizeSettings applies 8-color defaults and clamps extended UI config c
     hideRegionBadges: false,
     profileThemesEnabled: true,
     profileEditButtonVisible: true,
+    hideProfileBioChip: false,
+    hideProfileControls: false,
     compactFeedEnabled: true,
     sidebarCollapseEnabled: true,
     sidebarCollapsed: false,
@@ -3796,15 +3798,15 @@ test('PNG card columns: balanced split keeps reading order and leaves no empty c
 
 // The PNG card layout and mention chips live in content/*.ts as plain functions: load just those files
 // into a sandbox with the built core, a fake text measurer and fake loaded images.
-function loadPngLayoutFunctions() {
+function loadPngLayoutFunctions(extra = {}) {
   const dir = path.resolve(__dirname, '../src/modules/extension/content/');
-  const source = ['canvas-rich-text.ts', 'canvas-images-and-badges.ts', 'png-styled-text-runs.ts', 'png-card-layout.ts']
+  const source = ['canvas-rich-text.ts', 'canvas-images-and-badges.ts', 'png-styled-text-runs.ts', 'png-card-layout.ts',
+    'png-node-text-and-media.ts', 'png-post-blocks.ts', 'png-image-loading.ts']
     .map((f) => fs.readFileSync(path.join(dir, f), 'utf8').replace(/\r\n?/g, '\n'))
     .join('\n');
-  const ctx = { core, window: {}, document: {}, Array, Math, Number, String, Boolean, Object, parseFloat };
-  vm.createContext(ctx);
-  vm.runInContext(source + '\n;this.__fn = { planAdaptivePostCardLayout, wrapCanvasRichLines, parsePngChipBackground, pickReadablePngChipText };', ctx);
-  return ctx.__fn;
+  const ctx = { core, window: {}, document: {}, Array, Math, Number, String, Boolean, Object, parseFloat, URL, ...extra };
+  vm.runInNewContext(source, ctx);
+  return ctx;
 }
 const pngFn = loadPngLayoutFunctions();
 const fakeMeasure = { font: '', measureText: (t) => ({ width: String(t).length * 8 }) };
@@ -3812,6 +3814,73 @@ const pngFonts = { bodyFont: '400 16px sans-serif', quoteFont: '400 14px sans-se
 const textBlock = (text) => ({ type: 'text', text, runs: [{ text, color: '', bold: false, italic: false, bg: '' }] });
 const imageBlock = (w, h) => ({ type: 'image', loadedImg: { naturalWidth: w, naturalHeight: h }, alt: '' });
 const planPng = (blocks) => pngFn.planAdaptivePostCardLayout(fakeMeasure, blocks, pngFonts, false, 250, 14);
+
+test('PNG card: 7TV остаётся в строке поста и цитаты, при ошибке виден код (#136)', async () => {
+  const requests = [];
+  const id = 'a'.repeat(24);
+  const src = 'https://cdn.7tv.app/emote/' + id + '/1x.webp';
+  const original = ':7tv~' + id + '~Cat:';
+  const settings = { ui: { sevenTvEnabled: true } };
+  const sevenTvOriginals = new WeakMap();
+  const png = loadPngLayoutFunctions({
+    settings, sevenTvOriginals, isForumPlusActive: () => true,
+    window: { setTimeout, clearTimeout, getComputedStyle: () => ({}) },
+    chrome: { runtime: { sendMessage(msg, done) {
+      requests.push(structuredClone(msg));
+      done({ ok: true, dataUrl: 'data:image/webp;base64,AA==' });
+    } } },
+    Image: class {
+      naturalWidth = 56;
+      naturalHeight = 28;
+      set src(value) { this.onload(); }
+    }
+  });
+  const text = nodeValue => ({ nodeType: 3, nodeValue });
+  const element = (tagName, ...childNodes) => ({ nodeType: 1, tagName, childNodes, querySelector: () => null });
+  const emote = (url = src) => {
+    const img = element('IMG');
+    const span = element('SPAN', element('BUTTON', img));
+    sevenTvOriginals.set(span, original);
+    img.className = 'emoji fp-7tv-emote';
+    img.classList = { contains: cls => img.className.split(' ').includes(cls) };
+    img.getAttribute = key => ({ src: url, alt: 'Cat' })[key];
+    img.closest = selector => selector === '.fp-7tv-text' ? span : null;
+    return span;
+  };
+  const quote = element('BLOCKQUOTE', emote());
+  quote.querySelectorAll = () => [quote.childNodes[0].childNodes[0].childNodes[0]];
+  const body = element('DIV', text('A'), emote(), emote(), text('B'), quote);
+  const raw = png.extractPostBlocksForPng(body);
+  const { blocks } = await png.loadPngImagesForBlocks(raw);
+  assert.deepEqual(requests, [{ type: 'FP_FETCH_IMAGE_DATA_URL', url: src }]);
+  assert.equal(raw[0].runs[1].loadedImg, undefined, 'исходные блоки пригодны для повтора без изображений');
+  for (const wide of [false, true]) {
+    const [post, cited] = png.buildSingleColumnLayoutBlocks(fakeMeasure, blocks, 240, pngFonts, wide);
+    assert.equal(post.textH, 28);
+    assert.equal(cited.boxH, 2 * cited.padY + 28);
+    assert.equal(cited.images.length, 0);
+    assert.ok(cited.lines[0][0].loadedImg);
+    const calls = [];
+    const ctx = { ...fakeMeasure, fillText: (s, x) => calls.push([s, x]),
+      drawImage: (img, ...rect) => calls.push(rect) };
+    const y = png.drawCanvasRichLines(ctx, post.lines, 0, 0, 16, post.lineH, 13, pngFonts.bodyFont, '#fff');
+    assert.equal(y, post.textH);
+    assert.deepEqual(calls, [['A', 0], [8, 0, 56, 28], [64, 0, 56, 28], ['B', 120]]);
+  }
+  const wrapped = png.wrapCanvasRichLines(fakeMeasure, blocks[0].runs, pngFonts.bodyFont, 64, 5);
+  assert.equal(wrapped.length, 2);
+  assert.equal(wrapped[1][0].drawW, 56);
+
+  png.chrome.runtime.sendMessage = (msg, done) => { requests.push(msg); done({ ok: false }); };
+  const failed = await png.loadPngImagesForBlocks(raw);
+  assert.equal(planPng(failed.blocks).columns[0][0].lines[0][0].text, 'A:Cat::Cat:B');
+  await png.loadPngImagesForBlocks(png.extractPostBlocksForPng(element('DIV', emote(src + '?private'))));
+  settings.ui.sevenTvEnabled = false;
+  const disabled = await png.loadPngImagesForBlocks(png.extractPostBlocksForPng(body));
+  assert.equal(disabled.blocks[0].runs[0].text, 'A' + original + original + 'B');
+  await png.loadPngImagesForBlocks(raw);
+  assert.equal(requests.length, 2, 'при ошибке нет запроса прав, изменённый URL и выключенный 7TV не загружаются');
+});
 
 test('PNG card layout: a post that fits stays a portrait card, pictures alone do not widen it', () => {
   // Post #1525: text, a wide image, text, three images in a row, text. Four pictures used to force the wide layout.
@@ -3950,6 +4019,26 @@ test('dev and region badges and the profile edit button can be hidden; all are s
   assert.ok(markup.includes('data-ui-toggle="showUserNotes"'), 'notes must keep their on/off switch');
   assert.ok(markup.includes('id="fp-forum-search"') && markup.includes('data-ui-toggle="forumSearchEnabled"'), 'search filters must keep their on/off switch');
   assert.ok(markup.includes('data-new-badge="f-forum-search"'));
+});
+
+test('Профили сохраняют два независимых переключателя скрытия и показывают новинки (#133, #134)', () => {
+  const markup = profileModule('launcher-and-panel-markup');
+  const profiles = markup.split('data-view="profiles"')[1].split('data-view=')[0];
+  assert.ok(markup.includes('data-tab-bang="profiles"'));
+  for (const [key, badge] of [['hideProfileBioChip', 'f-hide-profile-bio-chip'], ['hideProfileControls', 'f-hide-profile-controls']]) {
+    assert.equal(core.normalizeUiConfig({})[key], false);
+    assert.equal(core.normalizeUiConfig({ [key]: 'true' })[key], false);
+    const saved = core.normalizeSettings({ ui: { [key]: true } });
+    const loaded = core.normalizeSettings(JSON.parse(JSON.stringify(saved)));
+    assert.equal(loaded.ui[key], true);
+    assert.equal(loaded.ui.profileEditButtonVisible, true);
+    assert.equal(loaded.ui.profileThemesEnabled, true);
+    assert.equal(core.disableForumEnhancements(loaded).ui[key], false);
+    assert.equal(core.NEW_FEATURE_BADGES[badge].tab, 'profiles');
+    assert.ok(profiles.includes('data-new-target="' + badge + '"'));
+    assert.ok(profiles.includes('data-new-badge="' + badge + '"'));
+    assert.ok(profiles.includes('data-ui-toggle="' + key + '"'));
+  }
 });
 
 test('a media button follows the current player when Flarum reuses its container', () => {

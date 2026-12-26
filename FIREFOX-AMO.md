@@ -69,6 +69,8 @@ Forum+ only runs content scripts on https://forum.exbo.net/*.
 
 7TV is off by default, including after an update. The “Смайлы 7TV” switch under “Удобства форума” → “Сообщения и редактор” enables the picker, inline emotes and automatic name lookups together. The public API at api.7tv.app supports CORS and requires no additional host permission or login. The global set is cached locally for 12 hours. The API receives picker searches and unknown names from standalone :Name: codes in published discussion posts near the viewport. No other post content or draft names are submitted for lookup. Images load from cdn.7tv.app without a referrer. Turning off 7TV restores the original codes and retains local favorites.
 
+When a user exports a post as a PNG, Forum+ can fetch the displayed emote images again from cdn.7tv.app to draw them on a local canvas. The screenshot stays on the device. Favorites are included in user-exported JSON backups and merged by ID on import.
+
 Forum+ reads profile descriptions by user ID and may look up an unknown ID by username on the forum. If background messaging fails, profile-reader.html can read a single public short code from the same three services without cookies. It accepts only a validated token from its forum parent frame.
 
 The author filter in the forum search box requests username suggestions from the forum's own /api/users endpoint after a signed-in user enters at least two username characters. Guests get suggestions from names already loaded on the page. On Search, Forum+ reads discussions or posts from the same forum and checks dates, keywords and attachment types locally. No additional host or storage permission is required.

@@ -62,6 +62,8 @@ function syncUiClassesAndVars() {
   }
   root.classList.toggle('fp-inline-badges', Boolean(active && ui.inlineBadgesEnabled !== false));
   root.classList.toggle('fp-hide-region-badges', active && ui.hideRegionBadges);
+  root.classList.toggle('fp-hide-profile-bio-chip', Boolean(active && ui.hideProfileBioChip));
+  root.classList.toggle('fp-hide-profile-controls', Boolean(active && ui.hideProfileControls));
 
   syncBackgroundLayer();
   syncNewYearEffects();

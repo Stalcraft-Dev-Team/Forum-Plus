@@ -198,9 +198,33 @@ function loadPngImagesForBlocks(blocks) {
   var revokeBucket = [];
   var sourceBlocks = Array.isArray(blocks) ? blocks : [];
   var tasks = [];
+  var emotes = new Map();
+
+  // Запрашиваем только URL картинки через фоновый загрузчик. Без Referer
+  // страницы и без окна дополнительных прав, при ошибке остаётся :Имя:.
+  var loadEmote = function (run) {
+    var src = run.emoteSrc;
+    if (!src || !isForumPlusActive() || !settings.ui.sevenTvEnabled) return run;
+    if (!emotes.has(src)) {
+      if (emotes.size >= 64) return run;
+      emotes.set(src, fetchImageDataUrlViaExtension(src).then(function (dataUrl) {
+        return dataUrl ? loadImageElementFromUrl(dataUrl, false) : null;
+      }).catch(function () { return null; }));
+    }
+    var copy = Object.assign({}, run);
+    tasks.push(emotes.get(src).then(function (img) {
+      if (img && img.naturalWidth && img.naturalHeight && isForumPlusActive() && settings.ui.sevenTvEnabled) {
+        copy.loadedImg = img;
+      }
+    }));
+    return copy;
+  };
 
   var enriched = sourceBlocks.map(function (blk) {
     if (!blk) return blk;
+    if (Array.isArray(blk.runs) && blk.runs.some(function (run) { return run.emoteSrc; })) {
+      blk = Object.assign({}, blk, { runs: blk.runs.map(loadEmote) });
+    }
     if (blk.type === 'image' || blk.type === 'media') {
       var copyImg = Object.assign({}, blk);
       if (copyImg.src) {

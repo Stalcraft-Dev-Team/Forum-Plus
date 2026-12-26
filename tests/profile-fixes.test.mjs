@@ -68,6 +68,48 @@ function profileContext(overrides = {}) {
   return ctx;
 }
 
+test('Скрытие плашки и управления обратимо и действует только при включённом Forum+ (#133, #134)', () => {
+  const classes = new Set();
+  const root = {
+    classList: {
+      toggle(name, on) { if (on) classes.add(name); else classes.delete(name); },
+      contains: name => classes.has(name)
+    },
+    style: { setProperty() {}, removeProperty() {} }
+  };
+  const ui = { hideProfileBioChip: true, hideProfileControls: false };
+  const ctx = {
+    globalEnabled: true, isForumPlusActive: () => ctx.globalEnabled, settings: { ui },
+    document: { documentElement: root, querySelectorAll: () => [] },
+    core: { getFontFamilyStack: () => '' }, detectSandboxEnv: () => false,
+    syncInstalledCatalogFonts() {}, ensureLocalFontLoaded() {}, syncBackgroundLayer() {},
+    syncNewYearEffects() {}, syncAmbientEffects() {}, syncLiveDiscussion() {}, syncForumSearch() {},
+    clearHoveredPostHighlight() {}
+  };
+  vm.runInNewContext(source('theme-root-sync'), ctx);
+  const check = (chip, controls) => {
+    ctx.syncUiClassesAndVars();
+    assert.equal(classes.has('fp-hide-profile-bio-chip'), chip);
+    assert.equal(classes.has('fp-hide-profile-controls'), controls);
+  };
+  check(true, false);
+  ui.hideProfileControls = true;
+  check(true, true);
+  ctx.globalEnabled = false;
+  check(false, false);
+  ctx.globalEnabled = true;
+  ui.hideProfileBioChip = false;
+  check(false, true);
+  ui.hideProfileControls = false;
+  check(false, false);
+
+  const css = readFileSync(new URL('../src/modules/extension/styles/profile-card-styling.css', import.meta.url), 'utf8');
+  assert.match(css, /html\.fp-hide-profile-bio-chip \.UserBio \.fp-profile-bio-chip\s*\{\s*display: none !important;/);
+  assert.match(css, /html\.fp-hide-profile-controls \.UserHero \.UserCard-controls \.item-controls\s*\{\s*display: none !important;/);
+  assert.match(css, /html\.fp-hide-profile-controls \.UserHero \.UserCard-controls > \.Dropdown-toggle,/);
+  assert.doesNotMatch(css, /fp-hide-profile-controls \.UserHero \.UserCard-controls\s*[{,]/);
+});
+
 test('Ошибка баннера не запускает цикл восстановления карточки, новый URL даёт повтор', () => {
   const ctx = profileContext();
   const images = [];

@@ -109,7 +109,9 @@ function pushPngStyledText(runs, text, style) {
   var italic = Boolean(style && style.italic);
   var bg = style && style.bg ? style.bg : '';
   var prev = runs.length ? runs[runs.length - 1] : null;
-  if (prev && prev.color === color && prev.bold === bold && prev.italic === italic && (prev.bg || '') === bg) {
+  if (style && style.emoteSrc) {
+    runs.push({ text: text, color: color, bold: bold, italic: italic, bg: bg, emoteSrc: style.emoteSrc });
+  } else if (prev && !prev.emoteSrc && prev.color === color && prev.bold === bold && prev.italic === italic && (prev.bg || '') === bg) {
     prev.text += text;
   } else {
     runs.push({ text: text, color: color, bold: bold, italic: italic, bg: bg });
@@ -132,10 +134,7 @@ function cleanPngStyledRuns(rawRuns) {
     }
   }
 
-  var trimmedLines = lines.map(function (lineRuns) {
-    var arr = lineRuns.map(function (seg) {
-      return { text: seg.text, color: seg.color, bold: seg.bold, italic: seg.italic, bg: seg.bg || '' };
-    });
+  var trimmedLines = lines.map(function (arr) {
     while (arr.length && !arr[0].text.replace(/^[ \t]+/, '')) arr.shift();
     if (arr.length) arr[0].text = arr[0].text.replace(/^[ \t]+/, '');
     while (arr.length && !arr[arr.length - 1].text.replace(/[ \t]+$/, '')) arr.pop();
@@ -193,10 +192,7 @@ function collectPngStyledRuns(rootNode, skipEl, baseColorHex) {
     }
     var nextStyle = resolvePngInlineStyle(node, style, baseHex);
     if (tag === 'IMG') {
-      var imgSrc = (node.getAttribute && (node.getAttribute('src') || node.getAttribute('data-src'))) || node.currentSrc || '';
-      if (typeof core.isLikelyEmojiOrIconImage === 'function' && core.isLikelyEmojiOrIconImage(imgSrc, node.className)) {
-        pushPngStyledText(outRuns, String((node.getAttribute && node.getAttribute('alt')) || '').trim(), nextStyle);
-      }
+      collectPngEmoji(node, outRuns, nextStyle);
       return;
     }
     if (node.classList && node.classList.contains('PostMention')) {

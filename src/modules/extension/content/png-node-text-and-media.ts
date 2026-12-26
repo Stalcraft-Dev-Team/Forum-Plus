@@ -2,6 +2,25 @@
 // PNG-карточка: текст, упоминания и изображения поста (`collectPngNodeText`).
 // Часть общей области видимости content-скрипта: имена из других файлов видны без import, порядок файлов задаёт bundles.json.
 
+// В основном тексте и цитатах обычные emoji остаются текстом. Для 7TV берём
+// только уже вставленные расширением смайлы, без поиска кодов по тексту поста.
+function collectPngEmoji(img, runs, style) {
+  var src = (img.getAttribute && (img.getAttribute('src') || img.getAttribute('data-src'))) || img.currentSrc || '';
+  if (!core.isLikelyEmojiOrIconImage(src, img.className)) return '';
+  var label = String(img.getAttribute('alt') || '').trim();
+  if (img.classList && img.classList.contains('fp-7tv-emote')) {
+    var original = sevenTvOriginals.get(img.closest('.fp-7tv-text'));
+    label = ':' + (label.replace(/\s+/g, ' ') || '7TV') + ':';
+    if (!isForumPlusActive() || !settings.ui.sevenTvEnabled) {
+      if (original) label = typeof original === 'string' ? original : original.textContent;
+    } else if (original && /^https:\/\/cdn\.7tv\.app\/emote\/[a-zA-Z0-9]{24,26}\/1x\.webp$/.test(src)) {
+      style = Object.assign({}, style, { emoteSrc: src });
+    }
+  }
+  if (runs) pushPngStyledText(runs, label, style);
+  return label;
+}
+
 function collectPngNodeText(node, skipEl) {
   if (!node || node === skipEl) return '';
   if (node.nodeType === 3) {
@@ -20,13 +39,7 @@ function collectPngNodeText(node, skipEl) {
   var tag = node.tagName ? node.tagName.toUpperCase() : '';
   if (tag === 'SCRIPT' || tag === 'STYLE') return '';
   if (tag === 'BR') return '\n';
-  if (tag === 'IMG') {
-    var imgSrc = (node.getAttribute && (node.getAttribute('src') || node.getAttribute('data-src'))) || node.currentSrc || '';
-    if (typeof core.isLikelyEmojiOrIconImage === 'function' && core.isLikelyEmojiOrIconImage(imgSrc, node.className)) {
-      return String((node.getAttribute && node.getAttribute('alt')) || '').trim();
-    }
-    return '';
-  }
+  if (tag === 'IMG') return collectPngEmoji(node);
 
   if (node.classList && node.classList.contains('PostMention')) {
     var mName = (node.textContent || '').replace(/^[\s↩↪@]+/, '').trim();

@@ -32,6 +32,8 @@ var DEFAULT_UI_CONFIG = {
   hideRegionBadges: false,
   profileThemesEnabled: true,
   profileEditButtonVisible: true,
+  hideProfileBioChip: false,
+  hideProfileControls: false,
   highlightOp: true,
   vipHighlightEnabled: true,
   vipUsers: [],
@@ -119,6 +121,8 @@ var NEW_FEATURE_BADGES = {
   'f-sidebar-collapse': { tab: 'features', label: 'Сворачиваемое меню разделов форума' },
   'f-composer-templates': { tab: 'features', label: 'Шаблоны сообщений в редакторе' },
   'f-seven-tv': { tab: 'features', label: 'Смайлы 7TV' },
+  'f-hide-profile-bio-chip': { tab: 'profiles', label: 'Скрывать плашку «Оформление Forum+» в био' },
+  'f-hide-profile-controls': { tab: 'profiles', label: 'Скрывать кнопку «Управление» в профиле' },
   'f-hot-flame': { tab: 'features', label: 'Индикатор «Горячей темы» (огонёк)' },
   'f-activity-stats': { tab: 'stats', label: 'Личная статистика активности' }
 };
