@@ -721,14 +721,128 @@ test('Загрузка каталога 7TV и её повтор после 429 
   }
 });
 
-test('Повторная ошибка 429 каталога 7TV не зацикливает загрузку и не запускает ранний поиск', async () => {
-  const worker = sevenTvWorkerFixture(() => new Response(null, { status: 429 }));
+test('После двух 429 глобальный набор восстанавливается без прокрутки до поиска неизвестных имён (#163)', async () => {
+  const times = [], id = 'a'.repeat(24);
+  const worker = sevenTvWorkerFixture(({ global }) => {
+    times.push(worker.clock.now);
+    if (!global) return sevenTvPage();
+    if (times.length <= 2) return new Response(null, { status: 429, headers: { 'Retry-After': '1' } });
+    return Response.json({ emotes: [{ name: 'Global', id }] });
+  });
+  const tab = sevenTvTab(worker, ['Global', 'Other'], { loadCatalog: worker.globals });
+  await new Promise(setImmediate);
+  tab.observe(true);
+  await tab.drain();
+  assert.deepEqual(worker.calls.map(call => call.query || 'global'), ['global', 'global', 'global', 'Other']);
+  assert.ok(times[1] - times[0] >= 1000 && times[2] - times[1] >= 2000);
+  assert.ok(tab.rendered.some(([name, value]) => name === 'Global' && value === id));
+  tab.session.destroy();
+});
+
+test('Постоянные 429 каталога 7TV останавливают повторы, новый пост восстанавливает очередь после паузы (#163)', async () => {
+  let busy = true;
+  const worker = sevenTvWorkerFixture(({ global }) => busy ? new Response(null, { status: 429 })
+    : global ? Response.json({ emotes: [{ name: 'AYAYA', id: 'b'.repeat(24) }] }) : sevenTvPage());
   const tab = sevenTvTab(worker, ['AYAYA'], { loadCatalog: worker.globals });
   await new Promise(setImmediate);
   tab.observe(true);
   await tab.drain();
-  assert.deepEqual(worker.calls, [{ global: true }, { global: true }]);
+  assert.deepEqual(worker.calls, [{ global: true }, { global: true }, { global: true }]);
+  assert.equal(tab.hasTimer(), false);
+  const last = worker.clock.now;
+  busy = false;
+  // Flarum переиспользовал уже наблюдаемый узел для следующего поста.
+  tab.observe(false);
+  Object.assign(tab.bodies[0], { id: '2', names: ['AYAYA', 'NewName'] });
+  tab.observe(true);
+  await tab.drain();
+  assert.ok(worker.clock.now >= last + 60000);
+  assert.deepEqual(worker.calls.slice(3).map(call => call.query || 'global'), ['global', 'NewName']);
+  assert.ok(tab.rendered.some(([name]) => name === 'AYAYA'));
   tab.session.destroy();
+});
+
+test('HTTP 429 одного имени 7TV даёт один повтор, а соседнее имя не теряет свою попытку (#163)', async () => {
+  const worker = sevenTvWorkerFixture(({ query }) => {
+    if (query === 'Busy' || worker.calls.filter(call => call.query === query).length === 1) {
+      return new Response(null, { status: 429, headers: { 'Retry-After': '2' } });
+    }
+    return sevenTvPage([{ defaultName: query, id: 'a'.repeat(24) }]);
+  });
+  const tab = sevenTvTab(worker, ['Busy', 'Next']);
+  await new Promise(setImmediate);
+  tab.observe(true);
+  await tab.drain();
+  assert.equal(worker.calls.filter(call => call.query === 'Busy').length, 2);
+  assert.equal(worker.calls.filter(call => call.query === 'Next').length, 2);
+  assert.ok(tab.rendered.some(([name]) => name === 'Next'));
+  tab.observe(true);
+  await tab.drain();
+  assert.equal(worker.calls.length, 4);
+  tab.session.destroy();
+});
+
+test('Пауза 7TV без запроса не расходует попытку, при отказе на второй странице повторяется вторая (#163)', async () => {
+  const worker = sevenTvWorkerFixture(({ query, page }) => {
+    if (query === 'Start' || (page === 2 && worker.calls.filter(call => call.page === 2).length === 1)) {
+      return new Response(null, { status: 429, headers: { 'Retry-After': '3' } });
+    }
+    return page === 1 ? sevenTvPage([], 2) : sevenTvPage([{ defaultName: query, id: 'b'.repeat(24) }], 2);
+  });
+  const limit = await worker.lookup('Start');
+  assert.equal(limit.rateLimited, true);
+  const paused = await worker.lookup('Later');
+  assert.equal(paused.retryAt, limit.retryAt);
+  assert.ok(!paused.rateLimited);
+  const tab = sevenTvTab(worker, ['Later']);
+  await new Promise(setImmediate);
+  tab.observe(true);
+  await tab.drain();
+  assert.deepEqual(worker.calls.slice(1).map(call => call.page), [1, 2, 2]);
+  assert.ok(tab.rendered.some(([name]) => name === 'Later'));
+  tab.session.destroy();
+});
+
+test('Невалидный ответ 7TV не вытесняет исправный каталог, испорченный старый кэш обновляется (#163)', async () => {
+  const cache = 'fpp_mod_seven-tv_globalEmotes', good = 'a'.repeat(24);
+  for (const bad of [[], [{ name: 'Global', id: 'broken' }], [{ name: 'x'.repeat(101), id: good }],
+    [{ name: 'Good', id: good }, { name: 'Global', id: 'broken' }]]) {
+    const data = { [cache]: { timestamp: 0, emotes: { Global: good } } };
+    const worker = sevenTvWorkerFixture(() => Response.json({ emotes: bad }), data);
+    const globals = await worker.globals();
+    assert.equal(globals.emotes.Global, good);
+    assert.equal(data[cache].timestamp, 0);
+    assert.equal(await worker.lookup('Global'), good);
+    assert.equal(worker.calls.length, 1);
+  }
+  const data = {};
+  const worker = sevenTvWorkerFixture(() => Response.json({ emotes: [{ name: 'Global', id: good }] }), data);
+  data[cache] = { timestamp: worker.clock.now - 100, emotes: { Global: 'broken' } };
+  assert.equal((await worker.globals()).emotes.Global, good);
+  assert.equal(data[cache].emotes.Global, good);
+  assert.equal(worker.calls.length, 1);
+});
+
+test('После второго 429 скрытие вкладки и выключение 7TV отменяют следующую попытку (#163)', async () => {
+  const worker = sevenTvWorkerFixture(() => new Response(null, { status: 429, headers: { 'Retry-After': '1' } }));
+  const tab = sevenTvTab(worker, ['AYAYA'], { loadCatalog: async () => {
+    const response = await worker.globals();
+    if (worker.calls.length === 2) {
+      tab.document.hidden = true;
+      tab.document.dispatchEvent(new Event('visibilitychange'));
+    }
+    return response;
+  } });
+  await new Promise(setImmediate);
+  tab.observe(true);
+  await tab.drain();
+  assert.equal(worker.calls.length, 2);
+  tab.document.hidden = false;
+  tab.document.dispatchEvent(new Event('visibilitychange'));
+  assert.ok(tab.hasTimer());
+  tab.session.destroy();
+  await tab.drain();
+  assert.equal(worker.calls.length, 2);
 });
 
 test('После 503 поиск 7TV повторяется один раз без прокрутки, пропускает пустую выдачу и не мешает остальным', async () => {

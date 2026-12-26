@@ -578,6 +578,7 @@ var sevenTvLookupWindow = 10000;
 var sevenTvLookupTimes = [];
 var sevenTvMaxLookupPages = 2;
 var sevenTvRetryAt = 0;
+var sevenTvRateLimitDelay = 1000;
 var sevenTvCacheWrite = Promise.resolve();
 var sevenTvController = null;
 chrome.storage?.onChanged?.addListener(function (changes, area) {
@@ -628,14 +629,23 @@ async function fetchSevenTv(url, options, signal, automatic = false) {
     referrerPolicy: 'no-referrer',
     signal: AbortSignal.any([signal, AbortSignal.timeout(10000)])
   });
-  if (response.status !== 429) return response;
+  if (response.status !== 429) {
+    if (response.ok && now >= sevenTvRetryAt) sevenTvRateLimitDelay = 1000;
+    return response;
+  }
   var header = response.headers?.get('Retry-After')?.trim() || '';
   now = Date.now();
   var until = /^\d+$/.test(header) ? now + Number(header) * 1000 : Date.parse(header);
   if (!Number.isSafeInteger(until) || until < now) until = now + 60000;
-  sevenTvRetryAt = Math.max(sevenTvRetryAt, now + 1000, until);
+  // Одновременные отказы относятся к одной паузе. Удлиняем только следующую,
+  // при этом Retry-After сервиса всегда задаёт нижнюю границу ожидания.
+  if (now >= sevenTvRetryAt) {
+    sevenTvRetryAt = now + sevenTvRateLimitDelay;
+    sevenTvRateLimitDelay = Math.min(60000, sevenTvRateLimitDelay * 2);
+  }
+  sevenTvRetryAt = Math.max(sevenTvRetryAt, until);
   await saveSevenTvGlobalCache();
-  return { retryAt: sevenTvRetryAt };
+  return { retryAt: sevenTvRetryAt, rateLimited: true };
 }
 var sevenTvSearchQuery = 'query ForumPlusEmotes($query: String, $page: Int, $exact: Boolean!) {'
   + ' emotes { search(query: $query, page: $page, perPage: 36, filters: { exactMatch: $exact },'
@@ -704,7 +714,7 @@ async function fetchSevenTvEmoteId(name, page, signal) {
   do {
     results = await searchSevenTvEmotes(name, page, true, signal);
     if (!results || signal.aborted) return null;
-    if (results.retryAt) return { retryAt: results.retryAt, page: page };
+    if (results.retryAt) return { ...results, page: page };
     var exact = results.items.find(function (item) { return item.name === name; });
     if (exact) return rememberSevenTvEmote(exact);
     page++;
@@ -802,7 +812,10 @@ async function loadSevenTvGlobalEmotes(signal) {
   var stored = await chrome.storage.local.get(sevenTvCacheKey).catch(function () { return {}; });
   var cached = stored[sevenTvCacheKey];
   if (!cached || !Number.isFinite(cached.timestamp) || !cached.emotes ||
-      typeof cached.emotes !== 'object' || Array.isArray(cached.emotes)) {
+      typeof cached.emotes !== 'object' || Array.isArray(cached.emotes) ||
+      !Object.keys(cached.emotes).length || Object.entries(cached.emotes).some(function (entry) {
+        return !validSevenTvName(entry[0]) || !validSevenTvId(entry[1]);
+      })) {
     cached = null;
   }
   var age = cached ? Date.now() - cached.timestamp : Infinity;
@@ -812,19 +825,16 @@ async function loadSevenTvGlobalEmotes(signal) {
   try {
     var response = await fetchSevenTv('https://api.7tv.app/v3/emote-sets/global', {}, signal);
     if (!response) return cached;
-    if (response.retryAt) return { ...cached, retryAt: response.retryAt };
+    if (response.retryAt) return { ...cached, ...response };
     if (!response.ok) throw new Error('7TV HTTP ' + response.status);
     var payload = await response.json();
-    if (!Array.isArray(payload?.emotes)) throw new Error('Invalid 7TV emote set');
+    if (!Array.isArray(payload?.emotes) || !payload.emotes.length) return cached;
 
     var emotes = Object.create(null);
     for (var entry of payload.emotes) {
-      if (typeof entry?.name === 'string' && /^[^\s:]+$/u.test(entry.name) &&
-          typeof entry.id === 'string' && /^[a-z\d]+$/i.test(entry.id)) {
-        emotes[entry.name] = entry.id;
-      }
+      if (!validSevenTvName(entry?.name) || !validSevenTvId(entry.id)) return cached;
+      emotes[entry.name] = entry.id;
     }
-    if (payload.emotes.length && !Object.keys(emotes).length) throw new Error('Invalid 7TV emotes');
 
     var result = { timestamp: Date.now(), emotes: emotes };
     await saveSevenTvGlobalCache(result);

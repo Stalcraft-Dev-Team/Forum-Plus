@@ -64,7 +64,8 @@ function startSevenTv() {
   let resumeTimer = 0;
   let resumeAt = 0;
   let pauseUntil = 0;
-  let catalogRetry: 'waiting' | 'attempted' | null = null;
+  let catalogRetry: 'waiting' | 'loading' | 'paused' | null = null;
+  let catalogFailures = 0;
   let request: Promise<void> | null = null;
 
   // Готовые ID работают сразу. По сети ищем только рядом с экраном.
@@ -108,7 +109,7 @@ function startSevenTv() {
   // очереди истечёт кэш промахов и поиск начнётся снова с первого слова.
   function resumeLookups(at = 0) {
     if (stopped || pageHidden || document.hidden || !cacheReady || pending.size >= 4) return;
-    if (catalogRetry === 'attempted' || (!catalogRetry && !deferred.size)) return;
+    if (catalogRetry ? catalogRetry !== 'waiting' : !deferred.size) return;
     const deadline = Math.max(pauseUntil, at);
     if (resumeTimer && resumeAt <= deadline) return;
     window.clearTimeout(resumeTimer);
@@ -119,7 +120,7 @@ function startSevenTv() {
       if (pauseUntil > Date.now()) return resumeLookups();
       if (catalogRetry === 'waiting') {
         // Пока загружается глобальный набор, не подменяем его точным поиском.
-        catalogRetry = 'attempted';
+        catalogRetry = 'loading';
         void load();
         return;
       }
@@ -157,6 +158,9 @@ function startSevenTv() {
       }
       return;
     }
+    // После исчерпания автоматических попыток новый видимый код может
+    // запустить ещё одну загрузку каталога с соблюдением общей паузы.
+    if (catalogRetry === 'paused' && !request) catalogRetry = 'waiting';
     if (catalogRetry || pending.size >= 4 || pauseUntil > Date.now()) {
       deferLookup(body, name);
       resumeLookups();
@@ -172,11 +176,13 @@ function startSevenTv() {
         knownNames.set(name, id);
         renderPreviews();
       }
+      const paused = id && typeof id === 'object' && 'retryAt' in id && Number.isSafeInteger(id.retryAt);
+      if (paused) pauseUntil = Math.max(pauseUntil, id.retryAt);
       if (getId(name)) {
         retryAt.delete(name);
         waiting.forEach(renderPost);
-      } else if (id && typeof id === 'object' && 'retryAt' in id && Number.isSafeInteger(id.retryAt)) {
-        pauseUntil = Math.max(pauseUntil, id.retryAt);
+      } else if (paused && !id.rateLimited) {
+        // Запрос не отправляли: заняты локальные слоты или действует пауза другой вкладки.
         if (id.page === 2) nextPages.set(name, 2);
         waiting.forEach(post => deferLookup(post, name));
       } else {
@@ -184,6 +190,7 @@ function startSevenTv() {
         // выдача и второй сбой завершают поиск для этих постов.
         const retry = !id?.missing && !failure?.retry;
         if (retry) {
+          if (paused && id.page === 2) nextPages.set(name, 2);
           waiting.forEach(post => deferLookup(post, name));
         } else {
           for (const post of waiting) {
@@ -193,7 +200,7 @@ function startSevenTv() {
         }
         const oldest = retryAt.keys().next().value;
         if (retryAt.size >= 1024 && oldest !== undefined) retryAt.delete(oldest);
-        retryAt.set(name, { at: Date.now() + 60_000, retry });
+        retryAt.set(name, { at: paused && retry ? pauseUntil : Date.now() + 60_000, retry });
       }
       resumeLookups();
     }
@@ -336,6 +343,7 @@ function startSevenTv() {
       if (catalogRetry && before !== timestamp && !data.retryAt) {
         // Успешная загрузка в другой вкладке также снимает ожидание.
         catalogRetry = null;
+        catalogFailures = 0;
         resumeLookups();
       }
     }
@@ -375,9 +383,13 @@ function startSevenTv() {
       const data = await chrome.runtime.sendMessage({ type: 'FP_GET_7TV_GLOBAL_EMOTES' });
       if (stopped) return;
       if (Number.isSafeInteger(data?.retryAt) && data.retryAt > Date.now()) {
-        catalogRetry ??= 'waiting';
+        if (data.rateLimited) catalogFailures++;
+        catalogRetry = catalogFailures >= 3 ? 'paused' : 'waiting';
         pauseUntil = Math.max(pauseUntil, data.retryAt);
-      } else catalogRetry = null;
+      } else {
+        catalogRetry = null;
+        catalogFailures = 0;
+      }
       readGlobalSet(data);
     } catch {
       // Контекст расширения мог исчезнуть, пока вкладка оставалась открытой.
