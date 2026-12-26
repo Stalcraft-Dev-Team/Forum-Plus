@@ -101,7 +101,7 @@ function prepareStorageWritePayload(values, areaName, settingsTimestamp) {
 
 // Все вкладки сохраняют согласие в том же объекте, что и остальные настройки.
 // Между последней проверкой и set другая вкладка не должна успеть его отозвать.
-async function withLocalSettingsLock(storage, write) {
+async function withLocalSettingsLock(storage, write, extraKeys) {
   var port = chrome.runtime.connect({ name: 'FP_EDIT_SETTINGS' });
   var disconnected = false;
   try {
@@ -114,9 +114,9 @@ async function withLocalSettingsLock(storage, write) {
       });
     });
     if (!ready) throw new Error('Settings queue closed');
-    var local = await storage.get([SETTINGS_KEY]);
+    var local = await storage.get([SETTINGS_KEY].concat(extraKeys || []));
     if (disconnected || !local) throw new Error('Settings unavailable');
-    return await write(local[SETTINGS_KEY]);
+    return await write(local[SETTINGS_KEY], local);
   } finally {
     if (!disconnected) port.disconnect();
   }
@@ -146,21 +146,48 @@ async function persistStorageWrite(values, areaName, settingsTimestamp, onError,
   try {
     if (areaName === 'sync' && isCloudPayloadTooLarge(payload, storage)) throw new Error('QUOTA_BYTES_PER_ITEM');
     if (areaName !== 'sync' && payload[SETTINGS_KEY]) {
-      await withLocalSettingsLock(storage, function (current) {
+      var replacingTemplates = options?.importing && Object.hasOwn(payload, COMPOSER_TEMPLATES_KEY);
+      await withLocalSettingsLock(storage, function (current, local) {
+        var next = payload[SETTINGS_KEY];
         var consent = current?.ui?.sevenTvEnabled === true;
+        var cloudEnabled = current?.ui?.cloudSyncEnabled === true;
         if (options?.importing) {
           if (consent !== options.sevenTvEnabled) throw new Error('Consent changed');
           if (safeJsonSignature(current) !== options.settingsBefore) throw new Error('Settings changed');
+          if (replacingTemplates && safeJsonSignature(local[COMPOSER_TEMPLATES_KEY]) !== options.templatesBefore) {
+            throw new Error('Templates changed');
+          }
+        } else if (typeof options?.cloudChoice === 'boolean') {
+          // Переключатель меняет одно поле в свежей копии. В другой вкладке
+          // за это время могли сохранить заметку или отозвать согласие на 7TV.
+          var base = current || next;
+          next = payload[SETTINGS_KEY] = Object.assign({}, base, {
+            storageUpdatedAt: next.storageUpdatedAt,
+            ui: Object.assign({}, base.ui, { cloudSyncEnabled: options.cloudChoice, sevenTvEnabled: consent })
+          });
+          payload[WRITE_META_KEY].cloudChoice = true;
         } else if (!options?.reset) {
           if (settingsTimestamp !== undefined && getSettingsStorageTimestamp(current) !== (options?.fromTimestamp ?? settingsTimestamp)) {
             throw new Error('Settings changed');
           }
-          // Обычное сохранение и облачное восстановление не меняют согласие.
-          // В том числе если событие из другой вкладки ещё не пришло.
-          payload[SETTINGS_KEY].ui.sevenTvEnabled = consent;
+          if (options?.fromTimestamp !== undefined) {
+            // Первая установка может восстановить профиль из sync. Нулевая
+            // метка у существующей копии сама по себе такого права не даёт.
+            if (current ? !cloudEnabled : !options.freshRestore) throw new Error('Settings changed');
+          } else {
+            next.ui.cloudSyncEnabled = cloudEnabled;
+          }
+          next.ui.sevenTvEnabled = consent;
         }
+        // Снимок и согласие могли измениться, пока вкладка ждала очередь.
+        if (settingsTimestamp === undefined) {
+          if (next.ui.cloudSyncEnabled) next.cloudWriteId = payload[WRITE_META_KEY].writeId;
+          else delete next.cloudWriteId;
+        }
+        var pending = pendingSelfWriteByKey['local:' + SETTINGS_KEY];
+        if (pending?.writeId === payload[WRITE_META_KEY].writeId) pending.json = safeJsonSignature(next);
         return storage.set(payload);
-      });
+      }, replacingTemplates ? [COMPOSER_TEMPLATES_KEY] : []);
     } else {
       await storage.set(payload);
     }

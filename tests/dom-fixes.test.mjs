@@ -1231,6 +1231,7 @@ test('Импорт 7TV объединяет избранное под блоки
     syncForumThemeRoot() {}, syncUiControls() {}, syncGradientControls() {}, renderColorControls() {},
     refreshPresets() {}, applyPostEnhancements() {}
   });
+  run(ctx, 'content/storage-self-write-tracking');
   vm.runInContext(transformSync(read('content/seven-tv-picker.ts'), { loader: 'ts' }).code, ctx);
   const src = read('content/theme-panel/panel-actions-and-backup.ts');
   vm.runInContext(src.slice(src.indexOf('var backupExportBtn')), ctx);
@@ -1270,7 +1271,7 @@ function backupImportContext() {
   const dialog = backupDialogFixture();
   button.focus = () => { button.focused = true; };
   const area = {
-    get: async () => structuredClone(local),
+    get: async keys => structuredClone(Object.fromEntries(keys.filter(key => key in local).map(key => [key, local[key]]))),
     async set(data) {
       writes.push(structuredClone(data));
       await area.beforeWrite?.();
@@ -1695,19 +1696,130 @@ test('Облако сверяет согласие под блокировкой
   assert.equal(local.settings.ui.cardRadius, 19);
 });
 
+function delaySettingsLock(ctx) {
+  const { connect } = ctx.chrome.runtime;
+  let grant;
+  ctx.chrome.runtime.connect = options => options.name === 'FP_EDIT_SETTINGS'
+    ? { ...connect(options), onMessage: { addListener(fn) { grant = fn; } } }
+    : connect(options);
+  return () => {
+    ctx.chrome.runtime.connect = connect;
+    grant(true);
+  };
+}
+
+function cloudSyncTabs() {
+  const first = backupImportContext(), second = backupImportContext();
+  const { ctx, local } = first;
+  Object.assign(local.settings.ui, { cloudSyncEnabled: true, sevenTvEnabled: true });
+  second.ctx.TAB_WRITE_TOKEN = 'other';
+  second.ctx.chrome.storage = ctx.chrome.storage;
+  // В обеих вкладках старый снимок до доставки storage.onChanged.
+  ctx.settings = core.normalizeSettings(local.settings);
+  second.ctx.settings = core.normalizeSettings(local.settings);
+  const input = Object.assign(new EventTarget(), { dataset: { uiToggle: 'cloudSyncEnabled' }, checked: true });
+  ctx.panel.querySelectorAll = sel => sel === '[data-ui-toggle]' ? [input] : [];
+  run(ctx, 'content/theme-panel/panel-ui-settings-controls');
+  const toggle = async value => {
+    input.checked = value;
+    input.dispatchEvent(new Event('change'));
+    await flush();
+    assert.equal(input.checked, value);
+    assert.equal(local.settings.ui.cloudSyncEnabled, value);
+  };
+  return { ...first, second, toggle };
+}
+
+test('До onChanged соседняя правка не включает облако и не отправляет заметку по таймеру (#169)', async () => {
+  const { local, cloud, second, toggle } = cloudSyncTabs();
+  await toggle(false);
+  second.ctx.settings.ui.compactFeedEnabled = true;
+  second.ctx.settings.ui.userNotes = { bob: 'Только здесь' };
+  assert.equal(await second.ctx.saveStorage(), true);
+  for (const send of second.timers.filter(Boolean)) await send();
+  assert.equal(cloud.length, 0);
+  assert.equal(local.settings.ui.cloudSyncEnabled, false);
+  assert.equal(second.ctx.settings.ui.cloudSyncEnabled, false);
+  assert.equal(local.settings.ui.compactFeedEnabled, true);
+  assert.equal(local.settings.ui.userNotes.bob, 'Только здесь');
+  assert.equal(local.settings.ui.sevenTvEnabled, true);
+});
+
+test('Позднее событие об отключении облака не стирает заметку в панели до и после записи (#169)', async () => {
+  for (const pending of [true, false]) {
+    const { second: { ctx }, local, writes, toggle } = cloudSyncTabs();
+    let onChanged;
+    ctx.chrome.storage.onChanged = { addListener(fn) { onChanged = fn; } };
+    Object.assign(ctx, {
+      window: { __FORUM_PLUS_SPA_HOOKED: true }, togglePanel() {}, syncLocalFontStorageChanges() {},
+      GLOBAL_ENABLED_KEY: 'global', ONBOARDING_KEY: 'onboarding', SEEN_BADGES_KEY: 'badges',
+      THREADS_DATA_KEY: 'threads', USER_PROFILE_CACHE_KEY: 'cache'
+    });
+    run(ctx, 'content/theme-panel/spa-navigation-and-panel-api');
+    const before = structuredClone(local.settings);
+    const deliver = (write, oldValue) => onChanged({
+      settings: { oldValue, newValue: write.settings }, meta: write.meta && { newValue: write.meta }
+    }, 'local');
+    await toggle(false);
+    ctx.settings.ui.userNotes = { bob: 'Новая' };
+    const release = delaySettingsLock(ctx);
+    const saving = ctx.saveStorage();
+    await flush();
+    if (pending) deliver(writes[0], before);
+    release();
+    assert.equal(await saving, true);
+    if (!pending) deliver(writes[0], before);
+    deliver(writes[1], writes[0].settings);
+    await flush();
+    assert.equal(local.settings.ui.userNotes.bob, 'Новая');
+    assert.equal(ctx.settings.ui.userNotes.bob, 'Новая');
+    assert.equal(ctx.settings.ui.cloudSyncEnabled, false);
+  }
+});
+
+test('Отключение облака сохраняет свежую заметку и отменяет отложенную отправку другой вкладки (#169)', async () => {
+  const { local, cloud, second, timers, toggle } = cloudSyncTabs();
+  second.ctx.settings.ui.userNotes = { bob: 'Свежая' };
+  await second.ctx.saveStorage();
+  await toggle(false);
+  await second.timers.at(-1)();
+  assert.equal(cloud.length, 0);
+  assert.equal(local.settings.ui.userNotes.bob, 'Свежая');
+  delete local.settings.ui.sevenTvEnabled;
+  await toggle(true);
+  await timers.at(-1)();
+  assert.equal(cloud.length, 1);
+  assert.equal(cloud[0].settings.ui.userNotes.bob, 'Свежая');
+  assert.equal('sevenTvEnabled' in cloud[0].settings.ui, false);
+  assert.equal(core.normalizeSettings(local.settings).ui.sevenTvEnabled, false);
+});
+
+test('Таймер, сработавший во время отключения облака, проверяет согласие после очереди (#169)', async () => {
+  const { local, cloud, second, toggle } = cloudSyncTabs();
+  second.ctx.settings.ui.userNotes = { bob: 'Только здесь' };
+  await second.ctx.saveStorage();
+  const release = delaySettingsLock(second.ctx);
+  const disabling = toggle(false);
+  const sending = second.timers.at(-1)();
+  await disabling;
+  assert.equal(cloud.length, 0);
+  release();
+  await sending;
+  assert.equal(cloud.length, 0);
+  assert.equal(local.cloudAck, undefined);
+  assert.equal(local.settings.ui.userNotes.bob, 'Только здесь');
+});
+
 test('Ожидающее восстановление не заменяет свежую заметку из другой вкладки (#166)', async () => {
   const { ctx, local, writes } = backupImportContext();
   local.settings.ui.cloudSyncEnabled = true;
   installCloudRestore(ctx, { settings: { storageUpdatedAt: 456, ui: { cloudSyncEnabled: true } } });
-  const gate = Promise.withResolvers();
-  ctx.chrome.runtime.connect = options => ({
-    ...sevenTvWritePort(options), onMessage: { addListener(fn) { gate.promise.then(() => fn(true)); } }
-  });
+  const release = delaySettingsLock(ctx);
   const saving = ctx.restoreCloudSettings(false);
   await flush();
   local.settings.storageUpdatedAt = 789;
   local.settings.ui.userNotes = { bob: 'Из другой вкладки' };
-  gate.resolve();
+  release();
   assert.equal(await saving, false);
   assert.equal(writes.length, 0);
   assert.equal(local.settings.ui.userNotes.bob, 'Из другой вкладки');
@@ -1716,18 +1828,100 @@ test('Ожидающее восстановление не заменяет св
 test('Отзыв 7TV во время ожидания очереди не позволяет импорту вернуть согласие (#168)', async () => {
   const { ctx, local, file, writes, status, restore } = backupImportContext();
   local.settings.ui.sevenTvEnabled = file.settings.ui.sevenTvEnabled = true;
-  const gate = Promise.withResolvers();
-  ctx.chrome.runtime.connect = options => options.name === 'FP_EDIT_SETTINGS'
-    ? { ...sevenTvWritePort(options), onMessage: { addListener(fn) { gate.promise.then(() => fn(true)); } } }
-    : sevenTvWritePort(options);
-  const saving = restore();
-  await flush();
+  const release = delaySettingsLock(ctx);
+  await restore();
   delete local.settings.ui.sevenTvEnabled;
-  gate.resolve();
-  await saving;
+  release();
   await flush();
   assert.equal(writes.length, 0);
   assert.match(status.at(-1), /Выбор 7TV изменился/);
+});
+
+test('Изменение шаблонов в очереди настроек отменяет весь импорт, включая избранное (#170)', async () => {
+  const added = { id: 'later', name: 'Другой', body: 'Позже' };
+  for (const change of [list => [...list, added], list => [{ ...list[0], body: 'Правка' }], () => []]) {
+    for (const favorites of [true, false]) {
+      const { ctx, local, file, button, writes, status, restore } = backupImportContext();
+      const data = favorites
+        ? JSON.parse(core.exportFullBackup(file.settings, file.gradient, file.presets, file.templates, file.sevenTvFavorites))
+        : { ...file, templates: [], sevenTvFavorites: [] };
+      const release = delaySettingsLock(ctx);
+      await restore(data);
+      assert.equal(button.disabled, true);
+      local.templates = change(local.templates);
+      const expected = structuredClone(local);
+      release();
+      await flush();
+      assert.equal(writes.length, 0);
+      assert.deepEqual(local, expected);
+      assert.match(status.at(-1), /Шаблоны изменились/);
+      assert.equal(button.disabled, false);
+    }
+  }
+});
+
+test('Без раздела шаблонов импорт сохраняет правку из другой вкладки, сделанную в очереди (#170)', async () => {
+  const { ctx, local, file, key, writes, restore } = backupImportContext();
+  delete file.templates;
+  const release = delaySettingsLock(ctx);
+  await restore();
+  local.templates = [{ ...local.templates[0], body: 'Правка' }];
+  release();
+  await flush();
+  assert.equal(writes.length, 1);
+  assert.equal('templates' in writes[0], false);
+  assert.equal(local.templates[0].body, 'Правка');
+  assert.equal(local.settings.ui.compactFeedEnabled, true);
+  assert.deepEqual(local[key].map(item => item.name), ['Local', 'Imported']);
+});
+
+function templateEditorFixture() {
+  const fixture = backupImportContext(), { ctx } = fixture;
+  ctx.window = new EventTarget();
+  ctx.document = new EventTarget();
+  run(ctx, 'content/theme-panel/composer-templates');
+  const fields = { '[data-ct-name]': { value: 'Новый', focus() {} }, '[data-ct-body]': { value: 'Текст' }, '[data-ct-status]': {} };
+  ctx.composerTemplatesPopover = { isConnected: true, querySelector: key => fields[key] };
+  return { ...fixture, fields };
+}
+
+test('Редактор дожидается импорта и добавляет шаблон к восстановленному списку (#170)', async () => {
+  const { ctx, local, writes, file } = templateEditorFixture();
+  const release = delaySettingsLock(ctx);
+  const saving = ctx.saveComposerTemplateFromForm();
+  await flush();
+  assert.equal(writes.length, 0);
+  local.templates = file.templates;
+  release();
+  await saving;
+  assert.equal(writes.length, 1);
+  assert.deepEqual(local.templates.map(item => item.body), ['После', 'Текст']);
+  assert.deepEqual(structuredClone(ctx.composerTemplates), local.templates);
+});
+
+test('Если импорт заменил редактируемый шаблон, прежняя форма не затирает его и сохраняет ввод (#170)', async () => {
+  for (const removed of [true, false]) {
+    const { ctx, local, writes, fields } = templateEditorFixture();
+    ctx.startEditingComposerTemplate('one');
+    fields['[data-ct-body]'].value = 'Ввод из редактора';
+    local.templates = removed ? [] : [{ ...local.templates[0], body: 'Импорт' }];
+    ctx.composerTemplates = structuredClone(local.templates);
+    await ctx.saveComposerTemplateFromForm();
+    assert.equal(writes.length, 0);
+    assert.equal(fields['[data-ct-body]'].value, 'Ввод из редактора');
+    assert.match(fields['[data-ct-status]'].textContent, /изменился/);
+    assert.equal(ctx.composerTemplatesPopover.inert, false);
+  }
+});
+
+test('При отказе хранилища редактор не удаляет шаблон и не показывает успех (#170)', async () => {
+  const { ctx, local, area, fields } = templateEditorFixture();
+  area.set = async () => { throw new Error('QUOTA_BYTES'); };
+  assert.equal(await ctx.persistComposerTemplates('one', null), false);
+  assert.equal(ctx.composerTemplates.length, 1);
+  assert.deepEqual(ctx.composerTemplates, local.templates);
+  assert.match(fields['[data-ct-status]'].textContent, /Не удалось/);
+  assert.equal(ctx.composerTemplatesPopover.inert, false);
 });
 
 test('Облако игнорирует выбор 7TV на чужом устройстве и при первой установке (#160)', async () => {
@@ -1842,6 +2036,7 @@ test('Квота в байтах и отказ sync защищают локал�
     const { ctx, local, timers, cloud, status } = backupImportContext();
     const incoming = { settings: { storageUpdatedAt: Date.now() + 50000, ui: { cloudSyncEnabled: true, userNotes: { bob: 'Из облака' } } } };
     const notes = Object.fromEntries(Array.from({ length: quota ? 40 : 10 }, (_, i) => ['user' + i, 'Я'.repeat(75)]));
+    local.settings.ui.cloudSyncEnabled = true;
     ctx.settings = core.normalizeSettings({ ui: { cloudSyncEnabled: true, userNotes: notes } });
     const sync = ctx.chrome.storage.sync, write = sync.set;
     let attempts = 0;
@@ -2045,7 +2240,8 @@ test('Во время импорта панель блокирует ввод, �
 });
 
 test('Отказ импорта не отменяет ожидающую синхронизацию предыдущих настроек (#150)', async () => {
-  const { ctx, area, timers, cloud, controls, restore } = backupImportContext();
+  const { ctx, local, area, timers, cloud, controls, restore } = backupImportContext();
+  local.settings.ui.cloudSyncEnabled = true;
   ctx.settings = { ui: { cloudSyncEnabled: true, cardRadius: 15 } };
   await ctx.saveStorage();
   let fail;

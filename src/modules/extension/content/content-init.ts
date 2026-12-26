@@ -80,7 +80,8 @@ async function restoreCloudSettings(allowFreshRestore, onStartup) {
     if (Array.isArray(cloud[PRESET_KEY])) restored[PRESET_KEY] = core.normalizePresetsArray(cloud[PRESET_KEY]);
 
     var saving = safeStorageSet(restored, 'local', cloudTimestamp, undefined, {
-      fromTimestamp: getSettingsStorageTimestamp(localSettings)
+      fromTimestamp: getSettingsStorageTimestamp(localSettings),
+      freshRestore: allowFreshRestore && !localSettings
     });
     var timestamp = settingsStorageUpdatedAt;
     return saving.then(function (saved) {

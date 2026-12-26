@@ -1697,6 +1697,34 @@ test('7TV worker honours a disabled startup, cancels requests and resumes after 
   }
 });
 
+test('Стартовые наборы и отключение функций сохраняют выбор облака из другой вкладки (#169)', async () => {
+  for (const type of ['FP_SAVE_STARTER_SELECTION', 'FP_UPDATE_MODULE_SELECTION']) {
+    for (const enabled of [false, true]) {
+      const local = { exboQrSettings: { ui: { cloudSyncEnabled: enabled } } };
+      let handler;
+      const chrome = {
+        runtime: { id: 'forum-plus', onInstalled: { addListener() {} }, onMessage: { addListener(fn) { handler = fn; } } },
+        storage: { local: {
+          async get(keys) { return Object.fromEntries(keys.map(key => [key, local[key]])); },
+          async set(values) { Object.assign(local, values); },
+        } }
+      };
+      vm.runInNewContext(fs.readFileSync(path.resolve(__dirname, '../src/background.js'), 'utf8'), { chrome });
+      const values = {
+        fpp_enabled_modules: {},
+        exboQrSettings: { ui: { cloudSyncEnabled: !enabled }, cloudWriteId: 'stale' }
+      };
+      const result = await new Promise(resolve => handler(
+        { type, values, stage: 'complete', writeMeta: { writeId: 'new' } },
+        { id: chrome.runtime.id, url: 'https://forum.exbo.net/' }, resolve
+      ));
+      assert.equal(result.cloudSyncEnabled, enabled);
+      assert.equal(local.exboQrSettings.ui.cloudSyncEnabled, enabled);
+      assert.equal(local.exboQrSettings.cloudWriteId, enabled ? 'new' : undefined);
+    }
+  }
+});
+
 test('starter selection can retry a failed write and competing tabs apply only one preset', async () => {
   const qrKey = 'fpp_mod_exbo-quick-reaction_settings';
   const stored = { forumPlusOnboardingPending: true, [qrKey]: { favorite: 'saved' } };

@@ -85,7 +85,14 @@ try {
       var dirty = false;
       var settingChange = changes[SETTINGS_KEY];
       var storedSettings = settingChange?.newValue;
-      if (settingChange && !changes[WRITE_META_KEY] && storedSettings?.ui &&
+      if (settingChange && changes[WRITE_META_KEY]?.newValue?.cloudChoice && storedSettings?.ui) {
+        // Соседняя вкладка изменила только согласие. Её снимок может быть
+        // старше нашей заметки, которая уже ждёт записи или сохранена.
+        settings.ui.cloudSyncEnabled = storedSettings.ui.cloudSyncEnabled === true;
+        settingsStorageUpdatedAt = Math.max(settingsStorageUpdatedAt, getSettingsStorageTimestamp(storedSettings));
+        if (!settings.ui.cloudSyncEnabled && showCloudStatusHook) showCloudStatusHook('');
+        dirty = true;
+      } else if (settingChange && !changes[WRITE_META_KEY] && storedSettings?.ui &&
           (settingChange.oldValue?.ui?.sevenTvEnabled === true) !== (storedSettings.ui.sevenTvEnabled === true) &&
           getSettingsStorageTimestamp(settingChange.oldValue) === getSettingsStorageTimestamp(storedSettings)) {
         // Локальный тумблер не создаёт облачную ревизию. Пока доставлялось

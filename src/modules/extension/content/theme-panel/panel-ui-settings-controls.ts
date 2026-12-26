@@ -45,6 +45,10 @@ async function saveSevenTvChoice(input) {
     var saving = withLocalSettingsLock(storage, function (stored) {
       var before = stored || settings;
       var next = Object.assign({}, before, { ui: Object.assign({}, before.ui) });
+      if (!stored) {
+        next.ui.cloudSyncEnabled = false;
+        delete next.cloudWriteId;
+      }
       if (enabled) next.ui.sevenTvEnabled = true;
       else delete next.ui.sevenTvEnabled;
       return storage.set({ [SETTINGS_KEY]: next });
@@ -72,11 +76,31 @@ async function saveSevenTvChoice(input) {
   }
 }
 
+async function saveCloudSyncChoice(input) {
+  var enabled = input.checked;
+  input.disabled = true;
+  input.checked = settings.ui.cloudSyncEnabled;
+  clearTimeout(saveTimer);
+  try {
+    var saved = await savePanelStorage({ [SETTINGS_KEY]: settings }, function () {
+      showCloudStatusHook('Не удалось сохранить выбор синхронизации. Проверьте свободное место и повторите попытку.');
+    }, { cloudChoice: enabled });
+    if (!saved) return;
+    settings.ui.cloudSyncEnabled = enabled;
+    showCloudStatusHook(enabled ? cloudSyncProgress : '');
+    if (!enabled) setStatus('Синхронизация отключена');
+  } finally {
+    input.checked = settings.ui.cloudSyncEnabled;
+    input.disabled = false;
+  }
+}
+
 // Appearance & Feature toggles / ranges / segmented controls
 panel.querySelectorAll('[data-ui-toggle]').forEach(function (input) {
   input.addEventListener('change', function () {
     var key = input.dataset.uiToggle;
     if (key === 'sevenTvEnabled') return saveSevenTvChoice(input);
+    if (key === 'cloudSyncEnabled') return saveCloudSyncChoice(input);
     var nextUi = Object.assign({}, settings.ui, { [key]: input.checked });
     settings = core.normalizeSettings(Object.assign({}, settings, {
       ui: nextUi,
@@ -97,7 +121,7 @@ panel.querySelectorAll('[data-ui-toggle]').forEach(function (input) {
     applyPostEnhancements(true);
     saveStorage();
 
-    setStatus(key === 'cloudSyncEnabled' && input.checked ? cloudSyncProgress : 'Настройка обновлена');
+    setStatus('Настройка обновлена');
   });
 });
 

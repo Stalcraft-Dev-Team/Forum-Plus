@@ -23,6 +23,7 @@ function handleModuleSelection(msg, sender, sendResponse) {
   moduleSelectionQueue = moduleSelectionQueue.then(async function () {
     var qrKey = 'fpp_mod_exbo-quick-reaction_settings';
     var keys = patch ? [ENABLED_MODULES_KEY] : [];
+    if (patch && msg.values.exboQrSettings) keys.push('exboQrSettings');
     if (starter) keys.push(ONBOARDING_KEY);
     if (starter && msg.includesQol) keys.push(qrKey);
     var local = await chrome.storage.local.get(keys);
@@ -41,12 +42,22 @@ function handleModuleSelection(msg, sender, sendResponse) {
       for (var key of ['exboQrSettings', 'forumPlusThemeGradient', 'fpp_global_enabled']) {
         if (Object.hasOwn(msg.values, key)) values[key] = msg.values[key];
       }
+      // Стартовый набор и «Отключить функции» сохраняют выбор синхронизации
+      // из той же очереди, даже если другая вкладка ещё не получила onChanged.
+      if (values.exboQrSettings?.ui) {
+        var cloudEnabled = local.exboQrSettings?.ui?.cloudSyncEnabled === true;
+        values.exboQrSettings.ui.cloudSyncEnabled = cloudEnabled;
+        if (!cloudEnabled) delete values.exboQrSettings.cloudWriteId;
+        else if (msg.writeMeta?.writeId) values.exboQrSettings.cloudWriteId = msg.writeMeta.writeId;
+      }
       if (starter && msg.includesQol) {
         values[qrKey] = Object.assign({}, local[qrKey], { enabled: true, showQuickReplyButton: false });
       }
     }
     await chrome.storage.local.set(values);
-    return starter ? { stage: msg.stage, applied: true } : { ok: true };
+    var result = starter ? { stage: msg.stage, applied: true } : { ok: true };
+    if (values.exboQrSettings?.ui) result.cloudSyncEnabled = values.exboQrSettings.ui.cloudSyncEnabled;
+    return result;
   }).then(sendResponse, function () { sendResponse(null); }).catch(function () { /* Вкладка закрылась. */ });
   return true;
 }

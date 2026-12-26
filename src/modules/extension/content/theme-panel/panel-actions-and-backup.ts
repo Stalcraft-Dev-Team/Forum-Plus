@@ -7,14 +7,18 @@ function onPanelClick(sel, fn) {
   if (el) el.addEventListener('click', fn);
 }
 
-function saveForumModuleSelection(values, stage, includesQol) {
+async function saveForumModuleSelection(values, stage, includesQol) {
   var payload = prepareStorageWritePayload(stage ? Object.assign({ [ONBOARDING_KEY]: stage }, values) : values, 'local');
   var writeMeta = payload[WRITE_META_KEY];
   delete payload[WRITE_META_KEY];
-  return sendBgMessage({
+  var result = await sendBgMessage({
     type: stage ? 'FP_SAVE_STARTER_SELECTION' : 'FP_UPDATE_MODULE_SELECTION',
     values: values ? payload : null, stage: stage, includesQol: includesQol, writeMeta: writeMeta
   });
+  if (typeof result?.cloudSyncEnabled === 'boolean' && values?.[SETTINGS_KEY]?.ui) {
+    values[SETTINGS_KEY].ui.cloudSyncEnabled = result.cloudSyncEnabled;
+  }
+  return result;
 }
 
 async function applyForumSettingsSelection(nextSettings, nextGradient, moduleIds, persistSelection) {
@@ -406,10 +410,17 @@ async function restoreFullBackup(backup, raw, before, keys) {
       if (error?.message === 'Settings changed') {
         errorMessage = 'Настройки изменились во время восстановления. Проверьте их и выберите файл ещё раз.';
       }
+      if (error?.message === 'Templates changed') {
+        errorMessage = 'Шаблоны изменились в другой вкладке. Импорт прерван. Проверьте шаблоны и выберите файл ещё раз.';
+      }
       if (/quota|disk full|out of space/i.test(String(error))) {
         errorMessage = 'Недостаточно места в хранилище расширения. Импорт прерван, прежние данные сохранены.';
       }
-    }, { importing: true, sevenTvEnabled: beforeUi?.sevenTvEnabled === true, settingsBefore: JSON.stringify(local[SETTINGS_KEY]) });
+    }, {
+      importing: true, sevenTvEnabled: beforeUi?.sevenTvEnabled === true,
+      settingsBefore: safeJsonSignature(local[SETTINGS_KEY]),
+      templatesBefore: backup.hasTemplates ? safeJsonSignature(local[COMPOSER_TEMPLATES_KEY]) : undefined
+    });
     importTimestamp = settingsStorageUpdatedAt;
     return saving;
   }
