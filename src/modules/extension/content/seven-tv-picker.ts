@@ -14,7 +14,9 @@ function readSevenTvFavorites(value: unknown): Map<string, string> {
 // Импорт и звёздочки из разных вкладок изменяют один список под общей блокировкой.
 async function updateSevenTvFavorites(
   change: (items: Map<string, string>) => void,
-  persist = (favorites: SevenTvEmote[]) => safeStorageSet({ [sevenTvFavoritesKey]: favorites }, 'local')
+  persist: (favorites: SevenTvEmote[], data: Record<string, unknown>) => Promise<boolean> =
+    favorites => safeStorageSet({ [sevenTvFavoritesKey]: favorites }, 'local'),
+  extraKeys: string[] = []
 ) {
   // В Firefox Web Locks может отклонить Promise контентного скрипта ещё до
   // завершения записи. Держим порт общей очереди до подтверждения хранилища.
@@ -31,11 +33,11 @@ async function updateSevenTvFavorites(
       });
     });
     if (!ready) return false;
-    const data = await safeStorageGet([sevenTvFavoritesKey], 'local');
+    const data = await safeStorageGet([sevenTvFavoritesKey, ...extraKeys], 'local');
     if (!data || disconnected) return false;
     const items = readSevenTvFavorites(data[sevenTvFavoritesKey]);
     change(items);
-    return await persist(Array.from(items, ([id, name]) => ({ id, name })));
+    return await persist(Array.from(items, ([id, name]) => ({ id, name })), data);
   } catch {
     return false;
   } finally {

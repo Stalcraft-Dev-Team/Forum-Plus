@@ -322,12 +322,20 @@ if (backupExportBtn) {
   });
 }
 
-async function confirmBackupImport(backup) {
+function backupImportBase(stored) {
+  return {
+    settings: core.normalizeSettings(stored[SETTINGS_KEY]),
+    gradient: core.normalizeGradient(stored[GRADIENT_KEY]),
+    presets: core.normalizePresetsArray(stored[PRESET_KEY])
+  };
+}
+
+async function confirmBackupImport(backup, beforeUi) {
   var dialog = panel.querySelector('.fp-backup-confirm');
   var toggle = dialog.querySelector('#fp-backup-seven-tv');
   var cloudToggle = dialog.querySelector('#fp-backup-cloud-sync');
-  var askSevenTv = backup.settings.ui.sevenTvEnabled && !settings.ui.sevenTvEnabled;
-  var askCloud = backup.settings.ui.cloudSyncEnabled && !settings.ui.cloudSyncEnabled;
+  var askSevenTv = backup.settings.ui.sevenTvEnabled && !beforeUi.sevenTvEnabled;
+  var askCloud = backup.settings.ui.cloudSyncEnabled && !beforeUi.cloudSyncEnabled;
   dialog.querySelector('[data-backup-opt-in]').hidden = !askSevenTv;
   dialog.querySelector('[data-backup-cloud-opt-in]').hidden = !askCloud;
   toggle.checked = false;
@@ -347,27 +355,48 @@ async function confirmBackupImport(backup) {
     dialog.addEventListener('close', resolve, { once: true });
   });
   if (dialog.returnValue !== 'restore') return false;
-  if (backup.settings.ui.sevenTvEnabled) {
-    backup.settings.ui.sevenTvEnabled = askSevenTv ? toggle.checked : settings.ui.sevenTvEnabled === true;
-  }
-  if (backup.settings.ui.cloudSyncEnabled) {
-    backup.settings.ui.cloudSyncEnabled = askCloud ? cloudToggle.checked : settings.ui.cloudSyncEnabled === true;
-  }
+  if (askSevenTv) backup.settings.ui.sevenTvEnabled = toggle.checked;
+  if (askCloud) backup.settings.ui.cloudSyncEnabled = cloudToggle.checked;
   return true;
 }
 
 // До успешной записи не меняем ни состояние панели, ни отдельные ключи хранилища.
-async function restoreFullBackup(backup) {
-  backup.settings.enabled = true;
-  var payload = {
-    [SETTINGS_KEY]: backup.settings,
-    [GRADIENT_KEY]: backup.gradient,
-    [PRESET_KEY]: backup.presets
-  };
-  if (backup.hasTemplates) payload[COMPOSER_TEMPLATES_KEY] = backup.templates;
+async function restoreFullBackup(backup, raw, before, keys) {
   var errorMessage = 'Не удалось сохранить данные. Импорт прерван.';
   var importTimestamp, previousTemplates;
-  function persistBackup(favorites) {
+  function persistBackup(favorites, local) {
+    if (!local) return false;
+    // Проверяем хранилище уже под блокировкой избранного. Событие onChanged
+    // другой вкладки может прийти позже, а время двух записей может совпасть.
+    var beforeUi = before[SETTINGS_KEY]?.ui;
+    var currentUi = local[SETTINGS_KEY]?.ui;
+    var consentChanged = ['cloudSyncEnabled', 'sevenTvEnabled'].some(function (key) {
+      return (beforeUi?.[key] === true) !== (currentUi?.[key] === true);
+    });
+    var templatesChanged = backup.hasTemplates &&
+      JSON.stringify(before[COMPOSER_TEMPLATES_KEY]) !== JSON.stringify(local[COMPOSER_TEMPLATES_KEY]);
+    var settingsChanged = keys.some(function (key) {
+      return key !== COMPOSER_TEMPLATES_KEY && JSON.stringify(before[key]) !== JSON.stringify(local[key]);
+    });
+    if (pendingLocalSettingsWrite || consentChanged || templatesChanged || (settingsChanged && !backup.partial)) {
+      errorMessage = 'Данные изменились во время восстановления. Импорт прерван. Проверьте настройки и выберите файл ещё раз.';
+      return false;
+    }
+    if (settingsChanged) {
+      // Старый частичный JSON накладываем на свежие данные. Ответы в диалоге
+      // при этом важнее повторно прочитанных значений из файла.
+      var fresh = core.parseFullBackup(raw, backupImportBase(local)).backup;
+      fresh.settings.ui.sevenTvEnabled = backup.settings.ui.sevenTvEnabled;
+      fresh.settings.ui.cloudSyncEnabled = backup.settings.ui.cloudSyncEnabled;
+      backup = fresh;
+    }
+    backup.settings.enabled = true;
+    var payload = {
+      [SETTINGS_KEY]: backup.settings,
+      [GRADIENT_KEY]: backup.gradient,
+      [PRESET_KEY]: backup.presets
+    };
+    if (backup.hasTemplates) payload[COMPOSER_TEMPLATES_KEY] = backup.templates;
     if (favorites) payload[sevenTvFavoritesKey] = favorites;
     previousTemplates = composerTemplates;
     var saving = savePanelStorage(payload, function (error) {
@@ -385,9 +414,9 @@ async function restoreFullBackup(backup) {
       for (var item of backup.sevenTvFavorites) {
         if (!items.has(item.id)) items.set(item.id, item.name);
       }
-    }, persistBackup);
+    }, persistBackup, keys);
   } else {
-    saved = await persistBackup();
+    saved = await persistBackup(null, await safeStorageGet(keys, 'local'));
   }
   if (!saved) {
     setStatus(errorMessage);
@@ -441,23 +470,32 @@ if (backupImportBtn && backupFileInput) {
       return;
     }
     backupImportBtn.disabled = true;
-    var controls = panel.querySelector('.fp-scroll');
+    var wasInert = panel.inert;
     try {
-      var res = core.parseFullBackup(await file.text(), { settings: settings, gradient: gradient, presets: presets });
+      var raw = await file.text();
+      var keys = [SETTINGS_KEY, GRADIENT_KEY, PRESET_KEY, COMPOSER_TEMPLATES_KEY];
+      var before = await safeStorageGet(keys, 'local');
+      if (!before) {
+        setStatus('Не удалось прочитать текущие настройки. Импорт прерван.');
+        return;
+      }
+      var base = backupImportBase(before);
+      var res = core.parseFullBackup(raw, base);
       if (!res.ok) {
         setStatus(res.error);
         return;
       }
-      if (!await confirmBackupImport(res.backup)) {
+      if (!await confirmBackupImport(res.backup, base.settings.ui)) {
         setStatus('Восстановление отменено. Данные не изменены.');
         return;
       }
-      if (controls) controls.inert = true;
-      await restoreFullBackup(res.backup);
+      // Подвал со случайной темой при повороте экрана переезжает за пределы .fp-scroll.
+      panel.inert = true;
+      await restoreFullBackup(res.backup, raw, before, keys);
     } catch (_error) {
       setStatus('Не удалось восстановить копию. Проверьте файл и повторите попытку.');
     } finally {
-      if (controls) controls.inert = false;
+      panel.inert = wasInert;
       backupImportBtn.disabled = false;
       backupImportBtn.focus({ preventScroll: true });
     }

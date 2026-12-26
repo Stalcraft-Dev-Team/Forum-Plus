@@ -1043,7 +1043,7 @@ test('Импорт 7TV объединяет избранное под блоки
       locked = true;
       return sevenTvWritePort(options, () => { locked = false; });
     } } },
-    settings: { ui: {} }, gradient: {}, presets: [],
+    settings: { ui: {} }, gradient: {}, presets: [], pendingLocalSettingsWrite: null,
     safeStorageGet: async () => saved, COMPOSER_TEMPLATES_KEY: 'templates', composerTemplates: [], settingsStorageUpdatedAt: 0,
     SETTINGS_KEY: 'settings', GRADIENT_KEY: 'gradient', PRESET_KEY: 'presets',
     async savePanelStorage(data) {
@@ -1111,7 +1111,7 @@ function backupImportContext() {
     core, TextEncoder, navigator: {}, chrome: { runtime: { id: 'test', connect: sevenTvWritePort }, storage: {
       local: area, sync: { set: async data => cloud.push(structuredClone(data)) }
     } },
-    panel: { querySelector: s => s === '[data-backup-file]' ? input : s === '[data-backup-import]' ? button : s === '.fp-scroll' ? controls : s === '.fp-backup-confirm' ? dialog : null },
+    panel: { inert: false, querySelector: s => s === '[data-backup-file]' ? input : s === '[data-backup-import]' ? button : s === '.fp-scroll' ? controls : s === '.fp-backup-confirm' ? dialog : null },
     SETTINGS_KEY: 'settings', GRADIENT_KEY: 'gradient', PRESET_KEY: 'presets', COMPOSER_TEMPLATES_KEY: 'templates',
     WRITE_META_KEY: 'meta', CLOUD_ACK_KEY: 'cloudAck', TAB_WRITE_TOKEN: 'test', writeSeqCounter: 0, pendingSelfWriteByKey: {},
     settingsStorageUpdatedAt: 123, extensionStorageUnavailable: false,
@@ -1206,6 +1206,73 @@ test('Частичный импорт сохраняет отсутствующ�
   assert.deepEqual(local.settings.ui.userNotes, {});
   assert.deepEqual(local.settings.ui.vipUsers, []);
   assert.deepEqual(local.presets, []);
+});
+
+test('Частичный импорт берёт пропущенные поля из хранилища после подтверждения (#161)', async () => {
+  for (const withFavorites of [true, false]) {
+    const { ctx, local, file, dialog, restore, writes } = backupImportContext();
+    local.settings.ui.userNotes = { alice: 'Удалить' };
+    const patch = { settings: { ui: { compactFeedEnabled: true } } };
+    if (withFavorites) patch.sevenTvFavorites = file.sevenTvFavorites;
+    dialog.addEventListener('close', () => {
+      local.settings = { storageUpdatedAt: 124, ui: { userNotes: {}, vipUsers: ['Tester'] } };
+      local.gradient = { enabled: true };
+      local.presets = [{ name: 'Свежая', theme: { bg: '#445566' } }];
+      // Вторая итерация проверяет запоздалый storage.onChanged.
+      if (withFavorites) {
+        ctx.settings = core.normalizeSettings(local.settings);
+        ctx.settingsStorageUpdatedAt = 124;
+      }
+    });
+    await restore(patch);
+    assert.equal(writes.length, 1);
+    assert.equal(local.settings.ui.compactFeedEnabled, true);
+    assert.deepEqual(local.settings.ui.userNotes, {});
+    assert.deepEqual(local.settings.ui.vipUsers, ['Tester']);
+    assert.equal(local.gradient.enabled, true);
+    assert.equal(local.presets[0].name, 'Свежая');
+    assert.equal(ctx.settings.ui.vipUsers[0], 'Tester');
+  }
+});
+
+test('Отзыв согласия во время ожидания избранного отменяет весь импорт до записи (#161)', async () => {
+  for (const key of ['cloudSyncEnabled', 'sevenTvEnabled']) {
+    for (const full of [true, false]) {
+      const { ctx, local, file, restore, button, status, writes, cloud, timers } = backupImportContext();
+      Object.assign(local.settings.ui, { cloudSyncEnabled: true, sevenTvEnabled: true });
+      Object.assign(file.settings.ui, { sevenTvEnabled: true, userNotes: { bob: 'Из копии' } });
+      const data = full ? JSON.parse(core.exportFullBackup(file.settings, file.gradient, file.presets, file.templates, file.sevenTvFavorites)) : file;
+      let grant, released = 0;
+      ctx.chrome.runtime.connect = options => ({
+        ...sevenTvWritePort(options, () => released++),
+        onMessage: { addListener(fn) { grant = fn; } }
+      });
+      await restore(data);
+      assert.equal(button.disabled, true);
+      local.settings = structuredClone(local.settings);
+      local.settings.ui[key] = false;
+      // При одинаковой метке времени и без события onChanged решает запись в storage.local.
+      const expected = structuredClone(local);
+      grant(true);
+      await flush();
+      assert.deepEqual(local, expected);
+      assert.deepEqual([writes.length, timers.length, cloud.length, released, button.disabled], [0, 0, 0, 1, false]);
+      assert.match(status.at(-1), /изменились/);
+    }
+  }
+});
+
+test('Изменения данных или шаблонов в другой вкладке требуют нового подтверждения полной копии (#161)', async () => {
+  for (const key of ['settings', 'templates']) {
+    const { local, dialog, restore, status, writes } = backupImportContext();
+    dialog.addEventListener('close', () => {
+      if (key === 'settings') local.settings = { storageUpdatedAt: 125, ui: { userNotes: { alice: 'Свежая' } } };
+      else local.templates = [{ id: 'later', name: 'Другой', body: 'Позже' }];
+    });
+    await restore(JSON.parse(core.exportFullBackup({}, null, [], [], [])));
+    assert.equal(writes.length, 0);
+    assert.match(status.at(-1), /изменились/);
+  }
 });
 
 test('Отмена и Escape не подтверждают импорт, в том числе повторный (#153)', async () => {
@@ -1391,8 +1458,8 @@ test('Потеря очереди при чтении избранного от�
     ...sevenTvWritePort(options),
     onDisconnect: { addListener(fn) { disconnect = fn; } }
   });
-  area.get = async () => {
-    disconnect();
+  area.get = async keys => {
+    if (keys.includes('fpp_7tv_favorites')) disconnect();
     return structuredClone(local);
   };
   await restore();
@@ -1478,19 +1545,36 @@ test('Импорт дожидается общей записи, а в синх�
   assert.equal(cloud[0].settings.storageUpdatedAt, local.settings.storageUpdatedAt);
 });
 
+test('Во время импорта вся панель вместе со случайной темой недоступна до успеха или отказа (#161)', async () => {
+  for (const fail of [true, false]) {
+    const { ctx, area, button, restore } = backupImportContext();
+    const delayed = Promise.withResolvers();
+    area.beforeWrite = () => delayed.promise;
+    await restore();
+    assert.equal(ctx.panel.inert, true);
+    assert.equal(button.disabled, true);
+    if (fail) delayed.reject(new Error('quota'));
+    else delayed.resolve();
+    await flush();
+    assert.equal(ctx.panel.inert, false);
+    assert.equal(button.disabled, false);
+    assert.equal(button.focused, true);
+  }
+});
+
 test('Во время импорта панель блокирует ввод, а после него подхватывает более свежие настройки (#150)', async () => {
-  const { ctx, local, area, controls, status, restore } = backupImportContext();
+  const { ctx, local, area, status, restore } = backupImportContext();
   let finish;
   area.beforeWrite = () => new Promise(resolve => { finish = resolve; });
   await restore();
-  assert.equal(controls.inert, true);
+  assert.equal(ctx.panel.inert, true);
   // Отложенное сохранение настроек успевает попасть в очередь после импорта.
   ctx.settings = { ui: { cardRadius: 15, compactFeedEnabled: false } };
   area.beforeWrite = null;
   finish();
   await ctx.saveStorage();
   await flush();
-  assert.equal(controls.inert, false);
+  assert.equal(ctx.panel.inert, false);
   assert.equal(ctx.settings.ui.cardRadius, 15);
   assert.equal(ctx.settings.ui.compactFeedEnabled, local.settings.ui.compactFeedEnabled);
   assert.equal(ctx.presets[0].name, local.presets[0].name);
