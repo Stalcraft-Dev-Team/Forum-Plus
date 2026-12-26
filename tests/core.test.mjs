@@ -535,16 +535,21 @@ test('7TV соблюдает Retry-After для очереди и новых в�
   }
 });
 
-function sevenTvTab(worker, names) {
+function sevenTvTab(worker, names, options = {}) {
   const { transformSync } = createRequire(import.meta.url)('esbuild');
-  const body = { isConnected: true, matches: () => true };
+  const body = {
+    isConnected: true, matches: () => true, names, id: '1',
+    closest() { return this; }, getAttribute() { return this.id; }
+  };
+  const bodies = [body];
+  const rendered = [];
   const document = Object.assign(new EventTarget(), {
     body, createTreeWalker() {}, getElementById() {},
-    querySelectorAll: selector => selector.includes('.Post-body') ? [body] : []
+    querySelectorAll: selector => selector.includes('.Post-body') ? bodies : []
   });
   let observe, timer = null;
   const ctx = {
-    document, isForumPlusActive: () => true, getExtensionStorage: () => null, safeStorageGet: async () => ({}),
+    document, isForumPlusActive: () => true, getExtensionStorage: () => null, safeStorageGet: async () => options.storage ?? {},
     Date: { now: () => worker.clock.now }, settings: { ui: { sevenTvEnabled: true } }, queueMicrotask,
     window: Object.assign(new EventTarget(), {
       location: { pathname: '/d/1' },
@@ -552,14 +557,16 @@ function sevenTvTab(worker, names) {
       clearTimeout() { timer = null; }
     }),
     IntersectionObserver: class {
-      constructor(callback) { observe = isIntersecting => callback([{ target: body, isIntersecting }]); }
+      constructor(callback) { observe = (isIntersecting, target = body) => callback([{ target, isIntersecting }]); }
       observe() {}
       disconnect() {}
     },
-    chrome: { runtime: { sendMessage: () => null, connect: worker.connect } },
+    chrome: { runtime: { sendMessage: () => options.catalog ?? null, connect: worker.connect } },
     createSevenTvPicker: () => ({ mount() {}, destroy() {} }),
-    createSevenTvPostRenderer: (getId, resolve) => post => names.forEach(name => {
-      if (!getId(name)) resolve(name, post);
+    createSevenTvPostRenderer: (getId, resolve) => post => post.names.forEach(name => {
+      const id = getId(name);
+      if (id) rendered.push([name, id]);
+      else resolve(name, post);
     })
   };
   vm.runInNewContext(transformSync(profileModule('../seven-tv'), { loader: 'ts' }).code, ctx);
@@ -575,8 +582,75 @@ function sevenTvTab(worker, names) {
     }
     assert.equal(timer, null);
   }
-  return { document, window: ctx.window, observe, session, drain, hasTimer: () => Boolean(timer) };
+  return { document, window: ctx.window, bodies, rendered, observe, session, drain, hasTimer: () => Boolean(timer) };
 }
+
+test('Официальный ID 7TV приоритетнее кэша имён и раннего поиска при любом порядке ответов (#139)', async () => {
+  const globalId = 'a'.repeat(24), cachedId = 'b'.repeat(24);
+  const globals = { emotes: { AYAYA: globalId }, timestamp: 2 };
+  const storage = { 'fpp_mod_seven-tv_knownNames': [{ name: 'AYAYA', id: cachedId }] };
+  const worker = sevenTvWorkerFixture(() => sevenTvPage(), { ...storage, 'fpp_mod_seven-tv_globalEmotes': globals });
+  assert.equal(await worker.lookup('AYAYA'), globalId);
+  for (const slow of ['catalog', 'storage']) {
+    const pending = Promise.withResolvers();
+    const tab = sevenTvTab(worker, ['AYAYA'], { catalog: globals, storage, [slow]: pending.promise });
+    await tab.drain();
+    tab.observe(true);
+    await tab.drain();
+    assert.deepEqual(tab.rendered, []);
+    pending.resolve(slow === 'catalog' ? globals : storage);
+    await tab.drain();
+    assert.deepEqual(tab.rendered, [['AYAYA', globalId]]);
+    tab.session.destroy();
+  }
+  assert.equal(worker.calls.length, 0);
+});
+
+test('После ошибки каталога остаются локальные имена и точный поиск неизвестных смайлов (#139)', async () => {
+  const worker = sevenTvWorkerFixture(() => sevenTvPage());
+  const id = 'a'.repeat(24);
+  const pending = Promise.withResolvers();
+  const tab = sevenTvTab(worker, ['Cached', 'Unknown'], {
+    catalog: pending.promise, storage: { 'fpp_mod_seven-tv_knownNames': [{ name: 'Cached', id }] }
+  });
+  await tab.drain();
+  tab.observe(true);
+  await tab.drain();
+  assert.equal(worker.calls.length, 0);
+  pending.reject(new Error('offline'));
+  await tab.drain();
+  tab.observe(true);
+  await tab.drain();
+  assert.deepEqual(tab.rendered[0], ['Cached', id]);
+  assert.deepEqual(worker.calls.map(call => call.query), ['Unknown']);
+  tab.session.destroy();
+});
+
+test('Поздний ответ после перехода не возвращает старые посты в очередь 7TV (#139)', async () => {
+  for (const slow of ['catalog', 'storage']) {
+    const worker = sevenTvWorkerFixture(() => sevenTvPage());
+    const pending = Promise.withResolvers();
+    const tab = sevenTvTab(worker, ['OldTopic'], { [slow]: pending.promise });
+    await tab.drain();
+    tab.window.location.pathname = '/d/2-test/7';
+    tab.document.dispatchEvent(new Event('fpp-qr:route-change'));
+    const next = { ...tab.bodies[0], id: '2', names: ['NewTopic'] };
+    tab.bodies.push(next);
+    pending.resolve({});
+    await tab.drain();
+    tab.document.dispatchEvent(new Event('visibilitychange'));
+    tab.observe(true);
+    tab.observe(true, next);
+    await tab.drain();
+    assert.deepEqual(worker.calls.map(call => call.query), ['NewTopic']);
+    Object.assign(tab.bodies[0], { id: '3', names: ['ReusedPost'] });
+    tab.document.dispatchEvent(new Event('visibilitychange'));
+    tab.observe(true);
+    await tab.drain();
+    assert.deepEqual(worker.calls.map(call => call.query), ['NewTopic', 'ReusedPost']);
+    tab.session.destroy();
+  }
+});
 
 test('Автоцвет и градиент не разрывают разметку и адреса после двоеточия (#137)', () => {
   const url = 'https://forum-cdn.exbo.net/screen.png';

@@ -685,10 +685,10 @@ function rememberSevenTvEmote(emote) {
 async function fetchSevenTvEmoteId(name, page, signal) {
   signal.throwIfAborted();
   var stored = await chrome.storage.local.get([sevenTvKnownNamesKey, sevenTvCacheKey]).catch(function () { return {}; });
-  var named = sevenTvKnownNames(stored[sevenTvKnownNamesKey]).find(function (item) { return item.name === name; });
-  if (named) return named.id;
   var globals = stored[sevenTvCacheKey]?.emotes;
   if (globals && Object.hasOwn(globals, name) && validSevenTvId(globals[name])) return globals[name];
+  var named = sevenTvKnownNames(stored[sevenTvKnownNamesKey]).find(function (item) { return item.name === name; });
+  if (named) return named.id;
   if ((sevenTvUnresolvedNames.get(name) || 0) > Date.now()) return { missing: true };
 
   var results;

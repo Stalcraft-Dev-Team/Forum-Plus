@@ -9,7 +9,9 @@ const sevenTvContentSelector = '.Post-body, .Post-preview, [data-fp-composer-pre
 let sevenTvSession: ReturnType<typeof startSevenTv> = null;
 
 function syncSevenTvState() {
-  if (isForumPlusActive() && settings.ui.sevenTvEnabled) {
+  const active = isForumPlusActive();
+  if (!active) document.getElementById('fp-7tv-intro')?.close();
+  if (active && settings.ui.sevenTvEnabled) {
     sevenTvSession ??= startSevenTv();
     if (sevenTvSession) syncSevenTvZoomState();
   } else if (sevenTvSession) {
@@ -62,7 +64,9 @@ function startSevenTv() {
   let pauseUntil = 0;
   let request: Promise<SevenTvCatalog | null> | null = null;
 
-  // Готовые ID и локальные имена работают сразу. По сети ищем только рядом с экраном.
+  // Готовые ID работают сразу. По сети ищем только рядом с экраном.
+  let pageHidden = false;
+  const postRoutes = new WeakMap<Element, { discussion: string; id: string | null }>();
   let nearby = new WeakMap<Element, boolean>();
   const viewport = typeof IntersectionObserver === 'function' ? new IntersectionObserver(entries => {
     if (stopped) return;
@@ -114,8 +118,8 @@ function startSevenTv() {
     }, Math.min(2147483647, Math.max(0, pauseUntil - Date.now())));
   }
 
-  const getId = (name: string) => knownNames.get(name) ?? catalog?.get(name);
-  const renderPost = createSevenTvPostRenderer(getId, (name, body) => {
+  const getId = (name: string) => cacheReady ? catalog?.get(name) ?? knownNames.get(name) : undefined;
+  const render = createSevenTvPostRenderer(getId, (name, body) => {
     if (stopped || !cacheReady || document.hidden || (retryAt.get(name) ?? 0) > Date.now()) return;
     if (missed.get(body)?.has(name) || (resuming && !resuming.has(name))) return;
     if (viewport && !nearby.get(body)) {
@@ -181,6 +185,24 @@ function startSevenTv() {
     }
   });
 
+  function isCurrentPost(body: Element) {
+    const item = body.closest('.PostStream-item');
+    if (!item) return true; // Отдельное окно предпросмотра живёт и при смене темы.
+    // До ответа Flarum старые посты продолжают жить в DOM. Определяем смену поста
+    // и при переиспользовании того же узла Mithril по его стабильному data-id.
+    const id = item.getAttribute('data-id');
+    const previous = postRoutes.get(body);
+    if (previous && previous.id === id) return previous.discussion === discussion;
+    if (previous) missed.delete(body);
+    postRoutes.set(body, { discussion, id });
+    return true;
+  }
+
+  function renderPost(body: Element) {
+    if (stopped || pageHidden || !body.isConnected || !isCurrentPost(body)) return;
+    render(body);
+  }
+
   function renderLoadedPosts() {
     document.querySelectorAll(sevenTvContentSelector).forEach(renderPost);
   }
@@ -196,8 +218,18 @@ function startSevenTv() {
   }
 
   function onVisibilityChange() {
-    if (document.hidden) suspendLookups();
+    if (document.hidden || pageHidden) suspendLookups();
     else renderLoadedPosts();
+  }
+
+  function onPageHide() {
+    pageHidden = true;
+    leavePage();
+  }
+
+  function onPageShow() {
+    pageHidden = false;
+    onVisibilityChange();
   }
 
   function leavePage() {
@@ -214,14 +246,16 @@ function startSevenTv() {
   function onRouteChange() {
     const next = discussionKey();
     if (discussion === next) return;
+    // Запомнить также посты, для которых ещё не выполнился отложенный кадр.
+    posts.forEach(isCurrentPost);
     discussion = next;
     leavePage();
     nextPages.clear();
   }
   document.addEventListener('visibilitychange', onVisibilityChange);
   document.addEventListener('fpp-qr:route-change', onRouteChange);
-  window.addEventListener('pagehide', leavePage);
-  window.addEventListener('pageshow', onVisibilityChange);
+  window.addEventListener('pagehide', onPageHide);
+  window.addEventListener('pageshow', onPageShow);
 
   function readGlobalSet(data: unknown) {
     if (!data || typeof data !== 'object' || !('timestamp' in data) || typeof data.timestamp !== 'number' ||
@@ -249,14 +283,12 @@ function startSevenTv() {
     else affected.forEach(renderPost);
   }
   if (getExtensionStorage('local')) chrome.storage.onChanged.addListener(onNamesChanged);
-  void safeStorageGet([sevenTvKnownNamesKey, sevenTvGlobalEmotesKey], 'local').then((stored) => {
+  const localNames = safeStorageGet([sevenTvKnownNamesKey, sevenTvGlobalEmotesKey], 'local').then((stored) => {
     if (stopped) return;
     if (!receivedNamesChange) {
       for (const [name, id] of readSevenTvKnownNames(stored?.[sevenTvKnownNamesKey])) knownNames.set(name, id);
     }
     readGlobalSet(stored?.[sevenTvGlobalEmotesKey]);
-    cacheReady = true;
-    renderLoadedPosts();
   });
 
   async function loadCatalog() {
@@ -264,7 +296,7 @@ function startSevenTv() {
       const data = await chrome.runtime.sendMessage({ type: 'FP_GET_7TV_GLOBAL_EMOTES' });
       if (stopped) return null;
       readGlobalSet(data);
-      renderLoadedPosts();
+      if (cacheReady) renderLoadedPosts();
     } catch {
       // The extension context can disappear while a forum tab stays open.
     }
@@ -281,8 +313,17 @@ function startSevenTv() {
   const tools = new Set<Element>();
   let frame = 0;
   let recheckPicker = false;
-  // При включении дать обработчику переключателя отправить обновлённые настройки в storage.
-  queueMicrotask(() => { if (!stopped) void load(); });
+  // Показываем явные ID и запоминаем принадлежность постов до первого асинхронного ответа.
+  renderLoadedPosts();
+  // Дать переключателю записать настройки. Не заменяем короткий код, пока фоновый
+  // скрипт не вернул глобальный набор (с учётом TTL) или не завершился с ошибкой.
+  queueMicrotask(async () => {
+    if (stopped) return;
+    await Promise.all([localNames, load()]);
+    if (stopped) return;
+    cacheReady = true;
+    renderLoadedPosts();
+  });
 
   function sync(mutations: MutationRecord[]) {
     for (const mutation of mutations) {
@@ -320,8 +361,8 @@ function startSevenTv() {
     viewport?.disconnect();
     document.removeEventListener('visibilitychange', onVisibilityChange);
     document.removeEventListener('fpp-qr:route-change', onRouteChange);
-    window.removeEventListener('pagehide', leavePage);
-    window.removeEventListener('pageshow', onVisibilityChange);
+    window.removeEventListener('pagehide', onPageHide);
+    window.removeEventListener('pageshow', onPageShow);
     suspendLookups();
     if (getExtensionStorage('local')) chrome.storage.onChanged.removeListener(onNamesChanged);
     picker.destroy();

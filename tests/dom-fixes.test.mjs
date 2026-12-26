@@ -606,7 +606,7 @@ test('Отключение 7TV возвращает код в чужой пос�
   const { ctx, document } = sevenTvLightboxContext();
   const original = ':7tv~' + 'a'.repeat(24) + '~AYAYA:';
   let content = original, picker = false, calls = 0;
-  const post = { isConnected: true, querySelector: () => null };
+  const post = { isConnected: true, querySelector: () => null, closest: () => null };
   const create = document.createElement;
   document.createElement = tag => Object.assign(create(tag), { dataset: {} });
   document.createDocumentFragment = () => document.createElement('fragment');
@@ -784,6 +784,42 @@ test('Закладку из одного смайла можно найти по
   nodes.push({ nodeType: 3, nodeValue: 'до ' }, image, { nodeType: 3, nodeValue: ' после' });
   assert.equal(ctx.postBookmarkExcerpt(post), 'до :PepeLaugh: после');
   assert.equal(ctx.postBookmarkExcerpt({ textContent: '  обычный   текст ', querySelector: () => null }), 'обычный текст');
+});
+
+test('При сокращении движения анонс 7TV статичен и закрывается общим выключателем без сессии (#119)', async () => {
+  const motion = Object.assign(new EventTarget(), { matches: true });
+  const window = Object.assign(new EventTarget(), { matchMedia: () => motion, setTimeout: () => 1, clearTimeout() {} });
+  let dialog, image, active = true;
+  const document = {
+    getElementById: () => dialog, body: { append() {} },
+    createElement(tag) {
+      const node = Object.assign(new EventTarget(), {
+        dataset: {}, setAttribute() {}, append() {}, showModal() {}, remove() { dialog = null; },
+        close() { this.dispatchEvent(new Event('close')); }
+      });
+      if (tag === 'dialog') dialog = node;
+      if (tag === 'img') image = node;
+      return node;
+    }
+  };
+  const ctx = vm.createContext({
+    window, document, performance, settings: { ui: { sevenTvEnabled: false } }, isForumPlusActive: () => active,
+    chrome: { runtime: { getManifest: () => ({ version: '1.0.9' }), getURL: name => name } }
+  });
+  for (const file of ['seven-tv', 'seven-tv-intro']) {
+    vm.runInContext(transformSync(read('content/' + file + '.ts'), { loader: 'ts' }).code, ctx);
+  }
+  const closed = ctx.openSevenTvIntro({ markSeen: false });
+  assert.equal(image.src, 'setting-examples/seven-tv-picker.png');
+  motion.matches = false;
+  motion.dispatchEvent(new Event('change'));
+  assert.equal(image.src, 'assets/whats-new-7tv.gif');
+  active = false;
+  ctx.syncSevenTvState();
+  assert.equal(dialog, null);
+  await closed;
+  ctx.openSevenTvIntro({ markSeen: false });
+  assert.equal(dialog, null);
 });
 
 test('Сенсорный экран с точным указателем не вызывает клавиатуру, мышь сохраняет автофокус (#125)', () => {

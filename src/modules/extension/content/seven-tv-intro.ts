@@ -63,7 +63,7 @@ function startOnboardingSimulation(navigatedUrl?: string) {
 }
 
 function openSevenTvIntro({ markSeen = true } = {}) {
-  if (document.getElementById('fp-7tv-intro')) return;
+  if (!isForumPlusActive() || document.getElementById('fp-7tv-intro')) return;
   const version = chrome.runtime.getManifest().version;
   const dialog = document.createElement('dialog');
   dialog.id = 'fp-7tv-intro';
@@ -80,7 +80,13 @@ function openSevenTvIntro({ markSeen = true } = {}) {
   const image = document.createElement('img');
   image.alt = 'Поиск смайлов по названию в каталоге 7TV';
   image.onerror = () => { image.hidden = true; };
-  image.src = chrome.runtime.getURL('assets/whats-new-7tv.gif');
+  const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  function syncMotion() {
+    image.hidden = false;
+    image.src = chrome.runtime.getURL(motion.matches ? 'setting-examples/seven-tv-picker.png' : 'assets/whats-new-7tv.gif');
+  }
+  syncMotion();
+  motion.addEventListener('change', syncMotion);
   const text = document.createElement('p');
   text.id = 'fp-7tv-intro-text';
   text.textContent = 'По умолчанию 7TV выключен. Включите «Смайлы 7TV» в разделе «Удобства форума» → «Сообщения и редактор», чтобы видеть смайлы в постах и искать их в редакторе. Звёздочка ☆ добавит смайл в избранное.';
@@ -93,12 +99,13 @@ function openSevenTvIntro({ markSeen = true } = {}) {
   dialog.showModal();
   const deadline = performance.now() + 5000;
 
+  let timer = 0;
   function tick() {
     const remaining = Math.max(0, deadline - performance.now());
     const seconds = Math.ceil(remaining / 1000);
     button.disabled = seconds > 0;
     button.textContent = seconds ? 'Понятно (' + seconds + 'с)' : 'Понятно';
-    if (seconds) window.setTimeout(tick, Math.ceil(remaining - (seconds - 1) * 1000));
+    if (seconds) timer = window.setTimeout(tick, Math.ceil(remaining - (seconds - 1) * 1000));
   }
   tick();
 
@@ -122,6 +129,8 @@ function openSevenTvIntro({ markSeen = true } = {}) {
   button.addEventListener('click', dismiss);
   return new Promise<void>(resolve => {
     dialog.addEventListener('close', async () => {
+      window.clearTimeout(timer);
+      motion.removeEventListener('change', syncMotion);
       window.removeEventListener('keydown', onEscape, true);
       dialog.remove();
       if (markSeen) await safeStorageSet({ [sevenTvSeenKey]: version }, 'local');
