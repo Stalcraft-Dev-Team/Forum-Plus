@@ -668,6 +668,63 @@ function sevenTvLightboxContext() {
   return { ctx, document, emote };
 }
 
+function emoteDownloadContext() {
+  const { ctx, emote } = sevenTvLightboxContext();
+  const requests = [], saved = [], opened = [], permissions = [];
+  const button = emote();
+  button.children[0].closest = () => null;
+  button.dispatchEvent(new Event('click'));
+  ctx.mlbDownloadBtn.isConnected = true;
+  ctx.extractMediaFilename = url => url.split('/').pop();
+  ctx.downloadPngBlob = (blob, name) => saved.push(name);
+  ctx.window.open = (...args) => opened.push(args);
+  ctx.fetchImageDataUrlViaExtension = async () => '';
+  ctx.requestExternalImageAccess = async url => permissions.push(url);
+  const download = async (...statuses) => {
+    ctx.fetch = async (url, opts) => {
+      requests.push([url, opts?.referrerPolicy, opts?.credentials]);
+      const status = statuses.shift();
+      if (!status) throw new TypeError('CORS');
+      return new Response('image', { status });
+    };
+    ctx.mlbDownloadBtn.dispatchEvent(new Event('click'));
+    await flush();
+  };
+  return { ctx, download, requests, saved, opened, permissions };
+}
+
+test('Скачивание и запасное открытие 7TV не передают адрес форума и не запрашивают доступ (#147)', async () => {
+  const { ctx, download, requests, saved, opened, permissions } = emoteDownloadContext();
+  const src = ctx.mlbActiveMediaEl.src;
+  await download(200);
+  await download(0);
+  assert.deepEqual(requests, [[src, 'no-referrer', 'omit'], [src, 'no-referrer', 'omit']]);
+  assert.deepEqual(saved, ['4x.webp']);
+  assert.equal(opened[0][0], src);
+  assert.match(opened[0][2], /noreferrer/);
+  assert.deepEqual(permissions, []);
+});
+
+test('При ошибке 4x «Оригинал» и скачивание 7TV переходят на доступную картинку 1x (#147)', async () => {
+  for (const beforeClick of [true, false]) {
+    const { ctx, download, requests, saved, opened, permissions } = emoteDownloadContext();
+    const img = ctx.mlbActiveMediaEl, thumb = ctx.mlbItems[0].thumbSrc;
+    if (beforeClick) img.dispatchEvent(new Event('error'));
+    await download(...(beforeClick ? [200] : [404, 200]));
+    assert.deepEqual([img.src, ctx.mlbOrigLink.href], [thumb, thumb]);
+    assert.deepEqual(requests.at(-1), [thumb, 'no-referrer', 'omit']);
+    assert.deepEqual(saved, ['1x.webp']);
+    await download(404);
+    assert.deepEqual([permissions, opened, saved], [[], [], ['1x.webp']]);
+    assert.equal(requests.length, beforeClick ? 2 : 3);
+    ctx.openMediaLightbox([{ kind: 'image', src: 'https://other.example/test.png' }], 0);
+    img.dispatchEvent(new Event('error'));
+    assert.equal(ctx.mlbOrigLink.href, 'https://other.example/test.png');
+    await download(0);
+    assert.deepEqual(permissions, ['https://other.example/test.png']);
+  }
+});
+
 test('Импорт 7TV объединяет избранное под блокировкой, сохраняет старые данные и сообщает об ошибке записи (#143)', async () => {
   const key = 'fpp_7tv_favorites', a = 'a'.repeat(24), b = 'b'.repeat(24);
   const saved = { [key]: [{ id: a, name: 'Local' }] };

@@ -110,6 +110,16 @@ function syncMlbNavigation() {
   if (mlbNextBtn) mlbNextBtn.hidden = mlbItems.length <= 1;
 }
 
+// Ошибка может прийти как от картинки, так и от скачивания до её загрузки.
+// Меняем адреса только у активного смайла, не затрагивая оригиналы галереи.
+function useMlbEmoteThumbnail(item) {
+  if (!item.sevenTvCaption || !item.thumbSrc || mlbItems[mlbIndex] !== item || !mlbActiveMediaEl) return false;
+  item.src = item.thumbSrc;
+  if (mlbActiveMediaEl.src !== item.src) mlbActiveMediaEl.src = item.src;
+  if (mlbOrigLink) mlbOrigLink.href = item.src;
+  return true;
+}
+
 function renderMlbItem() {
   if (!mlbItems.length || mlbIndex < 0 || mlbIndex >= mlbItems.length) return;
   var item = mlbItems[mlbIndex];
@@ -201,9 +211,8 @@ function renderMlbItem() {
       recomputeMlbMetrics();
     });
     img.addEventListener('error', function () {
-      if (item.thumbSrc && img.src !== item.thumbSrc) {
-        img.src = item.thumbSrc;
-      }
+      if (mlbActiveMediaEl !== img || !item.thumbSrc || img.src === item.thumbSrc) return;
+      if (!useMlbEmoteThumbnail(item)) img.src = item.thumbSrc;
     });
     img.src = item.src;
     if (mlbCanvasEl) mlbCanvasEl.appendChild(img);

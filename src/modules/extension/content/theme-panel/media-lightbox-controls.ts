@@ -34,61 +34,53 @@ if (mlbJumpBtn) {
   });
 }
 if (mlbDownloadBtn) {
-  mlbDownloadBtn.addEventListener('click', function () {
+  mlbDownloadBtn.addEventListener('click', async function () {
     var cur = mlbItems[mlbIndex];
     if (!cur || !cur.src) return;
-    var fname = extractMediaFilename(cur.src) || ('forumplus-media-' + (mlbIndex + 1) + (cur.kind === 'video' ? '.mp4' : '.png'));
+    var src = cur.src;
+    var isSevenTv = !!cur.sevenTvCaption || /^https:\/\/cdn\.7tv\.app\//i.test(src);
+    var fname = extractMediaFilename(src) || ('forumplus-media-' + (mlbIndex + 1) + (cur.kind === 'video' ? '.mp4' : '.png'));
     mlbDownloadBtn.textContent = '⏳';
     var done = function (lbl) {
-      if (!mlbDownloadBtn.isConnected) return;
+      if (!mlbDownloadBtn.isConnected || mlbItems[mlbIndex] !== cur) return;
       mlbDownloadBtn.textContent = lbl;
       window.setTimeout(function () {
-        if (mlbDownloadBtn.isConnected && !mediaLightbox.hidden) mlbDownloadBtn.textContent = 'Скачать';
+        if (mlbDownloadBtn.isConnected && mlbItems[mlbIndex] === cur) mlbDownloadBtn.textContent = 'Скачать';
       }, 1400);
     };
-    if (cur.src.indexOf('data:') === 0) {
+    var saveDataUrl = function (dataUrl) {
       var a = document.createElement('a');
-      a.href = cur.src;
+      a.href = dataUrl;
       a.download = fname;
       document.body.appendChild(a);
       a.click();
       a.remove();
       done('✓ Сохранено');
-      return;
-    }
-    fetch(cur.src).then(function (r) {
-      if (!r.ok) throw new Error('HTTP ' + r.status);
-      return r.blob();
-    }).then(function (blob) {
-      downloadPngBlob(blob, fname);
-      done('✓ Сохранено');
-    }).catch(function () {
-      if (cur.kind === 'image' && typeof fetchImageDataUrlViaExtension === 'function') {
-        fetchImageDataUrlViaExtension(cur.src).then(function (dataUrl) {
-          if (dataUrl) {
-            var a2 = document.createElement('a');
-            a2.href = dataUrl;
-            a2.download = fname;
-            document.body.appendChild(a2);
-            a2.click();
-            a2.remove();
-            done('✓ Сохранено');
-          } else {
-            requestExternalImageAccess(cur.src, 'save').then(function (asked) {
-              if (asked) {
-                done('Нужен доступ');
-                return;
-              }
-              window.open(cur.src, '_blank', 'noopener');
-              done('Открыто ↗');
-            });
-          }
-        });
-      } else {
-        window.open(cur.src, '_blank', 'noopener');
-        done('Открыто ↗');
+    };
+    if (src.indexOf('data:') === 0) return saveDataUrl(src);
+    var options = isSevenTv ? { referrerPolicy: 'no-referrer', credentials: 'omit' } : undefined;
+    try {
+      var response = await fetch(src, options);
+      if (!response.ok && src !== cur.thumbSrc && useMlbEmoteThumbnail(cur)) {
+        src = cur.src;
+        fname = extractMediaFilename(src) || fname;
+        response = await fetch(src, options);
       }
-    });
+      if (isSevenTv && !response.ok) return done('Смайл недоступен');
+      if (!response.ok) throw new Error('HTTP ' + response.status);
+      downloadPngBlob(await response.blob(), fname);
+      done('✓ Сохранено');
+    } catch (_errDownload) {
+      if (isSevenTv && mlbItems[mlbIndex] !== cur) return;
+      if (cur.kind === 'image' && typeof fetchImageDataUrlViaExtension === 'function') {
+        var dataUrl = await fetchImageDataUrlViaExtension(cur.src);
+        if (dataUrl) return saveDataUrl(dataUrl);
+        if (!isSevenTv && await requestExternalImageAccess(cur.src, 'save')) return done('Нужен доступ');
+      }
+      if (isSevenTv && mlbItems[mlbIndex] !== cur) return;
+      window.open(cur.src, '_blank', isSevenTv ? 'noopener,noreferrer' : 'noopener');
+      done('Открыто ↗');
+    }
   });
 }
 
