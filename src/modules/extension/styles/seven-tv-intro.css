@@ -46,6 +46,16 @@
   max-width: 46ch;
   text-wrap: pretty;
 }
+#fp-7tv-intro .fp-intro-actions {
+  display: flex;
+  gap: 10px;
+}
+#fp-7tv-intro .fp-intro-actions button[hidden] { display: none; }
+#fp-7tv-intro .fp-intro-actions button:first-child {
+  width: 42%;
+  background: color-mix(in srgb, currentColor 12%, transparent);
+  color: inherit;
+}
 #fp-7tv-intro button {
   width: 100%;
   min-height: 46px;
@@ -60,7 +70,7 @@
 }
 #fp-7tv-intro button:disabled {
   color: inherit;
-  background: var(--control-bg, #e8edf4);
+  background: color-mix(in srgb, currentColor 12%, transparent);
   cursor: default;
 }
 #fp-7tv-intro button:enabled:hover { filter: brightness(1.09); }

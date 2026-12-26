@@ -42,7 +42,7 @@
 - `core/core-api-export.ts` — Экспорт API в `EXBO_QR_CORE` и `module.exports` для тестов.
 
 ## Content (`content/`)
-- `content/seven-tv-intro.ts`, `styles/seven-tv-intro.css` и `assets/whats-new-7tv.gif` — разовая демонстрация 7TV после обновления и повторный просмотр в настройках. Для замены записи используйте зацикленный GIF и пересоберите расширение.
+- `content/seven-tv-intro.ts` и `styles/seven-tv-intro.css` — карточки новых функций после обновления и повторный просмотр в настройках. Для 7TV используются `assets/whats-new-7tv.gif` и `src/setting-examples/seven-tv-picker.png`, для музыки — `src/setting-examples/profile-music.gif` и `src/setting-examples/profile-music.png`.
 - `content/seven-tv.ts`, `content/seven-tv-renderer.ts`, `content/seven-tv-picker.ts` и `styles/seven-tv.css` — поиск, вставка, отображение и увеличение смайлов 7TV.
 > Собирается в `src/content.js`: IIFE плагинов и общая область видимости content-скрипта.
 - `content/core-api-and-storage-keys.ts` — Ссылка на `EXBO_QR_CORE` и ключи `chrome.storage` (`SETTINGS_KEY`, `PRESET_KEY`, `GRADIENT_KEY`, …).

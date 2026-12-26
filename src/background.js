@@ -62,14 +62,23 @@ function openForumForOnboarding(upgraded) {
   });
 }
 
-// Запоминаем только первый переход на сборку с 7TV. Новые установки проходят обычное знакомство.
+// Версия, добавившая текущие карточки анонса. Учитываем и пропуск нескольких релизов.
+// Сохраняем старое имя ключа, чтобы не повторять показ при обновлении или перезагрузке.
+const featureIntroVersion = '1.0.9';
+function supportsFeatureIntro(version) {
+  const parts = version.split('.').map(Number);
+  const minimum = featureIntroVersion.split('.').map(Number);
+  for (let i = 0; i < minimum.length; i++) {
+    if ((parts[i] || 0) !== minimum[i]) return (parts[i] || 0) > minimum[i];
+  }
+  return true;
+}
+
 chrome.runtime.onInstalled.addListener(async function (details) {
-  if (details.reason !== 'install' && details.reason !== 'update') return;
+  if (details.reason !== 'update' || !details.previousVersion) return;
   const version = chrome.runtime.getManifest().version;
-  if (details.previousVersion === version) return;
-  const { fpp_7tv_intro_version } = await chrome.storage.local.get('fpp_7tv_intro_version');
-  if (!fpp_7tv_intro_version) {
-    await chrome.storage.local.set({ fpp_7tv_intro_version: details.reason === 'install' ? 'install' : version });
+  if (supportsFeatureIntro(version) && !supportsFeatureIntro(details.previousVersion)) {
+    await chrome.storage.local.set({ fpp_7tv_intro_version: version });
   }
 });
 

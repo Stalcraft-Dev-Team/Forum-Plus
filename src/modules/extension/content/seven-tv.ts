@@ -386,7 +386,6 @@ function startSevenTv() {
     suspendLookups();
     if (getExtensionStorage('local')) chrome.storage.onChanged.removeListener(onNamesChanged);
     picker.destroy();
-    document.getElementById('fp-7tv-intro')?.close();
     document.querySelectorAll('.fp-7tv-text[data-fpp-plugin-node="seven-tv"]').forEach(span => {
       const original = sevenTvOriginals.get(span);
       if (original) span.replaceWith(original);

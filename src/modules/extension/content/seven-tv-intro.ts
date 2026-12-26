@@ -1,10 +1,38 @@
 // @ts-nocheck
-// Отдельный анонс 7TV. Общая страница обновлений работает независимо.
+// Карточки одного обновления в общем диалоге. Имена ключей остались от анонса 7TV.
 const sevenTvSeenKey = 'fpp_last_seen_version';
+const releaseIntroCards = [
+  {
+    title: 'Смайлы 7TV',
+    alt: 'Поиск смайлов по названию в каталоге 7TV',
+    still: 'setting-examples/seven-tv-picker.png',
+    motion: 'assets/whats-new-7tv.gif',
+    text: 'По умолчанию 7TV выключен. Включите «Смайлы 7TV» в разделе «Удобства форума» → «Сообщения и редактор», чтобы видеть смайлы в постах и искать их в редакторе. Звёздочка ☆ добавит смайл в избранное.'
+  },
+  {
+    title: 'Музыка в профилях',
+    alt: 'Поле для ссылки на трек в редакторе и кнопка YouTube в профиле',
+    still: 'setting-examples/profile-music.png',
+    motion: 'setting-examples/profile-music.gif',
+    text: 'В редакторе профиля укажите ссылку на YouTube или SoundCloud и обновите код в описании. В профиле появится кнопка трека. Музыка не включается сама. Кнопку можно скрыть в разделе «Профили» → «Отображение профилей».'
+  }
+];
+
+function whenForumAppReady(show) {
+  // На том же домене может открыться промежуточная страница защиты EXBO.
+  if (document.querySelector('.App-content')) return show();
+  const observer = new MutationObserver(() => {
+    if (!document.querySelector('.App-content')) return;
+    observer.disconnect();
+    window.clearTimeout(timeout);
+    show();
+  });
+  const timeout = window.setTimeout(() => observer.disconnect(), 15000);
+  observer.observe(document.body, { childList: true, subtree: true });
+}
 
 function scheduleSevenTvIntro() {
-  // На том же домене может открыться промежуточная страница защиты EXBO.
-  if (!isForumPlusActive() || window !== window.top || !document.querySelector('.App-content')) return;
+  if (!isForumPlusActive() || window !== window.top) return;
   if (document.hidden) {
     document.addEventListener('visibilitychange', scheduleSevenTvIntro, { once: true });
     return;
@@ -13,19 +41,22 @@ function scheduleSevenTvIntro() {
   async function checkVersion() {
     const data = await safeStorageGet(['fpp_7tv_intro_version', sevenTvSeenKey], 'local');
     const version = chrome.runtime.getManifest().version;
-    if (isForumPlusActive() && data?.fpp_7tv_intro_version === version && data[sevenTvSeenKey] !== version) {
+    if (!document.hidden && isForumPlusActive() && data?.fpp_7tv_intro_version === version && data[sevenTvSeenKey] !== version) {
       await openSevenTvIntro();
     }
   }
 
   // Удерживаем блокировку до записи версии, чтобы несколько вкладок не показали окно одновременно.
-  if (navigator.locks) {
-    void navigator.locks.request('forumplus-7tv-intro', { ifAvailable: true }, lock => {
-      if (lock) return checkVersion();
-    });
-  } else {
-    void checkVersion();
-  }
+  whenForumAppReady(() => {
+    if (document.hidden) return scheduleSevenTvIntro();
+    if (navigator.locks) {
+      void navigator.locks.request('forumplus-7tv-intro', { ifAvailable: true }, lock => {
+        if (lock) return checkVersion();
+      });
+    } else {
+      void checkVersion();
+    }
+  });
 }
 
 function startOnboardingSimulation(navigatedUrl?: string) {
@@ -48,17 +79,7 @@ function startOnboardingSimulation(navigatedUrl?: string) {
     if (entry === '1') startOnboardingGuideHook?.(true, false, true);
     else void openSevenTvIntro({ markSeen: false });
   }
-  if (document.querySelector('.App-content')) show();
-  else {
-    const observer = new MutationObserver(() => {
-      if (!document.querySelector('.App-content')) return;
-      observer.disconnect();
-      clearTimeout(timeout);
-      show();
-    });
-    const timeout = window.setTimeout(() => observer.disconnect(), 15000);
-    observer.observe(document.body, { childList: true, subtree: true });
-  }
+  whenForumAppReady(show);
   return true;
 }
 
@@ -67,50 +88,68 @@ function openSevenTvIntro({ markSeen = true } = {}) {
   const version = chrome.runtime.getManifest().version;
   const dialog = document.createElement('dialog');
   dialog.id = 'fp-7tv-intro';
-  dialog.dataset.fppPluginNode = 'seven-tv';
+  dialog.dataset.fppPluginNode = 'release-intro';
   dialog.setAttribute('aria-labelledby', 'fp-7tv-intro-title');
   dialog.setAttribute('aria-describedby', 'fp-7tv-intro-text');
   const sheet = document.createElement('div');
   sheet.className = 'fp-7tv-sheet';
   const eyebrow = document.createElement('span');
-  eyebrow.textContent = 'Что нового в Forum+';
   const title = document.createElement('h2');
+  title.setAttribute('aria-live', 'polite');
   title.id = 'fp-7tv-intro-title';
-  title.textContent = 'Смайлы 7TV';
   const image = document.createElement('img');
-  image.alt = 'Поиск смайлов по названию в каталоге 7TV';
   image.onerror = () => { image.hidden = true; };
   const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  let step = 0;
+  let completed = false;
   function syncMotion() {
+    const card = releaseIntroCards[step];
     image.hidden = false;
-    image.src = chrome.runtime.getURL(motion.matches ? 'setting-examples/seven-tv-picker.png' : 'assets/whats-new-7tv.gif');
+    image.src = chrome.runtime.getURL(motion.matches ? card.still : card.motion);
   }
-  syncMotion();
   motion.addEventListener('change', syncMotion);
   const text = document.createElement('p');
   text.id = 'fp-7tv-intro-text';
-  text.textContent = 'По умолчанию 7TV выключен. Включите «Смайлы 7TV» в разделе «Удобства форума» → «Сообщения и редактор», чтобы видеть смайлы в постах и искать их в редакторе. Звёздочка ☆ добавит смайл в избранное.';
+  const actions = document.createElement('div');
+  actions.className = 'fp-intro-actions';
+  const back = document.createElement('button');
+  back.type = 'button';
+  back.textContent = 'Назад';
   const button = document.createElement('button');
   button.type = 'button';
-  button.disabled = true;
-  sheet.append(eyebrow, title, image, text, button);
+  actions.append(back, button);
+  sheet.append(eyebrow, title, image, text, actions);
   dialog.append(sheet);
   document.body.append(dialog);
-  dialog.showModal();
-  const deadline = performance.now() + 5000;
-
+  const deadline = performance.now() + (markSeen ? 5000 : 0);
   let timer = 0;
   function tick() {
+    window.clearTimeout(timer);
     const remaining = Math.max(0, deadline - performance.now());
-    const seconds = Math.ceil(remaining / 1000);
+    const last = step === releaseIntroCards.length - 1;
+    const seconds = last ? Math.ceil(remaining / 1000) : 0;
     button.disabled = seconds > 0;
-    button.textContent = seconds ? 'Понятно (' + seconds + 'с)' : 'Понятно';
+    button.textContent = !last ? 'Далее' : seconds ? 'Понятно (' + seconds + 'с)' : 'Понятно';
     if (seconds) timer = window.setTimeout(tick, Math.ceil(remaining - (seconds - 1) * 1000));
   }
-  tick();
+  function showStep() {
+    const card = releaseIntroCards[step];
+    eyebrow.textContent = 'Что нового в Forum+ · ' + (step + 1) + ' из ' + releaseIntroCards.length;
+    title.textContent = card.title;
+    text.textContent = card.text;
+    image.alt = card.alt;
+    back.hidden = step === 0;
+    dialog.scrollTop = 0;
+    syncMotion();
+    tick();
+  }
+  showStep();
+  dialog.showModal();
 
   function dismiss() {
-    if (!button.disabled && performance.now() >= deadline) dialog.close();
+    if (performance.now() < deadline) return;
+    completed = true;
+    dialog.close();
   }
   function onEscape(event: KeyboardEvent) {
     if (event.key !== 'Escape') return;
@@ -126,14 +165,22 @@ function openSevenTvIntro({ markSeen = true } = {}) {
   dialog.addEventListener('click', event => {
     if (event.target === dialog) dismiss();
   });
-  button.addEventListener('click', dismiss);
+  back.addEventListener('click', () => {
+    if (step > 0) { step--; showStep(); button.focus(); }
+  });
+  button.addEventListener('click', () => {
+    if (step === releaseIntroCards.length - 1) return dismiss();
+    step++;
+    showStep();
+    if (button.disabled) back.focus();
+  });
   return new Promise<void>(resolve => {
     dialog.addEventListener('close', async () => {
       window.clearTimeout(timer);
       motion.removeEventListener('change', syncMotion);
       window.removeEventListener('keydown', onEscape, true);
       dialog.remove();
-      if (markSeen) await safeStorageSet({ [sevenTvSeenKey]: version }, 'local');
+      if (completed && markSeen) await safeStorageSet({ [sevenTvSeenKey]: version }, 'local');
       resolve();
     }, { once: true });
   });

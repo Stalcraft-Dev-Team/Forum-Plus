@@ -241,7 +241,7 @@ if (importCodeBtn) {
 }
 
 onPanelClick('[data-seven-tv-intro]', function () {
-  void openSevenTvIntro();
+  void openSevenTvIntro({ markSeen: false });
 });
 
 onPanelClick('[data-export-json]', function () {

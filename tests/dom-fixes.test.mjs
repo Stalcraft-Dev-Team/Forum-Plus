@@ -962,6 +962,79 @@ test('При сокращении движения анонс 7TV статиче
   assert.equal(dialog, null);
 });
 
+test('Один диалог показывает обе новинки, помнит закрытие и не пишет отметку при повторе или прерывании (#135)', async () => {
+  const motion = Object.assign(new EventTarget(), { matches: false });
+  let now = 0, dialog, timer, shown = 0, writes = 0, locked = false;
+  const data = { fpp_7tv_intro_version: '1.0.9' };
+  const window = Object.assign(new EventTarget(), {
+    matchMedia: () => motion, setTimeout(fn) { timer = fn; return 1; }, clearTimeout() { timer = null; }
+  });
+  window.top = window;
+  const document = Object.assign(new EventTarget(), {
+    hidden: true, getElementById: () => dialog, querySelector: () => true,
+    body: { append(node) { dialog = node; } },
+    createElement() {
+      return Object.assign(new EventTarget(), {
+        dataset: {}, setAttribute() {}, append(...children) { this.children = children; },
+        showModal() { shown++; }, remove() { dialog = null; }, focus() {},
+        close() { this.dispatchEvent(new Event('close')); },
+        click() { if (!this.disabled) this.dispatchEvent(new Event('click')); }
+      });
+    }
+  });
+  const ctx = vm.createContext({
+    window, document, performance: { now: () => now }, isForumPlusActive: () => true,
+    navigator: { locks: { async request(_name, options, call) {
+      assert.equal(options.ifAvailable, true);
+      if (locked) return call(null);
+      locked = true;
+      try { await call({}); } finally { locked = false; }
+    } } },
+    safeStorageGet: async () => data, safeStorageSet: async delta => { Object.assign(data, delta); writes++; },
+    chrome: { runtime: { getManifest: () => ({ version: '1.0.9' }), getURL: name => name } }
+  });
+  vm.runInContext(transformSync(read('content/seven-tv-intro.ts'), { loader: 'ts' }).code, ctx);
+  ctx.scheduleSevenTvIntro();
+  assert.equal(locked, false);
+  document.hidden = false;
+  document.dispatchEvent(new Event('visibilitychange'));
+  ctx.scheduleSevenTvIntro();
+  await flush();
+  assert.equal(shown, 1);
+  dialog.close();
+  await flush();
+  assert.equal(writes, 0);
+  ctx.scheduleSevenTvIntro();
+  await flush();
+  const [, title, image, , actions] = dialog.children[0].children;
+  const [back, next] = actions.children;
+  next.click();
+  assert.equal(title.textContent, 'Музыка в профилях');
+  assert.equal(image.src, 'setting-examples/profile-music.gif');
+  assert.equal(next.disabled, true);
+  motion.matches = true;
+  motion.dispatchEvent(new Event('change'));
+  assert.equal(image.src, 'setting-examples/profile-music.png');
+  back.click();
+  assert.equal(title.textContent, 'Смайлы 7TV');
+  assert.equal(image.src, 'setting-examples/seven-tv-picker.png');
+  next.click();
+  now = 5000;
+  timer();
+  next.click();
+  await flush();
+  assert.equal(dialog, null);
+  assert.equal(data.fpp_last_seen_version, '1.0.9');
+  ctx.scheduleSevenTvIntro();
+  await flush();
+  assert.equal(shown, 2);
+  const replay = ctx.openSevenTvIntro({ markSeen: false });
+  dialog.dispatchEvent(new Event('cancel'));
+  await replay;
+  assert.equal(shown, 3);
+  assert.equal(writes, 1);
+});
+
 test('Кнопка музыки привязана к полному профилю, повторной отрисовке и явному нажатию (#132)', () => {
   const opened = [];
   const window = { location: { pathname: '/u/Demo' }, open: (...args) => opened.push(args) };

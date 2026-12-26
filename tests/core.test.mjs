@@ -332,7 +332,7 @@ test('only installation and upgrade to 1.0.5 open the tour without reloading ope
   assert.deepEqual(stages, ['welcome-pending', 'welcome-pending']);
 });
 
-test('7TV announcement targets only the first upgrade, independently of the regular update page', async () => {
+test('Анонс функций срабатывает на переходе через 1.0.9, в том числе при пропуске версии (#135)', async () => {
   const listeners = [];
   let version = '1.0.9';
   const data = {};
@@ -364,6 +364,12 @@ test('7TV announcement targets only the first upgrade, independently of the regu
   version = '1.0.11';
   await notify({ reason: 'update', previousVersion: '1.0.10' });
   assert.notEqual(data.fpp_7tv_intro_version, version);
+  await notify({ reason: 'update', previousVersion: '1.0.8' });
+  assert.equal(data.fpp_7tv_intro_version, '1.0.11');
+  delete data.fpp_7tv_intro_version;
+  version = '1.0.8';
+  await notify({ reason: 'update', previousVersion: '1.0.7' });
+  assert.equal(data.fpp_7tv_intro_version, undefined);
 });
 
 test('7TV resolves only standalone codes in published comments and keeps previews local (#122)', () => {
