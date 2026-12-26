@@ -153,6 +153,12 @@ function normalizeUiConfig(raw, legacyHighlight) {
     profileEditButtonVisible: typeof input.profileEditButtonVisible === 'boolean'
       ? input.profileEditButtonVisible
       : DEFAULT_UI_CONFIG.profileEditButtonVisible,
+    hideProfileBioChip: typeof input.hideProfileBioChip === 'boolean'
+      ? input.hideProfileBioChip
+      : DEFAULT_UI_CONFIG.hideProfileBioChip,
+    hideProfileControls: typeof input.hideProfileControls === 'boolean'
+      ? input.hideProfileControls
+      : DEFAULT_UI_CONFIG.hideProfileControls,
     highlightOp: typeof input.highlightOp === 'boolean'
       ? input.highlightOp
       : DEFAULT_UI_CONFIG.highlightOp,
@@ -192,6 +198,9 @@ function normalizeUiConfig(raw, legacyHighlight) {
     composerTemplatesEnabled: typeof input.composerTemplatesEnabled === 'boolean'
       ? input.composerTemplatesEnabled
       : DEFAULT_UI_CONFIG.composerTemplatesEnabled,
+    sevenTvEnabled: typeof input.sevenTvEnabled === 'boolean'
+      ? input.sevenTvEnabled
+      : DEFAULT_UI_CONFIG.sevenTvEnabled,
     postBookmarksEnabled: typeof input.postBookmarksEnabled === 'boolean'
       ? input.postBookmarksEnabled
       : DEFAULT_UI_CONFIG.postBookmarksEnabled,

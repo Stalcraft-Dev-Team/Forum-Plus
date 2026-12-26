@@ -332,6 +332,597 @@ test('only installation and upgrade to 1.0.5 open the tour without reloading ope
   assert.deepEqual(stages, ['welcome-pending', 'welcome-pending']);
 });
 
+test('7TV announcement targets only the first upgrade, independently of the regular update page', async () => {
+  const listeners = [];
+  let version = '1.0.9';
+  const data = {};
+  const chrome = {
+    runtime: {
+      getManifest: () => ({ version }),
+      getURL: file => file,
+      onInstalled: { addListener: fn => listeners.push(fn) },
+      onMessage: { addListener() {} }
+    },
+    storage: { local: {
+      get: async () => data,
+      set(values, done) { Object.assign(data, values); done?.(); }
+    } },
+    tabs: { create(options, done) { done(); } }
+  };
+  vm.runInNewContext(fs.readFileSync(path.resolve(__dirname, '../src/background.js'), 'utf8'), { chrome });
+  const notify = details => Promise.all(listeners.map(fn => fn(details)));
+  await notify({ reason: 'update', previousVersion: version });
+  assert.equal(data.fpp_7tv_intro_version, undefined);
+  await notify({ reason: 'update', previousVersion: '1.0.8' });
+  assert.equal(data.fpp_7tv_intro_version, version);
+  assert.equal(data.fpp_last_seen_version, undefined);
+  version = '1.0.10';
+  await notify({ reason: 'update', previousVersion: '1.0.9' });
+  assert.equal(data.fpp_7tv_intro_version, '1.0.9');
+  delete data.fpp_7tv_intro_version;
+  await notify({ reason: 'install' });
+  version = '1.0.11';
+  await notify({ reason: 'update', previousVersion: '1.0.10' });
+  assert.notEqual(data.fpp_7tv_intro_version, version);
+});
+
+test('7TV resolves only standalone codes in published comments and keeps previews local (#122)', () => {
+  const { transformSync } = createRequire(import.meta.url)('esbuild');
+  const code = ['seven-tv-renderer', 'seven-tv'].map(name => profileModule('../' + name)).join('\n');
+  const ctx = { isForumPlusActive: () => false };
+  vm.runInNewContext(transformSync(code, { loader: 'ts' }).code, ctx);
+  assert.equal(ctx.startSevenTv(), null);
+  const queries = [];
+  let node;
+  ctx.NodeFilter = { SHOW_TEXT: 4, FILTER_ACCEPT: 1, FILTER_REJECT: 2 };
+  ctx.document = {
+    createTreeWalker(body, kind, filter) {
+      let next = filter.acceptNode(node) === 1;
+      return { currentNode: node, nextNode() { const hit = next; next = false; return hit; } };
+    }
+  };
+  const render = ctx.createSevenTvPostRenderer(() => undefined, name => queries.push(name));
+  const check = (data, published, preview = '') => {
+    node = { data, nodeValue: data, parentElement: { closest(selector) {
+      if (selector.includes('.PostStream-item')) return published;
+      return preview && selector.includes(preview);
+    } } };
+    render({ isConnected: true, querySelector() { return null; } });
+  };
+  check('12:34:56 текст:Demo42:конец :34: :foo/bar: (:AYAYA:) :cat_JAM:', true);
+  check(':Draft:', false);
+  for (const selector of ['.Post-preview', '.Post--preview', '.Composer', '[data-fp-composer-preview]']) {
+    check(':Secret:', true, selector);
+  }
+  assert.deepEqual(queries, ['AYAYA', 'cat_JAM']);
+});
+
+test('Вставка 7TV сохраняет ID и заменяет выделение одной нативной командой (#127, #119)', () => {
+  const { transformSync } = createRequire(import.meta.url)('esbuild');
+  const code = ['seven-tv-renderer', 'seven-tv-picker'].map(name => profileModule('../' + name)).join('\n');
+  const calls = [];
+  const document = {
+    execCommand(...args) { calls.push(args); return true; },
+    createElement() { return { dataset: {}, setAttribute() {}, addEventListener() {}, append(child) { this.child = child; } }; },
+    createDocumentFragment() { return { parts: [], append(...parts) { this.parts.push(...parts); } }; },
+    createTreeWalker(body) {
+      let next = true;
+      return { currentNode: body.node, nextNode() { const hit = next; next = false; return hit; } };
+    }
+  };
+  const ctx = { document, NodeFilter: { SHOW_TEXT: 4 } };
+  vm.runInNewContext(transformSync(code, { loader: 'ts' }).code, ctx);
+  const field = {
+    value: 'aXXXz', selectionStart: 1, selectionEnd: 4,
+    focus() { document.activeElement = this; },
+    setSelectionRange(start, end) { assert.deepEqual([start, end], [1, 4]); }
+  };
+  const a = 'a'.repeat(24), b = 'B'.repeat(26);
+  for (const [name, id] of [['cat', a], ['cat', b], ['123', b], ['мяу_~%', a]]) {
+    assert.equal(ctx.insertSevenTvEmote(field, { name, id }), true);
+    const [[cmd, ui, text]] = calls;
+    assert.equal(calls.length, 1);
+    calls.length = 0;
+    assert.equal(cmd, 'insertText');
+    assert.equal(ui, false);
+    assert.match(text, /^ :7tv~[A-Za-z0-9]{24,26}~[A-Za-z0-9%-]+: $/);
+    // У читателя другое соответствие по имени либо совсем нет кэша.
+    for (const cached of [undefined, a]) {
+      let rendered;
+      const body = { isConnected: true, querySelector() { return null; },
+        node: { data: text, replaceWith(fragment) { rendered = fragment.parts[1].child.child; } } };
+      ctx.createSevenTvPostRenderer(() => cached, () => assert.fail('выбранному смайлу не нужен поиск'))(body);
+      assert.equal(rendered.alt, name);
+      assert.equal(rendered.src, 'https://cdn.7tv.app/emote/' + id + '/1x.webp');
+    }
+  }
+});
+
+test('Резервная копия переносит только корректные уникальные избранные 7TV и читает старый формат (#143)', () => {
+  const plain = value => JSON.parse(JSON.stringify(value));
+  const a = 'a'.repeat(24), b = 'B'.repeat(26);
+  const json = core.exportFullBackup({ ui: { sevenTvEnabled: false } }, null, [], [], [
+    { name: 'Same', id: a, extra: true }, { name: 'Same', id: b }, { name: 'Same', id: a },
+    { name: 'bad name', id: 'c'.repeat(24) }, { name: 'ok', id: 'short' }, null
+  ]);
+  const payload = JSON.parse(json);
+  const valid = [{ name: 'Same', id: a }, { name: 'Same', id: b }];
+  assert.deepEqual(payload.sevenTvFavorites, valid);
+  assert.equal(payload.settings.ui.sevenTvEnabled, false);
+  payload.sevenTvFavorites.push({ name: ':bad:', id: a }, { name: 'xyz', id: 123 });
+  assert.deepEqual(plain(core.parseFullBackup(JSON.stringify(payload)).backup.sevenTvFavorites), valid);
+  assert.deepEqual(plain(core.parseFullBackup('{"settings":{},"version":3}').backup.sevenTvFavorites), []);
+});
+
+function sevenTvWorkerFixture(respond, data = {}) {
+  let handler, onConnect, changed;
+  const calls = [];
+  const chrome = {
+    runtime: {
+      id: 'test', onInstalled: { addListener() {} }, onMessage: { addListener(fn) { handler = fn; } },
+      onConnect: { addListener(fn) { onConnect = fn; } }
+    },
+    storage: {
+      onChanged: { addListener(fn) { changed = fn; } },
+      local: { get: async () => ({ exboQrSettings: { ui: { sevenTvEnabled: true } }, ...data }), set: async fields => Object.assign(data, fields) }
+    }
+  };
+  const clock = { now: Date.UTC(2026, 0, 1) };
+  class Clock extends Date { static now() { return clock.now; } }
+  const fetch = async (url, options) => {
+    const params = options.body ? JSON.parse(options.body).variables : { global: true };
+    calls.push(params);
+    return respond(params, options.signal);
+  };
+  vm.runInNewContext(fs.readFileSync(path.resolve(__dirname, '../src/background.js'), 'utf8'),
+    { chrome, AbortController, AbortSignal, Date: Clock, fetch });
+  const send = msg => new Promise(resolve => handler(msg, {}, resolve));
+  function connect({ name }) {
+    let receive, close, deliver, disconnected;
+    onConnect({
+      name, sender: { id: 'test', url: 'https://forum.exbo.net/d/1' },
+      onMessage: { addListener(fn) { receive = fn; } },
+      onDisconnect: { addListener(fn) { close = fn; } },
+      postMessage(value) { deliver(value); },
+      disconnect() { disconnected?.(); }
+    });
+    return {
+      onMessage: { addListener(fn) { deliver = fn; } },
+      onDisconnect: { addListener(fn) { disconnected = fn; } },
+      postMessage(msg) { receive(msg); },
+      disconnect() { close?.(); }
+    };
+  }
+  return {
+    calls, clock, connect, changed,
+    lookup: (name, page = 1) => new Promise(resolve => {
+      const port = connect({ name: 'FP_RESOLVE_7TV_EMOTE' });
+      port.onMessage.addListener(resolve);
+      port.postMessage({ name, page });
+    }),
+    search: query => send({ type: 'FP_SEARCH_7TV_EMOTES', query, page: 1 }),
+    globals: () => send({ type: 'FP_GET_7TV_GLOBAL_EMOTES' })
+  };
+}
+
+function sevenTvPage(items = [], pageCount = 1) {
+  return Response.json({ data: { emotes: { search: { items, pageCount } } } });
+}
+
+test('7TV ограничивает фоновые страницы, объединяет имена и пропускает ручной поиск (#128)', async () => {
+  const id = 'a'.repeat(24);
+  const w = sevenTvWorkerFixture(({ query, page }) =>
+    sevenTvPage(query === 'Found' && page === 2 ? [{ id, defaultName: query }] : [], 200));
+  assert.deepEqual(await Promise.all([w.lookup('Found'), w.lookup('Found')]), [id, id]);
+  assert.equal(await w.lookup('Found'), id);
+  assert.equal(w.calls.length, 2);
+  await Promise.all(Array.from({ length: 48 }, (_, i) => w.lookup('Test' + i)));
+  assert.equal(w.calls.length, 8);
+  assert.ok(w.calls.every(({ page, exact }) => exact && page <= 2));
+  const limited = await w.lookup('Next');
+  assert.equal(limited.retryAt, w.clock.now + 10000);
+  assert.ok(await w.search('manual'));
+  assert.equal(w.calls.at(-1).exact, false);
+  assert.equal(w.calls.length, 9);
+  w.clock.now = limited.retryAt;
+  assert.equal((await w.lookup('Next')).missing, true);
+  assert.deepEqual(w.calls.slice(9).map(v => v.page), [1, 2]);
+});
+
+test('7TV соблюдает Retry-After для очереди и новых вкладок даже после перезапуска worker (#128)', async () => {
+  const cache = 'fpp_mod_seven-tv_globalEmotes';
+  for (const [header, delay] of [['45', 45000], ['Thu, 01 Jan 2026 00:01:30 GMT', 90000], [null, 60000], ['bad', 60000]]) {
+    const data = { [cache]: { timestamp: 0, emotes: { Saved: 'a'.repeat(24) } } };
+    const w = sevenTvWorkerFixture(() => new Response(null,
+      { status: 429, headers: header ? { 'Retry-After': header } : {} }), data);
+    const results = await Promise.all(Array.from({ length: 48 }, (_, i) => w.lookup('Test' + i)));
+    assert.ok(w.calls.length > 0 && w.calls.length <= 2, 'после 429 очередь не отправляет новые запросы');
+    const until = w.clock.now + delay;
+    assert.ok(results.every(item => item.retryAt === until));
+    const restarted = sevenTvWorkerFixture(() => sevenTvPage(), data);
+    restarted.clock.now = until - 1;
+    assert.equal((await restarted.search('Cat')).retryAt, until);
+    assert.equal((await restarted.lookup('Other')).retryAt, until);
+    assert.equal((await restarted.globals()).emotes.Saved, 'a'.repeat(24));
+    assert.equal(restarted.calls.length, 0);
+    restarted.clock.now++;
+    await restarted.lookup('Other');
+    assert.equal(restarted.calls.length, 1);
+  }
+});
+
+function sevenTvTab(worker, names, options = {}) {
+  const { transformSync } = createRequire(import.meta.url)('esbuild');
+  const body = {
+    isConnected: true, matches: () => true, names, id: '1',
+    closest() { return this; }, getAttribute() { return this.id; }
+  };
+  const bodies = [body];
+  const rendered = [];
+  const document = Object.assign(new EventTarget(), {
+    body, createTreeWalker() {}, getElementById() {},
+    querySelectorAll: selector => selector.startsWith('.Post-body') ? bodies : []
+  });
+  let observe, timer = null;
+  const ctx = {
+    document, isForumPlusActive: () => true, getExtensionStorage: () => null, safeStorageGet: async () => options.storage ?? {},
+    Date: { now: () => worker.clock.now }, settings: { ui: { sevenTvEnabled: true } }, queueMicrotask,
+    window: Object.assign(new EventTarget(), {
+      location: { pathname: '/d/1' },
+      setTimeout(fn, delay) { assert.ok(!timer); timer = { fn, delay }; return 1; },
+      clearTimeout() { timer = null; }
+    }),
+    IntersectionObserver: class {
+      constructor(callback) { observe = (isIntersecting, target = body) => callback([{ target, isIntersecting }]); }
+      observe() {}
+      disconnect() {}
+    },
+    chrome: { runtime: { sendMessage: () => options.catalog ?? null, connect: worker.connect } },
+    createSevenTvPicker: () => ({ mount() {}, destroy() {} }),
+    createSevenTvPostRenderer: (getId, resolve) => post => post.names.forEach(name => {
+      const id = getId(name);
+      if (id) rendered.push([name, id]);
+      else resolve(name, post);
+    })
+  };
+  vm.runInNewContext(transformSync(profileModule('../seven-tv'), { loader: 'ts' }).code, ctx);
+  const session = ctx.startSevenTv();
+  async function drain() {
+    await new Promise(setImmediate);
+    for (let i = 0; timer && i < 100; i++) {
+      const { fn, delay } = timer;
+      timer = null;
+      worker.clock.now += delay;
+      fn();
+      await new Promise(setImmediate);
+    }
+    assert.equal(timer, null);
+  }
+  return { document, window: ctx.window, bodies, rendered, observe, session, drain, hasTimer: () => Boolean(timer) };
+}
+
+test('Официальный ID 7TV приоритетнее кэша имён и раннего поиска при любом порядке ответов (#139)', async () => {
+  const globalId = 'a'.repeat(24), cachedId = 'b'.repeat(24);
+  const globals = { emotes: { AYAYA: globalId }, timestamp: 2 };
+  const storage = { 'fpp_mod_seven-tv_knownNames': [{ name: 'AYAYA', id: cachedId }] };
+  const worker = sevenTvWorkerFixture(() => sevenTvPage(), { ...storage, 'fpp_mod_seven-tv_globalEmotes': globals });
+  assert.equal(await worker.lookup('AYAYA'), globalId);
+  for (const slow of ['catalog', 'storage']) {
+    const pending = Promise.withResolvers();
+    const tab = sevenTvTab(worker, ['AYAYA'], { catalog: globals, storage, [slow]: pending.promise });
+    await tab.drain();
+    tab.observe(true);
+    await tab.drain();
+    assert.deepEqual(tab.rendered, []);
+    pending.resolve(slow === 'catalog' ? globals : storage);
+    await tab.drain();
+    assert.deepEqual(tab.rendered, [['AYAYA', globalId]]);
+    tab.session.destroy();
+  }
+  assert.equal(worker.calls.length, 0);
+});
+
+test('После ошибки каталога остаются локальные имена и точный поиск неизвестных смайлов (#139)', async () => {
+  const worker = sevenTvWorkerFixture(() => sevenTvPage());
+  const id = 'a'.repeat(24);
+  const pending = Promise.withResolvers();
+  const tab = sevenTvTab(worker, ['Cached', 'Unknown'], {
+    catalog: pending.promise, storage: { 'fpp_mod_seven-tv_knownNames': [{ name: 'Cached', id }] }
+  });
+  await tab.drain();
+  tab.observe(true);
+  await tab.drain();
+  assert.equal(worker.calls.length, 0);
+  pending.reject(new Error('offline'));
+  await tab.drain();
+  tab.observe(true);
+  await tab.drain();
+  assert.deepEqual(tab.rendered[0], ['Cached', id]);
+  assert.deepEqual(worker.calls.map(call => call.query), ['Unknown']);
+  tab.session.destroy();
+});
+
+test('Поздний ответ после перехода не возвращает старые посты в очередь 7TV (#139)', async () => {
+  for (const slow of ['catalog', 'storage']) {
+    const worker = sevenTvWorkerFixture(() => sevenTvPage());
+    const pending = Promise.withResolvers();
+    const tab = sevenTvTab(worker, ['OldTopic'], { [slow]: pending.promise });
+    await tab.drain();
+    tab.window.location.pathname = '/d/2-test/7';
+    tab.document.dispatchEvent(new Event('fpp-qr:route-change'));
+    const next = { ...tab.bodies[0], id: '2', names: ['NewTopic'] };
+    tab.bodies.push(next);
+    pending.resolve({});
+    await tab.drain();
+    tab.document.dispatchEvent(new Event('visibilitychange'));
+    tab.observe(true);
+    tab.observe(true, next);
+    await tab.drain();
+    assert.deepEqual(worker.calls.map(call => call.query), ['NewTopic']);
+    Object.assign(tab.bodies[0], { id: '3', names: ['ReusedPost'] });
+    tab.document.dispatchEvent(new Event('visibilitychange'));
+    tab.observe(true);
+    await tab.drain();
+    assert.deepEqual(worker.calls.map(call => call.query), ['NewTopic', 'ReusedPost']);
+    tab.session.destroy();
+  }
+});
+
+test('Автоцвет и градиент не разрывают разметку и адреса после двоеточия (#137)', () => {
+  const url = 'https://forum-cdn.exbo.net/screen.png';
+  for (const link of ['[img]' + url + '[/img]', '[media]' + url + '[/media]',
+    '[url=' + url + ']сайт[/url]', '[url]' + url + '[/url]', '![фото](' + url + ')', '[сайт](' + url + ')', url]) {
+    const text = 'Фото:' + link + ' ещё';
+    for (const result of [core.applyAutoSolidColorToComposerText(text, '#ff0000'),
+      core.applyAutoGradientToComposerText(text, '#ff0000', '#ffff00')]) {
+      assert.ok(result.includes(link), result);
+      assert.match(result, /\[color=/);
+      assert.equal(result.replace(/\[\/?color(?:=#[a-f0-9]{6})?\]/gi, ''), text);
+    }
+  }
+});
+
+test('Коды 7TV не влияют на выбор раскладки и сохраняются при частичном выделении (#138)', () => {
+  const code = ':7tv~' + 'a'.repeat(24) + '~Cat%5FJAM:';
+  const text = code + ' руддщ :Texas.Time:';
+  assert.equal(core.convertKeyboardLayout(text), code + ' hello :Texas.Time:');
+  assert.equal(core.convertKeyboardLayout(text, 'auto', 9, text.length - 2), (code + ' hello :Texas.Time:').slice(9, -2));
+  assert.equal(core.convertKeyboardLayout('ghbdtn :AYAYA: ' + code), 'привет :AYAYA: ' + code);
+  assert.equal(core.convertKeyboardLayout(code, 'en-to-ru'), code);
+});
+
+test('Регистр и типографика в Студии сохраняют смайлы и пробелы перед кодами (#141)', () => {
+  const codes = ':7tv~' + 'b'.repeat(24) + '~AYAYA: :PepeLaugh:';
+  assert.equal(core.cycleComposerTextCase('привет ' + codes), 'ПРИВЕТ ' + codes);
+  assert.equal(core.cycleComposerTextCase('ПРИВЕТ ' + codes), 'Привет ' + codes);
+  assert.equal(core.cycleComposerTextCase('Привет ' + codes), 'привет ' + codes);
+  assert.equal(core.cycleComposerTextCase(codes), codes);
+  const mention = '@"Имя"#p45 \uE0000\uE001';
+  assert.equal(core.cycleComposerTextCase(mention + ' да ' + codes), mention + ' ДА ' + codes);
+  assert.equal(core.applyComposerTypography('Привет :AYAYA:'), 'Привет :AYAYA:');
+  assert.equal(core.applyComposerTypography('"Привет ' + codes + '"... Да !'), '«Привет ' + codes + '»… Да!');
+  assert.equal(core.applyComposerTypography('Стоп : всё...'), 'Стоп: всё…');
+});
+
+test('Частичное выделение в Студии сохраняет края кодов и меняет только обычный текст (#141)', () => {
+  const left = ':7tv~' + 'b'.repeat(24) + '~AYAYA:';
+  const right = ':PepeLaugh:';
+  const text = left + ' привет... ' + right;
+  const start = 10;
+  const end = text.length - 4;
+  const selected = (plain) => left.slice(start) + plain + right.slice(0, -4);
+  assert.equal(core.cycleComposerTextCase(text, start, end), selected(' ПРИВЕТ... '));
+  assert.equal(core.applyComposerTypography(text, start, end), selected(' привет… '));
+  assert.equal(core.cycleComposerTextCase(text, start, start + 5), 'bbbbb');
+  const gradient = core.buildComposerGradientBbcode(text, ['#000000', '#ffffff'], undefined, start, end);
+  assert.equal(gradient, selected(' ' + core.buildComposerGradientBbcode('привет...', '#000000', '#ffffff') + ' '));
+
+  const calls = [];
+  const document = { execCommand(...args) { calls.push(args); return true; } };
+  const field = {
+    value: text, selectionStart: start, selectionEnd: end,
+    setSelectionRange(a, b) { this.selectionStart = a; this.selectionEnd = b; },
+    focus() { document.activeElement = this; }
+  };
+  const ctx = { core, document };
+  vm.runInNewContext(profileModule('composer-text-tools'), ctx);
+  assert.equal(ctx.applyComposerRangeTransform(field, core.applyComposerTypography), true);
+  assert.deepEqual(calls, [['insertText', false, selected(' привет… ')]]);
+  assert.deepEqual([field.selectionStart, field.selectionEnd], [start, end - 2]);
+});
+
+test('Двоеточие перед скобкой не отнимает начало смайла у цвета, градиента и Alt+R (#141)', () => {
+  for (const code of [':AYAYA:', ':Texas.Time:', ':7tv~' + 'b'.repeat(24) + '~AYAYA:']) {
+    const text = 'Ответ:(' + code + ')';
+    for (const result of [core.applyAutoSolidColorToComposerText(text, '#ff0000'),
+      core.applyAutoGradientToComposerText(text, '#ff0000', '#ffff00'),
+      core.buildComposerGradientBbcode(text, '#ff0000', '#ffff00')]) {
+      assert.ok(result.includes('[/color]' + code + '[color='), result);
+      assert.equal(result.replace(/\[\/?color(?:=#[a-f0-9]{6})?\]/gi, ''), text);
+    }
+    assert.equal(core.convertKeyboardLayout('ghbdtn:(' + code + ')'), 'приветЖ(' + code + ')');
+    assert.equal(core.convertKeyboardLayout('руддщ:(' + code + ')'), 'hello:(' + code + ')');
+  }
+});
+
+test('Отложенный поиск 7TV читает только видимые посты и завершает длинную очередь без повторов (#128)', async () => {
+  const worker = sevenTvWorkerFixture(() => sevenTvPage());
+  const names = Array.from({ length: 60 }, (_, i) => 'Name' + i);
+  const { document, observe, session, drain, hasTimer } = sevenTvTab(worker, names);
+  await new Promise(setImmediate);
+  observe(false);
+  assert.equal(worker.calls.length, 0);
+  observe(true);
+  await new Promise(setImmediate);
+  assert.equal(worker.calls.length, 4);
+  document.hidden = true;
+  document.dispatchEvent(new Event('visibilitychange'));
+  assert.equal(hasTimer(), false);
+  names.pop(); // последний код удалён до возобновления
+  document.hidden = false;
+  document.dispatchEvent(new Event('visibilitychange'));
+  await drain();
+  session.destroy();
+  assert.deepEqual(worker.calls.map(call => call.query), names);
+});
+
+test('Один переключатель 7TV выключен на чистой установке и при обновлении, хост 7TV не запрашивается (#129)', async () => {
+  for (const previous of [null, { ui: { composerTemplatesEnabled: true } }, { ui: { sevenTvEnabled: 'true' } }]) {
+    assert.equal(core.normalizeSettings(previous).ui.sevenTvEnabled, false);
+  }
+  assert.equal(core.normalizeUiConfig({ sevenTvEnabled: true }).sevenTvEnabled, true);
+  for (const file of ['base', 'chrome', 'firefox']) {
+    const manifest = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../manifests/' + file + '.json')));
+    assert.ok(!manifest.host_permissions?.some(host => host.includes('7tv.app')));
+  }
+  const data = { exboQrSettings: {} };
+  const w = sevenTvWorkerFixture(() => sevenTvPage(), data);
+  await Promise.all([w.globals(), w.lookup('Test'), w.search('Test')]);
+  assert.equal(w.calls.length, 0);
+  data.exboQrSettings = { ui: { sevenTvEnabled: true } };
+  await w.search('Test');
+  assert.equal(w.calls.length, 1);
+  data.exboQrSettings.ui.sevenTvEnabled = false;
+  await Promise.all([w.globals(), w.lookup('Another'), w.search('Another')]);
+  assert.equal(w.calls.length, 1);
+});
+
+test('Выключение 7TV отменяет начатый поиск даже при активном Forum+ (#129)', async () => {
+  let running;
+  const w = sevenTvWorkerFixture((_, signal) => {
+    running = signal;
+    return new Promise((resolve, reject) => signal.addEventListener('abort', () => reject(signal.reason)));
+  });
+  const lookup = w.lookup('Stop');
+  await new Promise(setImmediate);
+  assert.equal(running.aborted, false);
+  w.changed({ exboQrSettings: { newValue: { ui: { sevenTvEnabled: false } } } }, 'local');
+  assert.equal(running.aborted, true);
+  assert.equal(await lookup, null);
+});
+
+test('7TV не повторяет промахи при поздних совпадениях после истечения минутного кэша (#130)', async () => {
+  for (const count of [60, 80, 100]) {
+    const names = Array.from({ length: count }, (_, i) => 'Name' + i);
+    const worker = sevenTvWorkerFixture(({ query }) => {
+      const i = Number(query.slice(4));
+      const found = count === 60 ? i === 54 : count === 80 ? i % 10 === 8 : i > 46;
+      return sevenTvPage(found ? [{ id: 'a'.repeat(24), defaultName: query }] : []);
+    });
+    const tab = sevenTvTab(worker, names);
+    await new Promise(setImmediate);
+    tab.observe(true);
+    await tab.drain();
+    assert.deepEqual(worker.calls.map(x => x.query).sort(), names.slice().sort());
+    tab.session.destroy();
+  }
+});
+
+test('7TV продолжает со второй страницы при исчерпании лимита между страницами (#130)', async () => {
+  const worker = sevenTvWorkerFixture(({ query }) => sevenTvPage([], query === 'TwoPages' ? 2 : 1));
+  for (let i = 0; i < 7; i++) await worker.lookup('Other' + i);
+  const tab = sevenTvTab(worker, ['TwoPages']);
+  await new Promise(setImmediate);
+  tab.observe(true);
+  await tab.drain();
+  assert.deepEqual(worker.calls.slice(7).map(x => x.page), [1, 2]);
+  tab.session.destroy();
+});
+
+test('7TV снимает запросы при скрытии, закрытии, смене темы или уходе за экран (#130)', async () => {
+  for (const action of ['hide', 'close', 'route', 'scroll']) {
+    const signals = [];
+    const worker = sevenTvWorkerFixture((params, signal) => {
+      if (signals.length >= 2) return sevenTvPage();
+      signals.push(signal);
+      return new Promise((resolve, reject) => signal.addEventListener('abort', () => reject(signal.reason)));
+    });
+    const tab = sevenTvTab(worker, ['First', 'Second', 'Third', 'Fourth', 'Fifth']);
+    await new Promise(setImmediate);
+    tab.observe(true);
+    await new Promise(setImmediate);
+    assert.equal(worker.calls.length, 2);
+    if (action === 'hide') {
+      tab.document.hidden = true;
+      tab.document.dispatchEvent(new Event('visibilitychange'));
+    } else if (action === 'route') {
+      tab.window.location.pathname = '/d/1-first/2';
+      tab.document.dispatchEvent(new Event('fpp-qr:route-change'));
+      assert.ok(signals.every(s => !s.aborted));
+      tab.window.location.pathname = '/d/2';
+      tab.document.dispatchEvent(new Event('fpp-qr:route-change'));
+    } else if (action === 'scroll') tab.observe(false);
+    else tab.window.dispatchEvent(new Event('pagehide'));
+    if (action === 'route' || action === 'close') tab.observe(true); // запоздалая запись старой страницы
+    await tab.drain();
+    assert.ok(signals.every(s => s.aborted), action);
+    assert.equal(worker.calls.length, 2, action);
+    if (action === 'hide' || action === 'close') {
+      if (action === 'hide') {
+        tab.document.hidden = false;
+        tab.document.dispatchEvent(new Event('visibilitychange'));
+      } else {
+        tab.window.dispatchEvent(new Event('pageshow'));
+        tab.observe(true);
+      }
+      await tab.drain();
+      assert.equal(worker.calls.length, 7);
+    }
+    tab.session.destroy();
+  }
+});
+
+test('Уход одной вкладки не прерывает общий запрос 7TV другой вкладки (#130)', async () => {
+  let complete, signal;
+  const worker = sevenTvWorkerFixture((_, sig) => {
+    signal = sig;
+    return new Promise(resolve => { complete = resolve; });
+  });
+  const tabs = [sevenTvTab(worker, ['Same']), sevenTvTab(worker, ['Same'])];
+  await new Promise(setImmediate);
+  tabs.forEach(tab => tab.observe(true));
+  await new Promise(setImmediate);
+  assert.equal(worker.calls.length, 1);
+  tabs[0].session.destroy();
+  assert.equal(signal.aborted, false);
+  complete(sevenTvPage([{ defaultName: 'Same', id: 'b'.repeat(24) }]));
+  await tabs[1].drain();
+  assert.equal(await worker.lookup('Same'), 'b'.repeat(24));
+  assert.equal(worker.calls.length, 1);
+  tabs[1].session.destroy();
+});
+
+test('7TV worker honours a disabled startup, cancels requests and resumes after re-enabling (#122)', async () => {
+  let handler, changed, signal;
+  let enabled = false;
+  const chrome = {
+    runtime: { onInstalled: { addListener() {} }, onMessage: { addListener(fn) { handler = fn; } } },
+    storage: {
+      onChanged: { addListener(fn) { changed = fn; } },
+      local: { get: async () => ({ fpp_global_enabled: enabled, exboQrSettings: { ui: { sevenTvEnabled: true } } }) }
+    }
+  };
+  const fetch = async (url, opts) => {
+    signal = opts.signal;
+    return new Promise((resolve, reject) => signal.addEventListener('abort', () => reject(signal.reason)));
+  };
+  vm.runInNewContext(fs.readFileSync(path.resolve(__dirname, '../src/background.js'), 'utf8'),
+    { chrome, AbortController, AbortSignal, fetch });
+  const run = type => new Promise(resolve => handler({ type, name: 'AYAYA', query: 'cat', page: 1 }, {}, resolve));
+  await Promise.all(['FP_GET_7TV_GLOBAL_EMOTES', 'FP_SEARCH_7TV_EMOTES'].map(run));
+  assert.equal(signal, undefined);
+  for (let i = 0; i < 2; i++) {
+    enabled = true;
+    const pending = run('FP_SEARCH_7TV_EMOTES');
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(signal.aborted, false);
+    enabled = false;
+    changed({ fpp_global_enabled: { newValue: false } }, 'local');
+    assert.equal(signal.aborted, true);
+    assert.equal(await pending, null);
+  }
+});
+
 test('starter selection can retry a failed write and competing tabs apply only one preset', async () => {
   const qrKey = 'fpp_mod_exbo-quick-reaction_settings';
   const stored = { forumPlusOnboardingPending: true, [qrKey]: { favorite: 'saved' } };
@@ -576,6 +1167,7 @@ test('normalizeSettings applies 8-color defaults and clamps extended UI config c
     composerPreviewEnabled: false,
     composerLayoutFixEnabled: false,
     composerTemplatesEnabled: true,
+    sevenTvEnabled: false,
     postBookmarksEnabled: false,
     postScreenshotEnabled: false,
     opOnlyFilterEnabled: false,
@@ -587,6 +1179,8 @@ test('normalizeSettings applies 8-color defaults and clamps extended UI config c
     hideRegionBadges: false,
     profileThemesEnabled: true,
     profileEditButtonVisible: true,
+    hideProfileBioChip: false,
+    hideProfileControls: false,
     compactFeedEnabled: true,
     sidebarCollapseEnabled: true,
     sidebarCollapsed: false,
@@ -1000,6 +1594,21 @@ test('post permalinks, bookmark feed, seen badges, search filters, and composer 
   assert.ok(gradBb.includes('[color=#000000]A[/color]'));
   assert.ok(gradBb.includes('[color=#808080]B[/color]'));
   assert.ok(gradBb.includes('[color=#ffffff]C[/color]'));
+
+  const emote = ':7tv~01FEJ586700007WK8WM6W04KQN~ThighHigh:';
+  const namedEmote = ':Texas.Time:';
+  const coloredEmote = `[color=#00ff00]${emote}[/color]`;
+  for (const applyColor of [
+    (text) => core.buildComposerGradientBbcode(text, '#000000', '#ffffff'),
+    (text) => core.applyAutoGradientToComposerText(text, '#000000', '#ffffff'),
+    (text) => core.applyAutoSolidColorToComposerText(text, '#ff0000'),
+  ]) {
+    const result = applyColor(`a ${emote} b ${namedEmote} c ${coloredEmote}`);
+    assert.ok(result.includes(` ${emote} `), result);
+    assert.ok(result.includes(` ${namedEmote} `), result);
+    assert.ok(result.endsWith(coloredEmote), result);
+    assert.ok(result.startsWith('[color='), result);
+  }
 
   const autoGrad = core.applyAutoGradientToComposerText(
     'Привет @artimns [color=#112233]готово[/color] https://exbo.net `code` мир',
@@ -3013,6 +3622,7 @@ test('thread custom avatars sit at mountThemeEditor top level and replace post a
     userProfileCache: {},
     USER_PROFILE_CACHE_KEY: 'forumPlusUserProfileCache',
     isForumPlusActive: () => true,
+    isTouchLayout: () => false,
     isProfileThemesActive: () => Boolean(ctx.settings.ui && ctx.settings.ui.profileThemesEnabled),
     safeStorageSet: () => {},
     detectSandboxEnv: () => false,
@@ -3188,15 +3798,15 @@ test('PNG card columns: balanced split keeps reading order and leaves no empty c
 
 // The PNG card layout and mention chips live in content/*.ts as plain functions: load just those files
 // into a sandbox with the built core, a fake text measurer and fake loaded images.
-function loadPngLayoutFunctions() {
+function loadPngLayoutFunctions(extra = {}) {
   const dir = path.resolve(__dirname, '../src/modules/extension/content/');
-  const source = ['canvas-rich-text.ts', 'canvas-images-and-badges.ts', 'png-styled-text-runs.ts', 'png-card-layout.ts']
+  const source = ['canvas-rich-text.ts', 'canvas-images-and-badges.ts', 'png-styled-text-runs.ts', 'png-card-layout.ts',
+    'png-node-text-and-media.ts', 'png-post-blocks.ts', 'png-image-loading.ts']
     .map((f) => fs.readFileSync(path.join(dir, f), 'utf8').replace(/\r\n?/g, '\n'))
     .join('\n');
-  const ctx = { core, window: {}, document: {}, Array, Math, Number, String, Boolean, Object, parseFloat };
-  vm.createContext(ctx);
-  vm.runInContext(source + '\n;this.__fn = { planAdaptivePostCardLayout, wrapCanvasRichLines, parsePngChipBackground, pickReadablePngChipText };', ctx);
-  return ctx.__fn;
+  const ctx = { core, window: {}, document: {}, Array, Math, Number, String, Boolean, Object, parseFloat, URL, ...extra };
+  vm.runInNewContext(source, ctx);
+  return ctx;
 }
 const pngFn = loadPngLayoutFunctions();
 const fakeMeasure = { font: '', measureText: (t) => ({ width: String(t).length * 8 }) };
@@ -3204,6 +3814,73 @@ const pngFonts = { bodyFont: '400 16px sans-serif', quoteFont: '400 14px sans-se
 const textBlock = (text) => ({ type: 'text', text, runs: [{ text, color: '', bold: false, italic: false, bg: '' }] });
 const imageBlock = (w, h) => ({ type: 'image', loadedImg: { naturalWidth: w, naturalHeight: h }, alt: '' });
 const planPng = (blocks) => pngFn.planAdaptivePostCardLayout(fakeMeasure, blocks, pngFonts, false, 250, 14);
+
+test('PNG card: 7TV остаётся в строке поста и цитаты, при ошибке виден код (#136)', async () => {
+  const requests = [];
+  const id = 'a'.repeat(24);
+  const src = 'https://cdn.7tv.app/emote/' + id + '/1x.webp';
+  const original = ':7tv~' + id + '~Cat:';
+  const settings = { ui: { sevenTvEnabled: true } };
+  const sevenTvOriginals = new WeakMap();
+  const png = loadPngLayoutFunctions({
+    settings, sevenTvOriginals, isForumPlusActive: () => true,
+    window: { setTimeout, clearTimeout, getComputedStyle: () => ({}) },
+    chrome: { runtime: { sendMessage(msg, done) {
+      requests.push(structuredClone(msg));
+      done({ ok: true, dataUrl: 'data:image/webp;base64,AA==' });
+    } } },
+    Image: class {
+      naturalWidth = 56;
+      naturalHeight = 28;
+      set src(value) { this.onload(); }
+    }
+  });
+  const text = nodeValue => ({ nodeType: 3, nodeValue });
+  const element = (tagName, ...childNodes) => ({ nodeType: 1, tagName, childNodes, querySelector: () => null });
+  const emote = (url = src) => {
+    const img = element('IMG');
+    const span = element('SPAN', element('BUTTON', img));
+    sevenTvOriginals.set(span, original);
+    img.className = 'emoji fp-7tv-emote';
+    img.classList = { contains: cls => img.className.split(' ').includes(cls) };
+    img.getAttribute = key => ({ src: url, alt: 'Cat' })[key];
+    img.closest = selector => selector === '.fp-7tv-text' ? span : null;
+    return span;
+  };
+  const quote = element('BLOCKQUOTE', emote());
+  quote.querySelectorAll = () => [quote.childNodes[0].childNodes[0].childNodes[0]];
+  const body = element('DIV', text('A'), emote(), emote(), text('B'), quote);
+  const raw = png.extractPostBlocksForPng(body);
+  const { blocks } = await png.loadPngImagesForBlocks(raw);
+  assert.deepEqual(requests, [{ type: 'FP_FETCH_IMAGE_DATA_URL', url: src }]);
+  assert.equal(raw[0].runs[1].loadedImg, undefined, 'исходные блоки пригодны для повтора без изображений');
+  for (const wide of [false, true]) {
+    const [post, cited] = png.buildSingleColumnLayoutBlocks(fakeMeasure, blocks, 240, pngFonts, wide);
+    assert.equal(post.textH, 28);
+    assert.equal(cited.boxH, 2 * cited.padY + 28);
+    assert.equal(cited.images.length, 0);
+    assert.ok(cited.lines[0][0].loadedImg);
+    const calls = [];
+    const ctx = { ...fakeMeasure, fillText: (s, x) => calls.push([s, x]),
+      drawImage: (img, ...rect) => calls.push(rect) };
+    const y = png.drawCanvasRichLines(ctx, post.lines, 0, 0, 16, post.lineH, 13, pngFonts.bodyFont, '#fff');
+    assert.equal(y, post.textH);
+    assert.deepEqual(calls, [['A', 0], [8, 0, 56, 28], [64, 0, 56, 28], ['B', 120]]);
+  }
+  const wrapped = png.wrapCanvasRichLines(fakeMeasure, blocks[0].runs, pngFonts.bodyFont, 64, 5);
+  assert.equal(wrapped.length, 2);
+  assert.equal(wrapped[1][0].drawW, 56);
+
+  png.chrome.runtime.sendMessage = (msg, done) => { requests.push(msg); done({ ok: false }); };
+  const failed = await png.loadPngImagesForBlocks(raw);
+  assert.equal(planPng(failed.blocks).columns[0][0].lines[0][0].text, 'A:Cat::Cat:B');
+  await png.loadPngImagesForBlocks(png.extractPostBlocksForPng(element('DIV', emote(src + '?private'))));
+  settings.ui.sevenTvEnabled = false;
+  const disabled = await png.loadPngImagesForBlocks(png.extractPostBlocksForPng(body));
+  assert.equal(disabled.blocks[0].runs[0].text, 'A' + original + original + 'B');
+  await png.loadPngImagesForBlocks(raw);
+  assert.equal(requests.length, 2, 'при ошибке нет запроса прав, изменённый URL и выключенный 7TV не загружаются');
+});
 
 test('PNG card layout: a post that fits stays a portrait card, pictures alone do not widen it', () => {
   // Post #1525: text, a wide image, text, three images in a row, text. Four pictures used to force the wide layout.
@@ -3342,6 +4019,26 @@ test('dev and region badges and the profile edit button can be hidden; all are s
   assert.ok(markup.includes('data-ui-toggle="showUserNotes"'), 'notes must keep their on/off switch');
   assert.ok(markup.includes('id="fp-forum-search"') && markup.includes('data-ui-toggle="forumSearchEnabled"'), 'search filters must keep their on/off switch');
   assert.ok(markup.includes('data-new-badge="f-forum-search"'));
+});
+
+test('Профили сохраняют два независимых переключателя скрытия и показывают новинки (#133, #134)', () => {
+  const markup = profileModule('launcher-and-panel-markup');
+  const profiles = markup.split('data-view="profiles"')[1].split('data-view=')[0];
+  assert.ok(markup.includes('data-tab-bang="profiles"'));
+  for (const [key, badge] of [['hideProfileBioChip', 'f-hide-profile-bio-chip'], ['hideProfileControls', 'f-hide-profile-controls']]) {
+    assert.equal(core.normalizeUiConfig({})[key], false);
+    assert.equal(core.normalizeUiConfig({ [key]: 'true' })[key], false);
+    const saved = core.normalizeSettings({ ui: { [key]: true } });
+    const loaded = core.normalizeSettings(JSON.parse(JSON.stringify(saved)));
+    assert.equal(loaded.ui[key], true);
+    assert.equal(loaded.ui.profileEditButtonVisible, true);
+    assert.equal(loaded.ui.profileThemesEnabled, true);
+    assert.equal(core.disableForumEnhancements(loaded).ui[key], false);
+    assert.equal(core.NEW_FEATURE_BADGES[badge].tab, 'profiles');
+    assert.ok(profiles.includes('data-new-target="' + badge + '"'));
+    assert.ok(profiles.includes('data-new-badge="' + badge + '"'));
+    assert.ok(profiles.includes('data-ui-toggle="' + key + '"'));
+  }
 });
 
 test('a media button follows the current player when Flarum reuses its container', () => {

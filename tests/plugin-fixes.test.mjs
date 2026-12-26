@@ -526,6 +526,42 @@ async function previewFixture() {
   return { ...env, rows, open, pending, mutations, counts: () => ({ clones, scans }) };
 }
 
+test('Открытая карточка следует за видимой областью при повороте, закрытие снимает отложенный пересчёт (#140)', () => {
+  const { scope, document, load, timers } = environment();
+  const viewport = Object.assign(new EventTarget(), { width: 414, height: 779, offsetLeft: 0, offsetTop: 0 });
+  scope.window.visualViewport = viewport;
+  const anchor = new ElementStub('button');
+  document.body.append(anchor);
+  anchor.getBoundingClientRect = () => ({ top: 740, left: 510, right: 555, width: 45 });
+  const controller = load('thread-preview/cardRenderer').createPreviewCardController({});
+  controller.showLoading(anchor, '777', 'Заголовок', '/d/777');
+  const card = document.getElementById('fp-thread-preview-card');
+  Object.defineProperties(card, {
+    offsetHeight: { get: () => Math.min(520, parseInt(card.style.maxHeight)) },
+    offsetWidth: { get: () => Math.min(440, parseInt(card.style.maxWidth)) }
+  });
+  const resize = (width, height, x, y) => {
+    Object.assign(viewport, { width, height, offsetLeft: x, offsetTop: y });
+    viewport.dispatchEvent(new Event('resize'));
+    scope.window.dispatchEvent(new Event('resize'));
+    assert.equal(timers.size, 1);
+    const [frame] = timers.values();
+    timers.clear();
+    frame();
+    const top = parseInt(card.style.top), left = parseInt(card.style.left);
+    assert.ok(left >= x && left + card.offsetWidth <= x + width);
+    assert.ok(top >= y && top + card.offsetHeight <= y + height);
+  };
+  resize(414, 779, 0, 0);
+  resize(868, 297, 0, 0);
+  resize(335, 400, 18, 30);
+  viewport.dispatchEvent(new Event('scroll'));
+  controller.destroy();
+  assert.equal(timers.size, 0);
+  scope.window.dispatchEvent(new Event('resize'));
+  assert.equal(timers.size, 0);
+});
+
 test('Успех и отказ снова разрешают реакции, ответ другой темы не меняет открытую карточку', async () => {
   const { document, open, pending } = await previewFixture();
   const pill = () => document.querySelector('.fp-tp-react-pill');
@@ -552,6 +588,39 @@ test('Успех и отказ снова разрешают реакции, о�
   await flush();
   assert.equal(pill().disabled, false);
   assert.deepEqual(pending.map(p => p.id), ['1', '1', '1', '2']);
+});
+
+test('Превью без firstPost передаёт просмотрщику реальный номер поста либо скрывает переход (#119)', () => {
+  const { scope, document, load } = environment();
+  scope.DOMParser = class { parseFromString() { return { body: {} }; } };
+  const { parseFlarumDiscussionJsonApi } = load('thread-preview/sanitize');
+  const controller = load('thread-preview/cardRenderer').createPreviewCardController({});
+  const anchor = new ElementStub('button');
+  document.body.append(anchor);
+  document.documentElement.classList.add('fp-media-lightbox-on');
+  let opened;
+  scope.window.__FPP_OPEN_LIGHTBOX__ = items => { opened = items[0]; };
+  const create = document.createElement;
+  document.createElement = tag => {
+    const node = create(tag);
+    Object.defineProperty(node, 'innerHTML', { set(html) {
+      this.replaceChildren();
+      if (html === 'image') this.appendChild(new ElementStub('button', 'fp-tp-img-wrap'));
+    } });
+    return node;
+  };
+  for (const [number, expected] of [[4, 4], ['12', 12], [undefined, null], [0, null], [1.5, null]]) {
+    const data = parseFlarumDiscussionJsonApi({
+      data: { id: '23', relationships: { posts: { data: [{ id: '315' }] } } },
+      included: [{ type: 'posts', id: '315', attributes: { number } }]
+    }, null, 'https://forum.exbo.net', 'Тема', '/d/23');
+    controller.showLoading(anchor, '23', 'Тема', '/d/23');
+    controller.showData({ ...data, bodyHtml: 'image', images: [{ src: 'test.png' }] }, { showImages: true });
+    opened = null;
+    document.querySelector('.fp-tp-img-wrap').click();
+    assert.deepEqual([opened.discussionId, opened.postId, opened.postNumber], ['23', '315', expected]);
+  }
+  controller.destroy();
 });
 
 test('Превью оставляет счётчики видимыми при canReact:false и учитывает смену прав после отправки', async () => {
@@ -653,6 +722,52 @@ test('Закрытие и смена панели Quick Reaction отменяю�
   api.renderSidePanelForPlugin('other', panels);
   assert.equal(timers.size, 0);
   assert.ok(body.querySelector('.other'));
+});
+
+test('Быстрые реакции не переписывают неизменные кнопки и отражают новое состояние поста (#126)', () => {
+  const { load, document } = environment();
+  let writes = 0;
+  class QrElement extends ElementStub {
+    dataset = {};
+    constructor(tag, cls) {
+      super(tag, cls);
+      this.classList.toggle = (name, value) => {
+        if (value !== this.classList.contains(name)) this.classList[value ? 'add' : 'remove'](name);
+      };
+    }
+    querySelectorAll(selector) { return super.querySelectorAll(selector.replace(':scope > ', '')); }
+    setAttribute(name, value) { writes++; super.setAttribute(name, value); }
+    insertBefore(node) { this.append(node); }
+  }
+  document.createElement = tag => new QrElement(tag);
+  const actions = new QrElement('ul');
+  actions.append(new QrElement('li', 'item-reply'));
+  const { renderPostActions } = load('quick-reaction/postRenderer');
+  const deps = {
+    settings: { enabled: true, activationMode: 'button', reactionId: '4', showQuickReplyButton: true, quickReplyText: 'ОК' },
+    inFlightPosts: new Set(), reactionMap: new Map(), postStatusMap: new Map(), openFavPostId: null,
+  };
+  const state = { exists: true, isComment: true };
+  const render = () => renderPostActions({ postId: '21', postEl: { querySelector: () => actions } }, state, deps);
+  render();
+  const label = actions.querySelector('.exbo-qr-btn__label');
+  const text = label.childNodes[0];
+  assert.equal(label.textContent, 'Быстро');
+  writes = 0;
+  render();
+  assert.equal(writes, 0);
+  assert.equal(label.childNodes[0], text);
+  state.userReaction = '4';
+  deps.settings.quickReplyText = 'Спасибо';
+  deps.postStatusMap.set('21', { kind: 'success', text: 'Готово' });
+  render();
+  assert.equal(label.textContent, 'Снять');
+  assert.equal(actions.querySelector('.exbo-qr-btn').getAttribute('aria-pressed'), 'true');
+  assert.equal(actions.querySelector('.exbo-qr-reply-btn').getAttribute('aria-label'), 'Быстрый ответ: Спасибо');
+  assert.equal(actions.querySelector('.exbo-qr-status').textContent, 'Готово');
+  deps.postStatusMap.clear();
+  render();
+  assert.equal(actions.querySelector('.exbo-qr-status').style.display, 'none');
 });
 
 test('Хоткей действует только на сообщение под указателем', () => {

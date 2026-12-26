@@ -147,6 +147,7 @@ safeStorageGet([SETTINGS_KEY, GRADIENT_KEY, PRESET_KEY, ONBOARDING_KEY, THREADS_
 
     for (var i = 0; i < mutations.length; i++) {
       var mut = mutations[i];
+      if (mut.type === 'characterData') continue;
       if (mut.type === 'attributes') {
         var attrEl = mut.target && mut.target.nodeType === 1 ? mut.target : null;
         if (!attrEl) continue;
@@ -272,6 +273,7 @@ safeStorageGet([SETTINGS_KEY, GRADIENT_KEY, PRESET_KEY, ONBOARDING_KEY, THREADS_
   }
 
   var observer = new MutationObserver(function (mutations) {
+    sevenTvSession?.sync(mutations);
     if (isApplyingPostEnhancements || isRestoringProfileCardStyles) {
       processMutationBatch(mutations, true);
       return;
@@ -282,6 +284,7 @@ safeStorageGet([SETTINGS_KEY, GRADIENT_KEY, PRESET_KEY, ONBOARDING_KEY, THREADS_
     if (observer && typeof observer.takeRecords === 'function') {
       var queued = observer.takeRecords();
       if (queued && queued.length) {
+        sevenTvSession?.sync(queued);
         processMutationBatch(queued, true);
       }
     }
@@ -289,6 +292,7 @@ safeStorageGet([SETTINGS_KEY, GRADIENT_KEY, PRESET_KEY, ONBOARDING_KEY, THREADS_
   if (document.body) {
     observer.observe(document.body, {
       childList: true,
+      characterData: true,
       subtree: true,
       attributes: true,
       attributeFilter: ['style', 'class', 'data-id', 'data-type']
@@ -353,6 +357,13 @@ safeStorageGet([SETTINGS_KEY, GRADIENT_KEY, PRESET_KEY, ONBOARDING_KEY, THREADS_
 
   syncForumThemeRoot();
   mountThemeEditor();
+  var startedOnboardingSimulation = __FP_TEST_BUILD__ && startOnboardingSimulation();
+  if (__FP_TEST_BUILD__) {
+    window.addEventListener('hashchange', function (event) {
+      startOnboardingSimulation(event.newURL);
+    }, true);
+  }
+  if (!startedOnboardingSimulation) scheduleSevenTvIntro();
   if (window.__FPP_PLUGIN_SYSTEM__ && typeof window.__FPP_PLUGIN_SYSTEM__.initAll === 'function') {
     window.__FPP_PLUGIN_SYSTEM__.initAll({
       globalEnabled: Boolean(globalEnabled),
@@ -390,6 +401,7 @@ safeStorageGet([SETTINGS_KEY, GRADIENT_KEY, PRESET_KEY, ONBOARDING_KEY, THREADS_
   }
 
   function showStarterSettings(restoredSettings) {
+    if (startedOnboardingSimulation) return;
     if (localData && typeof syncStarterSettingsChoiceHook === 'function') {
       syncStarterSettingsChoiceHook(localData[ONBOARDING_KEY], hasLocal || restoredSettings === true);
     }

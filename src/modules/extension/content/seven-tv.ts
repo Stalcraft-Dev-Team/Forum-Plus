@@ -1,0 +1,397 @@
+// @ts-nocheck
+// Подключение 7TV к композитору, постам и фоновому кэшу.
+// Часть общей области видимости content-скрипта. Порядок файлов задаёт bundles.json.
+
+const sevenTvToolbar = '.TextEditor-controls';
+const sevenTvKnownNamesKey = 'fpp_mod_seven-tv_knownNames';
+const sevenTvGlobalEmotesKey = 'fpp_mod_seven-tv_globalEmotes';
+const sevenTvContentSelector = '.Post-body, .Post-preview, [data-fp-composer-preview]';
+let sevenTvSession: ReturnType<typeof startSevenTv> = null;
+
+function syncSevenTvState() {
+  const active = isForumPlusActive();
+  if (!active) document.getElementById('fp-7tv-intro')?.close();
+  if (active && settings.ui.sevenTvEnabled) {
+    sevenTvSession ??= startSevenTv();
+    if (sevenTvSession) syncSevenTvZoomState();
+  } else if (sevenTvSession) {
+    sevenTvSession.destroy();
+    sevenTvSession = null;
+  }
+  if ((!sevenTvSession || settings.ui.mediaLightboxEnabled === false) && typeof closeSevenTvMediaHook === 'function') {
+    closeSevenTvMediaHook();
+  }
+}
+
+function isSevenTvEmoteId(value: unknown): value is string {
+  return typeof value === 'string' && /^[a-z\d]{24,26}$/i.test(value);
+}
+
+function readSevenTvKnownNames(value: unknown): SevenTvCatalog {
+  const names: SevenTvCatalog = new Map();
+  if (Array.isArray(value)) {
+    for (const entry of value) {
+      if (typeof entry?.name === 'string' && /^[^\s:]{1,100}$/u.test(entry.name) &&
+          isSevenTvEmoteId(entry.id)) {
+        names.set(entry.name, entry.id);
+      }
+    }
+  }
+  return names;
+}
+
+function collectSevenTvElements(root: Element, selector: string, matches: Set<Element>) {
+  if (root.matches(selector)) matches.add(root);
+  root.querySelectorAll(selector).forEach((element) => matches.add(element));
+}
+
+function startSevenTv() {
+  if (!isForumPlusActive() || !settings.ui.sevenTvEnabled || !document.body || typeof document.createTreeWalker !== 'function') return null;
+  let stopped = false;
+  let timestamp: number | undefined;
+  let catalog: SevenTvCatalog | null = null;
+  let cacheReady = false;
+  const knownNames: SevenTvCatalog = new Map();
+  const pending = new Map<string, { waiting: Set<Element>; port: chrome.runtime.Port }>();
+  const nextPages = new Map<string, number>();
+  // Пропуски конкретного поста живут дольше минутного кэша во время длинной очереди.
+  const missed = new WeakMap<Element, Set<string>>();
+  const retryAt = new Map<string, number>();
+  const deferred = new Map<Element, Set<string>>();
+  const posts = new Set<Element>();
+  let resuming: Set<string> | null = null;
+  let resumeTimer = 0;
+  let pauseUntil = 0;
+  let request: Promise<SevenTvCatalog | null> | null = null;
+
+  // Готовые ID работают сразу. По сети ищем только рядом с экраном.
+  let pageHidden = false;
+  const postRoutes = new WeakMap<Element, { discussion: string; id: string | null }>();
+  let nearby = new WeakMap<Element, boolean>();
+  const viewport = typeof IntersectionObserver === 'function' ? new IntersectionObserver(entries => {
+    if (stopped) return;
+    for (const { target, isIntersecting } of entries) {
+      // После смены темы может прийти уже запланированная запись старого наблюдателя.
+      if (!nearby.has(target)) continue;
+      if (isIntersecting && target.isConnected) {
+        nearby.set(target, true);
+        renderPost(target);
+      } else {
+        nearby.set(target, false);
+        deferred.delete(target);
+        missed.delete(target);
+        for (const [name, job] of pending) {
+          if (job.waiting.delete(target) && !job.waiting.size) {
+            pending.delete(name);
+            job.port.disconnect();
+          }
+        }
+        resumeLookups();
+        if (!target.isConnected) {
+          nearby.delete(target);
+          viewport.unobserve(target);
+        }
+      }
+    }
+  }, { rootMargin: '400px 0px' }) : null;
+
+  function deferLookup(body: Element, name: string) {
+    if (!body.isConnected) return;
+    if (!deferred.has(body)) deferred.set(body, new Set());
+    deferred.get(body).add(name);
+  }
+
+  // Перечитываем живой DOM только для отложенных имён. Иначе при длинной
+  // очереди истечёт кэш промахов и поиск начнётся снова с первого слова.
+  function resumeLookups() {
+    if (stopped || document.hidden || !deferred.size || pending.size >= 4 || resumeTimer) return;
+    resumeTimer = window.setTimeout(() => {
+      resumeTimer = 0;
+      if (stopped || document.hidden) return;
+      for (const [body, names] of Array.from(deferred)) {
+        if (pending.size >= 4) break;
+        deferred.delete(body);
+        if (!body.isConnected || !body.matches(sevenTvContentSelector)) continue;
+        resuming = names;
+        try { renderPost(body); } finally { resuming = null; }
+      }
+    }, Math.min(2147483647, Math.max(0, pauseUntil - Date.now())));
+  }
+
+  const getId = (name: string) => cacheReady ? catalog?.get(name) ?? knownNames.get(name) : undefined;
+  const render = createSevenTvPostRenderer(getId, (name, body) => {
+    if (stopped || !cacheReady || document.hidden || (retryAt.get(name) ?? 0) > Date.now()) return;
+    if (missed.get(body)?.has(name) || (resuming && !resuming.has(name))) return;
+    if (viewport && !nearby.get(body)) {
+      if (!nearby.has(body)) {
+        nearby.set(body, false);
+        viewport.observe(body);
+      }
+      return;
+    }
+    const current = pending.get(name);
+    if (current) {
+      current.waiting.add(body);
+      return;
+    }
+    if (pending.size >= 4 || pauseUntil > Date.now()) {
+      deferLookup(body, name);
+      resumeLookups();
+      return;
+    }
+    const waiting = new Set([body]);
+    let port: chrome.runtime.Port;
+    function finish(id: unknown) {
+      if (stopped || pending.get(name)?.waiting !== waiting) return;
+      pending.delete(name);
+      nextPages.delete(name);
+      if (isSevenTvEmoteId(id) && !knownNames.has(name)) {
+        knownNames.set(name, id);
+        renderPreviews();
+      }
+      if (getId(name)) {
+        retryAt.delete(name);
+        waiting.forEach(renderPost);
+      } else if (id && typeof id === 'object' && 'retryAt' in id && Number.isSafeInteger(id.retryAt)) {
+        pauseUntil = Math.max(pauseUntil, id.retryAt);
+        if (id.page === 2) nextPages.set(name, 2);
+        waiting.forEach(post => deferLookup(post, name));
+      } else {
+        if (id?.missing) {
+          for (const post of waiting) {
+            if (!missed.has(post)) missed.set(post, new Set());
+            missed.get(post).add(name);
+          }
+        }
+        const oldest = retryAt.keys().next().value;
+        if (retryAt.size >= 1024 && oldest !== undefined) retryAt.delete(oldest);
+        retryAt.set(name, Date.now() + 60_000);
+      }
+      resumeLookups();
+    }
+    try {
+      port = chrome.runtime.connect({ name: 'FP_RESOLVE_7TV_EMOTE' });
+      pending.set(name, { waiting, port });
+      port.onMessage.addListener(result => {
+        finish(result);
+        port.disconnect();
+      });
+      port.onDisconnect.addListener(() => {
+        void chrome.runtime.lastError;
+        finish(null);
+      });
+      port.postMessage({ name, page: nextPages.get(name) ?? 1 });
+    } catch {
+      pending.delete(name);
+      port?.disconnect();
+      retryAt.set(name, Date.now() + 60_000);
+    }
+  });
+
+  function isCurrentPost(body: Element) {
+    const item = body.closest('.PostStream-item');
+    if (!item) return true; // Отдельное окно предпросмотра живёт и при смене темы.
+    // До ответа Flarum старые посты продолжают жить в DOM. Определяем смену поста
+    // и при переиспользовании того же узла Mithril по его стабильному data-id.
+    const id = item.getAttribute('data-id');
+    const previous = postRoutes.get(body);
+    if (previous && previous.id === id) return previous.discussion === discussion;
+    if (previous) missed.delete(body);
+    postRoutes.set(body, { discussion, id });
+    return true;
+  }
+
+  function renderPost(body: Element) {
+    if (stopped || pageHidden || !body.isConnected || !isCurrentPost(body)) return;
+    render(body);
+  }
+
+  function renderLoadedPosts() {
+    document.querySelectorAll(sevenTvContentSelector).forEach(renderPost);
+  }
+
+  function renderPreviews() {
+    // Черновики не входят в очередь сетевого поиска. Проверяем их отдельно
+    // при пополнении кэша, не обходя все опубликованные сообщения.
+    document.querySelectorAll('.Post-preview, [data-fp-composer-preview], :is(.Composer,.TextEditor,.Post--preview,.CommentPost.editing) .Post-body')
+      .forEach(renderPost);
+  }
+
+  function suspendLookups() {
+    window.clearTimeout(resumeTimer);
+    resumeTimer = 0;
+    deferred.clear();
+    for (const [name, { port }] of pending) {
+      pending.delete(name);
+      port.disconnect();
+    }
+  }
+
+  function onVisibilityChange() {
+    if (document.hidden || pageHidden) suspendLookups();
+    else renderLoadedPosts();
+  }
+
+  function onPageHide() {
+    pageHidden = true;
+    leavePage();
+  }
+
+  function onPageShow() {
+    pageHidden = false;
+    onVisibilityChange();
+  }
+
+  function leavePage() {
+    suspendLookups();
+    viewport?.disconnect();
+    nearby = new WeakMap();
+    posts.clear();
+  }
+
+  function discussionKey() {
+    return /^\/d\/(\d+)/.exec(window.location.pathname)?.[1] ?? '';
+  }
+  let discussion = discussionKey();
+  function onRouteChange() {
+    const next = discussionKey();
+    if (discussion === next) return;
+    // Запомнить также посты, для которых ещё не выполнился отложенный кадр.
+    posts.forEach(isCurrentPost);
+    discussion = next;
+    leavePage();
+    nextPages.clear();
+  }
+  document.addEventListener('visibilitychange', onVisibilityChange);
+  document.addEventListener('fpp-qr:route-change', onRouteChange);
+  window.addEventListener('pagehide', onPageHide);
+  window.addEventListener('pageshow', onPageShow);
+
+  function readGlobalSet(data: unknown) {
+    if (!data || typeof data !== 'object' || !('timestamp' in data) || typeof data.timestamp !== 'number' ||
+        !Number.isFinite(data.timestamp) || (timestamp !== undefined && data.timestamp <= timestamp) ||
+        !('emotes' in data) || !data.emotes || typeof data.emotes !== 'object' || Array.isArray(data.emotes)) return;
+    catalog = new Map(Object.entries(data.emotes)
+      .filter((entry): entry is [string, string] => /^[^\s:]{1,100}$/u.test(entry[0]) && isSevenTvEmoteId(entry[1])));
+    timestamp = data.timestamp;
+    if (cacheReady) {
+      refreshSevenTvShortCodes(getId);
+      renderLoadedPosts();
+    }
+  }
+
+  let receivedNamesChange = false;
+  function onNamesChanged(changes, area) {
+    if (stopped || area !== 'local') return;
+    if (changes[sevenTvGlobalEmotesKey]) readGlobalSet(changes[sevenTvGlobalEmotesKey].newValue);
+    const change = changes[sevenTvKnownNamesKey];
+    if (!change) return;
+    receivedNamesChange = true;
+    const affected = new Set<Element>();
+    let renderMisses = false;
+    let updated = false;
+    for (const [name, id] of readSevenTvKnownNames(change.newValue)) {
+      if (knownNames.get(name) === id) continue;
+      knownNames.set(name, id);
+      updated = true;
+      pending.get(name)?.waiting.forEach((body) => affected.add(body));
+      if (retryAt.delete(name)) renderMisses = true;
+    }
+    if (renderMisses) renderLoadedPosts();
+    else if (updated && cacheReady) {
+      affected.forEach(renderPost);
+      renderPreviews();
+    }
+  }
+  if (getExtensionStorage('local')) chrome.storage.onChanged.addListener(onNamesChanged);
+  const localNames = safeStorageGet([sevenTvKnownNamesKey, sevenTvGlobalEmotesKey], 'local').then((stored) => {
+    if (stopped) return;
+    if (!receivedNamesChange) {
+      for (const [name, id] of readSevenTvKnownNames(stored?.[sevenTvKnownNamesKey])) knownNames.set(name, id);
+    }
+    readGlobalSet(stored?.[sevenTvGlobalEmotesKey]);
+  });
+
+  async function loadCatalog() {
+    try {
+      const data = await chrome.runtime.sendMessage({ type: 'FP_GET_7TV_GLOBAL_EMOTES' });
+      if (stopped) return null;
+      readGlobalSet(data);
+    } catch {
+      // The extension context can disappear while a forum tab stays open.
+    }
+    return catalog;
+  }
+
+  function load() {
+    request ??= loadCatalog().finally(() => { request = null; });
+    return request;
+  }
+
+  const picker = createSevenTvPicker(load);
+  document.querySelectorAll(sevenTvToolbar).forEach(picker.mount);
+  const tools = new Set<Element>();
+  let frame = 0;
+  let recheckPicker = false;
+  // Показываем явные ID и запоминаем принадлежность постов до первого асинхронного ответа.
+  renderLoadedPosts();
+  // Дать переключателю записать настройки. Не заменяем короткий код, пока фоновый
+  // скрипт не вернул глобальный набор (с учётом TTL) или не завершился с ошибкой.
+  queueMicrotask(async () => {
+    if (stopped) return;
+    await Promise.all([localNames, load()]);
+    if (stopped) return;
+    cacheReady = true;
+    renderLoadedPosts();
+  });
+
+  function sync(mutations: MutationRecord[]) {
+    for (const mutation of mutations) {
+      const target = mutation.target instanceof Element ? mutation.target : mutation.target.parentElement;
+      if (!target || target.closest('[data-fpp-plugin-node]')) continue;
+      if (mutation.type === 'attributes' && (mutation.attributeName !== 'class' || !target.matches('.Composer'))) continue;
+      const post = target.closest(sevenTvContentSelector);
+      if (post) posts.add(post);
+      if (mutation.type === 'characterData') continue;
+      const editor = target.closest('.TextEditor, .Composer');
+      if (editor) collectSevenTvElements(editor, sevenTvToolbar, tools);
+      if (mutation.removedNodes.length || editor) recheckPicker = true;
+
+      mutation.addedNodes.forEach((node) => {
+        if (!(node instanceof Element) || node.hasAttribute('data-fpp-plugin-node')) return;
+        collectSevenTvElements(node, sevenTvContentSelector, posts);
+        collectSevenTvElements(node, sevenTvToolbar, tools);
+      });
+    }
+    if (frame || (!posts.size && !tools.size && !recheckPicker)) return;
+    frame = window.requestAnimationFrame(() => {
+      frame = 0;
+      if (recheckPicker) picker.sync();
+      recheckPicker = false;
+      posts.forEach(renderPost);
+      tools.forEach(picker.mount);
+      posts.clear();
+      tools.clear();
+    });
+  }
+
+  function destroy() {
+    stopped = true;
+    if (frame) window.cancelAnimationFrame(frame);
+    viewport?.disconnect();
+    document.removeEventListener('visibilitychange', onVisibilityChange);
+    document.removeEventListener('fpp-qr:route-change', onRouteChange);
+    window.removeEventListener('pagehide', onPageHide);
+    window.removeEventListener('pageshow', onPageShow);
+    suspendLookups();
+    if (getExtensionStorage('local')) chrome.storage.onChanged.removeListener(onNamesChanged);
+    picker.destroy();
+    document.getElementById('fp-7tv-intro')?.close();
+    document.querySelectorAll('.fp-7tv-text[data-fpp-plugin-node="seven-tv"]').forEach(span => {
+      const original = sevenTvOriginals.get(span);
+      if (original) span.replaceWith(original);
+    });
+  }
+
+  return { sync, destroy };
+}

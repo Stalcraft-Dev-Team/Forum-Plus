@@ -53,9 +53,17 @@ function syncUiClassesAndVars() {
   root.classList.toggle('fp-compact-feed', Boolean(active && ui.compactFeedEnabled));
   root.classList.toggle('fp-sidebar-collapse-on', Boolean(active && ui.sidebarCollapseEnabled));
   root.classList.toggle('fp-sidebar-collapsed', Boolean(active && ui.sidebarCollapseEnabled && ui.sidebarCollapsed));
-  root.classList.toggle('fp-media-lightbox-on', Boolean(active && ui.mediaLightboxEnabled !== false));
+  var lightboxOn = Boolean(active && ui.mediaLightboxEnabled !== false);
+  if (root.classList.contains('fp-media-lightbox-on') !== lightboxOn) {
+    root.classList.toggle('fp-media-lightbox-on', lightboxOn);
+    document.querySelectorAll('#fp-thread-preview-card .fp-tp-img-wrap').forEach(function (button) {
+      button.disabled = !lightboxOn;
+    });
+  }
   root.classList.toggle('fp-inline-badges', Boolean(active && ui.inlineBadgesEnabled !== false));
   root.classList.toggle('fp-hide-region-badges', active && ui.hideRegionBadges);
+  root.classList.toggle('fp-hide-profile-bio-chip', Boolean(active && ui.hideProfileBioChip));
+  root.classList.toggle('fp-hide-profile-controls', Boolean(active && ui.hideProfileControls));
 
   syncBackgroundLayer();
   syncNewYearEffects();
@@ -84,6 +92,7 @@ function syncForumThemeRoot() {
   var wasEnabled = !root.classList.contains('fp-global-disabled');
   if (typeof pluginApi?.setGlobalEnabled === 'function') pluginApi.setGlobalEnabled(Boolean(globalEnabled));
   syncUiClassesAndVars();
+  if (bootSettingsLoaded) syncSevenTvState();
   if (wasEnabled !== Boolean(globalEnabled) && typeof syncModulesUiHook === 'function') syncModulesUiHook();
 
   var palette = isForumPlusActive() && typeof core.resolveForumTheme === 'function'

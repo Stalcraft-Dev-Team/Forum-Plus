@@ -1,0 +1,207 @@
+:is(.Post-body, .Post-preview, [data-fp-composer-preview]) img.emoji.fp-7tv-emote,
+#forumplus-7tv-picker .fp-7tv-emote {
+  display: inline-block;
+  width: auto;
+  height: 28px;
+  max-width: 100%;
+  margin: 0;
+  object-fit: contain;
+  vertical-align: middle;
+}
+.TextEditor-controls > .fp-7tv-control {
+  margin-inline-start: 5px;
+  vertical-align: middle;
+}
+.fp-7tv-control .fp-7tv-trigger {
+  width: auto;
+  font-weight: 700;
+}
+button.fp-7tv-zoom {
+  display: inline-block;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  line-height: 1;
+  vertical-align: middle;
+  cursor: zoom-in;
+}
+button.fp-7tv-zoom:disabled {
+  cursor: default;
+  opacity: 1;
+}
+button.fp-7tv-zoom:focus-visible {
+  outline: 2px solid var(--primary-color, #547699);
+  outline-offset: 2px;
+}
+.fp-7tv-viewing .fp-mlb-top {
+  flex-wrap: wrap;
+}
+.fp-7tv-viewing .fp-mlb-actions {
+  max-width: 100%;
+  margin-left: auto;
+  justify-content: flex-end;
+}
+.fp-7tv-viewing .fp-mlb-meta {
+  flex-wrap: nowrap;
+}
+.fp-7tv-viewing .fp-mlb-meta > :not(.fp-mlb-author) {
+  flex-shrink: 0;
+}
+.fp-7tv-viewing .fp-mlb-author {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#forumplus-7tv-picker {
+  position: fixed;
+  z-index: 1090;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  box-sizing: border-box;
+  width: 310px;
+  padding: 10px;
+  color: var(--text-color, #293443);
+  background: var(--body-bg, #fff);
+  border: 1px solid var(--control-bg, #dce2e8);
+  border-radius: 8px;
+  box-shadow: 0 8px 26px rgba(0, 0, 0, .24);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+#forumplus-7tv-picker[hidden],
+#forumplus-7tv-picker [hidden] {
+  display: none;
+}
+#forumplus-7tv-picker .fp-7tv-header {
+  display: contents;
+}
+#forumplus-7tv-picker[data-compact] {
+  width: 540px;
+  padding: 4px;
+  gap: 4px;
+}
+#forumplus-7tv-picker[data-compact] .fp-7tv-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+#forumplus-7tv-picker[data-compact] .fp-7tv-header > * {
+  flex: 1 1 210px;
+}
+#forumplus-7tv-picker > :not(.fp-7tv-grid) {
+  flex-shrink: 0;
+}
+#forumplus-7tv-picker input {
+  flex: none;
+  min-width: 0;
+  width: 100%;
+}
+#forumplus-7tv-picker .fp-7tv-status {
+  padding: 7px 3px;
+}
+#forumplus-7tv-picker .fp-7tv-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(60px, 1fr));
+  gap: 4px;
+  overflow: auto;
+}
+#forumplus-7tv-picker .fp-7tv-grid:not(:empty) {
+  min-height: 38px;
+}
+#forumplus-7tv-picker .fp-7tv-tabs {
+  display: flex;
+  gap: 4px;
+}
+#forumplus-7tv-picker .fp-7tv-tabs button {
+  flex: 1;
+  padding: 6px;
+  border: none;
+  border-radius: 6px;
+  color: inherit;
+  background: transparent;
+  cursor: pointer;
+  font-weight: 600;
+}
+#forumplus-7tv-picker .fp-7tv-tabs button[aria-pressed=true] {
+  background: var(--control-bg, #edf0f4);
+  box-shadow: inset 0 -2px var(--primary-color, #547699);
+}
+#forumplus-7tv-picker .fp-7tv-grid > div {
+  display: flex;
+  background: var(--control-bg, #edf0f4);
+  border-radius: 6px;
+}
+#forumplus-7tv-picker .fp-7tv-grid button {
+  flex: 1;
+  min-width: 0;
+  height: 38px;
+  padding: 3px;
+  color: inherit;
+  background: var(--control-bg, #edf0f4);
+  border: 0;
+  border-radius: 4px;
+  cursor: pointer;
+}
+#forumplus-7tv-picker .fp-7tv-grid .fp-7tv-star {
+  flex: 0 0 24px;
+  padding: 0;
+  font-size: 14px;
+  line-height: 1;
+}
+#forumplus-7tv-picker .fp-7tv-star[aria-pressed=true] {
+  color: #ffbe32;
+  text-shadow: 0 0 2px #754400;
+}
+#forumplus-7tv-picker .fp-7tv-grid button:hover,
+#forumplus-7tv-picker .fp-7tv-grid button:focus-visible {
+  outline: 2px solid var(--primary-color, #547699);
+  outline-offset: -2px;
+}
+#forumplus-7tv-picker[data-strip] {
+  width: 100%;
+  height: 100%;
+  flex-direction: row;
+  align-items: center;
+  padding: 2px;
+}
+#forumplus-7tv-picker[data-strip] .fp-7tv-header {
+  display: contents;
+}
+#forumplus-7tv-picker[data-strip] .fp-7tv-header > .fp-7tv-tabs {
+  flex: none;
+}
+#forumplus-7tv-picker[data-strip] .fp-7tv-tabs button,
+#forumplus-7tv-picker[data-strip] > .Button {
+  flex: none;
+  width: auto;
+  height: 38px;
+  padding: 4px 6px;
+  white-space: nowrap;
+  font-size: 12px;
+}
+#forumplus-7tv-picker[data-strip] .fp-7tv-header > input {
+  flex: 0 1 180px;
+  min-width: 76px;
+  height: 38px;
+  padding-inline: 5px;
+}
+#forumplus-7tv-picker[data-strip] .fp-7tv-status {
+  flex: 1 1 180px;
+  min-width: 76px;
+  max-height: 100%;
+  padding: 0;
+  font-size: 12px;
+  line-height: 1.25;
+  overflow: auto;
+}
+#forumplus-7tv-picker[data-strip] .fp-7tv-grid {
+  flex: 1 1 150px;
+  min-width: 76px;
+  max-height: 100%;
+  grid-auto-rows: 38px;
+}
+#forumplus-7tv-picker[data-strip] .fp-7tv-grid:empty {
+  display: none;
+}

@@ -140,17 +140,31 @@ function normalizePresetsArray(rawPresets) {
   return out;
 }
 
-function exportFullBackup(settingsObj, gradientObj, presetsArr, templatesArr) {
+function normalizeSevenTvFavorites(value) {
+  var items = new Map();
+  if (Array.isArray(value)) {
+    for (var entry of value) {
+      if (typeof entry?.id === 'string' && /^[a-z\d]{24,26}$/i.test(entry.id) &&
+          typeof entry.name === 'string' && /^[^\s:]{1,100}$/u.test(entry.name)) {
+        items.set(entry.id, { id: entry.id, name: entry.name });
+      }
+    }
+  }
+  return Array.from(items.values());
+}
+
+function exportFullBackup(settingsObj, gradientObj, presetsArr, templatesArr, sevenTvFavorites) {
   var backedUpSettings = normalizeSettings(settingsObj);
   if (isLocalFontId(backedUpSettings.ui.postFontFamily)) backedUpSettings.ui.postFontFamily = 'system';
   return JSON.stringify({
     format: 'forum-plus-backup',
-    version: 3,
+    version: 4,
     exportedAt: new Date().toISOString(),
     settings: backedUpSettings,
     gradient: normalizeGradient(gradientObj),
     presets: normalizePresetsArray(presetsArr),
-    templates: normalizeComposerTemplates(templatesArr)
+    templates: normalizeComposerTemplates(templatesArr),
+    sevenTvFavorites: normalizeSevenTvFavorites(sevenTvFavorites)
   }, null, 2);
 }
 
@@ -188,7 +202,8 @@ function parseFullBackup(rawText) {
       settings: cleanSettings,
       gradient: cleanGradient,
       presets: cleanPresets,
-      templates: normalizeComposerTemplates(parsed.templates)
+      templates: normalizeComposerTemplates(parsed.templates),
+      sevenTvFavorites: normalizeSevenTvFavorites(parsed.sevenTvFavorites)
     }
   };
 }

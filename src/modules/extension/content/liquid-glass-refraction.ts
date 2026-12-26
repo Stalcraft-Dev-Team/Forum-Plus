@@ -12,7 +12,7 @@ var liquidSheenFrame = 0;
 window.addEventListener('scroll', function () {
   var root = document.documentElement;
   if (document.hidden || liquidSheenFrame || !root.classList.contains('fp-ambient-liquid-glass') ||
-      root.classList.contains('fp-ambient-liquid-glass-light') ||
+      root.classList.contains('fp-ambient-liquid-glass-light') || isTouchLayout() ||
       window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   liquidSheenFrame = window.requestAnimationFrame(function () {
     liquidSheenFrame = 0;
@@ -183,7 +183,7 @@ function stopLiquidRefraction() {
 
 function syncLiquidRefraction(layer, intensity) {
   var host = layer && document.documentElement;
-  if (!host || typeof IntersectionObserver !== 'function' || typeof ResizeObserver !== 'function' ||
+  if (!host || isTouchLayout() || typeof IntersectionObserver !== 'function' || typeof ResizeObserver !== 'function' ||
       typeof CSS === 'undefined' || !CSS.supports('backdrop-filter', 'url(#fp-liquid-refraction)') ||
       /Firefox\//i.test(navigator.userAgent)) {
     stopLiquidRefraction();

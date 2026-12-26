@@ -54,11 +54,7 @@ function renderActivityStats() {
 syncStatsUiHook = renderActivityStats;
 
 if (statsOpenFeedBtn) {
-  statsOpenFeedBtn.addEventListener('click', function () {
-    if (typeof openBookmarksFeedModal === 'function') {
-      openBookmarksFeedModal();
-    }
-  });
+  statsOpenFeedBtn.addEventListener('click', openBookmarksFeedModal);
 }
 if (statsResetOpensBtn) {
   statsResetOpensBtn.addEventListener('click', function () {

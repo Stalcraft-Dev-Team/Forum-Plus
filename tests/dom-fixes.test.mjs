@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
+import { transformSync } from 'esbuild';
 
 const root = new URL('../src/modules/extension/', import.meta.url);
 const read = name => fs.readFileSync(new URL(name, root), 'utf8');
@@ -275,6 +276,264 @@ test('the feed batches newly loaded IDs over the isolated/page bridge and reuses
   assert.equal(calls.length, 2);
 });
 
+function forumSearchContext() {
+  const document = new EventTarget();
+  class Element extends EventTarget {
+    children = [];
+    selectors = new Map();
+    value = '';
+    textContent = '';
+    style = { setProperty() {}, removeProperty() {} };
+    classList = { contains: () => false };
+    querySelector(selector) {
+      if (!this.selectors.has(selector)) {
+        const el = new Element();
+        if (selector === 'form') {
+          el.fields = { author: new Element(), keywords: new Element() };
+          el.elements = { namedItem: name => el.fields[name] };
+        }
+        this.selectors.set(selector, el);
+      }
+      return this.selectors.get(selector);
+    }
+    matches() { return false; }
+    contains(el) { return this.children.includes(el); }
+    appendChild(child) { this.children.push(child); }
+    prepend(child) { this.children.unshift(child); }
+    replaceChildren() { this.children = []; }
+    remove() { dropdown.children = dropdown.children.filter(child => child !== this); }
+    focus() { document.activeElement = this; }
+    getBoundingClientRect() { return { top: 0, bottom: 720, right: 410 }; }
+    getAttribute() { return null; }
+    setAttribute() {}
+    removeAttribute() {}
+    toggleAttribute() {}
+  }
+  const root = new Element(), input = new Element(), dropdown = root.querySelector('.Search-results');
+  input.closest = () => root;
+  document.createElement = () => new Element();
+  document.getElementById = () => null;
+  const window = Object.assign(new EventTarget(), {
+    setTimeout, clearTimeout, innerWidth: 390, innerHeight: 720, matchMedia: () => ({ matches: true })
+  });
+  const ctx = vm.createContext({
+    window, document, AbortController, Event, location: { pathname: '/' },
+    isForumPlusActive: () => true, settings: { ui: { forumSearchEnabled: true } },
+    MutationObserver: class { observe() {} disconnect() {} },
+    FormData: class extends Map {
+      constructor(form) { super(Object.entries(form.fields).map(([name, field]) => [name, field.value])); }
+    }
+  });
+  run(ctx, 'content/forum-search-and-live-thread');
+  // Подсказки ников и подсветка текста не участвуют в смене фокуса и пагинации.
+  ctx.bindForumSearchAuthors = ctx.bindForumSearchHints = () => () => {};
+  ctx.bindForumSearchKeywords = () => {};
+  ctx.makeSearchAvatar = () => new Element();
+  const requests = [];
+  ctx.requestForumRead = (_action, payload) => new Promise(resolve => requests.push({ ...payload, resolve }));
+  function open() {
+    input.focus();
+    ctx.openForumSearch(input);
+    const tools = dropdown.children[0], form = tools.querySelector('form');
+    const results = tools.querySelector('[data-search-results]');
+    const submit = form.querySelector('button[type="submit"]');
+    function search(pointerType) {
+      tools.dispatchEvent(Object.assign(new Event('pointerdown'), { pointerType }));
+      submit.focus();
+      form.dispatchEvent(new Event('submit'));
+    }
+    return { form, results, submit, search, tools };
+  }
+  return { ctx, input, root, document, requests, open };
+}
+
+test('Поиск сохраняет фокус вне текстового поля при касании, а на ПК возвращает в строку (#119)', async () => {
+  const { ctx, input, document, requests, open } = forumSearchContext();
+  input.value = 'тест';
+  const panel = open();
+  panel.search('touch');
+  assert.equal(document.activeElement, panel.form);
+  requests[0].resolve({ ok: true, rows: [{ path: '/d/1' }], next: 30 });
+  await flush();
+  panel.search('touch');
+  assert.equal(document.activeElement, panel.form);
+  ctx.closeForumSearch();
+  const restored = open();
+  assert.equal(restored.results.children.length, 1);
+  assert.equal(restored.submit.textContent, 'Продолжить поиск');
+  assert.equal(requests.length, 2, 'открытие не возобновляет запросы само');
+  requests[1].resolve({ ok: true, rows: [{ path: '/d/2' }], next: 60 });
+  await flush();
+  restored.search('mouse');
+  assert.equal(document.activeElement, input);
+  assert.deepEqual(requests.map(r => r.offset), [0, 30, 30], 'ответ закрытой панели не сдвигает позицию');
+  requests[2].resolve({ ok: true, rows: [], next: null });
+  await flush();
+});
+
+test('Поиск восстанавливает черновик и страницу результатов до изменения фильтра или отключения (#119)', async () => {
+  const { ctx, document, requests, open } = forumSearchContext();
+  open().form.fields.keywords.value = 'апни, прицел';
+  ctx.closeForumSearch();
+  const panel = open();
+  assert.equal(panel.form.fields.keywords.value, 'апни, прицел');
+  panel.search('touch');
+  requests[0].resolve({ ok: true, rows: Array.from({ length: 5 }, (_, i) => ({ path: '/d/1/' + (i + 1) })), next: 50 });
+  await flush();
+  panel.tools.querySelector('[data-search-more]').dispatchEvent(new Event('click'));
+  document.dispatchEvent(new Event('fpp-qr:route-change'));
+  const restored = open();
+  assert.equal(restored.results.children.length, 1);
+  assert.equal(restored.results.children[0].children[0].href, '/d/1/5');
+  restored.form.fields.keywords.value = 'другой';
+  restored.form.dispatchEvent(new Event('input'));
+  ctx.closeForumSearch();
+  const changed = open();
+  assert.equal(changed.results.children.length, 0);
+  assert.equal(changed.form.fields.keywords.value, 'другой');
+  ctx.settings.ui.forumSearchEnabled = false;
+  ctx.syncForumSearch();
+  ctx.settings.ui.forumSearchEnabled = true;
+  assert.equal(open().form.fields.keywords.value, '');
+});
+
+test('Штатный крестик EXBO очищает запрос и продолжение, сохраняя фильтры (#119)', async () => {
+  for (const closed of [true, false]) {
+    const { ctx, document, input, root, requests, open } = forumSearchContext();
+    input.value = 'старый';
+    const panel = open();
+    panel.form.fields.author.value = 'Tester';
+    panel.search('mouse');
+    requests[0].resolve({ ok: true, rows: [{ path: '/d/3' }], next: 40 });
+    await flush();
+    const target = closed ? document : root;
+    if (closed) ctx.closeForumSearch();
+    target.closest = selector => selector.endsWith('.Search-clear') ? target : null;
+    target.dispatchEvent(new Event('click'));
+    if (!closed) ctx.closeForumSearch();
+    input.value = ''; // перерисовка Flarum
+    const restored = open();
+    assert.equal(input.value, '');
+    assert.equal(restored.form.fields.author.value, 'Tester');
+    assert.equal(restored.results.children.length, 0);
+    restored.search('touch');
+    assert.equal(requests[1].query, '');
+    assert.equal(requests[1].offset, 0);
+    requests[1].resolve({ ok: true, rows: [], next: null });
+    await flush();
+  }
+});
+
+test('Программная смена строки без input сбрасывает результаты и курсор старого поиска (#119)', async () => {
+  for (const close of [true, false]) {
+    const { input, open, requests, document } = forumSearchContext();
+    input.value = 'старый';
+    const panel = open();
+    panel.form.fields.author.value = 'Tester';
+    panel.search('mouse');
+    requests[0].resolve({ ok: true, rows: [{ path: '/d/2' }], next: 35 });
+    await flush();
+    input.value = 'новый';
+    if (close) document.dispatchEvent(new Event('fpp-qr:route-change'));
+    const current = close ? open() : panel;
+    if (close) assert.equal(current.results.children.length, 0);
+    assert.equal(current.form.fields.author.value, 'Tester');
+    current.search('touch');
+    assert.deepEqual([requests[1].query, requests[1].offset], ['новый', 0]);
+    requests[1].resolve({ ok: true, rows: [], next: null });
+    await flush();
+  }
+});
+
+test('Повторное открытие поиска синхронизирует пустое поле с моделью Flarum ровно один раз (#119)', () => {
+  const { ctx, input, open } = forumSearchContext();
+  const writes = [];
+  input.addEventListener('input', e => writes.push([e.target.value, e.bubbles]));
+  input.value = 'прицел';
+  open();
+  ctx.closeForumSearch();
+  input.value = '';
+  open();
+  assert.deepEqual(writes, [['прицел', true]]);
+  ctx.closeForumSearch();
+  input.value = 'другая тема';
+  open();
+  assert.equal(input.value, 'другая тема');
+  assert.equal(writes.length, 1);
+});
+
+test('Поиск настроек сохраняет фокус и выделение при смене высоты в обе стороны (#119)', () => {
+  for (const nativeMove of [true, false]) {
+    const media = Object.assign(new EventTarget(), { matches: false }), document = new EventTarget();
+    const field = {
+      selectionStart: 2, selectionEnd: 5, selectionDirection: 'backward',
+      matches: () => true,
+      focus() { document.activeElement = this; },
+      setSelectionRange(start, end, direction) {
+        Object.assign(this, { selectionStart: start, selectionEnd: end, selectionDirection: direction });
+      }
+    };
+    const container = () => ({
+      moveBefore: nativeMove ? function (node) { node.parentElement = this; } : undefined,
+      insertBefore(node) {
+        document.activeElement = null;
+        field.setSelectionRange(0, 0, 'none');
+        node.parentElement = this;
+      },
+      append(node) { node.parentElement = this; }
+    });
+    const panel = container(), scroll = container(), footer = {};
+    const block = { parentElement: panel, contains: el => el === field };
+    panel.querySelector = s => ({ '.fp-settings-search': block, '.fp-scroll': scroll, '.fp-foot': footer })[s];
+    run(vm.createContext({ panel, document, window: { matchMedia: () => media }, syncNewFeatureBadges() {}, syncComposerHelpers() {} }),
+      'content/theme-panel/badge-auto-seen-and-hover-card');
+    field.focus();
+    for (const matches of [true, false]) {
+      media.matches = matches;
+      media.dispatchEvent(new Event('change'));
+      assert.equal(block.parentElement, matches ? scroll : panel);
+      assert.equal(footer.parentElement, block.parentElement);
+      assert.equal(document.activeElement, field);
+      assert.deepEqual([field.selectionStart, field.selectionEnd, field.selectionDirection], [2, 5, 'backward']);
+    }
+    document.activeElement = null;
+    media.matches = true;
+    media.dispatchEvent(new Event('change'));
+    assert.equal(document.activeElement, null, 'не открывать клавиатуру без фокуса');
+  }
+});
+
+test('«К настройкам» пропускает демонстрацию 7TV, «Далее» её показывает (#119)', () => {
+  class Element extends EventTarget {
+    style = { setProperty() {} };
+    nodes = new Map();
+    setAttribute() {}
+    append() {}
+    appendChild() {}
+    querySelectorAll() { return []; }
+    querySelector(selector) {
+      if (!this.nodes.has(selector)) this.nodes.set(selector, new Element());
+      return this.nodes.get(selector);
+    }
+  }
+  const ctx = vm.createContext({
+    window: { matchMedia: () => new EventTarget() }, panel: new Element(), buildFPlusLogoSvg: () => '',
+    document: { documentElement: new Element(), body: new Element(), createElement: () => new Element(),
+      createElementNS: () => new Element() }
+  });
+  run(ctx, 'content/theme-panel/onboarding-tour');
+  assert.equal(new Set(ctx.tourIcons).size, ctx.tourSteps.length);
+  const demo = ctx.tourSteps.findIndex(step => step.id === 'seven-tv');
+  const click = action => ctx.tourCard.querySelector('[data-tour-' + action + ']').dispatchEvent(new Event('click'));
+  ctx.renderTourStep = index => { ctx.tourStepIndex = index; };
+  ctx.tourStepIndex = demo - 1;
+  click('next');
+  assert.equal(ctx.tourStepIndex, demo);
+  ctx.tourStepIndex = 0;
+  click('jump');
+  assert.equal(ctx.tourSteps[ctx.tourStepIndex].module.id, 'true-ignore');
+});
+
 function galleryContext() {
   class Element extends EventTarget {
     children = [];
@@ -319,6 +578,502 @@ function galleryContext() {
   ctx.syncDiscussionHeroBar = () => {};
   return { ctx, galleryModal, document, requests, countThumbs: () => thumbnails };
 }
+
+test('Фото из превью ведёт в исходную тему, обычная галерея сохраняет переход внутри темы (#119)', () => {
+  const { ctx } = galleryContext();
+  const calls = [];
+  ctx.window.location.assign = url => calls.push(url);
+  ctx.jumpToIndexedThreadPost = (id, item) => calls.push([id, item.postNumber]);
+  ctx.getCurrentThreadInfo = () => null;
+  ctx.jumpToGalleryPost({ discussionId: '23', postNumber: 1 });
+  ctx.jumpToGalleryPost({ discussionId: 'bad/path', postNumber: 1 });
+  ctx.jumpToGalleryPost({ discussionId: '23', postNumber: 0 });
+  ctx.getCurrentThreadInfo = () => ({ key: '32' });
+  ctx.jumpToGalleryPost({ discussionId: '23', postNumber: 1 });
+  ctx.jumpToGalleryPost({ postNumber: 4 });
+  assert.deepEqual(calls, ['/d/23/1', '/d/23/1', ['32', 4]]);
+});
+
+function sevenTvLightboxContext() {
+  const { ctx, document } = galleryContext();
+  const buttons = [];
+  const create = document.createElement;
+  document.createElement = tag => {
+    const el = create(tag);
+    el.querySelector = () => document.createElement('span');
+    el.getAttribute = key => el[key] ?? null;
+    el.classList.toggle = () => {};
+    return el;
+  };
+  document.documentElement = create('html');
+  document.querySelectorAll = () => buttons;
+  ctx.window.addEventListener = () => {};
+  Object.assign(ctx, {
+    settings: { enabled: true, ui: { mediaLightboxEnabled: true } }, globalEnabled: true,
+    clearTimeout, markFeatureSeen() {}, resolvePngImageUrl: url => url, isTinyPlaceholderDataUrl: () => false
+  });
+  run(ctx, 'content/lightbox-media-collection', 'content/theme-panel/media-lightbox-dom-and-zoom',
+    'content/theme-panel/media-lightbox-rendering', 'content/theme-panel/media-lightbox-controls');
+  vm.runInContext(transformSync(read('content/seven-tv-renderer.ts'), { loader: 'ts' }).code, ctx);
+  const emote = () => {
+    const button = ctx.createSevenTvZoomButton('AYAYA', 'a'.repeat(24));
+    buttons.push(button);
+    return button;
+  };
+  return { ctx, document, emote };
+}
+
+test('Импорт 7TV объединяет избранное под блокировкой, сохраняет старые данные и сообщает об ошибке записи (#143)', async () => {
+  const key = 'fpp_7tv_favorites', a = 'a'.repeat(24), b = 'b'.repeat(24);
+  const saved = { [key]: [{ id: a, name: 'Local' }] };
+  const input = new EventTarget();
+  let locked = false, writable = true, status = '', imports = 0, writes = 0;
+  const ctx = vm.createContext({
+    core, panel: { querySelector: s => s === '[data-backup-file]' ? input : s === '[data-backup-import]' ? new EventTarget() : null },
+    navigator: { locks: { async request(name, fn) {
+      assert.equal(name, key);
+      locked = true;
+      try { return await fn(); } finally { locked = false; }
+    } } },
+    FileReader: class { readAsText(file) { this.result = file.json; this.onload(); } },
+    safeStorageGet: async () => saved, COMPOSER_TEMPLATES_KEY: 'templates',
+    async safeStorageSet(data) {
+      if (key in data) {
+        assert.ok(locked);
+        writes++;
+        if (!writable) return false;
+        saved[key] = JSON.parse(JSON.stringify(data[key]));
+      }
+      return true;
+    },
+    setStatus(msg) { status = msg; }, saveStorage() { imports++; },
+    syncForumThemeRoot() {}, syncUiControls() {}, syncGradientControls() {}, renderColorControls() {},
+    refreshPresets() {}, applyPostEnhancements() {}
+  });
+  vm.runInContext(transformSync(read('content/seven-tv-picker.ts'), { loader: 'ts' }).code, ctx);
+  const src = read('content/theme-panel/panel-actions-and-backup.ts');
+  vm.runInContext(src.slice(src.indexOf('var backupExportBtn')), ctx);
+  const restore = async sevenTvFavorites => {
+    input.files = [{ json: JSON.stringify({ settings: {}, sevenTvFavorites }), size: 200 }];
+    input.dispatchEvent(new Event('change'));
+    await flush();
+  };
+  await restore([{ id: a, name: 'Other' }, { id: b, name: 'Local' }]);
+  await restore(undefined);
+  await restore([]);
+  assert.deepEqual(saved[key], [{ id: a, name: 'Local' }, { id: b, name: 'Local' }]);
+  assert.deepEqual([writes, imports], [1, 3]);
+  writable = false;
+  await restore([{ id: 'c'.repeat(24), name: 'Failed' }]);
+  assert.match(status, /Импорт прерван/);
+  assert.deepEqual([writes, imports, saved[key].length], [2, 3, 2]);
+});
+
+test('После восстановления каталога обновляются только короткие коды, новые имена видны в черновике без запросов (#142)', async () => {
+  const { ctx, document } = sevenTvLightboxContext();
+  const a = 'a'.repeat(24), b = 'b'.repeat(24);
+  const body = text => ({ text, spans: [], isConnected: true, closest: () => null, querySelector: () => null });
+  const post = body(':Same: :7tv~' + b + '~Same:');
+  const draft = body(':Fresh: :Private:');
+  const create = document.createElement;
+  document.createElement = tag => Object.assign(create(tag), {
+    dataset: {}, replaceChildren(...children) { this.children = children; }
+  });
+  document.createDocumentFragment = () => document.createElement('fragment');
+  document.createTreeWalker = el => {
+    let remaining = !!el.text;
+    return {
+      nextNode() { const hit = remaining; remaining = false; return hit; },
+      currentNode: { data: el.text, parentElement: { closest: s => s.includes('.Post-preview') && el === draft },
+        replaceWith(fragment) {
+          // Явный ID обрабатывается первым, оставшийся текст перед ним — после загрузки кэша.
+          el.spans.unshift(...fragment.children.filter(node => typeof node !== 'string'));
+          el.text = fragment.children.filter(node => typeof node === 'string').join('');
+        } }
+    };
+  };
+  document.body = {};
+  document.querySelectorAll = s => s.includes('.fp-7tv-text') ? [...post.spans, ...draft.spans]
+    : s.startsWith('.Post-body') ? [post, draft] : s.startsWith('.Post-preview') ? [draft] : [];
+  let changed, load, response = null, requests = 0;
+  Object.assign(ctx, {
+    queueMicrotask, NodeFilter: { SHOW_TEXT: 4 }, getExtensionStorage: () => ({}),
+    safeStorageGet: async () => ({ 'fpp_mod_seven-tv_knownNames': [{ name: 'Same', id: b }] }),
+    chrome: { storage: { onChanged: { addListener(fn) { changed = fn; } } },
+      runtime: { sendMessage: async () => response, connect() { requests++; } } },
+    createSevenTvPicker(fn) { load = fn; return { mount() {} }; }
+  });
+  ctx.settings.ui.sevenTvEnabled = true;
+  vm.runInContext(transformSync(read('content/seven-tv.ts'), { loader: 'ts' }).code, ctx);
+  ctx.startSevenTv();
+  await flush();
+  const ids = el => el.spans.map(span => span.children[0].children[0].src.split('/')[4]);
+  assert.deepEqual(ids(post), [b, b]);
+  response = { timestamp: 2, emotes: { Same: a } };
+  await load();
+  assert.deepEqual(ids(post), [a, b]);
+  changed({ 'fpp_mod_seven-tv_globalEmotes': { newValue: { timestamp: 1, emotes: { Same: b } } } }, 'local');
+  assert.deepEqual(ids(post), [a, b]);
+  changed({ 'fpp_mod_seven-tv_knownNames': { newValue: [{ name: 'Fresh', id: b }] } }, 'local');
+  assert.deepEqual(ids(draft), [b]);
+  assert.equal(draft.text.trim(), ':Private:');
+  assert.equal(requests, 0);
+});
+
+test('Отключение 7TV возвращает код в чужой пост и закрывает только смайл (#129, #131)', async () => {
+  const { ctx, document } = sevenTvLightboxContext();
+  const original = ':7tv~' + 'a'.repeat(24) + '~AYAYA:';
+  let content = original, picker = false, calls = 0;
+  const post = { isConnected: true, querySelector: () => null, closest: () => null };
+  const create = document.createElement;
+  document.createElement = tag => Object.assign(create(tag), { dataset: {} });
+  document.createDocumentFragment = () => document.createElement('fragment');
+  document.createTreeWalker = () => {
+    let remaining = content === original;
+    return {
+      nextNode() { const hit = remaining; remaining = false; return hit; },
+      currentNode: { data: original, replaceWith(fragment) {
+        content = fragment.children[1];
+        content.replaceWith = value => { content = value; };
+      } }
+    };
+  };
+  document.body = {};
+  document.getElementById = () => null;
+  document.querySelectorAll = selector => selector.includes('.Post-body') ? [post]
+    : selector.includes('[data-fpp-plugin-node') && content !== original ? [content] : [];
+  ctx.window.removeEventListener = () => {};
+  Object.assign(ctx, {
+    queueMicrotask, NodeFilter: { SHOW_TEXT: 4 },
+    getExtensionStorage: () => null, safeStorageGet: async () => ({}),
+    chrome: { runtime: { sendMessage() { calls++; } } },
+    createSevenTvPicker() { picker = true; return { mount() {}, destroy() { picker = false; } }; }
+  });
+  vm.runInContext(transformSync(read('content/seven-tv.ts'), { loader: 'ts' }).code, ctx);
+  ctx.syncSevenTvState();
+  await flush();
+  assert.deepEqual([content, picker, calls], [original, false, 0]);
+  ctx.settings.ui.sevenTvEnabled = true;
+  ctx.syncSevenTvState();
+  await flush();
+  assert.ok(picker);
+  const button = content.children[0];
+  button.children[0].closest = () => null;
+  button.dispatchEvent(new Event('click'));
+  assert.ok(!ctx.mediaLightbox.hidden);
+  ctx.settings.ui.sevenTvEnabled = false;
+  ctx.syncSevenTvState();
+  await flush();
+  assert.deepEqual([content, picker, calls, ctx.mediaLightbox.hidden], [original, false, 1, true]);
+  ctx.openMediaLightbox([{ kind: 'image', src: 'https://forum-cdn.exbo.net/test.png' }], 0);
+  ctx.syncSevenTvState();
+  assert.ok(!ctx.mediaLightbox.hidden);
+});
+
+test('Смешанный предпросмотр открывает выбранный смайл 7TV и отдельно обычную картинку (#131)', () => {
+  const { ctx, document, emote } = sevenTvLightboxContext();
+  const button = emote(), image = button.children[0];
+  const photo = document.createElement('img');
+  photo.src = 'https://forum-cdn.exbo.net/test.png';
+  document.querySelector = () => ({ querySelectorAll: () => [photo, image] });
+  for (const el of [photo, image]) {
+    el.closest = selector => selector.includes('.fp-composer-preview img') || selector.includes('[data-fp-composer-preview]') ? el : null;
+  }
+  function click(target) {
+    const event = Object.assign(new Event('click', { cancelable: true }), { button: 0 });
+    Object.defineProperty(event, 'target', { value: target });
+    document.dispatchEvent(event);
+    if (!event.defaultPrevented && target === image) button.dispatchEvent(new Event('click'));
+  }
+  click(image);
+  assert.equal(ctx.mlbActiveMediaEl.src, 'https://cdn.7tv.app/emote/' + 'a'.repeat(24) + '/4x.webp');
+  assert.equal(ctx.mlbAuthorEl.textContent, 'AYAYA · Предпросмотр');
+  assert.equal(ctx.mlbAuthorEl.title, ctx.mlbAuthorEl.textContent);
+  assert.ok(ctx.mlbJumpBtn.hidden);
+  ctx.closeMediaLightbox();
+  click(photo);
+  assert.equal(ctx.mlbActiveMediaEl.src, photo.src);
+  assert.equal(ctx.mlbAuthorEl.title, '');
+  assert.equal(ctx.mlbItems.length, 1);
+});
+
+test('Выключатель просмотрщика действует на уже показанные и новые смайлы 7TV (#131)', () => {
+  const { ctx, emote } = sevenTvLightboxContext();
+  const first = emote();
+  first.children[0].closest = () => null;
+  ctx.settings.ui.mediaLightboxEnabled = false;
+  ctx.syncSevenTvZoomState();
+  const second = emote();
+  assert.ok(first.disabled && second.disabled);
+  first.dispatchEvent(new Event('click'));
+  assert.ok(ctx.mediaLightbox.hidden);
+  ctx.settings.ui.mediaLightboxEnabled = true;
+  ctx.syncSevenTvZoomState();
+  assert.ok(!first.disabled && !second.disabled);
+  first.dispatchEvent(new Event('click'));
+  assert.equal(ctx.mlbAuthorEl.textContent, 'AYAYA');
+  assert.ok(!ctx.mediaLightbox.hidden && ctx.mlbJumpBtn.hidden);
+});
+
+test('Смайл 7TV показывает автора и номер только для опубликованного сообщения (#131)', () => {
+  const { ctx, emote } = sevenTvLightboxContext();
+  const button = emote();
+  const post = {
+    getAttribute: key => ({ 'data-number': '44', 'data-id': '321' })[key],
+    querySelector: () => ({ textContent: 'Tester' })
+  };
+  let editing = false;
+  button.children[0].closest = selector => selector === '.PostStream-item' ? post : editing && selector.includes('.Post-preview');
+  button.dispatchEvent(new Event('click'));
+  assert.equal(ctx.mlbAuthorEl.textContent, 'AYAYA · @Tester');
+  assert.equal(ctx.mlbPostEl.textContent, '#44');
+  assert.ok(!ctx.mlbJumpBtn.hidden);
+  let jumped;
+  ctx.jumpToGalleryPost = item => { jumped = item; };
+  ctx.mlbJumpBtn.dispatchEvent(new Event('click'));
+  assert.deepEqual([jumped.postId, jumped.postNumber, jumped.author], ['321', 44, 'Tester']);
+  editing = true;
+  button.dispatchEvent(new Event('click'));
+  assert.equal(ctx.mlbAuthorEl.textContent, 'AYAYA · Предпросмотр');
+  assert.ok(ctx.mlbJumpBtn.hidden && ctx.mlbPostEl.hidden);
+});
+
+test('Подсветка оставляет целыми текстовые коды 7TV и разбитый Flarum код с sub (#138)', () => {
+  class Text {
+    constructor(value) { this.nodeValue = this.data = value; this.length = value.length; }
+  }
+  const marks = [];
+  const body = { closest: () => null, querySelectorAll: () => [], replaceChild() {} };
+  const id = 'a'.repeat(24);
+  const left = new Text('AYAYA :AYAYA: :7tv~' + id + '~AYAYA: :7tv');
+  const right = new Text('AYAYA: 7tv');
+  const middle = new Text(id);
+  const sub = { nodeName: 'SUB', childNodes: [middle], textContent: id, previousSibling: left, nextSibling: right, ...body };
+  left.nextSibling = right.previousSibling = middle.parentElement = middle.parentNode = sub;
+  left.parentElement = right.parentElement = left.parentNode = right.parentNode = body;
+  const document = {
+    createTreeWalker() {
+      const nodes = [left, middle, right];
+      return { nextNode: () => nodes.shift() };
+    },
+    createElement: tag => ({ tag }), createTextNode: value => new Text(value),
+    createDocumentFragment: () => ({ appendChild(node) { if (node.tag === 'mark') marks.push(node.textContent); } })
+  };
+  const ctx = vm.createContext({ Text, document, NodeFilter: { SHOW_TEXT: 4 } });
+  vm.runInContext(transformSync(read('content/seven-tv-renderer.ts'), { loader: 'ts' }).code, ctx);
+  run(ctx, 'content/feed-highlights-and-toolbar');
+  const regex = /AYAYA|7tv|a{24}/gi;
+  ctx.applyKeywordHighlights(body, regex, true);
+  assert.deepEqual(marks, ['AYAYA', '7tv']);
+  marks.length = 0;
+  ctx.applyKeywordHighlights(body, regex, false);
+  assert.equal(marks.length, 9);
+});
+
+test('Смена раскладки одной нативной командой сохраняет выделение и код 7TV (#138)', () => {
+  const code = ':7tv~' + 'a'.repeat(24) + '~AYAYA:';
+  const field = {
+    value: 'xx ghbdtn ' + code + ' yy', selectionStart: 3, selectionEnd: 16,
+    setSelectionRange(start, end) { this.selectionStart = start; this.selectionEnd = end; },
+    focus() { document.activeElement = this; }
+  };
+  const calls = [];
+  const document = { execCommand(cmd, showUI, value) { calls.push([cmd, showUI, value]); return true; } };
+  const ctx = vm.createContext({ core, document, markFeatureSeen() {} });
+  run(ctx, 'content/theme-panel/composer-text-tools');
+  assert.equal(ctx.fixComposerFieldLayout(field), true);
+  assert.deepEqual(calls, [['insertText', false, 'привет ' + code.slice(0, 6)]]);
+  assert.deepEqual([field.selectionStart, field.selectionEnd], [3, 16]);
+});
+
+test('Закладку из одного смайла можно найти по его имени, оригинал поста сохраняется (#119)', () => {
+  const image = { nodeType: 1, alt: 'PepeLaugh', matches: selector => selector.includes('img.fp-7tv-emote') };
+  const nodes = [image];
+  const ctx = vm.createContext({
+    NodeFilter: { SHOW_TEXT: 4, SHOW_ELEMENT: 1 }, Node: { TEXT_NODE: 3 },
+    document: { createTreeWalker: () => ({ nextNode: () => nodes.shift() }) }
+  });
+  run(ctx, 'content/post-enhancements');
+  const post = { textContent: '', querySelector: () => image };
+  const excerpt = ctx.postBookmarkExcerpt(post);
+  assert.equal(excerpt, ':PepeLaugh:');
+  assert.equal(post.textContent, '');
+  assert.equal(core.filterBookmarkFeed([{ excerpt }], 'pepelaugh').length, 1);
+  nodes.push({ nodeType: 3, nodeValue: 'до ' }, image, { nodeType: 3, nodeValue: ' после' });
+  assert.equal(ctx.postBookmarkExcerpt(post), 'до :PepeLaugh: после');
+  assert.equal(ctx.postBookmarkExcerpt({ textContent: '  обычный   текст ', querySelector: () => null }), 'обычный текст');
+});
+
+test('Закладки учитывают тип указателя во всех трёх точках входа (#119)', () => {
+  const buttons = new Map(['[data-fast-open-feed]', '[data-stats-open-feed]', '[data-open-feed]'].map(s => [s, new EventTarget()]));
+  let focused;
+  const modal = Object.assign(new EventTarget(), {
+    querySelectorAll: () => [], querySelector: s => ['[data-bf-search]', '[data-bf-close]'].includes(s)
+      ? Object.assign(new EventTarget(), { focus() { focused = s; } }) : null
+  });
+  const ctx = vm.createContext({
+    core, window: { matchMedia: () => ({ matches: false }) }, panel: { querySelector: s => buttons.get(s), querySelectorAll: () => [] },
+    bookmarksFeedModal: modal, openBookmarksFeedBtn: buttons.get('[data-open-feed]'), applyExtensionThemeAttrs() {}, markFeatureSeen() {}
+  });
+  run(ctx, 'content/shared-state-and-hooks', 'content/theme-panel/bookmarks-feed-modal',
+    'content/theme-panel/fast-action-buttons', 'content/theme-panel/activity-stats');
+  for (const button of buttons.values()) {
+    for (const pointerType of ['mouse', 'pen', 'touch']) {
+      focused = null;
+      button.dispatchEvent(Object.assign(new Event('click'), { pointerType }));
+      assert.equal(focused, pointerType === 'mouse' ? '[data-bf-search]' : '[data-bf-close]');
+    }
+  }
+});
+
+test('При сокращении движения анонс 7TV статичен и закрывается общим выключателем без сессии (#119)', async () => {
+  const motion = Object.assign(new EventTarget(), { matches: true });
+  const window = Object.assign(new EventTarget(), { matchMedia: () => motion, setTimeout: () => 1, clearTimeout() {} });
+  let dialog, image, active = true;
+  const document = {
+    getElementById: () => dialog, body: { append() {} },
+    createElement(tag) {
+      const node = Object.assign(new EventTarget(), {
+        dataset: {}, setAttribute() {}, append() {}, showModal() {}, remove() { dialog = null; },
+        close() { this.dispatchEvent(new Event('close')); }
+      });
+      if (tag === 'dialog') dialog = node;
+      if (tag === 'img') image = node;
+      return node;
+    }
+  };
+  const ctx = vm.createContext({
+    window, document, performance, settings: { ui: { sevenTvEnabled: false } }, isForumPlusActive: () => active,
+    chrome: { runtime: { getManifest: () => ({ version: '1.0.9' }), getURL: name => name } }
+  });
+  for (const file of ['seven-tv', 'seven-tv-intro']) {
+    vm.runInContext(transformSync(read('content/' + file + '.ts'), { loader: 'ts' }).code, ctx);
+  }
+  const closed = ctx.openSevenTvIntro({ markSeen: false });
+  assert.equal(image.src, 'setting-examples/seven-tv-picker.png');
+  motion.matches = false;
+  motion.dispatchEvent(new Event('change'));
+  assert.equal(image.src, 'assets/whats-new-7tv.gif');
+  active = false;
+  ctx.syncSevenTvState();
+  assert.equal(dialog, null);
+  await closed;
+  ctx.openSevenTvIntro({ markSeen: false });
+  assert.equal(dialog, null);
+});
+
+test('Прямой вызов просмотрщика из превью учитывает оба выключателя (#140)', () => {
+  const { ctx } = sevenTvLightboxContext();
+  const open = () => ctx.window.__FPP_OPEN_LIGHTBOX__([{
+    kind: 'image', src: 'https://forum-cdn.exbo.net/test.png', discussionId: '777', postNumber: 1
+  }], 0);
+  ctx.settings.ui.mediaLightboxEnabled = false;
+  open();
+  assert.ok(ctx.mediaLightbox.hidden);
+  ctx.settings.ui.mediaLightboxEnabled = true;
+  ctx.globalEnabled = false;
+  open();
+  assert.ok(ctx.mediaLightbox.hidden);
+  ctx.globalEnabled = true;
+  open();
+  assert.equal(ctx.mediaLightbox.hidden, false);
+  assert.equal(ctx.mlbItems[0].discussionId, '777');
+});
+
+test('Сенсорный экран с точным указателем не вызывает клавиатуру, мышь сохраняет автофокус (#125)', () => {
+  const ctx = vm.createContext({ core, window: { matchMedia: q => ({ matches: q.includes('hover: none') }) } });
+  run(ctx, 'content/shared-state-and-hooks', 'content/ambient-rain');
+  assert.equal(ctx.shouldFocusSearch({ pointerType: 'mouse' }), true);
+  assert.equal(ctx.shouldFocusSearch({ pointerType: 'touch' }), false);
+  assert.equal(ctx.shouldFocusSearch({ pointerType: 'pen' }), false);
+  assert.equal(ctx.shouldFocusSearch({}), false);
+  const mobile = ctx.createRainPool(414, 779, 1, false);
+  ctx.window.matchMedia = () => ({ matches: false });
+  assert.equal(ctx.shouldFocusSearch({}), true);
+  const desktop = ctx.createRainPool(414, 779, 1, false);
+  assert.equal(desktop.drops.length, 34);
+  assert.equal(desktop.streaks.length, 115);
+  assert.ok(mobile.drops.length > 0 && mobile.drops.length < desktop.drops.length);
+  assert.ok(mobile.streaks.length > 0 && mobile.streaks.length < desktop.streaks.length);
+});
+
+test('Ползунок отличает прокрутку от касания и отменяет жест с учётом событий Firefox Android (#125)', () => {
+  const listeners = new Map(), writes = [], timers = [];
+  const target = {
+    addEventListener(type, fn, capture) { listeners.set(type + !!capture, fn); },
+    removeEventListener(type, fn, capture) {
+      if (listeners.get(type + !!capture) === fn) listeners.delete(type + !!capture);
+    },
+  };
+  const range = {
+    min: '0', max: '100', value: '12', step: '1', matches: () => true,
+    getBoundingClientRect: () => ({ left: 0, width: 118 }),
+    style: { setProperty() {} }, classList: { add() {}, remove() {} }, focus() {},
+    dispatchEvent(e) { writes.push([e.type, this.value]); },
+  };
+  const src = read('content/theme-panel/panel-open-close-and-sliders.ts');
+  vm.runInNewContext(src.slice(src.indexOf('function updateRangeFromClientX')), {
+    Event, panel: target, window: { ...target, setTimeout(fn) { timers.push(fn); } },
+  });
+  const pointer = (type, x, y, pointerType = 'touch') => listeners.get(type + (type !== 'pointerdown'))({
+    type, target: range, pointerId: 1, pointerType, isPrimary: true,
+    button: 0, clientX: x, clientY: y, preventDefault() {},
+  });
+  function nativeChange(type) {
+    range.value = '99';
+    let blocked = false;
+    listeners.get(type + 'true')({ target: range, isTrusted: true, stopImmediatePropagation() { blocked = true; } });
+    assert.ok(blocked);
+  }
+  function end(type, x, y, expected) {
+    pointer(type, x, y);
+    nativeChange('input');
+    nativeChange('change');
+    assert.equal(range.value, expected);
+    timers.shift()();
+    assert.deepEqual([...listeners.keys()].sort(), ['inputfalse', 'pointerdownfalse']);
+  }
+  pointer('pointerdown', 49, 100);
+  nativeChange('input');
+  pointer('pointermove', 51, 135);
+  end('pointerup', 51, 136, '12');
+  assert.deepEqual(writes, []);
+  pointer('pointerdown', 49, 100);
+  pointer('pointermove', 69, 100);
+  end('pointercancel', 0, 0, '12');
+  assert.deepEqual(writes.splice(0), [['input', '60'], ['input', '12']]);
+  pointer('pointerdown', 49, 100);
+  end('pointerup', 49, 100, '40');
+  assert.deepEqual(writes, [['input', '40'], ['change', '40']]);
+  writes.length = 0;
+  Object.assign(range, { min: '320', max: '440', step: '4', value: '364',
+    getBoundingClientRect() { return { left: 1093 - Number(this.value), width: Number(this.value) - 54 }; }
+  });
+  pointer('pointerdown', 788, 100, 'mouse');
+  pointer('pointermove', 788, 101, 'mouse');
+  pointer('pointerup', 788, 101, 'mouse');
+  assert.deepEqual(writes, [['input', '340'], ['change', '340']], 'смещение панели не меняет значение повторно');
+});
+
+test('Общий выключатель закрывает галерею и просмотрщик во второй вкладке без встречной записи (#119)', () => {
+  let onChanged;
+  const ctx = vm.createContext({
+    document: { getElementById: () => null }, window: { __FORUM_PLUS_SPA_HOOKED: true },
+    panel: { querySelector: () => null }, galleryModal: { hidden: false }, mediaLightbox: { hidden: false },
+    chrome: { storage: { onChanged: { addListener(fn) { onChanged = fn; } } } },
+    togglePanel() {}, globalEnabled: true, isSelfStorageWrite: () => false,
+    syncLocalFontStorageChanges() {}, clearHoveredPostHighlight() {}, syncForumThemeRoot() {},
+    syncLauncherAndPanelLayout() {}, applyPostEnhancements() {},
+    closeThreadGalleryModal() { ctx.galleryModal.hidden = true; },
+    closeMediaLightbox() { ctx.mediaLightbox.hidden = true; },
+    safeStorageSet() { assert.fail('выключатель записан второй раз'); }
+  });
+  const toggle = read('content/theme-panel/global-toggle-and-profile-style-guard.ts');
+  vm.runInContext(toggle.slice(toggle.indexOf('function setGlobalEnabled'), toggle.indexOf('syncGlobalToggleUiHook =')), ctx);
+  run(ctx, 'content/core-api-and-storage-keys', 'content/theme-panel/spa-navigation-and-panel-api');
+  onChanged({ fpp_global_enabled: { newValue: false } }, 'local');
+  assert.deepEqual([ctx.globalEnabled, ctx.galleryModal.hidden, ctx.mediaLightbox.hidden], [false, true, true]);
+});
 
 test('Галерея обновляет автора, описание и оригинал, сохраняя карточку и миниатюру', () => {
   const { ctx, countThumbs } = galleryContext();

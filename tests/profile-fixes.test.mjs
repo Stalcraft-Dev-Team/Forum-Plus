@@ -7,6 +7,52 @@ const source = name => readFileSync(new URL('../src/modules/extension/content/' 
 const panelSource = name => source('theme-panel/' + name);
 const tick = () => new Promise(resolve => setImmediate(resolve));
 
+test('Каталог 7TV остаётся над клавиатурой и сохраняет место для смайлов с пагинацией (#119)', () => {
+  const src = source('seven-tv-picker');
+  const panel = {
+    style: {},
+    toggleAttribute(name, value) { this[name] = value; },
+    get offsetHeight() { return parseFloat(this.style.maxHeight); },
+    get offsetWidth() {
+      const max = parseFloat(this.style.maxWidth);
+      return this['data-strip'] ? max : Math.min(this['data-compact'] ? 540 : 310, max);
+    }
+  };
+  const window = { innerWidth: 1200, innerHeight: 800 };
+  const rect = { left: 700, top: 650, bottom: 676 };
+  const ctx = { window, panel, anchor: { getBoundingClientRect: () => rect } };
+  vm.runInNewContext(src.slice(src.indexOf('function position()'), src.indexOf('function close(')), ctx);
+  for (const [width, height, top] of [[840, 199, 163], [840, 297, 127], [840, 149, 450], [320, 188, -50]]) {
+    window.visualViewport = { width, height, offsetLeft: 26, offsetTop: 85 };
+    rect.top = top + 85;
+    rect.bottom = rect.top + 26;
+    ctx.position();
+    assert.equal(panel['data-compact'], true);
+    // При тесном размещении разрешено перекрыть кнопку, но не клавиатуру.
+    assert.equal(panel.offsetHeight, height - 16);
+    assert.equal(parseFloat(panel.style.top), 85 + 8);
+    assert.equal(parseFloat(panel.style.left) + panel.offsetWidth, 26 + width - 8);
+  }
+  // Firefox Android с Gboard, в том числе после прокрутки видимой области.
+  for (const [height, offsetTop] of [[58.27, 0], [58.27, 37.18], [46, 31]]) {
+    window.visualViewport = { width: 868, height, offsetLeft: 0, offsetTop };
+    ctx.position();
+    assert.equal(panel['data-strip'], true);
+    assert.ok(panel.offsetHeight >= 44, '38 px на ряд и ещё 6 px на рамку с отступами');
+    assert.ok(parseFloat(panel.style.top) >= offsetTop);
+    assert.ok(parseFloat(panel.style.top) + panel.offsetHeight <= height + offsetTop);
+    assert.ok(panel.offsetWidth >= 860);
+  }
+  window.visualViewport = null;
+  Object.assign(rect, { top: 650, bottom: 676 });
+  ctx.position();
+  assert.equal(panel['data-strip'], false);
+  assert.equal(panel['data-compact'], false);
+  assert.equal(panel.style.maxHeight, '290px');
+  assert.equal(panel.style.top, '352px');
+  assert.equal(panel.style.left, '700px');
+});
+
 function profileContext(overrides = {}) {
   const ctx = {
     core: { shouldSkipUserProfileFetch: () => false },
@@ -21,6 +67,48 @@ function profileContext(overrides = {}) {
     .map(panelSource).join('\n'), ctx);
   return ctx;
 }
+
+test('Скрытие плашки и управления обратимо и действует только при включённом Forum+ (#133, #134)', () => {
+  const classes = new Set();
+  const root = {
+    classList: {
+      toggle(name, on) { if (on) classes.add(name); else classes.delete(name); },
+      contains: name => classes.has(name)
+    },
+    style: { setProperty() {}, removeProperty() {} }
+  };
+  const ui = { hideProfileBioChip: true, hideProfileControls: false };
+  const ctx = {
+    globalEnabled: true, isForumPlusActive: () => ctx.globalEnabled, settings: { ui },
+    document: { documentElement: root, querySelectorAll: () => [] },
+    core: { getFontFamilyStack: () => '' }, detectSandboxEnv: () => false,
+    syncInstalledCatalogFonts() {}, ensureLocalFontLoaded() {}, syncBackgroundLayer() {},
+    syncNewYearEffects() {}, syncAmbientEffects() {}, syncLiveDiscussion() {}, syncForumSearch() {},
+    clearHoveredPostHighlight() {}
+  };
+  vm.runInNewContext(source('theme-root-sync'), ctx);
+  const check = (chip, controls) => {
+    ctx.syncUiClassesAndVars();
+    assert.equal(classes.has('fp-hide-profile-bio-chip'), chip);
+    assert.equal(classes.has('fp-hide-profile-controls'), controls);
+  };
+  check(true, false);
+  ui.hideProfileControls = true;
+  check(true, true);
+  ctx.globalEnabled = false;
+  check(false, false);
+  ctx.globalEnabled = true;
+  ui.hideProfileBioChip = false;
+  check(false, true);
+  ui.hideProfileControls = false;
+  check(false, false);
+
+  const css = readFileSync(new URL('../src/modules/extension/styles/profile-card-styling.css', import.meta.url), 'utf8');
+  assert.match(css, /html\.fp-hide-profile-bio-chip \.UserBio \.fp-profile-bio-chip\s*\{\s*display: none !important;/);
+  assert.match(css, /html\.fp-hide-profile-controls \.UserHero \.UserCard-controls \.item-controls\s*\{\s*display: none !important;/);
+  assert.match(css, /html\.fp-hide-profile-controls \.UserHero \.UserCard-controls > \.Dropdown-toggle,/);
+  assert.doesNotMatch(css, /fp-hide-profile-controls \.UserHero \.UserCard-controls\s*[{,]/);
+});
 
 test('Ошибка баннера не запускает цикл восстановления карточки, новый URL даёт повтор', () => {
   const ctx = profileContext();
@@ -83,6 +171,39 @@ test('Сброс кэша разрешает повторную загрузку
   clear();
   assert.equal(ctx.failedPostAvatarUrls.has(url), false);
   assert.equal(ctx.profileBannerNeedsLayer(card, { bannerUrl: url }), true);
+});
+
+test('На телефоне аватар поста возвращается при приближении к экрану без нового запроса профиля (#126)', () => {
+  let notify, observed, removed;
+  const ctx = profileContext({
+    isTouchLayout: () => true,
+    IntersectionObserver: class {
+      constructor(cb, opts) { notify = cb; assert.equal(opts.rootMargin, '240px 0px'); }
+      observe(node) { observed = node; }
+      unobserve(node) { removed = node; }
+    }
+  });
+  const classes = new Set(['fp-post-avatar-host']);
+  const host = { isConnected: true, classList: {
+    contains: key => classes.has(key),
+    toggle: (key, active) => active ? classes.add(key) : classes.delete(key),
+  } };
+  ctx.findOriginalPostAvatar = () => ({});
+  ctx.applyCustomAvatarHost = () => host;
+  ctx.applyAvatarToPostItem({}, { header: {} });
+  assert.equal(observed, host);
+  notify([{ target: host, isIntersecting: false }]);
+  assert.ok(classes.has('fp-avatar-offscreen'));
+  notify([{ target: host, isIntersecting: true }]);
+  assert.ok(!classes.has('fp-avatar-offscreen'));
+  assert.equal(ctx.avatarQueue.length, 0);
+  host.isConnected = false;
+  notify([{ target: host, isIntersecting: false }]);
+  assert.equal(removed, host);
+  observed = null;
+  ctx.isTouchLayout = () => false;
+  ctx.applyAvatarToPostItem({}, { header: {} });
+  assert.equal(observed, null);
 });
 
 test('После ошибки аватара показывается новый нативный узел Flarum, устаревшие ошибки игнорируются', () => {

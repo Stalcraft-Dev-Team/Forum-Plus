@@ -240,6 +240,10 @@ if (importCodeBtn) {
   });
 }
 
+onPanelClick('[data-seven-tv-intro]', function () {
+  void openSevenTvIntro();
+});
+
 onPanelClick('[data-export-json]', function () {
   var json = core.exportThemeBundle(settings, gradient);
   var box = panel.querySelector('[data-json-box]');
@@ -288,8 +292,13 @@ var backupImportBtn = panel.querySelector('[data-backup-import]');
 var backupFileInput = panel.querySelector('[data-backup-file]');
 
 if (backupExportBtn) {
-  backupExportBtn.addEventListener('click', function () {
-    var json = core.exportFullBackup(settings, gradient, presets, composerTemplates);
+  backupExportBtn.addEventListener('click', async function () {
+    var data = await safeStorageGet([sevenTvFavoritesKey], 'local');
+    if (!data) {
+      setStatus('Не удалось прочитать избранное 7TV. Резервная копия не создана.');
+      return;
+    }
+    var json = core.exportFullBackup(settings, gradient, presets, composerTemplates, data[sevenTvFavoritesKey]);
     var blob = new Blob([json], { type: 'application/json;charset=utf-8' });
     var url = URL.createObjectURL(blob);
     var a = document.createElement('a');
@@ -319,11 +328,22 @@ if (backupImportBtn && backupFileInput) {
       return;
     }
     var reader = new FileReader();
-    reader.onload = function () {
+    reader.onload = async function () {
       var res = core.parseFullBackup(String(reader.result || ''));
       if (!res.ok) {
         setStatus(res.error);
         return;
+      }
+      if (res.backup.sevenTvFavorites.length) {
+        var saved = await updateSevenTvFavorites(function (items) {
+          for (var item of res.backup.sevenTvFavorites) {
+            if (!items.has(item.id)) items.set(item.id, item.name);
+          }
+        });
+        if (!saved) {
+          setStatus('Не удалось сохранить избранное 7TV. Импорт прерван.');
+          return;
+        }
       }
       settings = res.backup.settings;
       settings.enabled = true;

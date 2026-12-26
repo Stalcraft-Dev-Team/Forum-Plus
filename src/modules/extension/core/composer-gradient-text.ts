@@ -85,8 +85,14 @@ function findBalancedQuoteBlockEnd(text, openEndIdx) {
   return -1;
 }
 
-function splitComposerGradientParts(rawText) {
+// Границы коротких имён как у sevenTvTokens: в «Ответ:(:AYAYA:)» код начинается после скобки.
+// Не захватываем разметку и двоеточие из https://, разрешаем точки в именах (Texas.Time).
+var composerEmotePattern = /:7tv~[A-Za-z0-9]{24,26}~[A-Za-z0-9%-]{1,1200}:|(?<![\p{L}\p{N}_]):[^\s:\[\]<>\x60/]{1,100}:(?![\p{L}\p{N}_]|\/\/)/gu;
+
+function splitComposerGradientParts(rawText, selectionStart, selectionEnd) {
   var text = String(rawText == null ? '' : rawText);
+  var start = selectionStart == null ? 0 : selectionStart;
+  var end = selectionEnd == null ? text.length : selectionEnd;
   var tokenRx = new RegExp([
     '```[\\s\\S]*?```',
     '~~~[\\s\\S]*?~~~',
@@ -114,18 +120,19 @@ function splitComposerGradientParts(rawText) {
     '<https?:\\/\\/[^\\s>]+>',
     'https?:\\/\\/[^\\s<>\\[\\]]+'
   ].concat(getComposerMentionPatterns(), [
-    ':[a-zA-Z0-9_+-]{2,32}:',
+    composerEmotePattern.source,
     '\\\\[\\\\`*_{}\\[\\]()#+\\-.!>|~]',
     '\\*\\*\\*|\\*\\*|__|~~',
-    '(?<=^|[\\s(\\[\\"\'«>])[*_](?=\\S)|(?<=\\S)[*_](?=$|[\\s).,!?:;\\]\\"\'»<])',
+    '(?<=^|[\\s(\\["\'«>])[*_](?=\\S)|(?<=\\S)[*_](?=$|[\\s).,!?:;\\]"\'»<])',
     '\\|'
-  ]).join('|'), 'gmi');
+  ]).join('|'), 'gmiu');
 
   var parts = [];
   var plainCharTotal = 0;
-  var lastIdx = 0;
+  var lastIdx = start;
   var match;
   while ((match = tokenRx.exec(text)) !== null) {
+    if (match.index >= end) break;
     if (match[0].length === 0) {
       tokenRx.lastIndex += 1;
       continue;
@@ -143,11 +150,14 @@ function splitComposerGradientParts(rawText) {
         tokenRx.lastIndex = quoteEndIdx;
       }
     }
-    parts.push({ type: 'keep', text: keepText });
-    lastIdx = match.index + keepText.length;
+    // Учитываем и токены, которые начались до выделения или заканчиваются после него.
+    var tokenEnd = match.index + keepText.length;
+    if (tokenEnd <= start) continue;
+    lastIdx = Math.min(end, tokenEnd);
+    parts.push({ type: 'keep', text: text.slice(Math.max(start, match.index), lastIdx) });
   }
-  if (lastIdx < text.length) {
-    var tail = text.slice(lastIdx);
+  if (lastIdx < end) {
+    var tail = text.slice(lastIdx, end);
     parts.push({ type: 'plain', text: tail });
     plainCharTotal += tail.replace(/\s+/g, '').length;
   }
@@ -222,14 +232,14 @@ function renderMultiStopGradientParts(parsed, stops, seenOffset, stepSize) {
   return out;
 }
 
-function buildComposerGradientBbcode(rawText, stopsOrStart, endOpt) {
+function buildComposerGradientBbcode(rawText, stopsOrStart, endOpt, selectionStart, selectionEnd) {
   var text = String(rawText || '');
   if (!text) return '';
   var stops = Array.isArray(stopsOrStart)
     ? normalizeComposerGradientStops(stopsOrStart)
     : normalizeComposerGradientStops([stopsOrStart, endOpt]);
-  var parsed = splitComposerGradientParts(text);
-  if (parsed.plainCharTotal === 0) return text;
+  var parsed = splitComposerGradientParts(text, selectionStart, selectionEnd);
+  if (parsed.plainCharTotal === 0) return text.slice(selectionStart, selectionEnd);
   var stepSize = computeGradientStepSize(parsed.plainCharTotal, stops.length);
   return renderMultiStopGradientParts(parsed, stops, 0, stepSize);
 }

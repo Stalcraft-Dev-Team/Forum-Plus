@@ -90,7 +90,7 @@ var tourSteps = [
     body: 'Закреплённые темы собраны над лентой. Если закрепление мешает читать новые темы, его можно отложить через меню карточки.',
     path: 'Удобства форума → Лента тем',
     asset: 'snooze-topic.png',
-    motion: 'snooze-topic.gif',
+    motion: 'setting-examples/snooze-topic.gif',
     caption: 'Временное скрытие закреплённой темы'
   },
   {
@@ -99,8 +99,17 @@ var tourSteps = [
     body: 'Сверните длинные посты и раскрывайте их по кнопке. В действиях темы галерея собирает картинки из всей ветки, а «Мои и ответы» находит сообщения, которые касаются вас.',
     path: 'Удобства форума → Чтение тем и постов',
     asset: 'collapse-long-post.png',
-    motion: 'collapse-long-post.gif',
+    motion: 'setting-examples/collapse-long-post.gif',
     caption: 'Свёрнутый пост с кнопкой раскрытия'
+  },
+  {
+    id: 'seven-tv',
+    section: 'Редактор',
+    title: 'Смайлы 7TV',
+    body: 'Включите «Смайлы 7TV» в разделе «Удобства форума» → «Сообщения и редактор». Нажмите 7TV в редакторе, найдите смайл и нажмите на него для вставки. Звёздочка добавит его в избранное.',
+    asset: 'seven-tv-picker.png',
+    motion: 'assets/whats-new-7tv.gif',
+    caption: 'Поиск смайлов и добавление в избранное'
   },
   {
     section: 'Фильтры',
@@ -115,7 +124,7 @@ var tourSteps = [
     body: 'Нажмите на значок глаза на карточке темы, чтобы прочитать первый пост прямо из ленты.',
     path: 'Удобства форума → Лента тем → Превью тем и реакции',
     asset: 'thread-preview.png',
-    motion: 'thread-preview.gif',
+    motion: 'setting-examples/thread-preview.gif',
     caption: 'Предпросмотр темы прямо из ленты',
     module: { id: 'thread-preview', label: 'Включить превью тем и реакции', detail: 'Открывайте первый пост из ленты.' }
   }
@@ -123,6 +132,7 @@ var tourSteps = [
 
 var tourStepIndex = 0;
 var tourIsUpgrade = false;
+var tourIsSimulation = false;
 var tourSplashDuration = 3000;
 var tourSplashTimer = 0;
 var tourStepAnimation = null;
@@ -150,6 +160,7 @@ var tourIcons = [
   'M12 3a9 9 0 1 0 0 18c5 0-1-6 4-6h1a4 4 0 0 0 4-4c0-5-5-8-9-8ZM7 12h.2M10 8h.2M15 8h.2',
   'M4 4h16v6H4zM4 14h16v6H4zM8 7h3m-3 10h6',
   'M3 4q5-1 9 2 4-3 9-2v15q-5-1-9 2-4-3-9-2ZM12 6v15',
+  'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20ZM8 9h.5M15.5 9h.5M7 14q5 6 10 0',
   'M12 2 4 5v6q0 7 8 11 8-4 8-11V5Zm-3 9h6',
   'M2 12Q12-4 22 12 12 28 2 12Zm13 0a3 3 0 1 1-6 0 3 3 0 1 1 6 0Z'
 ];
@@ -208,7 +219,7 @@ tourSteps.forEach(function (step) {
 });
 
 function renderTourImage(step) {
-  tourImage.src = getExtensionAssetUrl('setting-examples/' + (tourImageAnimated ? step.motion : step.asset));
+  tourImage.src = getExtensionAssetUrl(tourImageAnimated ? step.motion : 'setting-examples/' + step.asset);
   tourImage.alt = step.caption;
   tourMotion.textContent = tourImageAnimated ? 'Вернуть скриншот' : 'Показать GIF';
   tourMotion.setAttribute('aria-pressed', String(tourImageAnimated));
@@ -230,7 +241,9 @@ function renderTourStep(index) {
   var path = tourCard.querySelector('[data-tour-path]');
   path.textContent = step.path || '';
   path.hidden = !step.path;
-  tourCard.querySelector('[data-tour-example]').hidden = !step.asset;
+  var example = tourCard.querySelector('[data-tour-example]');
+  example.hidden = !step.asset;
+  example.classList.toggle('fp-tour-example-7tv', step.id === 'seven-tv');
   if (step.asset) renderTourImage(step);
   else tourImage.removeAttribute('src');
   tourCard.querySelector('[data-tour-caption]').textContent = step.caption || '';
@@ -243,7 +256,7 @@ function renderTourStep(index) {
     tourError.hidden = false;
   }
   tourCard.querySelector('[data-tour-prev]').disabled = index === 0;
-  tourCard.querySelector('[data-tour-jump]').hidden = Boolean(step.module);
+  tourCard.querySelector('[data-tour-jump]').hidden = Boolean(step.module || step.id === 'seven-tv');
   tourCard.querySelector('[data-tour-guide]').hidden = !last;
   tourCard.querySelector('[data-tour-keep]').hidden = !last || !tourIsUpgrade;
   tourNext.textContent = last ? 'Применить и закончить' : 'Далее';
@@ -261,8 +274,9 @@ function showOnboardingSteps() {
   renderTourStep(0);
 }
 
-function startOnboardingGuide(withIntro, upgraded) {
+function startOnboardingGuide(withIntro, upgraded, simulation = false) {
   if (tourCard.open) return;
+  tourIsSimulation = simulation;
   tourIsUpgrade = upgraded === true;
   onboardingOverlay.hidden = true;
   tourError.hidden = true;
@@ -324,7 +338,7 @@ function finishOnboarding() {
   if (tourCard.open) tourCard.close();
   tourCard.hidden = true;
   onboardingOverlay.hidden = true;
-  void safeStorageSet({ [ONBOARDING_KEY]: 'complete' }, 'local');
+  if (!tourIsSimulation) void safeStorageSet({ [ONBOARDING_KEY]: 'complete' }, 'local');
   launch?.focus({ preventScroll: true });
 }
 

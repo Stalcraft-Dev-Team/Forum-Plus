@@ -74,6 +74,7 @@ var LE_LABELS = {
     postScreenshotEnabled: 'Скриншот поста карточкой (PNG)',
     composerLayoutFixEnabled: 'Исправление раскладки в редакторе (En⇄Ru)',
     composerTemplatesEnabled: 'Шаблоны сообщений в редакторе',
+    sevenTvEnabled: 'Смайлы 7TV',
     threadGalleryEnabled: 'Галерея картинок темы',
     mediaLightboxEnabled: 'Просмотр медиа на весь экран с зумом',
     inlineBadgesEnabled: 'Значки за ником',

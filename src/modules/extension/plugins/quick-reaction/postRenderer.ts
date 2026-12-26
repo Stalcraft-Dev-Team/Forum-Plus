@@ -32,6 +32,18 @@ export interface RenderDeps {
   openFavPostId: string | null;
 }
 
+// Синхронизация может повторяться при прокрутке без изменения поста.
+// Повторная запись даже того же значения будит наблюдателей за DOM.
+function setQrAttribute(el: HTMLElement, name: string, value: string): void {
+  if (el.getAttribute(name) !== value) el.setAttribute(name, value);
+}
+
+function syncQrButtonLabel(btn: HTMLElement, postId: string, title: string): void {
+  setQrAttribute(btn, 'data-post-id', postId);
+  setQrAttribute(btn, 'title', title);
+  setQrAttribute(btn, 'aria-label', title);
+}
+
 function updateReactionGroupVisuals(
   li: HTMLElement,
   postId: string,
@@ -47,18 +59,17 @@ function updateReactionGroupVisuals(
   if (!btn) return;
   const label = formatReactionLabel(reaction);
 
-  btn.dataset.postId = postId;
-  btn.dataset.reactionId = String(reaction.id);
+  setQrAttribute(btn, 'data-reaction-id', String(reaction.id));
   btn.classList.toggle('is-active', isActive);
   btn.classList.toggle('is-loading', isLoading);
-  btn.disabled = isLoading;
-  btn.setAttribute('aria-pressed', isActive ? 'true' : 'false');
-  btn.title = isLoading
+  if (btn.disabled !== isLoading) btn.disabled = isLoading;
+  setQrAttribute(btn, 'aria-pressed', String(isActive));
+  const title = isLoading
     ? 'Отправляется реакция...'
     : isActive
       ? 'Убрать быструю реакцию: ' + label
       : 'Быстрая реакция: ' + label;
-  btn.setAttribute('aria-label', btn.title);
+  syncQrButtonLabel(btn, postId, title);
 
   const iconSig = `${isLoading ? 1 : 0}:${reaction.id}:${reaction.url || ''}:${reaction.uc || ''}`;
   let iconWrap = btn.querySelector<HTMLElement>(':scope > .exbo-qr-btn__icon');
@@ -80,21 +91,22 @@ function updateReactionGroupVisuals(
     btn.append(iconWrap, textSpan);
     btn.dataset.fpQrIconSig = iconSig;
   }
-  textSpan.textContent = isLoading ? 'Отправка' : isActive ? 'Снять' : 'Быстро';
+  const buttonText = isLoading ? 'Отправка' : isActive ? 'Снять' : 'Быстро';
+  if (textSpan.textContent !== buttonText) textSpan.textContent = buttonText;
 
   const favToggle = li.querySelector<HTMLButtonElement>('.exbo-qr-fav-toggle');
   const favMenu = li.querySelector<HTMLElement>('.exbo-qr-fav-menu');
-  const favorites = getFavoriteReactions(deps.settings, deps.reactionMap);
   const menuOpen = deps.openFavPostId === postId;
 
   if (favToggle) {
-    favToggle.disabled = isLoading;
-    favToggle.dataset.postId = postId;
-    favToggle.setAttribute('aria-expanded', menuOpen ? 'true' : 'false');
+    if (favToggle.disabled !== isLoading) favToggle.disabled = isLoading;
+    setQrAttribute(favToggle, 'data-post-id', postId);
+    setQrAttribute(favToggle, 'aria-expanded', String(menuOpen));
   }
 
   if (favMenu) {
     favMenu.classList.toggle('is-hidden', !menuOpen);
+    const favorites = menuOpen ? getFavoriteReactions(deps.settings, deps.reactionMap) : [];
     const activeRid = modelState && modelState.userReaction != null ? String(modelState.userReaction) : '';
     const menuSig = menuOpen ? favorites.map((f) => `${f.id}:${activeRid === String(f.id) ? 1 : 0}`).join(',') : 'closed';
     if (favMenu.dataset.fpQrMenuSig !== menuSig) {
@@ -127,15 +139,12 @@ function updateReactionGroupVisuals(
   const statusEl = li.querySelector<HTMLElement>('.exbo-qr-status');
   if (statusEl) {
     const statusInfo = deps.postStatusMap.get(postId);
-    if (statusInfo) {
-      statusEl.textContent = statusInfo.text;
-      statusEl.className = 'exbo-qr-status exbo-qr-status--' + statusInfo.kind;
-      statusEl.style.display = '';
-    } else {
-      statusEl.textContent = '';
-      statusEl.className = 'exbo-qr-status';
-      statusEl.style.display = 'none';
-    }
+    const text = statusInfo?.text ?? '';
+    const className = statusInfo ? 'exbo-qr-status exbo-qr-status--' + statusInfo.kind : 'exbo-qr-status';
+    const display = statusInfo ? '' : 'none';
+    if (statusEl.textContent !== text) statusEl.textContent = text;
+    if (statusEl.className !== className) statusEl.className = className;
+    if (statusEl.style.display !== display) statusEl.style.display = display;
   }
 }
 
@@ -180,9 +189,7 @@ function createQuickReplyButtonElement(postId: string, quickReplyText: string): 
   const btn = document.createElement('button');
   btn.type = 'button';
   btn.className = 'Button Button--link exbo-qr-reply-btn';
-  btn.dataset.postId = postId;
-  btn.title = 'Быстрый ответ: ' + quickReplyText;
-  btn.setAttribute('aria-label', btn.title);
+  syncQrButtonLabel(btn, postId, 'Быстрый ответ: ' + quickReplyText);
 
   const icon = document.createElement('span');
   icon.className = 'exbo-qr-reply-btn__icon';
@@ -253,9 +260,7 @@ export function renderPostActions(
     if (replyLi) {
       const replyBtn = replyLi.querySelector<HTMLElement>('.exbo-qr-reply-btn');
       if (replyBtn) {
-        replyBtn.dataset.postId = descriptor.postId;
-        replyBtn.title = 'Быстрый ответ: ' + deps.settings.quickReplyText;
-        replyBtn.setAttribute('aria-label', replyBtn.title);
+        syncQrButtonLabel(replyBtn, descriptor.postId, 'Быстрый ответ: ' + deps.settings.quickReplyText);
       } else {
         replyLi.remove();
         replyLi = null;

@@ -22,20 +22,33 @@ var RU_TO_EN_LAYOUT_MAP = {
   'Я': 'Z', 'Ч': 'X', 'С': 'C', 'М': 'V', 'И': 'B', 'Т': 'N', 'Ь': 'M', 'Б': '<', 'Ю': '>'
 };
 
-function convertKeyboardLayout(rawText, direction) {
+function convertKeyboardLayout(rawText, direction, selectionStart, selectionEnd) {
   var text = String(rawText == null ? '' : rawText);
   if (!text) return '';
+  var start = selectionStart == null ? 0 : selectionStart;
+  var end = selectionEnd == null ? text.length : selectionEnd;
+  // Ищем коды в полном тексте, даже если выделение заходит только на часть ID.
+  var parts = [];
+  var cursor = start;
+  for (var match of text.matchAll(composerEmotePattern)) {
+    if (match.index >= end) break;
+    var codeEnd = Math.min(end, match.index + match[0].length);
+    if (codeEnd <= cursor) continue;
+    var codeStart = Math.max(cursor, match.index);
+    parts.push(text.slice(cursor, codeStart), text.slice(codeStart, codeEnd));
+    cursor = codeEnd;
+  }
+  parts.push(text.slice(cursor, end));
   var dir = direction === 'en-to-ru' || direction === 'ru-to-en' ? direction : 'auto';
   if (dir === 'auto') {
-    var latCount = (text.match(/[A-Za-z]/g) || []).length;
-    var cyrCount = (text.match(/[А-Яа-яЁё]/g) || []).length;
+    var plain = parts.filter(function (_, index) { return index % 2 === 0; }).join('');
+    var latCount = (plain.match(/[A-Za-z]/g) || []).length;
+    var cyrCount = (plain.match(/[А-Яа-яЁё]/g) || []).length;
     dir = latCount >= cyrCount ? 'en-to-ru' : 'ru-to-en';
   }
   var map = dir === 'en-to-ru' ? EN_TO_RU_LAYOUT_MAP : RU_TO_EN_LAYOUT_MAP;
-  var out = '';
-  for (var i = 0; i < text.length; i++) {
-    var ch = text[i];
-    out += Object.prototype.hasOwnProperty.call(map, ch) ? map[ch] : ch;
+  for (var i = 0; i < parts.length; i += 2) {
+    parts[i] = parts[i].replace(/./g, function (ch) { return map[ch] || ch; });
   }
-  return out;
+  return parts.join('');
 }

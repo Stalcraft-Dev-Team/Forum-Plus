@@ -16,10 +16,22 @@ function buildCanvasFontSpec(baseFont, bold, italic) {
 function measureCanvasRichPieces(ctx, pieces, baseFont) {
   var total = 0;
   for (var i = 0; i < pieces.length; i++) {
+    if (pieces[i].loadedImg) {
+      total += pieces[i].drawW;
+      continue;
+    }
     ctx.font = buildCanvasFontSpec(baseFont, pieces[i].bold, pieces[i].italic);
     total += ctx.measureText(pieces[i].text).width;
   }
   return total;
+}
+
+function getCanvasRichLineHeight(line, lineH, blankH) {
+  if (!line || !line.length) return blankH;
+  for (var i = 0; i < line.length; i++) {
+    if (line[i].loadedImg) lineH = Math.max(lineH, line[i].drawH);
+  }
+  return lineH;
 }
 
 function wrapCanvasRichLines(ctx, runsOrText, baseFont, maxWidth, maxLines) {
@@ -31,6 +43,15 @@ function wrapCanvasRichLines(ctx, runsOrText, baseFont, maxWidth, maxLines) {
   for (var ri = 0; ri < runs.length; ri++) {
     var seg = runs[ri];
     if (!seg || !seg.text) continue;
+    if (seg.loadedImg) {
+      // Как в посте: высота 28 px, ширина по пропорциям картинки.
+      var ratio = seg.loadedImg.naturalWidth / seg.loadedImg.naturalHeight;
+      var drawW = Math.min(maxWidth, 28 * ratio);
+      paragraphs[paragraphs.length - 1].push({
+        text: seg.text, loadedImg: seg.loadedImg, drawW: drawW, drawH: drawW / ratio
+      });
+      continue;
+    }
     var parts = String(seg.text).split('\n');
     for (var pi = 0; pi < parts.length; pi++) {
       if (pi > 0) paragraphs.push([]);
@@ -50,7 +71,9 @@ function wrapCanvasRichLines(ctx, runsOrText, baseFont, maxWidth, maxLines) {
   var truncated = false;
   var pushWordPiece = function (line, piece) {
     var prev = line.length ? line[line.length - 1] : null;
-    if (prev && prev.color === piece.color && prev.bold === piece.bold && prev.italic === piece.italic && (prev.bg || '') === (piece.bg || '')) {
+    if (piece.loadedImg) {
+      line.push(piece);
+    } else if (prev && !prev.loadedImg && prev.color === piece.color && prev.bold === piece.bold && prev.italic === piece.italic && (prev.bg || '') === (piece.bg || '')) {
       prev.text += piece.text;
     } else {
       line.push({ text: piece.text, color: piece.color, bold: piece.bold, italic: piece.italic, bg: piece.bg || '' });
@@ -94,6 +117,11 @@ function wrapCanvasRichLines(ctx, runsOrText, baseFont, maxWidth, maxLines) {
     };
     for (var k = 0; k < paraRuns.length; k++) {
       var r = paraRuns[k];
+      if (r.loadedImg) {
+        flushWord();
+        tokens.push({ kind: 'word', pieces: [r] });
+        continue;
+      }
       var subParts = r.text.split(/(\s+)/);
       for (var sp = 0; sp < subParts.length; sp++) {
         var sub = subParts[sp];
@@ -186,7 +214,7 @@ function wrapCanvasRichLines(ctx, runsOrText, baseFont, maxWidth, maxLines) {
     var lastColor = lastLine.length ? lastLine[lastLine.length - 1].color : '';
     while (lastLine.length && measureCanvasRichPieces(ctx, lastLine, baseFont) + 14 > maxWidth) {
       var tailSeg = lastLine[lastLine.length - 1];
-      if (tailSeg.text.length > 1) {
+      if (!tailSeg.loadedImg && tailSeg.text.length > 1) {
         tailSeg.text = tailSeg.text.slice(0, -1);
       } else {
         lastLine.pop();
@@ -201,31 +229,38 @@ function drawCanvasRichLines(ctx, richLines, x, yStart, baselineOffset, lineH, b
   var y = yStart;
   for (var i = 0; i < richLines.length; i++) {
     var line = richLines[i];
+    var rowH = getCanvasRichLineHeight(line, lineH, blankH);
     if (!line || !line.length) {
-      y += blankH;
+      y += rowH;
       continue;
     }
+    var baseline = y + baselineOffset + (rowH - lineH) / 2;
     var dx = x;
     for (var j = 0; j < line.length; j++) {
       var seg = line[j];
       if (!seg || !seg.text) continue;
+      if (seg.loadedImg) {
+        ctx.drawImage(seg.loadedImg, dx, y + (rowH - seg.drawH) / 2, seg.drawW, seg.drawH);
+        dx += seg.drawW;
+        continue;
+      }
       ctx.font = buildCanvasFontSpec(baseFont, seg.bold, seg.italic);
       var segW = ctx.measureText(seg.text).width;
       if (seg.bg) {
         // A mention is a chip: its own background behind the text, like on the forum.
         var fontPx = parseFloat((/(\d+(?:\.\d+)?)px/.exec(ctx.font) || [])[1]) || 16;
         var chipH = Math.round(fontPx * 1.42);
-        var chipY = y + baselineOffset - Math.round(fontPx * 1.02);
+        var chipY = baseline - Math.round(fontPx * 1.02);
         drawCanvasRoundRect(ctx, dx, chipY, segW + CANVAS_CHIP_PAD_X * 2, chipH, Math.min(11, chipH / 2));
         ctx.fillStyle = seg.bg;
         ctx.fill();
         dx += CANVAS_CHIP_PAD_X;
       }
       ctx.fillStyle = seg.color || defaultHex;
-      ctx.fillText(seg.text, dx, y + baselineOffset);
+      ctx.fillText(seg.text, dx, baseline);
       dx += segW + (seg.bg ? CANVAS_CHIP_PAD_X : 0);
     }
-    y += lineH;
+    y += rowH;
   }
   return y;
 }

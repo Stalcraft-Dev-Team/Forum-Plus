@@ -7,6 +7,7 @@ const { name, displayName, version, description } = require('./package.json');
 
 const outputDirectories = { chrome: 'build', firefox: 'build-firefox' };
 const assets = {
+    'assets/whats-new-7tv.gif': 'assets/whats-new-7tv.gif',
     'src/background.js': 'background.js',
     'src/pages/profile-reader.html': 'profile-reader.html',
     'src/pages/profile-reader.js': 'profile-reader.js',

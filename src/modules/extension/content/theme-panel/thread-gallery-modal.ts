@@ -71,6 +71,12 @@ function jumpToGalleryPost(item) {
   if (!item) return;
   closeThreadGalleryModal();
   var id = getCurrentThreadInfo()?.key;
+  if (item.discussionId && String(item.discussionId) !== id) {
+    if (/^\d+$/.test(item.discussionId) && Number.isSafeInteger(item.postNumber) && item.postNumber > 0) {
+      window.location.assign('/d/' + item.discussionId + '/' + item.postNumber);
+    }
+    return;
+  }
   if (id && opOnlyThreadKey === id && String(item.author || '').toLowerCase() !== detectOpUsername(id)) {
     opOnlyThreadKey = '';
     applyOpOnlyFilterClasses(document.querySelector('.PostStream'), false, '');
