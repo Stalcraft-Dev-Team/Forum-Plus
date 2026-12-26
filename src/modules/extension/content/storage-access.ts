@@ -142,6 +142,7 @@ async function persistStorageWrite(values, areaName, settingsTimestamp, onError,
     return false;
   }
   var previousTimestamp = settingsStorageUpdatedAt;
+  var queuedBehindEdit = !!pendingLocalSettingsWrite;
   var payload = prepareStorageWritePayload(values, areaName, settingsTimestamp);
   try {
     if (areaName === 'sync' && isCloudPayloadTooLarge(payload, storage)) throw new Error('QUOTA_BYTES_PER_ITEM');
@@ -166,7 +167,10 @@ async function persistStorageWrite(values, areaName, settingsTimestamp, onError,
             ui: Object.assign({}, base.ui, { cloudSyncEnabled: options.cloudChoice, sevenTvEnabled: consent })
           });
           payload[WRITE_META_KEY].cloudChoice = true;
-        } else if (!options?.reset) {
+          options.savedSettings = next;
+        } else if (options?.reset) {
+          if (current) next.ui.userNotes = core.normalizeUserNotesMap(current.ui?.userNotes);
+        } else {
           if (settingsTimestamp !== undefined && getSettingsStorageTimestamp(current) !== (options?.fromTimestamp ?? settingsTimestamp)) {
             throw new Error('Settings changed');
           }
@@ -175,6 +179,20 @@ async function persistStorageWrite(values, areaName, settingsTimestamp, onError,
             // метка у существующей копии сама по себе такого права не даёт.
             if (current ? !cloudEnabled : !options.freshRestore) throw new Error('Settings changed');
           } else {
+            // Снимок мог быть собран до окончания записи тумблера или до
+            // onChanged. К свежим заметкам применяем только правку одного автора.
+            if (settingsTimestamp === undefined && current && (queuedBehindEdit ||
+                previousTimestamp !== getSettingsStorageTimestamp(current) || !!next.ui.cloudSyncEnabled !== cloudEnabled)) {
+              var notes = core.normalizeUserNotesMap(current.ui?.userNotes);
+              var key = options?.noteKey;
+              if (key) {
+                if (Object.hasOwn(next.ui.userNotes, key)) {
+                  if (!Object.hasOwn(notes, key) && Object.keys(notes).length >= core.MAX_USER_NOTES) throw new Error('Notes full');
+                  notes[key] = next.ui.userNotes[key];
+                } else delete notes[key];
+              }
+              next.ui.userNotes = notes;
+            }
             next.ui.cloudSyncEnabled = cloudEnabled;
           }
           next.ui.sevenTvEnabled = consent;
@@ -185,7 +203,15 @@ async function persistStorageWrite(values, areaName, settingsTimestamp, onError,
           else delete next.cloudWriteId;
         }
         var pending = pendingSelfWriteByKey['local:' + SETTINGS_KEY];
-        if (pending?.writeId === payload[WRITE_META_KEY].writeId) pending.json = safeJsonSignature(next);
+        if (pending?.writeId === payload[WRITE_META_KEY].writeId) {
+          // Пока ждали очередь, onChanged мог вернуть время предыдущей
+          // записи. Сохраняем ревизию только самой новой локальной правки.
+          if (settingsTimestamp === undefined) {
+            next.storageUpdatedAt = Math.max(next.storageUpdatedAt, getSettingsStorageTimestamp(current) + 1);
+            settingsStorageUpdatedAt = next.storageUpdatedAt;
+          }
+          pending.json = safeJsonSignature(next);
+        }
         return storage.set(payload);
       }, replacingTemplates ? [COMPOSER_TEMPLATES_KEY] : []);
     } else {
@@ -204,7 +230,7 @@ async function persistStorageWrite(values, areaName, settingsTimestamp, onError,
       settingsStorageUpdatedAt = previousTimestamp;
     }
     if (onError) onError(error);
-    else if (areaName !== 'sync' && error?.message !== 'Settings changed') showStorageUnavailable();
+    else if (areaName !== 'sync' && error?.message !== 'Settings changed' && error?.message !== 'Notes full') showStorageUnavailable();
     return false;
   }
   if (areaName !== 'sync' && settingsTimestamp === undefined && payload[SETTINGS_KEY] && scheduleCloudSaveHook) {

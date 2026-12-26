@@ -1294,7 +1294,7 @@ function backupImportContext() {
   });
   run(ctx, 'content/storage-self-write-tracking', 'content/storage-access');
   const helpers = read('content/theme-panel/panel-state-and-helpers.ts');
-  vm.runInContext(helpers.slice(helpers.indexOf('function saveStorage()'), helpers.indexOf('function syncContrastIndicator()')), ctx);
+  vm.runInContext(helpers.slice(helpers.indexOf('function saveStorage('), helpers.indexOf('function syncContrastIndicator()')), ctx);
   vm.runInContext(transformSync(read('content/seven-tv-picker.ts'), { loader: 'ts' }).code, ctx);
   const src = read('content/theme-panel/panel-actions-and-backup.ts');
   vm.runInContext(src.slice(src.indexOf('var backupExportBtn')), ctx);
@@ -1727,15 +1727,85 @@ function cloudSyncTabs() {
     assert.equal(input.checked, value);
     assert.equal(local.settings.ui.cloudSyncEnabled, value);
   };
-  return { ...first, second, toggle };
+  return { ...first, second, toggle, input };
 }
+
+function listenForLocalWrites(ctx) {
+  let onChanged;
+  ctx.chrome.storage.onChanged = { addListener(fn) { onChanged = fn; } };
+  Object.assign(ctx, {
+    window: { __FORUM_PLUS_SPA_HOOKED: true }, togglePanel() {}, syncLocalFontStorageChanges() {},
+    GLOBAL_ENABLED_KEY: 'global', ONBOARDING_KEY: 'onboarding', SEEN_BADGES_KEY: 'badges',
+    THREADS_DATA_KEY: 'threads', USER_PROFILE_CACHE_KEY: 'cache'
+  });
+  run(ctx, 'content/theme-panel/spa-navigation-and-panel-api');
+  return (write, oldValue) => onChanged(Object.fromEntries(Object.entries(write).map(([key, newValue]) =>
+    [key, { oldValue: key === 'settings' ? oldValue : undefined, newValue: structuredClone(newValue) }])), 'local');
+}
+
+test('Позднее событие соседней вкладки не отменяет отправку при явном включении облака (#169)', async () => {
+  const { ctx, local, second, input, timers, writes, cloud } = cloudSyncTabs();
+  const deliver = listenForLocalWrites(ctx);
+  local.settings.ui.cloudSyncEnabled = ctx.settings.ui.cloudSyncEnabled = second.ctx.settings.ui.cloudSyncEnabled = false;
+  const before = structuredClone(local.settings);
+  second.ctx.settings.ui.userNotes = { bob: 'Свежая' };
+  await second.ctx.saveStorage();
+  ctx.settingsStorageUpdatedAt = local.settings.storageUpdatedAt + 1;
+  const release = delaySettingsLock(ctx);
+  input.checked = true;
+  const saved = ctx.saveCloudSyncChoice(input);
+  deliver(writes[0], before);
+  release();
+  await saved;
+  deliver(writes[1], writes[0].settings);
+  for (const send of timers.filter(Boolean)) await send();
+  assert.equal(cloud.length, 1);
+  assert.equal(cloud[0].settings.ui.userNotes.bob, 'Свежая');
+  assert.equal(local.cloudAck, local.settings.cloudWriteId);
+});
+
+test('Правка после переключения облака не возвращает устаревшие заметки до onChanged (#169)', async () => {
+  const { ctx, local, second, toggle } = cloudSyncTabs();
+  second.ctx.settings.ui.userNotes = { bob: 'Свежая' };
+  await second.ctx.saveStorage();
+  await toggle(false);
+  ctx.settings.ui.compactFeedEnabled = true;
+  await ctx.saveStorage();
+  assert.equal(local.settings.ui.userNotes.bob, 'Свежая');
+  assert.equal(local.settings.ui.cloudSyncEnabled, false);
+  assert.equal(local.settings.ui.compactFeedEnabled, true);
+});
+
+test('Быстрая правка во время переключения не затирает заметки соседней вкладки (#169)', async () => {
+  for (const editNote of [false, true]) {
+    const { ctx, local, second, input } = cloudSyncTabs();
+    second.ctx.settings.ui.userNotes = { bob: 'Свежая' };
+    await second.ctx.saveStorage();
+    const release = delaySettingsLock(ctx);
+    input.checked = false;
+    const toggle = ctx.saveCloudSyncChoice(input);
+    const queued = delaySettingsLock(ctx);
+    ctx.settings = core.normalizeSettings(ctx.settings);
+    if (editNote) ctx.settings.ui.userNotes.alice = 'Другая';
+    else ctx.settings.ui.compactFeedEnabled = true;
+    const next = ctx.saveStorage(editNote ? 'alice' : undefined);
+    release();
+    await toggle;
+    queued();
+    await next;
+    assert.equal(local.settings.ui.cloudSyncEnabled, false);
+    assert.equal(local.settings.ui.userNotes.bob, 'Свежая');
+    if (editNote) assert.equal(local.settings.ui.userNotes.alice, 'Другая');
+    else assert.equal(local.settings.ui.compactFeedEnabled, true);
+  }
+});
 
 test('До onChanged соседняя правка не включает облако и не отправляет заметку по таймеру (#169)', async () => {
   const { local, cloud, second, toggle } = cloudSyncTabs();
   await toggle(false);
   second.ctx.settings.ui.compactFeedEnabled = true;
   second.ctx.settings.ui.userNotes = { bob: 'Только здесь' };
-  assert.equal(await second.ctx.saveStorage(), true);
+  assert.equal(await second.ctx.saveStorage('bob'), true);
   for (const send of second.timers.filter(Boolean)) await send();
   assert.equal(cloud.length, 0);
   assert.equal(local.settings.ui.cloudSyncEnabled, false);
@@ -1748,22 +1818,12 @@ test('До onChanged соседняя правка не включает обл�
 test('Позднее событие об отключении облака не стирает заметку в панели до и после записи (#169)', async () => {
   for (const pending of [true, false]) {
     const { second: { ctx }, local, writes, toggle } = cloudSyncTabs();
-    let onChanged;
-    ctx.chrome.storage.onChanged = { addListener(fn) { onChanged = fn; } };
-    Object.assign(ctx, {
-      window: { __FORUM_PLUS_SPA_HOOKED: true }, togglePanel() {}, syncLocalFontStorageChanges() {},
-      GLOBAL_ENABLED_KEY: 'global', ONBOARDING_KEY: 'onboarding', SEEN_BADGES_KEY: 'badges',
-      THREADS_DATA_KEY: 'threads', USER_PROFILE_CACHE_KEY: 'cache'
-    });
-    run(ctx, 'content/theme-panel/spa-navigation-and-panel-api');
+    const deliver = listenForLocalWrites(ctx);
     const before = structuredClone(local.settings);
-    const deliver = (write, oldValue) => onChanged({
-      settings: { oldValue, newValue: write.settings }, meta: write.meta && { newValue: write.meta }
-    }, 'local');
     await toggle(false);
     ctx.settings.ui.userNotes = { bob: 'Новая' };
     const release = delaySettingsLock(ctx);
-    const saving = ctx.saveStorage();
+    const saving = ctx.saveStorage('bob');
     await flush();
     if (pending) deliver(writes[0], before);
     release();
@@ -1895,6 +1955,17 @@ test('Редактор дожидается импорта и добавляет
   release();
   await saving;
   assert.equal(writes.length, 1);
+  assert.deepEqual(local.templates.map(item => item.body), ['После', 'Текст']);
+  assert.deepEqual(structuredClone(ctx.composerTemplates), local.templates);
+});
+
+test('Запоздалые события импорта и редактора не скрывают добавленный шаблон (#170)', async () => {
+  const { ctx, local, writes, file } = templateEditorFixture();
+  const deliver = listenForLocalWrites(ctx);
+  local.templates = file.templates;
+  await ctx.saveComposerTemplateFromForm();
+  deliver({ templates: file.templates, meta: { tabId: 'other', keys: ['templates'] } });
+  deliver(writes[0]);
   assert.deepEqual(local.templates.map(item => item.body), ['После', 'Текст']);
   assert.deepEqual(structuredClone(ctx.composerTemplates), local.templates);
 });
@@ -2082,7 +2153,7 @@ test('Запоздалый ответ sync не подтверждает бол�
   other.ctx.TAB_WRITE_TOKEN = 'other';
   other.ctx.chrome.storage.local = area;
   other.ctx.settings = core.normalizeSettings({ ui: { cloudSyncEnabled: true, userNotes: { alice: 'Новее' } } });
-  await other.ctx.saveStorage();
+  await other.ctx.saveStorage('alice');
   await other.timers.at(-1)();
   assert.ok(local.cloudAck);
   paused.resolve();
@@ -2267,11 +2338,13 @@ test('Полная копия с большим избранным помеща�
   const input = new EventTarget(), button = new EventTarget(), files = [], reads = [];
   let status = '', clicks = 0;
   const ctx = vm.createContext({
-    core, Blob, settings: { ui: { bgImageUrl } }, gradient: null, presets: [], composerTemplates: [],
+    core, Blob, settings: { ui: { bgImageUrl } }, gradient: null, presets: [], composerTemplates: [], COMPOSER_TEMPLATES_KEY: 'templates',
     panel: { querySelector: s => s === '[data-backup-export]' ? button : input },
     document: { body: { appendChild() {} }, createElement: () => ({ click() { clicks++; }, remove() {} }) },
     window: { setTimeout() {} }, URL: { createObjectURL(blob) { files.push(blob); return 'blob:backup'; } },
-    sevenTvFavoritesKey: key, safeStorageGet: async () => ({ [key]: favorites }),
+    sevenTvFavoritesKey: key, safeStorageGet: async keys => ({
+      [key]: favorites, templates: keys.includes('templates') ? [{ id: 'one', name: 'Шаблон', body: 'Свежий' }] : []
+    }),
     setStatus(msg) { status = msg; }
   });
   const src = read('content/theme-panel/panel-actions-and-backup.ts');
@@ -2283,6 +2356,7 @@ test('Полная копия с большим избранным помеща�
   assert.ok(files[0].size <= limit);
   const parsed = core.parseFullBackup(await files[0].text()).backup;
   assert.equal(parsed.settings.ui.bgImageUrl, bgImageUrl);
+  assert.equal(parsed.templates[0]?.body, 'Свежий');
   assert.deepEqual(JSON.parse(JSON.stringify(parsed.sevenTvFavorites)), favorites);
   for (const size of [files[0].size, limit, limit + 1]) {
     input.files = [{ size, text: async () => { reads.push(size); return ''; } }];

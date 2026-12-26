@@ -205,7 +205,7 @@ test('open forum tabs keep a local settings edit when cloud sync is behind', asy
   const readContent = file => fs.readFileSync(path.resolve(__dirname, '../src/modules/extension/content', file), 'utf8');
   const init = readContent('content-init.ts').split('// Fast non-blocking boot')[0];
   const save = readContent('theme-panel/panel-state-and-helpers.ts');
-  const saveFunction = save.slice(save.indexOf('function saveStorage()'), save.indexOf('function syncContrastIndicator()'));
+  const saveFunction = save.slice(save.indexOf('function saveStorage('), save.indexOf('function syncContrastIndicator()'));
   const scripts = [
     readContent('storage-self-write-tracking.ts'),
     readContent('storage-access.ts'),
@@ -1700,7 +1700,7 @@ test('7TV worker honours a disabled startup, cancels requests and resumes after 
 test('Стартовые наборы и отключение функций сохраняют выбор облака из другой вкладки (#169)', async () => {
   for (const type of ['FP_SAVE_STARTER_SELECTION', 'FP_UPDATE_MODULE_SELECTION']) {
     for (const enabled of [false, true]) {
-      const local = { exboQrSettings: { ui: { cloudSyncEnabled: enabled } } };
+      const local = { exboQrSettings: { ui: { cloudSyncEnabled: enabled, userNotes: { bob: 'Свежая' } } } };
       let handler;
       const chrome = {
         runtime: { id: 'forum-plus', onInstalled: { addListener() {} }, onMessage: { addListener(fn) { handler = fn; } } },
@@ -1719,6 +1719,8 @@ test('Стартовые наборы и отключение функций с�
         { id: chrome.runtime.id, url: 'https://forum.exbo.net/' }, resolve
       ));
       assert.equal(result.cloudSyncEnabled, enabled);
+      assert.equal(result.userNotes.bob, 'Свежая');
+      assert.equal(local.exboQrSettings.ui.userNotes.bob, 'Свежая');
       assert.equal(local.exboQrSettings.ui.cloudSyncEnabled, enabled);
       assert.equal(local.exboQrSettings.cloudWriteId, enabled ? 'new' : undefined);
     }

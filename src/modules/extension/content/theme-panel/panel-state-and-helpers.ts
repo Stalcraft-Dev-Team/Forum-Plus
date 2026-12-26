@@ -99,12 +99,12 @@ function setStatus(msg) {
   }
 }
 
-function saveStorage() {
+function saveStorage(noteKey) {
   return savePanelStorage({
     [SETTINGS_KEY]: settings,
     [GRADIENT_KEY]: gradient,
     [PRESET_KEY]: presets.slice(0, 5)
-  });
+  }, undefined, { noteKey: noteKey });
 }
 
 function savePanelStorage(payload, onError, options) {

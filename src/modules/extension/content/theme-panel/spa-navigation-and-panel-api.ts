@@ -78,9 +78,14 @@ try {
           syncProfileCacheStatsHook();
         }
       }
-      if (area === 'local' && changes[COMPOSER_TEMPLATES_KEY] && !isSelfStorageWrite(area, COMPOSER_TEMPLATES_KEY, changes)) {
-        composerTemplates = core.normalizeComposerTemplates(changes[COMPOSER_TEMPLATES_KEY].newValue);
-        if (typeof refreshComposerTemplatesUiHook === 'function') refreshComposerTemplatesUiHook();
+      if (changes[COMPOSER_TEMPLATES_KEY]) {
+        // События импорта и следующего сохранения могут прийти уже после
+        // обеих записей. Не пропускаем собственное обновление списка.
+        var templates = core.normalizeComposerTemplates(changes[COMPOSER_TEMPLATES_KEY].newValue);
+        if (safeJsonSignature(templates) !== safeJsonSignature(composerTemplates)) {
+          composerTemplates = templates;
+          if (typeof refreshComposerTemplatesUiHook === 'function') refreshComposerTemplatesUiHook();
+        }
       }
       var dirty = false;
       var settingChange = changes[SETTINGS_KEY];
@@ -100,7 +105,7 @@ try {
         settings.ui.sevenTvEnabled = storedSettings.ui.sevenTvEnabled === true;
         dirty = true;
       } else if (settingChange && !isSelfStorageWrite(area, SETTINGS_KEY, changes)) {
-        settingsStorageUpdatedAt = getSettingsStorageTimestamp(storedSettings);
+        if (!pendingLocalSettingsWrite) settingsStorageUpdatedAt = getSettingsStorageTimestamp(storedSettings);
         settings = core.normalizeSettings(storedSettings);
         if (!storedSettings?.cloudWriteId && showCloudStatusHook) showCloudStatusHook('');
         settings.enabled = true;

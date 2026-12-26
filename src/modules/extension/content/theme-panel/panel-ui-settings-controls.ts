@@ -78,14 +78,24 @@ async function saveSevenTvChoice(input) {
 
 async function saveCloudSyncChoice(input) {
   var enabled = input.checked;
+  var before = settings;
+  var choice = { cloudChoice: enabled };
   input.disabled = true;
   input.checked = settings.ui.cloudSyncEnabled;
   clearTimeout(saveTimer);
   try {
     var saved = await savePanelStorage({ [SETTINGS_KEY]: settings }, function () {
       showCloudStatusHook('Не удалось сохранить выбор синхронизации. Проверьте свободное место и повторите попытку.');
-    }, { cloudChoice: enabled });
+    }, choice);
     if (!saved) return;
+    // До onChanged редактор ещё может показывать старую копию. Подхватим
+    // данные, на которых сохранён выбор, если не началась следующая правка.
+    if (settings === before) {
+      settings = core.normalizeSettings(choice.savedSettings);
+      syncForumThemeRoot();
+      syncUiControls();
+      applyPostEnhancements(true);
+    }
     settings.ui.cloudSyncEnabled = enabled;
     showCloudStatusHook(enabled ? cloudSyncProgress : '');
     if (!enabled) setStatus('Синхронизация отключена');

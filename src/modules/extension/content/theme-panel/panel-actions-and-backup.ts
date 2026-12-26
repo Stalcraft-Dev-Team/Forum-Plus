@@ -17,6 +17,7 @@ async function saveForumModuleSelection(values, stage, includesQol) {
   });
   if (typeof result?.cloudSyncEnabled === 'boolean' && values?.[SETTINGS_KEY]?.ui) {
     values[SETTINGS_KEY].ui.cloudSyncEnabled = result.cloudSyncEnabled;
+    if (result.userNotes) values[SETTINGS_KEY].ui.userNotes = core.normalizeUserNotesMap(result.userNotes);
   }
   return result;
 }
@@ -298,13 +299,13 @@ var backupMaxBytes = 5 * 1024 * 1024;
 
 if (backupExportBtn) {
   backupExportBtn.addEventListener('click', async function () {
-    var data = await safeStorageGet([sevenTvFavoritesKey], 'local');
+    var data = await safeStorageGet([sevenTvFavoritesKey, COMPOSER_TEMPLATES_KEY], 'local');
     if (!data) {
-      setStatus('Не удалось прочитать избранное 7TV. Резервная копия не создана.');
+      setStatus('Не удалось прочитать шаблоны и избранное 7TV. Резервная копия не создана.');
       return;
     }
     var makeBlob = function (compact) {
-      var json = core.exportFullBackup(settings, gradient, presets, composerTemplates, data[sevenTvFavoritesKey], compact);
+      var json = core.exportFullBackup(settings, gradient, presets, data[COMPOSER_TEMPLATES_KEY], data[sevenTvFavoritesKey], compact);
       return new Blob([json], { type: 'application/json;charset=utf-8' });
     };
     var blob = makeBlob(false);
@@ -440,7 +441,9 @@ async function restoreFullBackup(backup, raw, before, keys) {
     return;
   }
   // Пока ждали запись, другая вкладка или редактор могли сохранить более свежие данные.
-  var changed = importTimestamp !== settingsStorageUpdatedAt || previousTemplates !== composerTemplates;
+  var templatesChanged = previousTemplates !== composerTemplates &&
+    (!backup.hasTemplates || safeJsonSignature(composerTemplates) !== safeJsonSignature(backup.templates));
+  var changed = importTimestamp !== settingsStorageUpdatedAt || templatesChanged;
   if (changed) {
     if (pendingLocalSettingsWrite) await pendingLocalSettingsWrite;
     var current = await safeStorageGet([SETTINGS_KEY, GRADIENT_KEY, PRESET_KEY, COMPOSER_TEMPLATES_KEY], 'local');

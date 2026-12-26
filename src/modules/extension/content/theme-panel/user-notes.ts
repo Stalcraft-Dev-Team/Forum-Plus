@@ -116,7 +116,7 @@ async function saveUserNote(key, text) {
     return;
   }
   settings = next;
-  if (!await saveStorage()) {
+  if (!await saveStorage(cleanKey)) {
     if (settings === next) settings = previous;
     showNoteSaveError(cleanKey, 'Не удалось сохранить заметку. Попробуйте ещё раз.');
     return;

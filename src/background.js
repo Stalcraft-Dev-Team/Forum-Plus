@@ -47,6 +47,7 @@ function handleModuleSelection(msg, sender, sendResponse) {
       if (values.exboQrSettings?.ui) {
         var cloudEnabled = local.exboQrSettings?.ui?.cloudSyncEnabled === true;
         values.exboQrSettings.ui.cloudSyncEnabled = cloudEnabled;
+        if (local.exboQrSettings) values.exboQrSettings.ui.userNotes = local.exboQrSettings.ui?.userNotes || {};
         if (!cloudEnabled) delete values.exboQrSettings.cloudWriteId;
         else if (msg.writeMeta?.writeId) values.exboQrSettings.cloudWriteId = msg.writeMeta.writeId;
       }
@@ -56,7 +57,10 @@ function handleModuleSelection(msg, sender, sendResponse) {
     }
     await chrome.storage.local.set(values);
     var result = starter ? { stage: msg.stage, applied: true } : { ok: true };
-    if (values.exboQrSettings?.ui) result.cloudSyncEnabled = values.exboQrSettings.ui.cloudSyncEnabled;
+    if (values.exboQrSettings?.ui) {
+      result.cloudSyncEnabled = values.exboQrSettings.ui.cloudSyncEnabled;
+      result.userNotes = values.exboQrSettings.ui.userNotes;
+    }
     return result;
   }).then(sendResponse, function () { sendResponse(null); }).catch(function () { /* Вкладка закрылась. */ });
   return true;
