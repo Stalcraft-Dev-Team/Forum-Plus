@@ -66,9 +66,10 @@ function renderComposerMarkupPreview(rawText) {
       return stashCode(inner, false);
     });
 
-  // В уже экранированном тексте временно прячем подчёркивания имён от Markdown.
+  // В уже экранированном тексте временно прячем служебные символы от Markdown и BBCode.
   // Введённое вручную &#95; здесь имеет вид &amp;#95; и останется буквальным.
-  var protectPreviewName = function (name) { return name.replace(/_/g, '&#95;'); };
+  var protectPreviewChar = function (ch) { return '&#' + ch.charCodeAt(0) + ';'; };
+  var protectPreviewName = function (name) { return name.replace(/_/g, protectPreviewChar); };
   var html = escapePreviewHtml(staged);
 
   // Blockquotes & spoilers (BBCode + Markdown > quote)
@@ -172,6 +173,8 @@ function renderComposerMarkupPreview(rawText) {
   html = html.replace(markdownLink, function (_m, label, url) {
     var safe = sanitizePreviewHref(url);
     if (!safe) return label;
+    // Показываем литералы без обратного слеша, но не даём им стать тегами BBCode.
+    label = label.replace(/\\([\\[\]])/g, function (_m, ch) { return protectPreviewChar(ch); });
     return '<a class="fp-prev-link" href="' + safe + '" target="_blank" rel="noopener noreferrer">' + label + '</a>';
   });
   html = html.replace(/\[url=(https?:\/\/[^\s\]]+)\]([\s\S]*?)\[\/url\]/gi, function (_m, url, label) {
@@ -186,6 +189,10 @@ function renderComposerMarkupPreview(rawText) {
   });
 
   // Inline BBCode + Markdown emphasis
+  // Внутри выделения встречаются и короткие имена (:cat_:), и коды каталога (:7tv~ID~имя:).
+  html = html.replace(composerEmotePattern, function (code) {
+    return code.replace(/[_~*^]/g, protectPreviewChar);
+  });
   html = html.replace(/(<[^>]+>)|([\^~])\(([^<>()\n]+)\)/g, function (match, tag, marker, value) {
     if (tag) return match;
     var element = marker === '^' ? 'sup' : 'sub';
@@ -196,20 +203,14 @@ function renderComposerMarkupPreview(rawText) {
   html = html.replace(previewMentionPattern, function (mention) {
     return /[&#]/.test(mention) ? protectPreviewName(mention) : mention;
   });
-  // Пропускаем адреса, HTML-теги и сами коды смайлов. Между парными _, __ или ___
-  // разрешаем cat_JAM, но останавливаемся перед началом следующего выделения после пробела.
-  var previewEmphasis = new RegExp([
-    /<[^>]+>|https?:\/\/[^\s<>]+/.source,
-    composerEmotePattern.source,
-    /(?<![\\@\p{L}\p{N}_])(_{1,3})(?![\s_])((?:[^\n<>_]|(?<=\S)_)+?)(?<![\\\s_])\1(?![\p{L}\p{N}_])/.source
-  ].join('|'), 'giu');
+  // Выделение может охватывать индекс целиком, но не пересекать границы прочих HTML-тегов.
+  var previewEmphasis = /<[^>]+>|https?:\/\/[^\s<>]+|(?<![\\@\p{L}\p{N}_])(_{1,3})(?![\s_])((?:[^\n<>_]|(?<=\S)_|<sub>[^<>\n]+<\/sub>|<sup>[^<>\n]+<\/sup>)+?)(?<![\\\s_])\1(?![\p{L}\p{N}_])/giu;
   html = html
     .replace(previewEmphasis, function (match, marks, inner) {
       if (!marks) return match;
       if (marks.length >= 2) inner = '<strong>' + inner + '</strong>';
       return marks.length === 2 ? inner : '<em>' + inner + '</em>';
     })
-    .replace(/&#95;/g, '_')
     .replace(/\[center\]([\s\S]*?)\[\/center\]/gi, '<div class="fp-prev-center">$1</div>')
     .replace(/\[size=(\d{1,2})\]([\s\S]*?)\[\/size\]/gi, function (_m, sz, inner) {
       var clamped = clampNumber(sz, 10, 32, 14);
@@ -225,6 +226,7 @@ function renderComposerMarkupPreview(rawText) {
     .replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>')
     .replace(/(^|[\s(])\*([^*\n]+)\*(?=[\s).,!?:;]|$)/g, '$1<em>$2</em>')
     .replace(/~~([^~\n]+)~~/g, '<del>$1</del>')
+    .replace(/&#(42|91|92|93|94|95|126);/g, function (_m, code) { return String.fromCharCode(code); })
     .replace(
       new RegExp('(<[^>]+>)|(?<=^|[\\s(>])(' + previewMentionPattern.source + ')', 'g'),
       function (match, tag, mention) {

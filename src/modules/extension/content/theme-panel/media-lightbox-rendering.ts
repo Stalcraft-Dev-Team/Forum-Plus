@@ -2,7 +2,10 @@
 // Просмотрщик медиа: миниатюры, показ картинки и видео, открытие и закрытие (`openMediaLightbox`).
 // Часть общей области видимости content-скрипта: имена из других файлов видны без import, порядок файлов задаёт bundles.json.
 
+// Догрузка страниц пересоздаёт объекты галереи, но сохраняет текущий показ файла.
+var mlbDownloadRequest = 0;
 function stopMlbActivePlayback() {
+  mlbDownloadRequest++;
   if (mlbActiveMediaEl && mlbActiveMediaEl.tagName === 'VIDEO') {
     try {
       mlbActiveMediaEl.pause();

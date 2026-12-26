@@ -2299,6 +2299,71 @@ test('Общий выключатель закрывает галерею и п�
   assert.deepEqual([ctx.globalEnabled, ctx.galleryModal.hidden, ctx.mediaLightbox.hidden], [false, true, true]);
 });
 
+function galleryDownloadFixture() {
+  const { ctx } = emoteDownloadContext();
+  const index = ctx.galleryThreadIndex = {};
+  const requests = [], timers = [], items = [{ postNumber: 3, src: 'last.jpg' }];
+  ctx.threadGalleryImages = () => items.slice();
+  ctx.updateThreadGalleryIndex(index);
+  ctx.galGridEl.children[0].children[0].dispatchEvent(new Event('click'));
+  ctx.window.setTimeout = (fn, delay) => { if (delay === 1400) timers.push(fn); };
+  ctx.fetch = () => new Promise(resolve => requests.push(() => resolve(new Response('image'))));
+  return {
+    ctx, timers, button: ctx.mlbDownloadBtn,
+    start() { ctx.mlbDownloadBtn.dispatchEvent(new Event('click')); return requests.shift(); },
+    prepend(postNumber) {
+      items.unshift({ postNumber, src: postNumber + '.jpg' });
+      ctx.updateThreadGalleryIndex(index);
+    }
+  };
+}
+
+test('Подгрузка страниц галереи сохраняет результат скачивания и возврат надписи «Скачать»', async () => {
+  const { ctx, timers, button, start, prepend } = galleryDownloadFixture();
+  const initial = ctx.mlbItems[0];
+  const finish = start();
+  prepend(2);
+  assert.equal(ctx.mlbIndex, 1);
+  assert.notEqual(ctx.mlbItems[1], initial);
+  assert.equal(button.textContent, '⏳');
+  finish();
+  await flush();
+  assert.equal(button.textContent, '✓ Сохранено');
+  prepend(1);
+  assert.equal(ctx.mlbIndex, 2);
+  timers.shift()();
+  assert.equal(button.textContent, 'Скачать');
+});
+
+test('Старое скачивание и таймер не меняют кнопку после смены файла и повторного нажатия', async () => {
+  const { ctx, timers, button, start, prepend } = galleryDownloadFixture();
+  prepend(2);
+  const finishFirst = start();
+  ctx.mlbPrevBtn.dispatchEvent(new Event('click'));
+  assert.equal(button.textContent, 'Скачать');
+  ctx.mlbNextBtn.dispatchEvent(new Event('click'));
+  finishFirst();
+  await flush();
+  assert.equal(button.textContent, 'Скачать', 'возврат к той же картинке не возобновляет прошлый показ');
+  const finishRepeat = start();
+  finishRepeat();
+  await flush();
+  assert.equal(button.textContent, '✓ Сохранено');
+  const finishLatest = start();
+  timers.shift()();
+  assert.equal(button.textContent, '⏳');
+  finishLatest();
+  await flush();
+  assert.equal(button.textContent, '✓ Сохранено');
+  ctx.mlbPrevBtn.dispatchEvent(new Event('click'));
+  const finishOther = start();
+  timers.shift()();
+  assert.equal(button.textContent, '⏳');
+  finishOther();
+  await flush();
+  assert.equal(button.textContent, '✓ Сохранено');
+});
+
 test('Галерея обновляет автора, описание и оригинал, сохраняя карточку и миниатюру', () => {
   const { ctx, countThumbs } = galleryContext();
   const index = ctx.galleryThreadIndex = {};

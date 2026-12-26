@@ -992,6 +992,57 @@ test('Студия сохраняет многострочную подпись 
   assert.doesNotMatch(core.renderComposerMarkupPreview('[А\nБ](javascript:alert(1))'), /<a\b/);
 });
 
+test('Окраска и предпросмотр сохраняют ссылку с экранированными скобками в подписи (#157)', () => {
+  const render = core.renderComposerMarkupPreview;
+  const url = 'https://forum.exbo.net/';
+  const anchor = '<a class="fp-prev-link" href="' + url + '" target="_blank" rel="noopener noreferrer">';
+  const stops = ['#000000', '#ffffff'];
+  for (const [label, expected] of [
+    ['Клавиша \\[', 'Клавиша ['],
+    ['Клавиша \\]', 'Клавиша ]'],
+    ['А\\[Б\\]\r\n[В\\]Г]', 'А[Б]<br>[В]Г]'],
+    ['[color=#000000]А[/color]\n\\[', '<span style="color:#000000">А</span><br>['],
+    ['\\[b\\]текст\\[/b\\]', '[b]текст[/b]'],
+    ['Слеш \\\\', 'Слеш \\']
+  ]) {
+    const link = '[' + label + '](' + url + ')';
+    const text = 'А ' + link + ' Б';
+    const gradient = '[color=#000000]А[/color] ' + link + ' [color=#ffffff]Б[/color]';
+    assert.equal(core.applyAutoSolidColorToComposerText(text, stops[0]), gradient.replace('#ffffff', '#000000'));
+    assert.equal(core.applyAutoGradientToComposerText(text, stops), gradient);
+    assert.equal(core.buildComposerGradientBbcode(text, stops), gradient);
+    assert.equal(render(link), anchor + expected + '</a>');
+  }
+});
+
+test('Ручной градиент меняет только буквы, даже если выделение захватывает конец подписи и URL (#157)', () => {
+  const render = core.renderComposerMarkupPreview;
+  const url = 'https://forum.exbo.net/';
+  const anchor = '<a class="fp-prev-link" href="' + url + '" target="_blank" rel="noopener noreferrer">';
+  const stops = ['#000000', '#ffffff'];
+  const link = '[Да\\[](' + url + ')';
+  const part = core.buildComposerGradientBbcode(link, stops, undefined, 1, link.length);
+  assert.equal(part, '[color=#000000]Д[/color][color=#ffffff]а[/color]\\[](' + url + ')');
+  assert.equal(render('[' + part), anchor + '<span style="color:#000000">Д</span><span style="color:#ffffff">а</span>[</a>');
+});
+
+test('Предпросмотр совмещает выделение с нижним и верхним индексом (#119)', () => {
+  const render = core.renderComposerMarkupPreview;
+  assert.equal(render('__H~(2)O__ и __м^(2)__'), '<strong>H<sub>2</sub>O</strong> и <strong>м<sup>2</sup></strong>');
+  assert.equal(render('___м^(2)___ H~(__2__)O'), '<em><strong>м<sup>2</sup></strong></em> H<sub><strong>2</strong></sub>O');
+  assert.equal(render('[sub]A~(B)[/sub]'), '<sub>A<sub>B</sub></sub>');
+});
+
+test('Предпросмотр отделяет знаки Markdown от коротких имён и кодов каталога 7TV (#119)', () => {
+  const render = core.renderComposerMarkupPreview;
+  assert.equal(render('_:cat_:_ и __:cat__:__'), '<em>:cat_:</em> и <strong>:cat__:</strong>');
+  for (const code of [':7tv~' + 'a'.repeat(24) + '~AYAYA:', ':7tv~01FEJ586700007WK8WM6W04KQN~Cat%5FJAM:']) {
+    assert.equal(render('~~текст ' + code + '~~'), '<del>текст ' + code + '</del>');
+    assert.equal(render('__~~' + code + '~~__'), '<strong><del>' + code + '</del></strong>');
+  }
+  assert.equal(render('&#95; &#126; &#91; &#92; &#93;'), '&amp;#95; &amp;#126; &amp;#91; &amp;#92; &amp;#93;');
+});
+
 test('Предпросмотр сохраняет подчёркивания в упоминаниях и именах авторов цитат (#119)', () => {
   const render = core.renderComposerMarkupPreview;
   for (const mention of ['@"_Player_"#p123', '@"_Player_"', '@_Player_', '@&_Player_#g1',
