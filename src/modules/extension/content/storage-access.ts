@@ -2,6 +2,10 @@
 // Доступ к `chrome.storage` с защитой от недоступного контекста (`safeStorageGet`, `safeStorageSet`).
 // Часть общей области видимости content-скрипта: имена из других файлов видны без import, порядок файлов задаёт bundles.json.
 
+var pendingLocalSettingsWrite = null;
+var scheduleCloudSaveHook = null;
+var showCloudStatusHook = null;
+
 function showStorageUnavailable() {
   extensionStorageUnavailable = true;
   var status = document.querySelector('#exbo-qr-theme-panel [data-status]');
@@ -58,12 +62,24 @@ function prepareStorageWritePayload(values, areaName, settingsTimestamp) {
     payload[SETTINGS_KEY] = Object.assign({}, payload[SETTINGS_KEY], { storageUpdatedAt: timestamp });
     if (areaName !== 'sync') settingsStorageUpdatedAt = timestamp;
   }
-  var writeMeta = markSelfStorageWrite(payload, areaName);
+  var writeMeta = markSelfStorageWrite(payload, areaName, settingsTimestamp);
   if (writeMeta) payload[WRITE_META_KEY] = writeMeta;
   return payload;
 }
 
-async function safeStorageSet(values, areaName, settingsTimestamp, onError) {
+function safeStorageSet(values, areaName, settingsTimestamp, onError) {
+  var localEdit = areaName !== 'sync' && values[SETTINGS_KEY] && settingsTimestamp === undefined;
+  var saving = persistStorageWrite(values, areaName, settingsTimestamp, onError);
+  if (localEdit) {
+    pendingLocalSettingsWrite = saving;
+    saving.then(function () {
+      if (pendingLocalSettingsWrite === saving) pendingLocalSettingsWrite = null;
+    });
+  }
+  return saving;
+}
+
+async function persistStorageWrite(values, areaName, settingsTimestamp, onError) {
   var storage = getExtensionStorage(areaName);
   if (!storage) {
     if (onError) onError();
@@ -73,8 +89,13 @@ async function safeStorageSet(values, areaName, settingsTimestamp, onError) {
   var previousTimestamp = settingsStorageUpdatedAt;
   var payload = prepareStorageWritePayload(values, areaName, settingsTimestamp);
   try {
+    if (areaName === 'sync' && storage.QUOTA_BYTES_PER_ITEM > 0) {
+      var encoder = new TextEncoder();
+      if (Object.keys(payload).some(function (key) {
+        return encoder.encode(key + JSON.stringify(payload[key])).length > storage.QUOTA_BYTES_PER_ITEM;
+      })) throw new Error('QUOTA_BYTES_PER_ITEM');
+    }
     await storage.set(payload);
-    return true;
   } catch (error) {
     // У отклонённой записи не будет onChanged. Не снимаем метки более новых записей.
     var meta = payload[WRITE_META_KEY];
@@ -91,4 +112,8 @@ async function safeStorageSet(values, areaName, settingsTimestamp, onError) {
     else if (areaName !== 'sync') showStorageUnavailable();
     return false;
   }
+  if (areaName !== 'sync' && settingsTimestamp === undefined && payload[SETTINGS_KEY] && scheduleCloudSaveHook) {
+    scheduleCloudSaveHook(payload[SETTINGS_KEY]);
+  }
+  return true;
 }

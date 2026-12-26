@@ -52,17 +52,7 @@ panel.querySelectorAll('[data-ui-toggle]').forEach(function (input) {
     applyPostEnhancements(true);
     saveStorage();
 
-    if (key === 'cloudSyncEnabled' && input.checked) {
-      safeStorageGet([SETTINGS_KEY, GRADIENT_KEY, PRESET_KEY], 'sync').then(function (syncData) {
-        if (syncData && syncData[SETTINGS_KEY]) {
-          setStatus('Синхронизация включена и связана с Chrome Sync');
-        } else {
-          setStatus('Текущие настройки сохранены в Chrome Sync');
-        }
-      });
-    } else {
-      setStatus('Настройка обновлена');
-    }
+    setStatus(key === 'cloudSyncEnabled' && input.checked ? cloudSyncProgress : 'Настройка обновлена');
   });
 });
 

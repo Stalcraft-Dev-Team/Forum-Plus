@@ -17,7 +17,9 @@ Forum+ работает на форуме EXBO (forum.exbo.net). У расшир
 - копия вашего списка игнорирования с форума для модуля True Ignore;
 - кэши аватаров, кодов профилей и базы предметов.
 
-Эти данные никуда не отправляются. Если вы включите синхронизацию настроек, браузер перенесёт основные настройки и сохранённые темы между вашими устройствами через ваш аккаунт Google или Mozilla.
+Если вы включите синхронизацию, браузер сможет перенести основные настройки, личные заметки, списки VIP, стоп-слов и ключевых слов, градиент и сохранённые темы через ваш аккаунт Google или Mozilla. При восстановлении из файла включение синхронизации требует отдельного согласия. По умолчанию переключатель в окне восстановления выключен.
+
+Выбор 7TV, избранные смайлы и шаблоны сообщений остаются в текущем профиле браузера. Их можно перенести вручную через резервную копию. Forum+ хранит на устройстве служебную отметку последней успешной записи в хранилище синхронизации, чтобы при сбое защитить локальные изменения.
 
 ## Что уходит на сторонние сайты
 
@@ -62,7 +64,9 @@ Forum+ works on the EXBO forum (forum.exbo.net). It has no server of its own. It
 - a copy of your forum ignore list;
 - caches.
 
-None of this leaves the device. If you turn on settings sync, your browser carries the main settings and saved themes between your devices through your Google or Mozilla account.
+If you enable sync, your browser can transfer your main settings, personal notes, VIP list, stop words, keywords, gradient and saved themes through your Google or Mozilla account. Enabling sync while restoring a backup requires separate consent. The switch in the restore dialog is off by default.
+
+Your choice to enable 7TV, favorite emotes and message templates stay in this browser profile. You can transfer them manually in a backup. Forum+ stores a local record of the last successful write to the browser’s sync storage to protect local edits when a write fails.
 
 **Sent to third parties:**
 

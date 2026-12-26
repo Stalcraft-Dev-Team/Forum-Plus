@@ -107,35 +107,70 @@ function saveStorage() {
   });
 }
 
-var pendingPanelSave = null;
-async function savePanelStorage(payload, onError) {
-  var savedLocally = safeStorageSet(payload, 'local', undefined, onError);
-  pendingPanelSave = savedLocally;
-  var timestamp = settingsStorageUpdatedAt;
-  var saved = await savedLocally;
-  if (pendingPanelSave === savedLocally) pendingPanelSave = null;
-  if (!saved || timestamp !== settingsStorageUpdatedAt) return saved;
+function savePanelStorage(payload, onError) {
+  return safeStorageSet(payload, 'local', undefined, onError);
+}
+
+var cloudSyncProgress = 'Сохраняем настройки для синхронизации…';
+showCloudStatusHook = function (message) {
+  var hint = panel.querySelector('[data-cloud-status]');
+  var status = panel.querySelector('[data-status]');
+  var previous = hint?.textContent;
+  if (hint) {
+    hint.hidden = !message;
+    hint.textContent = message;
+  }
+  if (message) setStatus(message);
+  else if (previous && status?.textContent === previous) setStatus('Настройки обновлены');
+};
+
+// Синхронизируем только подтверждённую локальную запись, включая быстрые
+// переключатели вне панели. Шаблоны и избранное остаются в этом браузере.
+scheduleCloudSaveHook = function (stored) {
+  var timestamp = stored.storageUpdatedAt;
+  if (timestamp !== settingsStorageUpdatedAt) return;
   clearTimeout(saveTimer);
-  if (!payload[SETTINGS_KEY].ui.cloudSyncEnabled) return true;
+  if (!stored.ui.cloudSyncEnabled) {
+    showCloudStatusHook('');
+    return;
+  }
   saveTimer = setTimeout(async function () {
-    // Если следующая запись отклонена, синхронизируем предыдущие сохранённые настройки.
-    if (pendingPanelSave) await pendingPanelSave;
+    if (pendingLocalSettingsWrite) await pendingLocalSettingsWrite;
     if (timestamp !== settingsStorageUpdatedAt) return;
-    // Даже при полном импорте шаблоны и избранное остаются только в этом браузере.
-    var syncSettings = clone(payload[SETTINGS_KEY]);
+    var payload = await safeStorageGet([SETTINGS_KEY, GRADIENT_KEY, PRESET_KEY], 'local');
+    if (!payload || payload[SETTINGS_KEY]?.cloudWriteId !== stored.cloudWriteId || timestamp !== settingsStorageUpdatedAt) return;
+    var syncSettings = payload[SETTINGS_KEY];
+    delete syncSettings.cloudWriteId;
+    delete syncSettings.ui.sevenTvEnabled;
     if (core.isLocalFontId(syncSettings.ui.postFontFamily)) syncSettings.ui.postFontFamily = 'system';
     if (syncSettings.ui && typeof syncSettings.ui.bgImageUrl === 'string' && syncSettings.ui.bgImageUrl.indexOf('data:') === 0 && syncSettings.ui.bgImageUrl.length > 4096) {
       syncSettings.ui.bgImageUrl = '';
       syncSettings.ui.bgImageEnabled = false;
     }
-    safeStorageSet({
+    var tooLarge = false;
+    var synced = await safeStorageSet({
       [SETTINGS_KEY]: syncSettings,
-      [GRADIENT_KEY]: payload[GRADIENT_KEY],
-      [PRESET_KEY]: payload[PRESET_KEY]
-    }, 'sync', timestamp);
+      [GRADIENT_KEY]: payload[GRADIENT_KEY] || core.normalizeGradient(null),
+      [PRESET_KEY]: payload[PRESET_KEY] || []
+    }, 'sync', timestamp, function (error) { tooLarge = /QUOTA_BYTES_PER_ITEM/i.test(String(error)); });
+    if (timestamp !== settingsStorageUpdatedAt) return;
+    if (synced) {
+      // Поздний ответ не должен заменять ни настройки другой вкладки, ни её подтверждение.
+      var current = await safeStorageGet([SETTINGS_KEY], 'local');
+      if (current?.[SETTINGS_KEY]?.cloudWriteId !== stored.cloudWriteId) return;
+      synced = await safeStorageSet({ [CLOUD_ACK_KEY]: stored.cloudWriteId }, 'local', undefined, function () {});
+    }
+    if (timestamp !== settingsStorageUpdatedAt) return;
+    if (!synced) {
+      showCloudStatusHook(tooLarge
+        ? 'Сохранено только на этом устройстве. Для синхронизации превышен лимит размера записи браузера.'
+        : 'Изменения сохранены здесь. Синхронизацию подтвердить не удалось. Повторите сохранение позже.');
+      return;
+    }
+    showCloudStatusHook('');
+    if (panel.querySelector('[data-status]')?.textContent === cloudSyncProgress) setStatus('Настройки переданы браузеру для синхронизации');
   }, 120);
-  return true;
-}
+};
 
 function syncContrastIndicator() {
   var pill = panel.querySelector('[data-contrast-pill]');

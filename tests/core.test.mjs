@@ -217,7 +217,8 @@ test('open forum tabs keep a local settings edit when cloud sync is behind', asy
   function openTab(id) {
     const root = { compactFeedEnabled: local[settingsKey]?.ui.compactFeedEnabled ?? false };
     const tab = vm.createContext({
-      chrome, core, SETTINGS_KEY: settingsKey, GRADIENT_KEY: gradientKey, PRESET_KEY: presetKey,
+      chrome, core, SETTINGS_KEY: settingsKey, GRADIENT_KEY: gradientKey, PRESET_KEY: presetKey, CLOUD_ACK_KEY: 'cloudAck',
+      panel: { querySelector: () => null },
       GLOBAL_ENABLED_KEY: 'globalEnabled', ONBOARDING_KEY: 'onboarding', SEEN_BADGES_KEY: 'badges',
       THREADS_DATA_KEY: 'threads', USER_PROFILE_CACHE_KEY: 'profileCache',
       COMPOSER_TEMPLATES_KEY: 'templates', composerTemplates: [], refreshComposerTemplatesUiHook: null,

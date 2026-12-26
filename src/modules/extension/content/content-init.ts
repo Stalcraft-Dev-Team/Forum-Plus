@@ -6,14 +6,19 @@
 // otherwise the next save would overwrite the user's settings with defaults.
 var bootSettingsLoaded = false;
 
-function restoreCloudSettings(allowFreshRestore) {
+function restoreCloudSettings(allowFreshRestore, onStartup) {
   var keys = [SETTINGS_KEY, GRADIENT_KEY, PRESET_KEY];
-  return Promise.all([safeStorageGet(keys, 'local'), safeStorageGet(keys, 'sync')]).then(function (data) {
+  return Promise.all([safeStorageGet(keys.concat(CLOUD_ACK_KEY), 'local'), safeStorageGet(keys, 'sync')]).then(function (data) {
     var local = data[0];
     var cloud = data[1];
-    if (!local || !cloud || !cloud[SETTINGS_KEY]) return false;
-
+    if (!local) return false;
     var localSettings = local[SETTINGS_KEY];
+    if (localSettings?.cloudWriteId && localSettings.cloudWriteId !== local[CLOUD_ACK_KEY]) {
+      if (onStartup && showCloudStatusHook) showCloudStatusHook('Есть несинхронизированные изменения. Повторите сохранение настроек.');
+      return false;
+    }
+    if (!cloud || !cloud[SETTINGS_KEY] || pendingLocalSettingsWrite ||
+        getSettingsStorageTimestamp(localSettings) < settingsStorageUpdatedAt) return false;
     var cloudTimestamp = getSettingsStorageTimestamp(cloud[SETTINGS_KEY]);
     var next = core.normalizeSettings(cloud[SETTINGS_KEY]);
     if (!next.ui.cloudSyncEnabled) return false;
@@ -25,6 +30,8 @@ function restoreCloudSettings(allowFreshRestore) {
     }
 
     var localUi = core.normalizeSettings(localSettings).ui;
+    // Даже старая облачная копия с true не даёт разрешения в этом профиле.
+    next.ui.sevenTvEnabled = localUi.sevenTvEnabled;
     if (core.isLocalFontId(localUi.postFontFamily)) next.ui.postFontFamily = localUi.postFontFamily;
     if (!next.ui.bgImageUrl && localUi.bgImageUrl.indexOf('data:') === 0) {
       next.ui.bgImageUrl = localUi.bgImageUrl;
@@ -409,7 +416,7 @@ safeStorageGet([SETTINGS_KEY, GRADIENT_KEY, PRESET_KEY, ONBOARDING_KEY, THREADS_
 
   // Restore an opted-in profile when it is newer or this browser has no local settings.
   if (localData && (settings.ui.cloudSyncEnabled || !hasLocal)) {
-    restoreCloudSettings(!hasLocal).then(showStarterSettings, function () { showStarterSettings(false); });
+    restoreCloudSettings(!hasLocal, true).then(showStarterSettings, function () { showStarterSettings(false); });
   } else {
     showStarterSettings(false);
   }

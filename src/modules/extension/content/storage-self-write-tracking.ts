@@ -6,12 +6,17 @@ function safeJsonSignature(val) {
   try { return JSON.stringify(val); } catch (_e) { return ''; }
 }
 
-function markSelfStorageWrite(values, areaName) {
+function markSelfStorageWrite(values, areaName, settingsTimestamp) {
   if (!values || typeof values !== 'object') return null;
   var area = areaName === 'sync' ? 'sync' : 'local';
   var keys = Object.keys(values).filter(function (k) { return k !== WRITE_META_KEY; });
   if (!keys.length) return null;
   var writeId = TAB_WRITE_TOKEN + ':' + (++writeSeqCounter);
+  // Формируем подпись уже с локальной меткой. Нулевая метка времени
+  // у старой облачной копии тоже означает восстановление, а не правку.
+  if (area === 'local' && settingsTimestamp === undefined && values[SETTINGS_KEY]?.ui?.cloudSyncEnabled) {
+    values[SETTINGS_KEY].cloudWriteId = writeId;
+  }
   var now = Date.now();
   keys.forEach(function (k) {
     pendingSelfWriteByKey[area + ':' + k] = { writeId: writeId, json: safeJsonSignature(values[k]), ts: now };

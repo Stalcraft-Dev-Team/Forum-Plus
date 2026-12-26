@@ -29,6 +29,9 @@ try {
         restoreCloudSettings(false).catch(function () {});
       }
       if (area !== 'local') return;
+      if (changes[CLOUD_ACK_KEY] && showCloudStatusHook && !isSelfStorageWrite(area, CLOUD_ACK_KEY, changes)) {
+        showCloudStatusHook('');
+      }
       syncLocalFontStorageChanges(changes);
       if (area === 'local' && changes[GLOBAL_ENABLED_KEY] && !isSelfStorageWrite(area, GLOBAL_ENABLED_KEY, changes)) {
         setGlobalEnabled(changes[GLOBAL_ENABLED_KEY].newValue !== false, false, false);
@@ -84,6 +87,7 @@ try {
         var storedSettings = changes[SETTINGS_KEY].newValue;
         settingsStorageUpdatedAt = getSettingsStorageTimestamp(storedSettings);
         settings = core.normalizeSettings(storedSettings);
+        if (!storedSettings?.cloudWriteId && showCloudStatusHook) showCloudStatusHook('');
         settings.enabled = true;
         dirty = true;
       }

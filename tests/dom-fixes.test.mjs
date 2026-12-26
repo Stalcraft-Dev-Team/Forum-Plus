@@ -1010,16 +1010,19 @@ test('При ошибке 4x «Оригинал» и скачивание 7TV п
 });
 
 function backupDialogFixture() {
-  const toggle = {}, optIn = {}, summary = {};
+  const toggle = {}, optIn = {}, summary = {}, cloudToggle = {}, cloudOptIn = {};
   const dialog = Object.assign(new EventTarget(), {
-    toggle, optIn, summary, opens: 0, choice: 'restore', enable: false,
+    toggle, optIn, cloudToggle, cloudOptIn, summary, opens: 0, choice: 'restore', enable: false, enableCloud: false,
     querySelector(selector) {
-      return { '#fp-backup-seven-tv': toggle, '[data-backup-opt-in]': optIn, '#fp-backup-summary': summary }[selector];
+      return { '#fp-backup-seven-tv': toggle, '[data-backup-opt-in]': optIn, '#fp-backup-summary': summary,
+        '#fp-backup-cloud-sync': cloudToggle, '[data-backup-cloud-opt-in]': cloudOptIn }[selector];
     },
     showModal() {
       this.opens++;
       assert.equal(this.returnValue, '');
       assert.equal(toggle.checked, false);
+      assert.equal(cloudToggle.checked, false);
+      if (this.enableCloud && !cloudOptIn.hidden) cloudToggle.checked = true;
       if (this.enable && !optIn.hidden) toggle.checked = true;
       if (this.choice !== 'escape') this.returnValue = this.choice;
       queueMicrotask(() => this.dispatchEvent(new Event('close')));
@@ -1040,7 +1043,7 @@ test('Импорт 7TV объединяет избранное под блоки
       locked = true;
       return sevenTvWritePort(options, () => { locked = false; });
     } } },
-    settings: { ui: {} },
+    settings: { ui: {} }, gradient: {}, presets: [],
     safeStorageGet: async () => saved, COMPOSER_TEMPLATES_KEY: 'templates', composerTemplates: [], settingsStorageUpdatedAt: 0,
     SETTINGS_KEY: 'settings', GRADIENT_KEY: 'gradient', PRESET_KEY: 'presets',
     async savePanelStorage(data) {
@@ -1105,12 +1108,12 @@ function backupImportContext() {
     }
   };
   const ctx = vm.createContext({
-    core, navigator: {}, chrome: { runtime: { id: 'test', connect: sevenTvWritePort }, storage: {
+    core, TextEncoder, navigator: {}, chrome: { runtime: { id: 'test', connect: sevenTvWritePort }, storage: {
       local: area, sync: { set: async data => cloud.push(structuredClone(data)) }
     } },
     panel: { querySelector: s => s === '[data-backup-file]' ? input : s === '[data-backup-import]' ? button : s === '.fp-scroll' ? controls : s === '.fp-backup-confirm' ? dialog : null },
     SETTINGS_KEY: 'settings', GRADIENT_KEY: 'gradient', PRESET_KEY: 'presets', COMPOSER_TEMPLATES_KEY: 'templates',
-    WRITE_META_KEY: 'meta', TAB_WRITE_TOKEN: 'test', writeSeqCounter: 0, pendingSelfWriteByKey: {},
+    WRITE_META_KEY: 'meta', CLOUD_ACK_KEY: 'cloudAck', TAB_WRITE_TOKEN: 'test', writeSeqCounter: 0, pendingSelfWriteByKey: {},
     settingsStorageUpdatedAt: 123, extensionStorageUnavailable: false,
     settings: local.settings, gradient: local.gradient, presets: local.presets, selectedPreset: 0,
     composerTemplates: local.templates, saveTimer: null, clone: structuredClone,
@@ -1146,12 +1149,72 @@ test('Тема и повреждённая копия отклоняются д�
   assert.deepEqual(local, initial);
 });
 
+test('Официальные копии 2–4 проверяются до подтверждения, включая вложенные поля и личные данные (#155)', async () => {
+  const { local, dialog, writes, restore } = backupImportContext();
+  local.settings.ui.userNotes = { alice: 'До' };
+  const before = structuredClone(local);
+  const original = JSON.parse(core.exportFullBackup({ ui: { vipUsers: ['Alice'], userNotes: { bob: 'После' } } },
+    {}, [{ name: 'Тема', theme: {}, gradient: {}, ui: {} }], [{ id: 'one', name: 'Текст', body: 'Тест' }]));
+  for (const version of [4, 3, 2]) {
+    original.version = version;
+    if (version < 4) {
+      delete original.sevenTvFavorites;
+      delete original.settings.ui.sevenTvEnabled;
+      delete original.settings.ui.hideProfileControls;
+      delete original.settings.ui.hideProfileBioChip;
+    }
+    if (version < 3) {
+      delete original.templates;
+      delete original.settings.ui.composerTemplatesEnabled;
+      delete original.settings.ui.sidebarCollapsed;
+    }
+    assert.equal(core.parseFullBackup(JSON.stringify(original)).ok, true);
+    for (const corrupt of [
+      f => { delete f.settings.ui.userNotes; }, f => { delete f.settings.ui.vipUsers; },
+      f => { delete f.settings.ui.highlightKeywords; }, f => { delete f.settings.ui.feedStopWords; },
+      f => { delete f.settings.customTheme.bg; }, f => { delete f.gradient.angle; },
+      f => { f.settings.ui.userNotes = { '': 'Без имени' }; }, f => { f.settings.ui.vipUsers = ['@']; },
+      f => { f.settings.ui.userNotes = { bob: 'Один', Bob: 'Два' }; },
+      f => { f.settings.ui.panelLayout.postButtonsHidden = [null]; },
+      f => { f.presets[0].gradient = 'oops'; }, f => { f.presets[0].ui.cardRadius = false; },
+      f => { f.presets[0].theme.accent = 'oops'; },
+      ...(version >= 3 ? [f => { f.templates[0].name = 1; }, f => { delete f.templates[0].body; }] : [])
+    ]) {
+      const bad = structuredClone(original);
+      corrupt(bad);
+      await restore(bad);
+      assert.equal(dialog.opens, 0, 'Недопустимая копия ' + version + ' / ' + corrupt);
+    }
+  }
+  assert.equal(writes.length, 0);
+  assert.deepEqual(local, before);
+});
+
+test('Частичный импорт сохраняет отсутствующие данные и учитывает явно пустые списки (#155)', async () => {
+  const { local, ctx, restore } = backupImportContext();
+  Object.assign(local.settings.ui, { userNotes: { alice: 'До' }, vipUsers: ['Alice'], feedStopWords: ['Test'] });
+  ctx.presets = local.presets = [{ name: 'Прежняя тема', theme: { bg: '#334455' } }];
+  const data = { settings: { ui: { compactFeedEnabled: true } } };
+  await restore(data);
+  assert.deepEqual(local.settings.ui.userNotes, { alice: 'До' });
+  assert.deepEqual(local.settings.ui.vipUsers, ['Alice']);
+  assert.deepEqual(local.settings.ui.feedStopWords, ['Test']);
+  assert.equal(local.settings.ui.compactFeedEnabled, true);
+  assert.equal(local.presets[0].theme.bg, '#334455');
+  assert.equal(local.templates[0].body, 'До');
+  await restore({ settings: { ui: { userNotes: {}, vipUsers: [] } }, presets: [] });
+  assert.deepEqual(local.settings.ui.userNotes, {});
+  assert.deepEqual(local.settings.ui.vipUsers, []);
+  assert.deepEqual(local.presets, []);
+});
+
 test('Отмена и Escape не подтверждают импорт, в том числе повторный (#153)', async () => {
   const { local, file, dialog, button, writes, status, restore } = backupImportContext();
   await restore();
   const initial = structuredClone(local);
   file.settings.ui.sevenTvEnabled = true;
   dialog.enable = true;
+  dialog.enableCloud = true;
   for (const choice of ['cancel', 'escape']) {
     dialog.choice = choice;
     await restore();
@@ -1173,6 +1236,7 @@ test('Только явное согласие включает 7TV при им�
     local.settings.ui.sevenTvEnabled = before;
     file.settings.ui.sevenTvEnabled = incoming;
     dialog.enable = consent;
+    dialog.enableCloud = true;
     await restore();
     assert.equal(dialog.optIn.hidden, !prompt);
     assert.deepEqual(sync, [expected]);
@@ -1182,8 +1246,127 @@ test('Только явное согласие включает 7TV при им�
     assert.deepEqual(local[key].map(item => item.name), ['Local', 'Imported']);
     timers.forEach(fn => fn());
     await flush();
-    assert.equal(cloud[0].settings.ui.sevenTvEnabled, expected);
+    assert.equal('sevenTvEnabled' in cloud[0].settings.ui, false);
   }
+});
+
+test('Разрешения на облако и 7TV при импорте независимы и сбрасываются при повторном открытии (#160)', async () => {
+  for (const before of [false, true]) {
+    for (const [incoming, allowCloud, allowSevenTv] of [[true, false, false], [true, false, true], [true, true, false], [true, true, true], [false, true, true]]) {
+      const { local, file, dialog, restore, cloud, timers, key } = backupImportContext();
+      local.settings.ui.cloudSyncEnabled = before;
+      Object.assign(file.settings.ui, { cloudSyncEnabled: incoming, sevenTvEnabled: true });
+      Object.assign(dialog, { enableCloud: true, enable: true, choice: 'escape' });
+      await restore();
+      Object.assign(dialog, { enableCloud: allowCloud, enable: allowSevenTv, choice: 'restore' });
+      await restore();
+      const sync = incoming && (before || allowCloud);
+      assert.equal(dialog.cloudOptIn.hidden, !incoming || before);
+      assert.equal(local.settings.ui.cloudSyncEnabled, sync);
+      assert.equal(local.settings.ui.sevenTvEnabled, allowSevenTv);
+      assert.equal(local[key].length, 2);
+      await Promise.all(timers.map(fn => fn()));
+      assert.equal(cloud.length, Number(sync));
+      if (sync) {
+        assert.equal('sevenTvEnabled' in cloud[0].settings.ui, false);
+        assert.equal('cloudWriteId' in cloud[0].settings, false);
+        assert.equal('cloudAck' in cloud[0], false);
+      }
+    }
+  }
+});
+
+function installCloudRestore(ctx, incoming) {
+  ctx.chrome.storage.sync.get = async () => structuredClone(incoming);
+  vm.runInContext(read('content/content-init.ts').split('// Fast non-blocking boot')[0], ctx);
+}
+
+test('Облако игнорирует выбор 7TV на чужом устройстве и при первой установке (#160)', async () => {
+  for (const before of [true, false, undefined]) {
+    const { ctx, local } = backupImportContext();
+    if (before === undefined) {
+      delete local.settings;
+      ctx.settings = core.normalizeSettings(null);
+      ctx.settingsStorageUpdatedAt = 0;
+    } else {
+      Object.assign(local.settings.ui, { cloudSyncEnabled: true, sevenTvEnabled: before });
+    }
+    installCloudRestore(ctx, { settings: { storageUpdatedAt: 456, ui: { cloudSyncEnabled: true, sevenTvEnabled: !before, cardRadius: 19 } } });
+    assert.equal(await ctx.restoreCloudSettings(before === undefined), true);
+    assert.equal(local.settings.ui.cardRadius, 19);
+    assert.equal(local.settings.ui.sevenTvEnabled, before === true);
+  }
+});
+
+test('Первое восстановление облачной копии без метки времени не отправляет её обратно (#156, #160)', async () => {
+  const { ctx, local, timers } = backupImportContext();
+  delete local.settings;
+  ctx.settingsStorageUpdatedAt = 0;
+  ctx.settings = core.normalizeSettings(null);
+  installCloudRestore(ctx, { settings: { ui: { cloudSyncEnabled: true, sevenTvEnabled: true } } });
+  assert.equal(await ctx.restoreCloudSettings(true, true), true);
+  assert.equal(local.settings.ui.sevenTvEnabled, false);
+  assert.equal(local.settings.cloudWriteId, undefined);
+  assert.equal(timers.length, 0);
+});
+
+test('Квота в байтах и отказ sync защищают локальные заметки после перезагрузки до успешной записи (#156)', async () => {
+  for (const quota of [true, false]) {
+    const { ctx, local, timers, cloud, status } = backupImportContext();
+    const incoming = { settings: { storageUpdatedAt: Date.now() + 50000, ui: { cloudSyncEnabled: true, userNotes: { bob: 'Из облака' } } } };
+    const notes = Object.fromEntries(Array.from({ length: 40 }, (_, i) => ['user' + i, 'Я'.repeat(75)]));
+    ctx.settings = core.normalizeSettings({ ui: { cloudSyncEnabled: true, userNotes: notes } });
+    const sync = ctx.chrome.storage.sync, write = sync.set;
+    let attempts = 0;
+    sync.QUOTA_BYTES_PER_ITEM = quota ? 8192 : 0;
+    sync.set = async () => { attempts++; throw new Error('sync unavailable'); };
+    await ctx.saveStorage();
+    assert.ok(JSON.stringify(local.settings).length < 8192);
+    assert.ok(Buffer.byteLength(JSON.stringify(local.settings)) > 8192);
+    await timers.at(-1)();
+    assert.equal(attempts, quota ? 0 : 1);
+    assert.match(status.at(-1), quota ? /лимит/ : /подтвердить не удалось/);
+    assert.equal(ctx.extensionStorageUnavailable, false);
+    assert.ok(local.settings.cloudWriteId);
+    assert.notEqual(local.cloudAck, local.settings.cloudWriteId);
+    const other = backupImportContext();
+    other.ctx.chrome.storage.local = ctx.chrome.storage.local;
+    other.ctx.settings = core.normalizeSettings(local.settings);
+    other.ctx.settingsStorageUpdatedAt = local.settings.storageUpdatedAt;
+    installCloudRestore(other.ctx, incoming);
+    assert.equal(await other.ctx.restoreCloudSettings(false, true), false);
+    assert.match(other.status.at(-1), /несинхронизированные/);
+    assert.deepEqual(local.settings.ui.userNotes, notes);
+    sync.set = write;
+    ctx.settings.ui.userNotes = { alice: 'Меньше данных' };
+    await ctx.saveStorage();
+    await timers.at(-1)();
+    assert.equal(cloud.length, 1);
+    assert.equal(local.cloudAck, local.settings.cloudWriteId);
+    assert.equal(await other.ctx.restoreCloudSettings(false), true);
+    assert.deepEqual(local.settings.ui.userNotes, { bob: 'Из облака' });
+  }
+});
+
+test('Запоздалый ответ sync не подтверждает более новую правку другой вкладки (#156)', async () => {
+  const { ctx, timers, local, area } = backupImportContext();
+  ctx.settings.ui.cloudSyncEnabled = true;
+  const paused = Promise.withResolvers();
+  ctx.chrome.storage.sync.set = () => paused.promise;
+  await ctx.saveStorage();
+  const saving = timers[0]();
+  await flush();
+  const other = backupImportContext();
+  other.ctx.TAB_WRITE_TOKEN = 'other';
+  other.ctx.chrome.storage.local = area;
+  other.ctx.settings = core.normalizeSettings({ ui: { cloudSyncEnabled: true, userNotes: { alice: 'Новее' } } });
+  await other.ctx.saveStorage();
+  await other.timers.at(-1)();
+  assert.ok(local.cloudAck);
+  paused.resolve();
+  await saving;
+  assert.equal(local.cloudAck, local.settings.cloudWriteId);
+  assert.equal(local.settings.ui.userNotes.alice, 'Новее');
 });
 
 test('Копия без раздела шаблонов не стирает локальные шаблоны, пустой список заменяет их (#153)', async () => {
@@ -1268,7 +1451,8 @@ test('Отказ хранилища при импорте сохраняет п�
 });
 
 test('Импорт дожидается общей записи, а в синхронизацию не отправляет избранное, шаблоны и большой фон (#150)', async () => {
-  const { ctx, local, area, key, button, status, writes, cloud, timers, restore } = backupImportContext();
+  const { ctx, local, area, key, button, status, writes, cloud, timers, dialog, restore } = backupImportContext();
+  dialog.enableCloud = true;
   let finish;
   area.beforeWrite = () => new Promise(resolve => { finish = resolve; });
   await restore();
@@ -1285,6 +1469,7 @@ test('Импорт дожидается общей записи, а в синх�
   assert.equal(local.templates[0].body, 'После');
   assert.equal(local.gradient.enabled, true);
   assert.equal(local.presets[0].name, 'Новая тема');
+  area.beforeWrite = null;
   timers.forEach(fn => fn());
   await flush();
   assert.equal(cloud.length, 1);
@@ -1321,6 +1506,7 @@ test('Отказ импорта не отменяет ожидающую син�
   area.beforeWrite = () => new Promise((_, reject) => { fail = reject; });
   await restore();
   const syncing = timers[0]();
+  area.beforeWrite = null;
   fail(new Error('quota exceeded'));
   await syncing;
   await flush();

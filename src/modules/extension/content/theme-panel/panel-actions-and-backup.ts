@@ -325,11 +325,18 @@ if (backupExportBtn) {
 async function confirmBackupImport(backup) {
   var dialog = panel.querySelector('.fp-backup-confirm');
   var toggle = dialog.querySelector('#fp-backup-seven-tv');
+  var cloudToggle = dialog.querySelector('#fp-backup-cloud-sync');
   var askSevenTv = backup.settings.ui.sevenTvEnabled && !settings.ui.sevenTvEnabled;
+  var askCloud = backup.settings.ui.cloudSyncEnabled && !settings.ui.cloudSyncEnabled;
   dialog.querySelector('[data-backup-opt-in]').hidden = !askSevenTv;
+  dialog.querySelector('[data-backup-cloud-opt-in]').hidden = !askCloud;
   toggle.checked = false;
+  cloudToggle.checked = false;
   dialog.querySelector('#fp-backup-summary').textContent =
-    (backup.hasTemplates
+    (backup.partial
+      ? 'Данные из файла заменят соответствующие настройки. Пропущенные разделы сохранятся.' +
+        (backup.hasTemplates ? ' Список шаблонов будет заменён.' : ' Текущие шаблоны сохранятся.')
+      : backup.hasTemplates
       ? 'Настройки, заметки, темы и шаблоны будут заменены данными из файла.'
       : 'Настройки, заметки и темы будут заменены данными из файла. Текущие шаблоны сохранятся.') +
     ' Избранные смайлы из копии добавятся к вашим.';
@@ -342,6 +349,9 @@ async function confirmBackupImport(backup) {
   if (dialog.returnValue !== 'restore') return false;
   if (backup.settings.ui.sevenTvEnabled) {
     backup.settings.ui.sevenTvEnabled = askSevenTv ? toggle.checked : settings.ui.sevenTvEnabled === true;
+  }
+  if (backup.settings.ui.cloudSyncEnabled) {
+    backup.settings.ui.cloudSyncEnabled = askCloud ? cloudToggle.checked : settings.ui.cloudSyncEnabled === true;
   }
   return true;
 }
@@ -433,7 +443,7 @@ if (backupImportBtn && backupFileInput) {
     backupImportBtn.disabled = true;
     var controls = panel.querySelector('.fp-scroll');
     try {
-      var res = core.parseFullBackup(await file.text());
+      var res = core.parseFullBackup(await file.text(), { settings: settings, gradient: gradient, presets: presets });
       if (!res.ok) {
         setStatus(res.error);
         return;
