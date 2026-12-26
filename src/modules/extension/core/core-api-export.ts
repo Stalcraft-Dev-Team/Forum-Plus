@@ -110,7 +110,6 @@ var api = {
   sanitizeProfileUrl: sanitizeProfileUrl,
   normalizeProfileLinks: normalizeProfileLinks,
   normalizeProfileCustomization: normalizeProfileCustomization,
-  parseProfileMusicUrl: parseProfileMusicUrl,
   hasActiveProfileCustomization: hasActiveProfileCustomization,
   encodeProfileCode: encodeProfileCode,
   buildProfileShareLink: buildProfileShareLink,

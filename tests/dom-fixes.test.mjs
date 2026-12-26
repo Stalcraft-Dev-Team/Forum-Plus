@@ -962,7 +962,7 @@ test('При сокращении движения анонс 7TV статиче
   assert.equal(dialog, null);
 });
 
-test('Один диалог показывает обе новинки, помнит закрытие и не пишет отметку при повторе или прерывании (#135)', async () => {
+test('Анонс с одной карточкой 7TV помнит закрытие и не пишет отметку при повторе или прерывании (#135)', async () => {
   const motion = Object.assign(new EventTarget(), { matches: false });
   let now = 0, dialog, timer, shown = 0, writes = 0, locked = false;
   const data = { fpp_7tv_intro_version: '1.0.9' };
@@ -1006,21 +1006,20 @@ test('Один диалог показывает обе новинки, помн
   assert.equal(writes, 0);
   ctx.scheduleSevenTvIntro();
   await flush();
-  const [, title, image, , actions] = dialog.children[0].children;
+  const [heading, title, image, , actions] = dialog.children[0].children;
   const [back, next] = actions.children;
-  next.click();
-  assert.equal(title.textContent, 'Музыка в профилях');
-  assert.equal(image.src, 'setting-examples/profile-music.gif');
+  assert.equal(heading.textContent, 'Что нового в Forum+');
+  assert.equal(title.textContent, 'Смайлы 7TV');
+  assert.equal(image.src, 'assets/whats-new-7tv.gif');
+  assert.equal(back.hidden, true);
+  assert.equal(next.textContent, 'Понятно (5с)');
   assert.equal(next.disabled, true);
   motion.matches = true;
   motion.dispatchEvent(new Event('change'));
-  assert.equal(image.src, 'setting-examples/profile-music.png');
-  back.click();
-  assert.equal(title.textContent, 'Смайлы 7TV');
   assert.equal(image.src, 'setting-examples/seven-tv-picker.png');
-  next.click();
   now = 5000;
   timer();
+  assert.equal(next.textContent, 'Понятно');
   next.click();
   await flush();
   assert.equal(dialog, null);
@@ -1029,88 +1028,29 @@ test('Один диалог показывает обе новинки, помн
   await flush();
   assert.equal(shown, 2);
   const replay = ctx.openSevenTvIntro({ markSeen: false });
+  assert.equal(dialog.children[0].children[4].children[1].disabled, false);
   dialog.dispatchEvent(new Event('cancel'));
   await replay;
   assert.equal(shown, 3);
   assert.equal(writes, 1);
-});
 
-test('Кнопка музыки привязана к полному профилю, повторной отрисовке и явному нажатию (#132)', () => {
-  const opened = [];
-  const window = { location: { pathname: '/u/Demo' }, open: (...args) => opened.push(args) };
-  let button, active = true;
-  const document = { createElement(tag) {
-    assert.equal(tag, 'button', 'плеер и медиаузлы не создаются');
-    return {
-      isConnected: true, setAttribute() {}, addEventListener(type, cb) { this[type] = cb; },
-      remove() { button = null; this.isConnected = false; }
-    };
-  } };
-  const settings = { ui: { profileMusicEnabled: true } };
-  const ctx = vm.createContext({ core, window, document, settings, isProfileThemesActive: () => active });
-  run(ctx, 'content/theme-panel/profile-card-helpers');
-  const bar = { appendChild(child) { button = child; } };
-  const card = { querySelector: selector => selector === '.fp-profile-music' ? button : bar };
-  const owner = { username: 'demo', isProfilePage: true, usernameFromCard: true, card };
-  const track = { musicUrl: 'https://youtu.be/ForumPlus01?si=discard' };
-  const click = { isTrusted: true, stopPropagation() {} };
-  for (const patch of [{ isPopover: true }, { isProfilePage: false }, { usernameFromCard: false }, { username: 'Other' }]) {
-    ctx.syncProfileMusicButton({ ...owner, ...patch }, track);
-    assert.ok(!button);
-  }
-  ctx.syncProfileMusicButton(owner, track);
-  const first = button;
-  ctx.syncProfileMusicButton(owner, track);
-  assert.equal(first, button);
-  button.click({ ...click, isTrusted: false });
-  assert.equal(opened.length, 0);
-  button.click(click);
-  assert.deepEqual(opened, [['https://www.youtube.com/watch?v=ForumPlus01', '_blank', 'noopener,noreferrer']]);
-  window.location.pathname = '/u/Demo/mentions';
-  button.click(click);
-  ctx.syncProfileMusicButton(owner, track);
-  assert.equal(button, null);
-  window.location.pathname = '/u/Demo';
-  ctx.syncProfileMusicButton(owner, { musicUrl: 'https://soundcloud.com/demo/demo' });
-  assert.match(button.textContent, /SoundCloud/);
-  ctx.syncProfileMusicButton(owner, undefined);
-  assert.equal(button, null, 'при ожидании нового FPP2 старый трек убран');
-  settings.ui.profileMusicEnabled = false;
-  ctx.syncProfileMusicButton(owner, track);
-  assert.equal(button, null);
-  active = false;
-  settings.ui.profileMusicEnabled = true;
-  ctx.syncProfileMusicButton(owner, track);
-  assert.equal(button, null);
-  assert.equal(opened.length, 1);
-});
-
-test('Музыка извлекается из текущего FPP2 и не переносится из опоздавшего ответа (#132)', async () => {
-  const musicUrl = 'https://soundcloud.com/demo/demo';
-  const code = core.encodeProfileCode({ musicUrl });
-  let resolveFirst;
-  const pending = new Promise(resolve => { resolveFirst = resolve; });
-  const shortResolveCache = { 'd:New': code };
-  const applied = [];
-  let current = 'd:Old';
-  const ctx = vm.createContext({
-    core, isProfileThemesActive: () => true, shortResolveCache, shortResolveInflight: {}, shortResolveRetryAt: {},
-    requestShortProfileResolve: () => pending, profileEditorModal: { hidden: true },
-    applyParsedProfileToCard(_ctx, extracted) { applied.push(extracted.profile.musicUrl); },
-    resetProfileCardVisuals() {}, maskBioProfileToken() {}, syncProfileEnhancementsHook: () => readCurrent()
-  });
-  run(ctx, 'content/theme-panel/profile-editor-output');
-  function readCurrent() {
-    const extracted = core.extractProfileCodeFromBio('FPP2:' + current, []);
-    return ctx.handleBioRemoteExtraction({ card: {} }, {}, extracted, false);
-  }
-  assert.equal(readCurrent(), undefined);
-  current = 'd:New';
-  assert.equal(readCurrent().musicUrl, musicUrl);
-  shortResolveCache['d:Old'] = core.encodeProfileCode({ musicUrl: 'https://youtu.be/ForumPlus01' });
-  resolveFirst();
-  await flush();
-  assert.deepEqual(applied, [musicUrl, musicUrl]);
+  // Навигация для будущих выпусков с несколькими новинками.
+  vm.runInContext("releaseIntroCards.push({ ...releaseIntroCards[0], title: 'Второй пример' })", ctx);
+  const multiple = ctx.openSevenTvIntro({ markSeen: false });
+  const [counter, cardTitle, , , controls] = dialog.children[0].children;
+  const [prev, forward] = controls.children;
+  assert.equal(forward.textContent, 'Далее');
+  forward.click();
+  assert.equal(counter.textContent, 'Что нового в Forum+ · 2 из 2');
+  assert.equal(cardTitle.textContent, 'Второй пример');
+  assert.equal(prev.hidden, false);
+  prev.click();
+  assert.equal(cardTitle.textContent, 'Смайлы 7TV');
+  assert.equal(prev.hidden, true);
+  forward.click();
+  forward.click();
+  await multiple;
+  assert.equal(writes, 1);
 });
 
 test('Прямой вызов просмотрщика из превью учитывает оба выключателя (#140)', () => {

@@ -5,7 +5,6 @@
 var VALID_PROFILE_FRAME_STYLES = new Set(['none', 'glow', 'gradient', 'dashed']);
 
 var DEFAULT_PROFILE_THEME = {
-  musicUrl: '',
   bannerUrl: '',
   bannerPosX: 50,
   bannerPosY: 50,
@@ -155,7 +154,6 @@ function normalizeProfileCustomization(raw) {
     ? src.status.trim().replace(/\s+/g, ' ').slice(0, 64)
     : '';
   return {
-    musicUrl: parseProfileMusicUrl(src.musicUrl)?.url || '',
     bannerUrl: sanitizeProfileUrl(src.bannerUrl, 512),
     bannerPosX: clampNumber(src.bannerPosX == null ? DEFAULT_PROFILE_THEME.bannerPosX : src.bannerPosX, 0, 100, DEFAULT_PROFILE_THEME.bannerPosX),
     bannerPosY: clampNumber(src.bannerPosY == null ? DEFAULT_PROFILE_THEME.bannerPosY : src.bannerPosY, 0, 100, DEFAULT_PROFILE_THEME.bannerPosY),
@@ -182,7 +180,6 @@ function normalizeProfileCustomization(raw) {
 function hasActiveProfileCustomization(raw) {
   var p = normalizeProfileCustomization(raw);
   return Boolean(
-    p.musicUrl ||
     p.bannerUrl ||
     p.bannerPosX !== DEFAULT_PROFILE_THEME.bannerPosX ||
     p.bannerPosY !== DEFAULT_PROFILE_THEME.bannerPosY ||

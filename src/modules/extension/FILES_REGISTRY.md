@@ -24,7 +24,7 @@
 - `core/share-codes.ts` — Короткие коды тем `FP1:` (`encodeShareCode`, `decodeShareCode`).
 - `core/profile-presets-and-customization.ts` — Шаблоны профиля и нормализация оформления (`PROFILE_PRESETS`, `normalizeProfileCustomization`).
 - `core/profile-code-encoding.ts` — Кодирование и разбор кода профиля `FPP1:` (`encodeProfileCode`, `decodeProfileCode`).
-- `core/profile-short-links.ts` — Ссылки на музыку (`parseProfileMusicUrl`), короткие токены `FPP2:` и проверка ссылок (`inspectExternalLink`).
+- `core/profile-short-links.ts` — Безопасные ссылки профиля, короткие токены `FPP2:` и проверка ссылок (`inspectExternalLink`).
 - `core/user-profile-cache.ts` — Кэш профилей, разбор биографии Flarum (`buildUserProfileCacheEntry`).
 - `core/profile-code-extraction.ts` — Поиск кода `FPP1`/`FPP2` в тексте и HTML биографии (`extractProfileCodeFromBio`).
 - `core/reading-stats-and-filters.ts` — Время чтения, фильтры закладок и заметок.
@@ -42,7 +42,7 @@
 - `core/core-api-export.ts` — Экспорт API в `EXBO_QR_CORE` и `module.exports` для тестов.
 
 ## Content (`content/`)
-- `content/seven-tv-intro.ts` и `styles/seven-tv-intro.css` — карточки новых функций после обновления и повторный просмотр в настройках. Для 7TV используются `assets/whats-new-7tv.gif` и `src/setting-examples/seven-tv-picker.png`, для музыки — `src/setting-examples/profile-music.gif` и `src/setting-examples/profile-music.png`.
+- `content/seven-tv-intro.ts` и `styles/seven-tv-intro.css` — карточки новых функций после обновления и повторный просмотр в настройках. Для 7TV используются `assets/whats-new-7tv.gif` и `src/setting-examples/seven-tv-picker.png`.
 - `content/seven-tv.ts`, `content/seven-tv-renderer.ts`, `content/seven-tv-picker.ts` и `styles/seven-tv.css` — поиск, вставка, отображение и увеличение смайлов 7TV.
 > Собирается в `src/content.js`: IIFE плагинов и общая область видимости content-скрипта.
 - `content/core-api-and-storage-keys.ts` — Ссылка на `EXBO_QR_CORE` и ключи `chrome.storage` (`SETTINGS_KEY`, `PRESET_KEY`, `GRADIENT_KEY`, …).
@@ -116,7 +116,7 @@
 - `content/theme-panel/media-lightbox-controls.ts` — Просмотрщик медиа: кнопки, горячие клавиши и перехват кликов по медиа.
 - `content/theme-panel/layout-editor.ts` — Конструктор раскладки вкладок, кнопок и секций панели (`openLayoutEditorModal`).
 - `content/theme-panel/profile-draft-and-short-codes.ts` — Черновик профиля и запросы коротких кодов `FPP2` (`requestShortProfilePublish`).
-- `content/theme-panel/profile-card-helpers.ts` — Контекст карточки профиля, кнопки ссылок и текста, отдельная кнопка трека (`syncProfileMusicButton`), маска токена в био.
+- `content/theme-panel/profile-card-helpers.ts` — Контекст карточки профиля, кнопки ссылок и текста, маска токена в био (`createProfileActionButton`).
 - `content/theme-panel/profile-editor-output.ts` — Редактор профиля: копирование, публикация короткого кода, баннер и обрезка (`updateProfileOutputFields`).
 - `content/theme-panel/profile-card-application.ts` — Применение кода профиля к карточке `.UserCard` (`applyParsedProfileToCard`).
 - `content/theme-panel/user-profile-cache-and-post-avatars.ts` — Кэш профилей и замена аватаров в постах (`recordUserProfileCacheEntry`, `applyAvatarToPostItem`).

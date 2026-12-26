@@ -116,9 +116,8 @@ function syncSingleProfileCard(ctx, forceReapply) {
     if (extracted.rawMatch) {
       maskBioProfileToken(bioEl, extracted.rawMatch);
     }
-    return extracted.profile;
   } else if (extracted && extracted.needsRemote && extracted.remoteToken) {
-    return handleBioRemoteExtraction(ctx, bioEl, extracted, forceReapply);
+    handleBioRemoteExtraction(ctx, bioEl, extracted, forceReapply);
   } else {
     if (typeof recordUserProfileCacheHook === 'function') {
       recordUserProfileCacheHook(ctx.username, null, true);
@@ -155,10 +154,8 @@ function syncProfilePageEnhancements(forceReapply) {
     cards.forEach(function (cardEl) {
       var ctx = buildProfileCardContext(cardEl, userPage);
       if (ctx) {
-        var currentProfile = syncSingleProfileCard(ctx, forceReapply);
-        syncProfileMusicButton(ctx, currentProfile);
+        syncSingleProfileCard(ctx, forceReapply);
       } else {
-        syncProfileMusicButton({ card: cardEl }, null);
         cardEl.querySelector('.fp-profile-note-btn')?.remove();
       }
     });
@@ -330,14 +327,12 @@ function renderProfilePreviewAndCode() {
   var cleanPreviewLinks = typeof core.normalizeProfileLinks === 'function'
     ? core.normalizeProfileLinks(profileDraft.links)
     : [];
-  var previewTrack = core.parseProfileMusicUrl(profileDraft.musicUrl);
-  if (cleanPreviewLinks.length > 0 || previewTrack) {
+  if (cleanPreviewLinks.length > 0) {
     var linksPrev = document.createElement('div');
     linksPrev.className = 'fp-profile-links-bar';
     cleanPreviewLinks.forEach(function (lnk) {
       linksPrev.appendChild(createProfileActionButton(lnk));
     });
-    if (previewTrack) linksPrev.appendChild(createProfileMusicButton(previewTrack, null));
     infoCol.appendChild(linksPrev);
   }
 

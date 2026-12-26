@@ -97,18 +97,6 @@
   border: 1px solid rgba(var(--fp-prof-accent-rgb, 56, 189, 248), 0.42);
   transition: background-color 0.16s ease, border-color 0.16s ease, transform 0.16s ease;
 }
-.fp-profile-music {
-  max-width: 100%;
-  min-height: 32px;
-  line-height: 1.4;
-  cursor: pointer;
-  font-family: inherit;
-}
-.fp-profile-music:disabled { cursor: default; }
-.fp-profile-music:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
-@media (pointer: coarse) {
-  .fp-profile-music { min-height: 44px; }
-}
 .fp-profile-link-btn:hover {
   background: rgba(var(--fp-prof-accent-rgb, 56, 189, 248), 0.25);
   border-color: var(--fp-prof-accent, #38bdf8);

@@ -8,13 +8,6 @@ const releaseIntroCards = [
     still: 'setting-examples/seven-tv-picker.png',
     motion: 'assets/whats-new-7tv.gif',
     text: 'По умолчанию 7TV выключен. Включите «Смайлы 7TV» в разделе «Удобства форума» → «Сообщения и редактор», чтобы видеть смайлы в постах и искать их в редакторе. Звёздочка ☆ добавит смайл в избранное.'
-  },
-  {
-    title: 'Музыка в профилях',
-    alt: 'Поле для ссылки на трек в редакторе и кнопка YouTube в профиле',
-    still: 'setting-examples/profile-music.png',
-    motion: 'setting-examples/profile-music.gif',
-    text: 'В редакторе профиля укажите ссылку на YouTube или SoundCloud и обновите код в описании. В профиле появится кнопка трека. Музыка не включается сама. Кнопку можно скрыть в разделе «Профили» → «Отображение профилей».'
   }
 ];
 
@@ -134,7 +127,9 @@ function openSevenTvIntro({ markSeen = true } = {}) {
   }
   function showStep() {
     const card = releaseIntroCards[step];
-    eyebrow.textContent = 'Что нового в Forum+ · ' + (step + 1) + ' из ' + releaseIntroCards.length;
+    eyebrow.textContent = releaseIntroCards.length > 1
+      ? 'Что нового в Forum+ · ' + (step + 1) + ' из ' + releaseIntroCards.length
+      : 'Что нового в Forum+';
     title.textContent = card.title;
     text.textContent = card.text;
     image.alt = card.alt;

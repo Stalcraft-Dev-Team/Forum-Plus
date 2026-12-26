@@ -1184,7 +1184,6 @@ test('normalizeSettings applies 8-color defaults and clamps extended UI config c
     showDevBadges: true,
     hideRegionBadges: false,
     profileThemesEnabled: true,
-    profileMusicEnabled: true,
     profileEditButtonVisible: true,
     hideProfileBioChip: false,
     hideProfileControls: false,
@@ -4046,49 +4045,6 @@ test('Профили сохраняют два независимых перек
     assert.ok(profiles.includes('data-new-badge="' + badge + '"'));
     assert.ok(profiles.includes('data-ui-toggle="' + key + '"'));
   }
-});
-
-test('Музыка профиля принимает ссылки на один трек или видео и удаляет параметры публикации (#132)', () => {
-  const video = 'https://www.youtube.com/watch?v=Ab1-_cdEf23';
-  for (const url of [
-    'https://youtu.be/Ab1-_cdEf23?si=private', 'https://m.youtube.com/watch?list=abc&v=Ab1-_cdEf23',
-    'https://youtube.com/shorts/Ab1-_cdEf23', 'https://music.youtube.com/watch?v=Ab1-_cdEf23#time'
-  ]) {
-    assert.equal(core.parseProfileMusicUrl(url).url, video);
-  }
-  assert.equal(core.parseProfileMusicUrl('https://m.soundcloud.com/demo/user-track/?utm_medium=share').url,
-    'https://soundcloud.com/demo/user-track');
-  for (const invalid of [
-    null, [], {}, '', 'http://youtu.be/Ab1-_cdEf23', 'https://youtu.be/short',
-    'https://youtube.com.evil.example/watch?v=Ab1-_cdEf23', 'https://youtube.com/playlist?list=123',
-    'https://user:pass@soundcloud.com/a/b', 'https://soundcloud.com:8080/a/b',
-    'https://soundcloud.com/a', 'https://soundcloud.com/a/sets/album', 'https://soundcloud.com/a/tracks',
-    'https://soundcloud.com/a/b/s-secret', 'https://soundcloud.com/you/likes',
-    'https://example.org/song.mp3', 'javascript:alert(1)', 'https://youtu.be/Ab1-_cdEf23?' + 'a'.repeat(512)
-  ]) assert.equal(core.parseProfileMusicUrl(invalid), null, String(invalid));
-});
-
-test('Трек переносится в FPP1 и ссылке отдельно от четырёх кнопок, старые коды не меняются (#132)', () => {
-  assert.equal(core.encodeProfileCode({}), 'FPP1:eyJ2IjoxfQ');
-  assert.equal(core.decodeProfileCode('FPP1:eyJ2IjoxfQ').profile.musicUrl, '');
-  const musicUrl = 'https://soundcloud.com/demo/test';
-  const links = Array.from({ length: 4 }, (_, i) => ({ label: '№' + i, url: 'https://example.org/' + i }));
-  const profile = { ...core.PROFILE_PRESETS.sunset, musicUrl, links };
-  for (const value of [core.encodeProfileCode(profile), core.buildProfileShareLink(profile)]) {
-    const result = core.decodeProfileCode(value);
-    assert.equal(result.profile.musicUrl, musicUrl);
-    assert.equal(result.profile.links.length, 4);
-    assert.equal(result.profile.bannerUrl, profile.bannerUrl);
-  }
-  assert.equal(core.hasActiveProfileCustomization({ musicUrl }), true);
-  const bad = 'FPP1:' + Buffer.from(JSON.stringify({ v: 1, m: '^evil.example/demo/test', s: 'Статус' })).toString('base64url');
-  const decoded = core.decodeProfileCode(bad);
-  assert.equal(decoded.profile.musicUrl, '');
-  assert.equal(decoded.profile.status, 'Статус');
-  assert.equal(core.normalizeUiConfig({}).profileMusicEnabled, true);
-  assert.equal(core.normalizeSettings({ ui: { profileMusicEnabled: false } }).ui.profileMusicEnabled, false);
-  assert.equal(core.disableForumEnhancements({}).ui.profileMusicEnabled, false);
-  assert.equal(core.NEW_FEATURE_BADGES['f-profile-music'].tab, 'profiles');
 });
 
 test('a media button follows the current player when Flarum reuses its container', () => {

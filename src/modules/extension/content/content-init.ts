@@ -147,10 +147,7 @@ safeStorageGet([SETTINGS_KEY, GRADIENT_KEY, PRESET_KEY, ONBOARDING_KEY, THREADS_
 
     for (var i = 0; i < mutations.length; i++) {
       var mut = mutations[i];
-      if (mut.type === 'characterData') {
-        if (!skipProfileGuards && mut.target.parentElement?.closest?.('.UserCard .UserBio, .UserCard-identity .username')) needsProfileSync = true;
-        continue;
-      }
+      if (mut.type === 'characterData') continue;
       if (mut.type === 'attributes') {
         var attrEl = mut.target && mut.target.nodeType === 1 ? mut.target : null;
         if (!attrEl) continue;
@@ -196,7 +193,6 @@ safeStorageGet([SETTINGS_KEY, GRADIENT_KEY, PRESET_KEY, ONBOARDING_KEY, THREADS_
       if (mutEl?.closest?.('.CommentPost.editing .Post-body')) continue;
       var inStream = Boolean(mutEl && mutEl.closest && mutEl.closest('.PostStream'));
       var inProfileBox = Boolean(mutEl && mutEl.closest && mutEl.closest('.UserBio, .UserCard, .PostUser-card'));
-      if (inProfileBox && !skipProfileGuards && mutEl.closest('.UserBio, .UserCard-identity .username')) needsProfileSync = true;
       var inPostPreview = Boolean(mutEl && mutEl.closest && mutEl.closest('.PostPreview'));
       var added = mut.addedNodes;
       var removed = mut.removedNodes;
