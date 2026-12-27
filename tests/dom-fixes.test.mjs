@@ -5204,3 +5204,110 @@ test('particle motion at 30, 60 and 144 Hz uses elapsed time and bounds a delaye
     }
   }
 });
+
+test('Отказ записи шаблона сохраняет прежний выбор и введённое имя (#174)', async t => {
+  for (const action of ['rename', 'delete', 'save']) {
+    await t.test(action, async () => {
+      const { b, area, local } = consentTabs();
+      const src = read('content/theme-panel/panel-actions-and-backup.ts');
+      vm.runInContext(src.slice(0, src.indexOf('// #40 Short Theme')), b);
+      b.presets = core.normalizePresetsArray(local.presets);
+      b.selectedPreset = 0;
+      const input = { value: 'Моя тема' };
+      area.set = async () => { throw new Error('Quota exceeded'); };
+      const item = action === 'delete' ? null : { ...b.presets[0], name: input.value };
+      await b.savePresetChange(action === 'save' ? 1 : 0, item, 'Готово', item && input);
+      assert.equal(b.presets.length, 1);
+      assert.equal(b.presets[b.selectedPreset]?.name, 'Прежняя тема');
+      assert.equal(input.value, 'Моя тема');
+    });
+  }
+});
+
+test('После конфликта переименования нельзя удалить чужой шаблон с введённым именем (#174)', async () => {
+  const { ctx: a, b, local, writes } = consentTabs();
+  const button = new EventTarget();
+  b.panel.querySelector = s => s === '[data-delete]' ? button : null;
+  const src = read('content/theme-panel/panel-actions-and-backup.ts');
+  vm.runInContext(src.slice(0, src.indexOf('// #40 Short Theme')), b);
+  b.presets = core.normalizePresetsArray(local.presets);
+  b.selectedPreset = 0;
+  a.presets = core.normalizePresetsArray([{ name: 'Замена' }, { name: 'Моя тема' }]);
+  assert.ok(await writeAppearanceSnapshot(a));
+  await b.savePresetChange(0, { ...b.presets[0], name: 'Моя тема' }, 'Готово');
+  button.dispatchEvent(new Event('click'));
+  await flush();
+  assert.equal(writes.length, 1);
+  assert.equal(b.selectedPreset, -1);
+  assert.deepEqual(local.presets.map(p => p.name), ['Замена', 'Моя тема']);
+});
+
+test('Изменения неподтверждённого шаблона не переходят к тёзке из другой вкладки (#174)', async t => {
+  for (const action of ['удаление', 'переименование', 'подтверждённая правка']) {
+    await t.test(action, async () => {
+      const { ctx: a, b, local, writes } = consentTabs();
+      const button = new EventTarget();
+      b.panel.querySelector = s => s === '[data-delete]' ? button : null;
+      const src = read('content/theme-panel/panel-actions-and-backup.ts');
+      vm.runInContext(src.slice(0, src.indexOf('// #40 Short Theme')), b);
+      b.presets = core.normalizePresetsArray(local.presets);
+      b.selectedPreset = 0;
+      const confirmed = action === 'подтверждённая правка';
+      const names = action === 'удаление' ? ['Моя тема', 'Замена'] : ['Замена', 'Моя тема'];
+      if (!confirmed) {
+        a.presets = core.normalizePresetsArray(names.map(name => ({ name })));
+        assert.ok(await writeAppearanceSnapshot(a));
+      }
+      const first = b.savePresetChange(0, { ...b.presets[0], name: 'Моя тема' }, 'Готово');
+      const grant = delaySettingsLock(b);
+      if (action === 'переименование') {
+        void b.savePresetChange(0, { ...b.presets[0], name: 'Второе имя' }, 'Готово');
+      } else {
+        button.dispatchEvent(new Event('click'));
+      }
+      const second = b.pendingLocalSettingsWrite;
+      await first;
+      grant();
+      assert.equal(await second, confirmed);
+      if (confirmed) {
+        assert.equal(local.presets.length, 0);
+        return;
+      }
+      button.dispatchEvent(new Event('click'));
+      await flush();
+      assert.equal(b.selectedPreset, -1);
+      assert.equal(writes.length, 1);
+      assert.deepEqual(local.presets.map(p => p.name), names);
+    });
+  }
+});
+
+test('Отказ повторного чтения возвращает и шаблоны, подтверждённые предыдущей записью (#174, #176)', async () => {
+  const { ctx: a, b, local, area, deliver } = consentTabs();
+  a.presets = core.normalizePresetsArray([{ name: 'Свежая тема' }]);
+  assert.ok(await writeAppearanceSnapshot(a));
+  const first = b.saveUserNote('bob', 'Первая');
+  const release = delaySettingsLock(b);
+  b.settings.ui.compactFeedEnabled = true;
+  const edit = b.saveStorage();
+  deliver(0);
+  await first;
+  area.get = async () => { throw new Error('Storage unavailable'); };
+  release(false);
+  assert.equal(await edit, false);
+  assert.equal(b.settings.ui.userNotes.bob, 'Первая');
+  assert.equal(b.settings.ui.compactFeedEnabled, false);
+  assert.equal(b.presets[0].name, local.presets[0].name);
+  assert.equal(b.selectedPreset, -1);
+});
+
+test('При недоступном контексте расширения панель возвращает последнее сохранённое оформление (#176)', async () => {
+  const { b, local } = consentTabs();
+  b.settings.ui.compactFeedEnabled = true;
+  b.gradient = core.normalizeGradient({ enabled: true });
+  delete b.chrome.runtime.id;
+  assert.equal(await b.saveStorage(), false);
+  assert.equal(b.extensionStorageUnavailable, true);
+  assert.equal(b.settings.ui.compactFeedEnabled, local.settings.ui.compactFeedEnabled);
+  assert.equal(b.gradient.enabled, local.gradient.enabled);
+});

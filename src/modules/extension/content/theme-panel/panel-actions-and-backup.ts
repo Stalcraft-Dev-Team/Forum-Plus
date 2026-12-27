@@ -181,26 +181,33 @@ onPanelClick('[data-undo]', function () {
 
 var presetNameRevision = 0;
 async function savePresetChange(index, item, message, input) {
+  var presetTarget = presets[index];
+  var previousSelection = presets[selectedPreset];
   var presetBase = core.normalizePresetsArray(presets);
   var previousIndex = selectedPreset;
   var name = input?.value;
   var nameRevision = input && ++presetNameRevision;
   if (input) input.value = '';
   presets = presets.slice();
-  if (item) presets[index] = item;
-  else presets.splice(index, 1);
+  if (item) {
+    unconfirmedPanelPresets.add(item);
+    presets[index] = item;
+  } else presets.splice(index, 1);
   var editedIndex = item ? index : -1;
   selectedPreset = editedIndex;
   refreshPresets();
   var editedPresets = presets;
   var saved = await saveStorage(null, {
-    presetBase: presetBase, presetIndex: index,
+    presetBase: presetBase, presetIndex: index, presetTarget: presetTarget,
     onError: function (error) {
       // При отказе чтения предыдущая правка тоже могла не сохраниться.
       // Восстанавливаем подтверждённый список, если панель ещё не обновилась.
       if (presets === editedPresets) {
         presets = core.normalizePresetsArray(confirmedPanelBase?.presets || presetBase);
-        if (selectedPreset !== editedIndex) {
+        var previous = selectedPreset === editedIndex ? previousSelection : editedPresets[selectedPreset];
+        if (unconfirmedPanelPresets.has(previous)) {
+          selectedPreset = -1;
+        } else if (selectedPreset !== editedIndex) {
           // После удаления номер слота мог сдвинуться. Ищем выбранную позже тему по содержимому.
           selectedPreset = findPanelPresetSlot(editedPresets, presets, selectedPreset);
         } else {
@@ -215,7 +222,10 @@ async function savePresetChange(index, item, message, input) {
         : 'Не удалось сохранить изменения шаблонов.');
     }
   });
-  if (saved) setStatus(message);
+  if (saved) {
+    if (item) unconfirmedPanelPresets.delete(item);
+    setStatus(message);
+  }
 }
 
 onPanelClick('[data-save]', function () {

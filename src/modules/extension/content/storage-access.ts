@@ -150,6 +150,10 @@ function capturePanelBase(source, local) {
   };
 }
 
+// Новое имя видно сразу, но до подтверждения записи это ещё не сохранённый
+// шаблон. Сравнение по содержимому не отличит его от совпадения в другой вкладке.
+var unconfirmedPanelPresets = new WeakSet();
+
 // После сдвига слотов одинаковые шаблоны невозможно однозначно различить.
 function findPanelPresetSlot(before, fresh, index) {
   if (!before[index]) return -1;
@@ -193,12 +197,14 @@ function replacePanelPresets(savedPresets) {
 
 // Событие предыдущей ревизии панель пропустит. Берём оформление из той же
 // копии, на которой сохранили заметку или следующую за ней правку.
-function applyStoredPanelSettings(stored, local) {
+function applyStoredPanelSettings(stored, local, deferPresetRestore) {
   panelAppearanceUpdatedAt = getSettingsStorageTimestamp(stored);
   var merged = normalizePanelSettings(stored);
   merged.enabled = true;
   var savedGradient = core.normalizeGradient(local[GRADIENT_KEY]);
-  var savedPresets = core.normalizePresetsArray(local[PRESET_KEY]);
+  // При отказе редактор сам восстановит список и выбор по исходному шаблону.
+  // Неподтверждённое имя может совпасть с чужим шаблоном в свежей копии.
+  var savedPresets = deferPresetRestore ? presets : core.normalizePresetsArray(local[PRESET_KEY]);
   // Снимок для следующей правки не должен изменяться вместе с полями панели.
   confirmedPanelBase = capturePanelBase(merged, local);
   var unchanged = merged.ui.bgImageUrl === settings.ui.bgImageUrl &&
@@ -213,7 +219,7 @@ function applyStoredPanelSettings(stored, local) {
     return;
   }
   gradient = savedGradient;
-  replacePanelPresets(savedPresets);
+  if (!deferPresetRestore) replacePanelPresets(savedPresets);
   refreshStoredPanel();
 }
 
@@ -328,11 +334,6 @@ async function persistStorageWrite(values, areaName, settingsTimestamp, onError,
   if (options?.cloudChoice === false || options?.reset) cloudSaveRevision++;
   var cloudRevision = cloudSaveRevision;
   var storage = getExtensionStorage(areaName);
-  if (!storage) {
-    if (onError) onError();
-    else if (areaName !== 'sync') showStorageUnavailable();
-    return false;
-  }
   var previousTimestamp = settingsStorageUpdatedAt;
   // Запоминаем только действие пользователя. Список в панели ещё может
   // измениться, пока вкладка ждёт своей очереди.
@@ -345,6 +346,7 @@ async function persistStorageWrite(values, areaName, settingsTimestamp, onError,
   }
   if (areaName !== 'sync' && payload[SETTINGS_KEY]) settingsStorageUpdatedAt = payload[SETTINGS_KEY].storageUpdatedAt;
   try {
+    if (!storage) throw new Error('Storage unavailable');
     if (areaName === 'sync' && isCloudPayloadTooLarge(payload, storage)) throw new Error('QUOTA_BYTES_PER_ITEM');
     if (areaName !== 'sync' && payload[SETTINGS_KEY]) {
       var replacingTemplates = options?.importing && Object.hasOwn(payload, COMPOSER_TEMPLATES_KEY);
@@ -423,6 +425,7 @@ async function persistStorageWrite(values, areaName, settingsTimestamp, onError,
                 // Сброс касается всех разделов, даже если в этой вкладке они уже стандартные.
                 if (options?.resetLayout) next.ui.panelLayout = edited.ui.panelLayout;
                 if (options?.presetBase) {
+                  if (unconfirmedPanelPresets.has(options.presetTarget)) throw new Error('Presets changed');
                   payload[PRESET_KEY] = mergeQueuedPresets(options.presetBase, payload[PRESET_KEY], local[PRESET_KEY], options.presetIndex);
                 }
               }
@@ -476,15 +479,16 @@ async function persistStorageWrite(values, areaName, settingsTimestamp, onError,
     if (restoreCurrentPanel && panelSnapshot) {
       settingsStorageUpdatedAt = getSettingsStorageTimestamp(panelSnapshot[SETTINGS_KEY]);
       sevenTvConsentRevision++;
-      applyStoredPanelSettings(panelSnapshot[SETTINGS_KEY], panelSnapshot);
+      applyStoredPanelSettings(panelSnapshot[SETTINGS_KEY], panelSnapshot, Boolean(options?.presetBase));
     } else if (restoreCurrentPanel && confirmedPanelBase) {
       // Если не удалось даже перечитать local, убираем неподтверждённый ввод.
-      // Согласия могли обновиться отдельно. Шаблон откатит его обработчик ошибки.
+      // Согласия могли обновиться отдельно. Свою правку шаблона откатит редактор.
       var currentUi = settings.ui;
       settings = normalizePanelSettings(confirmedPanelBase.settings);
       settings.ui.sevenTvEnabled = currentUi.sevenTvEnabled;
       settings.ui.cloudSyncEnabled = currentUi.cloudSyncEnabled;
       gradient = core.normalizeGradient(confirmedPanelBase.gradient);
+      if (!options?.presetBase) replacePanelPresets(core.normalizePresetsArray(confirmedPanelBase.presets));
       settingsStorageUpdatedAt = confirmedPanelBase.timestamp;
       panelAppearanceUpdatedAt = settingsStorageUpdatedAt;
       refreshStoredPanel();
