@@ -190,10 +190,20 @@ export const pluginLoader: PluginLoaderApi = {
       });
     }
     const revision = selectionRevision;
-    const saved = await rawLocalGet([ENABLED_MODULES_KEY]);
+    // Успешное чтение пустой записи означает первую установку. Сбой чтения
+    // не даёт права запускать модули, которые пользователь мог отключить.
+    let saved = await rawLocalGet([ENABLED_MODULES_KEY], null);
+    if (!saved && revision === selectionRevision) saved = await rawLocalGet([ENABLED_MODULES_KEY], null);
     initialized = true;
-    if (revision === selectionRevision) syncFromExternalEnabledMap(saved[ENABLED_MODULES_KEY]);
-    else syncPluginRuntime();
+    if (revision === selectionRevision && saved) {
+      syncFromExternalEnabledMap(saved[ENABLED_MODULES_KEY]);
+      return;
+    }
+    if (revision === selectionRevision) {
+      for (const plugin of PLUGIN_REGISTRY) enabledStateMap[plugin.id] ??= false;
+      statusHandler('Не удалось загрузить список модулей. Обновите страницу форума.');
+    }
+    syncPluginRuntime();
   },
 
   setGlobalEnabled(enabled) {

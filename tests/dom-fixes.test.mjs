@@ -2341,6 +2341,59 @@ function consentTabs() {
   return { ...tabs, b, ui, deliver, choose };
 }
 
+function pausedConsentTabs() {
+  const tabs = consentTabs();
+  const { b } = tabs;
+  b.document.getElementById = () => null;
+  b.syncLauncherAndPanelLayout = () => {};
+  b.isForumPlusActive = () => b.globalEnabled && b.settings.enabled;
+  b.globalEnabled = false;
+  b.syncForumThemeRoot();
+  const toggle = read('content/theme-panel/global-toggle-and-profile-style-guard.ts');
+  vm.runInContext(toggle.slice(toggle.indexOf('function setGlobalEnabled'), toggle.indexOf('syncGlobalToggleUiHook =')), b);
+  return tabs;
+}
+
+test('Снятие общей паузы сверяет согласие 7TV до запуска даже без события настроек (#178)', async t => {
+  for (const current of [false, true]) await t.test(current ? 'согласие действует' : 'согласие отозвано', async () => {
+    const { b, ui, writes, deliver, local } = pausedConsentTabs();
+    const starts = ui.starts;
+    local.settings.ui.sevenTvEnabled = current;
+    writes.push({ global: true });
+    deliver(0);
+    assert.ok(b.globalEnabled);
+    assert.equal(ui.starts, starts);
+    await flush();
+    assert.equal(ui.starts, starts + Number(current));
+    assert.equal(b.settings.ui.sevenTvEnabled, current);
+    assert.equal(ui.seven, current);
+    assert.equal(writes.length, 1);
+  });
+});
+
+test('Включение Forum+ набором из другой вкладки не запускает 7TV со старым согласием (#178)', async t => {
+  for (const [label, allowed, current] of [
+    ['набор без 7TV', false, false],
+    ['отзыв до доставки события', true, false],
+    ['подтверждённое подключение', true, true]
+  ]) await t.test(label, async () => {
+    const { b, ui, writes, deliver, local } = pausedConsentTabs();
+    const starts = ui.starts;
+    const settings = { ...core.buildStarterForumSettings(local.settings, 'qol-visual', allowed), storageUpdatedAt: 124 };
+    writes.push({ global: true, settings, meta: { tabId: 'a', keys: ['global', 'settings'] } });
+    local.settings = structuredClone(settings);
+    local.settings.ui.sevenTvEnabled = current;
+    deliver(0);
+    assert.ok(b.globalEnabled);
+    assert.equal(ui.starts, starts, 'до проверки настроек не должно быть даже кратковременного запуска');
+    await flush();
+    assert.equal(ui.starts, starts + Number(current));
+    assert.equal(b.settings.ui.sevenTvEnabled, current);
+    assert.equal(b.settings.ui.liveDiscussionEnabled, true);
+    assert.equal(writes.length, 1);
+  });
+});
+
 test('Ожидание очереди при запуске и правке панели не откатывает новую тему соседней вкладки (#174)', async () => {
   for (const startup of [true, false]) {
     const { ctx: a, b, local, writes } = consentTabs();

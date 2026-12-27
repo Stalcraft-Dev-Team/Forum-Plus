@@ -19,6 +19,17 @@ if (!window.__FORUM_PLUS_SPA_HOOKED) {
 }
 
 
+function checkSevenTvBeforeStart(revision) {
+  safeStorageGet([SETTINGS_KEY], 'local').then(function (latest) {
+    if (revision !== sevenTvConsentRevision) return;
+    if (latest?.[SETTINGS_KEY]?.ui?.sevenTvEnabled === true) {
+      applyStoredConsents(true, settings.ui.cloudSyncEnabled);
+    } else {
+      syncUiControls();
+    }
+  });
+}
+
 // Multi-tab / external storage sync
 try {
   if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.onChanged &&
@@ -33,9 +44,11 @@ try {
         showCloudStatusHook('');
       }
       syncLocalFontStorageChanges(changes);
-      if (area === 'local' && changes[GLOBAL_ENABLED_KEY] && !isSelfStorageWrite(area, GLOBAL_ENABLED_KEY, changes)) {
-        setGlobalEnabled(changes[GLOBAL_ENABLED_KEY].newValue !== false, false, false);
-      }
+      // Набор записывает общий выключатель и настройки вместе. Включение
+      // до обработки согласия запустило бы 7TV с прежним выбором вкладки.
+      var globalChange = changes[GLOBAL_ENABLED_KEY] && !isSelfStorageWrite(area, GLOBAL_ENABLED_KEY, changes);
+      var enableAfterSettings = globalChange && changes[GLOBAL_ENABLED_KEY].newValue !== false && changes[SETTINGS_KEY];
+      if (globalChange && !enableAfterSettings) setGlobalEnabled(changes[GLOBAL_ENABLED_KEY].newValue !== false, false, false);
       if (area === 'local' && changes[ONBOARDING_KEY] && !isSelfStorageWrite(area, ONBOARDING_KEY, changes)) {
         syncStarterSettingsChoice(changes[ONBOARDING_KEY].newValue, true);
       }
@@ -135,12 +148,7 @@ try {
         var allowSevenTv = storedSettings?.ui?.sevenTvEnabled === true;
         settings.ui.sevenTvEnabled = sevenTvWasEnabled && allowSevenTv;
         if (sevenTvWasEnabled && !allowSevenTv) dirty = true;
-        if (!sevenTvWasEnabled && allowSevenTv) {
-          safeStorageGet([SETTINGS_KEY], 'local').then(function (latest) {
-            if (revision !== sevenTvConsentRevision || latest?.[SETTINGS_KEY]?.ui?.sevenTvEnabled !== true) return;
-            applyStoredConsents(true, settings.ui.cloudSyncEnabled);
-          });
-        }
+        if (!sevenTvWasEnabled && allowSevenTv) checkSevenTvBeforeStart(revision);
       }
       // Заметка уже могла прочитать это оформление, а пользователь — поменять
       // его снова. Отдельные события без ревизии настроек по-прежнему принимаем.
@@ -153,15 +161,16 @@ try {
         replacePanelPresets(core.normalizePresetsArray(changes[PRESET_KEY].newValue));
         refreshPresets();
       }
+      if (enableAfterSettings) setGlobalEnabled(true, false, false);
       if (dirty) {
         if (!pendingPanelBase) confirmedPanelBase = capturePanelBase(settings);
-        syncForumThemeRoot();
+        if (!enableAfterSettings) syncForumThemeRoot();
         syncUiControls();
         syncGradientControls();
         renderColorControls();
-        applyPostEnhancements(true);
-        if (typeof syncProfileEnhancementsHook === 'function') {
-          syncProfileEnhancementsHook(true);
+        if (!enableAfterSettings) {
+          applyPostEnhancements(true);
+          if (typeof syncProfileEnhancementsHook === 'function') syncProfileEnhancementsHook(true);
         }
       }
     });

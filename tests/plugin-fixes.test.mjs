@@ -120,6 +120,36 @@ function moduleRuntime(storage) {
   return runtime;
 }
 
+test('Сбой чтения списка модулей не отменяет набор «Всё выключено» (#178)', async t => {
+  for (const mode of ['повтор', 'отказ', 'новый выбор', 'первая установка']) await t.test(mode, async () => {
+    const { scope, load, cache } = environment();
+    let starts = 0, reads = 0, changed;
+    const messages = [];
+    const registry = [{ id: 'a', enabledByDefault: true, init() { starts++; } }];
+    cache.set('registry', { PLUGIN_REGISTRY: registry, getPluginById: () => registry[0] });
+    const selection = enabled => changed({ fpp_enabled_modules: { newValue: { a: enabled } } }, 'local');
+    const storage = {
+      local: { async get() {
+        reads++;
+        if (mode === 'первая установка') return {};
+        if (mode === 'новый выбор') selection(false);
+        if (reads === 1 || mode === 'отказ') throw new Error('Временный отказ');
+        return { fpp_enabled_modules: { a: mode === 'новый выбор' } };
+      } },
+      onChanged: { addListener(fn) { changed = fn; } }
+    };
+    scope.chrome = { runtime: moduleRuntime(storage), storage };
+    const loader = load('pluginLoader').pluginLoader;
+    await loader.initAll({ onStatus: message => messages.push(message) });
+    assert.equal(starts, mode === 'первая установка' ? 1 : 0);
+    assert.equal(loader.getSnapshots()[0].enabled, mode === 'первая установка');
+    assert.equal(messages.length, mode === 'отказ' ? 1 : 0);
+    if (mode === 'повтор') assert.equal(reads, 2);
+    selection(true);
+    assert.equal(starts, 1, 'после восстановления доступно включение');
+  });
+});
+
 test('Глобальная пауза сохраняет выбор, учитывает другую вкладку и не запускает отложенный init', async () => {
   const { scope, load, cache } = environment();
   const live = new Set();
