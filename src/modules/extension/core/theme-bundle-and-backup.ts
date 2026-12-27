@@ -195,7 +195,7 @@ function isBackupSection(value, defaults, complete, optional) {
 function isBackupSettings(value, version) {
   // Формат 2 использовался с 1.0.0 по 1.0.6. Часть переключателей появилась позже.
   var optional = version < 4 ? ['hideProfileBioChip', 'hideProfileControls', 'sevenTvEnabled'] : [];
-  optional.push('profileMusicEnabled', 'profileMusicVolume');
+  optional.push('profileBannerDim', 'profileMusicEnabled', 'profileMusicVolume');
   if (version === 2) optional.push(
     'customPostFontSizeEnabled', 'customPostLineHeightEnabled', 'showDevBadges', 'profileThemesEnabled',
     'profileEditButtonVisible', 'vipHighlightEnabled', 'threadStatsEnabled', 'forumShortcutsEnabled',

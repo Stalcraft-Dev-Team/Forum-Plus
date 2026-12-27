@@ -193,6 +193,7 @@ function syncUiControls() {
     panelWidth: function (v) { return v + ' px'; },
     bgImageDim: function (v) { return v + '%'; },
     bgImageBlur: function (v) { return v + ' px'; },
+    profileBannerDim: function (v) { return v + '%'; },
     profileMusicVolume: function (v) { return v + '%'; },
     ambientIntensity: function (v) { return v + '%'; }
   };

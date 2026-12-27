@@ -31,6 +31,7 @@ var DEFAULT_UI_CONFIG = {
   showDevBadges: true,
   hideRegionBadges: false,
   profileMusicEnabled: true,
+  profileBannerDim: 20,
   profileMusicVolume: 20,
   profileThemesEnabled: true,
   profileEditButtonVisible: true,
@@ -92,6 +93,7 @@ var DEFAULT_UI_CONFIG = {
 };
 
 var NEW_FEATURE_BADGES = {
+  'f-profile-banner-dim': { tab: 'profiles', label: 'Затемнение баннеров' },
   'f-profile-music': { tab: 'profiles', label: 'Музыка в профилях' },
   'f-share-code': { tab: 'appearance', label: 'Короткий код темы' },
   'f-bg-autopalette': { tab: 'appearance', label: 'Автоподбор палитры из фона' },

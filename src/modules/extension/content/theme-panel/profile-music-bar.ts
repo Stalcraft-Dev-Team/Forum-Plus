@@ -42,6 +42,11 @@ function mountProfileMusicBar(player, card) {
     control.value = player.level.value;
     control.dispatchEvent(new Event('input'));
   });
+  var timeline = player.seek.parentElement;
+  player.seek.addEventListener('pointerdown', function () { timeline.classList.add('is-pointer'); });
+  function clearPointerFocus() { timeline.classList.remove('is-pointer'); }
+  player.seek.addEventListener('keydown', clearPointerFocus);
+  player.seek.addEventListener('blur', clearPointerFocus);
   player.seek.addEventListener('input', function () {
     var length = profileMusicLength(player);
     if (!length) return;
@@ -85,8 +90,8 @@ function paintProfileMusic(player) {
   var ctx = canvas.getContext('2d');
   ctx.setTransform(scale, 0, 0, scale, 0, 0);
   ctx.clearRect(0, 0, width, height);
-  var colors = getComputedStyle(canvas);
-  var accent = colors.getPropertyValue('--fp-prof-accent').trim() || colors.color;
+  // CSS меняет контраст шкалы вместе с текстом даже на паузе.
+  ctx.fillStyle = '#fff';
   var bins = player.spectrum;
   if (player.playing && !player.reducedMotion.matches) player.analyser.getByteFrequencyData(bins);
   else bins.fill(0);
@@ -95,12 +100,10 @@ function paintProfileMusic(player) {
     // Низкие частоты занимают больше места на шкале.
     var index = Math.floor(Math.pow(x / width, 1.8) * (bins.length - 1));
     var size = 3 + Math.pow(bins[index] / 255, 2) * (height - 5);
-    ctx.globalAlpha = x < cursor ? 1 : 0.55;
-    ctx.fillStyle = x < cursor ? accent : colors.color;
+    ctx.globalAlpha = x < cursor ? 1 : 0.58;
     ctx.fillRect(x, (height - size) / 2, 2.5, size);
   }
   ctx.globalAlpha = 1;
-  ctx.fillStyle = colors.color;
   ctx.fillRect(Math.min(width - 2, cursor), 1, 2, height - 2);
 }
 

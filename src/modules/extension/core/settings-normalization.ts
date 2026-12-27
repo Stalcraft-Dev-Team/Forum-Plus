@@ -149,6 +149,8 @@ function normalizeUiConfig(raw, legacyHighlight) {
     hideRegionBadges: input.hideRegionBadges === true,
     profileMusicEnabled: typeof input.profileMusicEnabled === 'boolean'
       ? input.profileMusicEnabled : DEFAULT_UI_CONFIG.profileMusicEnabled,
+    profileBannerDim: Number.isFinite(input.profileBannerDim)
+      ? clampNumber(input.profileBannerDim, 0, 100, DEFAULT_UI_CONFIG.profileBannerDim) : DEFAULT_UI_CONFIG.profileBannerDim,
     profileMusicVolume: Number.isFinite(input.profileMusicVolume)
       ? clampNumber(input.profileMusicVolume, 0, 100, 20) : DEFAULT_UI_CONFIG.profileMusicVolume,
     profileThemesEnabled: typeof input.profileThemesEnabled === 'boolean'

@@ -423,6 +423,8 @@ panel.innerHTML = [
   '    </div>',
   '    <div class="qr-section">',
   '      <div class="qr-section-title"><span>Отображение профилей</span></div>',
+  '      <label class="qr-range-label" for="fp-profile-banner-dim" data-new-target="f-profile-banner-dim"><span>Затемнение баннеров<span class="fp-new-bang" data-new-badge="f-profile-banner-dim" title="Новая функция">!</span></span><span data-ui-val="profileBannerDim">20%</span></label>',
+  '      <input id="fp-profile-banner-dim" type="range" min="0" max="100" value="20" data-ui-range="profileBannerDim">',
   '      <div class="qr-line" data-new-target="f-hide-profile-bio-chip"><label for="fp-hide-profile-bio-chip">Скрывать плашку «Оформление Forum+» в био<span class="fp-new-bang" data-new-badge="f-hide-profile-bio-chip" title="Новая функция">!</span><span class="fp-subhint">Текст описания и оформление профиля останутся видны. Код в био сохранится.</span></label><input id="fp-hide-profile-bio-chip" class="fp-switch" type="checkbox" data-ui-toggle="hideProfileBioChip"></div>',
   '      <div class="qr-line" data-new-target="f-hide-profile-controls"><label for="fp-hide-profile-controls">Скрывать кнопку «Управление» в профиле<span class="fp-new-bang" data-new-badge="f-hide-profile-controls" title="Новая функция">!</span><span class="fp-subhint">В шапке профиля и мини-профиле при наведении. Меню сообщений и обсуждений останутся доступны.</span></label><input id="fp-hide-profile-controls" class="fp-switch" type="checkbox" data-ui-toggle="hideProfileControls"></div>',
   '    </div>',

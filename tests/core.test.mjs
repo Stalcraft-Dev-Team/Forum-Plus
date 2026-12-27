@@ -2365,6 +2365,7 @@ test('normalizeSettings applies 8-color defaults and clamps extended UI config c
     showDevBadges: true,
     hideRegionBadges: false,
     profileMusicEnabled: true,
+    profileBannerDim: 20,
     profileMusicVolume: 20,
     profileThemesEnabled: true,
     profileEditButtonVisible: true,
@@ -5524,6 +5525,12 @@ test('оформление профилей Forum+ везде зависит о�
   assert.equal((queue.match(/isForumPlusActive\(\)/g) || []).length, 0, 'очередь аватаров не должна смотреть только на общий выключатель');
   assert.ok(queue.includes('var active = isProfileThemesActive();'));
   assert.ok(read('user-profile-cache-and-post-avatars').includes('var active = isProfileThemesActive();'));
+});
+
+test('profile banner dimming defaults to 20 percent and allows an undimmed banner', () => {
+  for (const [value, expected] of [[undefined, 20], [null, 20], [NaN, 20], ['40', 20], [-1, 0], [0, 0], [55, 55], [101, 100]]) {
+    assert.equal(core.normalizeUiConfig({ profileBannerDim: value }).profileBannerDim, expected);
+  }
 });
 
 test('profile music links are canonical, optional and survive FPP1', () => {

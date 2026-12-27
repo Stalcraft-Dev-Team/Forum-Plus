@@ -313,9 +313,18 @@ html.fp-inline-badges .PostUser-badges.badges .Badge.fp-dev-badge {
   margin: 10px clamp(14px, 2.2%, 28px) 0;
   padding: 3px 0;
   clear: both;
-  color: var(--fp-prof-text, currentColor);
-  font-size: 12px;
-  text-shadow: 0 1px 3px rgba(0,0,0,.7);
+  --fp-music-ink: #fff;
+  --fp-music-halo: rgba(0, 0, 0, .95);
+  --fp-wave-invert: 0;
+  color: var(--fp-music-ink);
+  font-size: 13px;
+  font-weight: 600;
+  text-shadow: 0 0 2px var(--fp-music-halo), 0 1px 4px var(--fp-music-halo);
+}
+html.fp-light-profile-banner .UserCard.fp-has-profile-banner .fp-music-bar {
+  --fp-music-ink: #15151f;
+  --fp-music-halo: rgba(255, 255, 255, .96);
+  --fp-wave-invert: .92;
 }
 .UserCard .fp-music-bar[hidden],
 .UserCard .fp-music-bar.is-failed > :not(button) { display: none; }
@@ -349,7 +358,11 @@ html.fp-inline-badges .PostUser-badges.badges .Badge.fp-dev-badge {
   clip-path: inset(0 1px round 1px);
   background: linear-gradient(90deg, currentColor 40%, transparent 40% 60%, currentColor 60%);
 }
-.UserCard .fp-music-play:hover { color: var(--fp-prof-accent, currentColor); }
+.UserCard .fp-music-play:hover { text-decoration: underline; text-underline-offset: 3px; }
+.fp-music-timeline canvas {
+  filter: invert(var(--fp-wave-invert)) drop-shadow(0 0 1px var(--fp-music-halo));
+}
+.fp-music-level { filter: drop-shadow(0 0 1px var(--fp-music-halo)); }
 .fp-music-timeline { position: relative; min-width: 0; height: 32px; }
 .fp-music-timeline canvas, .fp-music-timeline input {
   position: absolute;
@@ -359,6 +372,7 @@ html.fp-inline-badges .PostUser-badges.badges .Badge.fp-dev-badge {
   margin: 0;
 }
 .fp-music-timeline input { opacity: 0; cursor: pointer; }
+.fp-music-timeline { user-select: none; -webkit-tap-highlight-color: transparent; }
 .fp-music-time { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .fp-music-level {
   display: flex;
@@ -369,7 +383,7 @@ html.fp-inline-badges .PostUser-badges.badges .Badge.fp-dev-badge {
 }
 .fp-music-level svg { flex: none; }
 .fp-music-level input {
-  --fp-music-track: linear-gradient(to right, currentColor var(--fp-music-percent), rgba(255,255,255,.32) var(--fp-music-percent));
+  --fp-music-track: linear-gradient(to right, currentColor var(--fp-music-percent), color-mix(in srgb, currentColor 35%, transparent) var(--fp-music-percent));
   color: inherit;
   appearance: none;
   min-width: 0;
@@ -387,11 +401,11 @@ html.fp-inline-badges .PostUser-badges.badges .Badge.fp-dev-badge {
   height: 11px;
   border-radius: 50%;
   margin-top: -4px;
-  background: var(--fp-prof-text, white);
+  background: var(--fp-music-ink);
 }
-.fp-music-level input::-moz-range-thumb { width: 11px; height: 11px; border: 0; background: var(--fp-prof-text, white); }
+.fp-music-level input::-moz-range-thumb { width: 11px; height: 11px; border: 0; background: var(--fp-music-ink); }
 .fp-music-play:focus:not(:focus-visible) { outline: none; }
-.fp-music-play:focus-visible, .fp-music-timeline:focus-within, .fp-music-level input:focus-visible {
+.fp-music-play:focus-visible, .fp-music-timeline:has(input:focus-visible):not(.is-pointer), .fp-music-level input:focus-visible {
   outline: 2px solid currentColor;
   outline-offset: 2px;
 }

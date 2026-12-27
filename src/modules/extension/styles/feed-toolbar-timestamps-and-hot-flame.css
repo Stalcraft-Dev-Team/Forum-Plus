@@ -237,6 +237,15 @@ html .UserCard.fp-profile-customized,
   transform-origin: var(--fp-prof-banner-x, 50%) var(--fp-prof-banner-y, 50%);
   display: block;
 }
+/* Единый слой по всей высоте изображения, включая область под плеером. */
+.fp-profile-banner::after,
+#forumplus-profile-editor-modal .fp-pe-prev-banner::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, var(--fp-profile-banner-dim, .2));
+  pointer-events: none;
+}
 /* Штатная подложка Flarum заканчивается над плеером. Оставляем её только без баннера. */
 .UserCard.fp-profile-customized.fp-has-profile-banner .darkenBackground {
   background: transparent !important;
