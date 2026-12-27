@@ -891,6 +891,46 @@ test('Быстрые клики по звёздам Quick Reaction сохран�
   }
 });
 
+test('Повторный клик по одной звезде до сохранения отменяет выбор, не меняя соседние реакции (#178)', async () => {
+  const { api, storage, load, data, key, select } = qrSelectionContext();
+  const [first, second] = load('quick-reaction/catalog').DEFAULT_REACTIONS.map(item => item.id);
+  data[key] = { favoriteReactionIds: [], showQuickReplyButton: true };
+  const plugin = load('quick-reaction/index').quickReactionPlugin;
+  const body = new ElementStub();
+  let panel;
+  plugin.init({
+    storage: api, registerPanel(value) { panel = value; }, registerStyle() {}, onCleanup() {},
+    observeDom: () => () => {}, refreshPanel() {},
+  });
+  try {
+    await flush();
+    panel.render(body);
+    const stars = body.querySelectorAll('.qr-reaction-star');
+    const gate = Promise.withResolvers();
+    storage.afterRead = () => gate.promise;
+    stars[0].click();
+    await flush();
+    const selection = select();
+    stars[1].click();
+    stars[0].click();
+    gate.resolve();
+    assert.ok((await selection).applied);
+    await flush();
+    assert.deepEqual(data[key].favoriteReactionIds, [second]);
+    assert.equal(data[key].showQuickReplyButton, false);
+
+    panel.render(body);
+    const selected = body.querySelector('.qr-reaction-star');
+    selected.click();
+    selected.click();
+    await flush();
+    assert.deepEqual(data[key].favoriteReactionIds, [second]);
+    assert.ok(!data[key].favoriteReactionIds.includes(first));
+  } finally {
+    plugin.destroy();
+  }
+});
+
 test('Закрытие и смена панели Quick Reaction отменяют запись хоткея и таймер сброса', () => {
   const { load, document, timers } = environment();
   const side = new ElementStub('aside');

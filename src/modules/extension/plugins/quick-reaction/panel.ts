@@ -53,6 +53,7 @@ export function createQrPanelRenderer(callbacks: QrPanelCallbacks): {
   let hotkeyListenerBound = false;
   let didInitialScroll = false;
   let focusFavorites = false;
+  const pendingFavorites = new Map<string, { id: string; selected: boolean }>();
 
   const stopChancesAnim = () => {
     if (cleanupChances) {
@@ -195,7 +196,7 @@ export function createQrPanelRenderer(callbacks: QrPanelCallbacks): {
 
     const save = (partial: QrPanelEdit, msg = 'Сохранено') => {
       statusMessage = msg;
-      void callbacks.saveSettings(partial);
+      return callbacks.saveSettings(partial);
     };
 
     if (settings.showCounter) {
@@ -260,7 +261,17 @@ export function createQrPanelRenderer(callbacks: QrPanelCallbacks): {
       searchQuery,
       onSearchChange: (q) => { searchQuery = q; },
       onSelectReaction: (idStr) => save({ reactionId: idStr }),
-      onToggleFavorite: (id) => save({ favorite: { id, selected: !settings.favoriteReactionIds.includes(id) } }),
+      onToggleFavorite: async (id) => {
+        // Пока запись ждёт очереди, кнопка ещё показывает прежнее состояние звезды.
+        const selected = pendingFavorites.get(id)?.selected ?? settings.favoriteReactionIds.includes(id);
+        const favorite = { id, selected: !selected };
+        pendingFavorites.set(id, favorite);
+        try {
+          await save({ favorite });
+        } finally {
+          if (pendingFavorites.get(id) === favorite) pendingFavorites.delete(id);
+        }
+      },
     });
     main.appendChild(gridCard);
 
