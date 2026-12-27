@@ -45,6 +45,15 @@ function collectSevenTvElements(root: Element, selector: string, matches: Set<El
   root.querySelectorAll(selector).forEach((element) => matches.add(element));
 }
 
+// Учитываем время доставки сообщения по общей монотонной шкале. Перевод
+// системных часов в пути не должен ни отменять, ни растягивать паузу.
+function sevenTvWaitMs(result: { retryAt: number; retryAfterMs?: number; retryUntil?: number }) {
+  const left = Number.isSafeInteger(result.retryUntil) && Number.isFinite(globalThis.performance?.timeOrigin)
+    ? Math.max(0, result.retryUntil - Math.floor(performance.timeOrigin + performance.now()))
+    : Math.max(0, result.retryAt - Date.now());
+  return Number.isSafeInteger(result.retryAfterMs) ? Math.min(left, result.retryAfterMs) : left;
+}
+
 function startSevenTv() {
   if (!isForumPlusActive() || !settings.ui.sevenTvEnabled || !document.body || typeof document.createTreeWalker !== 'function') return null;
   let stopped = false;
@@ -68,6 +77,7 @@ function startSevenTv() {
   let catalogFailures = 0;
   const catalogWaitNames = new Set<string>();
   let request: Promise<void> | null = null;
+  const lookupNow = () => globalThis.performance?.now() ?? Date.now();
 
   // Готовые ID работают сразу. По сети ищем только рядом с экраном.
   let pageHidden = false;
@@ -118,7 +128,7 @@ function startSevenTv() {
     resumeTimer = window.setTimeout(() => {
       resumeTimer = 0;
       if (stopped || pageHidden || document.hidden) return;
-      if (pauseUntil > Date.now()) return resumeLookups();
+      if (pauseUntil > lookupNow()) return resumeLookups();
       if (catalogRetry === 'waiting') {
         // Пока загружается глобальный набор, не подменяем его точным поиском.
         catalogRetry = 'loading';
@@ -132,7 +142,7 @@ function startSevenTv() {
         resuming = names;
         try { renderPost(body); } finally { resuming = null; }
       }
-    }, Math.min(2147483647, Math.max(0, deadline - Date.now())));
+    }, Math.min(2147483647, Math.max(0, deadline - lookupNow())));
   }
 
   const getId = (name: string) => cacheReady ? catalog?.get(name) ?? knownNames.get(name) : undefined;
@@ -152,7 +162,7 @@ function startSevenTv() {
       return;
     }
     const failure = retryAt.get(name);
-    if (failure && failure.at > Date.now()) {
+    if (failure && failure.at > lookupNow()) {
       if (failure.retry) {
         deferLookup(body, name);
         resumeLookups(failure.at);
@@ -165,7 +175,7 @@ function startSevenTv() {
       if (catalogRetry === 'paused' && !request && !catalogWaitNames.has(name)) catalogRetry = 'waiting';
       catalogWaitNames.add(name);
     }
-    if (catalogRetry || pending.size >= 4 || pauseUntil > Date.now()) {
+    if (catalogRetry || pending.size >= 4 || pauseUntil > lookupNow()) {
       deferLookup(body, name);
       resumeLookups();
       return;
@@ -181,7 +191,7 @@ function startSevenTv() {
         renderPreviews();
       }
       const paused = id && typeof id === 'object' && 'retryAt' in id && Number.isSafeInteger(id.retryAt);
-      if (paused) pauseUntil = Math.max(pauseUntil, id.retryAt);
+      if (paused) pauseUntil = Math.max(pauseUntil, lookupNow() + sevenTvWaitMs(id));
       if (getId(name)) {
         retryAt.delete(name);
         waiting.forEach(renderPost);
@@ -204,7 +214,7 @@ function startSevenTv() {
         }
         const oldest = retryAt.keys().next().value;
         if (retryAt.size >= 1024 && oldest !== undefined) retryAt.delete(oldest);
-        retryAt.set(name, { at: paused && retry ? pauseUntil : Date.now() + 60_000, retry });
+        retryAt.set(name, { at: paused && retry ? pauseUntil : lookupNow() + 60_000, retry });
       }
       resumeLookups();
     }
@@ -223,7 +233,7 @@ function startSevenTv() {
     } catch {
       pending.delete(name);
       port?.disconnect();
-      retryAt.set(name, { at: Date.now() + 60_000, retry: false });
+      retryAt.set(name, { at: lookupNow() + 60_000, retry: false });
     }
   });
 
@@ -397,12 +407,14 @@ function startSevenTv() {
     try {
       const data = await chrome.runtime.sendMessage({ type: 'FP_GET_7TV_GLOBAL_EMOTES' });
       if (stopped) return;
-      // Пока вкладка была приостановлена, Retry-After мог истечь. Учитываем
-      // сам 429, но не истёкшую паузу из кэша без нового отказа.
-      if (Number.isSafeInteger(data?.retryAt) && (data.rateLimited === true || data.retryAt > Date.now())) {
+      // Фон возвращает retryUntil, только если запрос отклонили или отложили.
+      // Даже если ответ пришёл после паузы, каталог ещё нужно загрузить.
+      // Сам по себе истёкший retryAt из старого кэша повтор не запускает.
+      const delay = Number.isSafeInteger(data?.retryAt) ? sevenTvWaitMs(data) : 0;
+      if (data?.rateLimited === true || Number.isSafeInteger(data?.retryUntil) || delay > 0) {
         if (data.rateLimited) catalogFailures++;
         catalogRetry = data.rateLimited && catalogFailures >= 3 ? 'paused' : 'waiting';
-        pauseUntil = Math.max(pauseUntil, data.retryAt);
+        pauseUntil = Math.max(pauseUntil, lookupNow() + delay);
       } else {
         resetCatalogRetry();
       }
@@ -422,7 +434,7 @@ function startSevenTv() {
   }
 
   async function loadPickerCatalog() {
-    if (catalogRetry && pauseUntil > Date.now()) {
+    if (catalogRetry && pauseUntil > lookupNow()) {
       catalogRetry = 'waiting';
       resumeLookups();
       return;

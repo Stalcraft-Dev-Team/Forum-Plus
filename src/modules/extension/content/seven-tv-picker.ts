@@ -291,7 +291,7 @@ function createSevenTvPicker(load: () => Promise<void>, getCatalog: () => SevenT
     if (version !== searchVersion) return;
     if (result && 'retryAt' in result) {
       if (page === 1) renderLocalItems();
-      const seconds = Math.max(1, Math.ceil((result.retryAt - Date.now()) / 1000));
+      const seconds = Math.max(1, Math.ceil(sevenTvWaitMs(result) / 1000));
       showStatus('7TV ограничил запросы. Повторите через ' + seconds + ' с.');
       more.hidden = page === 1;
       position();
