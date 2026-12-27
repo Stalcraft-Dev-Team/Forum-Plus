@@ -3,6 +3,8 @@
 // Часть общей области видимости content-скрипта: имена из других файлов видны без import, порядок файлов задаёт bundles.json.
 
 var pendingLocalSettingsWrite = null;
+var pendingNoteBase = null;
+var panelAppearanceUpdatedAt = 0;
 var pendingSevenTvChoice = null;
 var sevenTvConsentRevision = 0;
 var scheduleCloudSaveHook = null;
@@ -70,6 +72,40 @@ function applyStoredConsents(sevenTvEnabled, cloudSyncEnabled) {
     applyPostEnhancements(true);
   }
   if (typeof syncPanelUiAfterSyncHook === 'function') syncPanelUiAfterSyncHook();
+}
+
+// До подтверждения заметки панель может показывать старое оформление.
+// Переносим на свежую копию только поля, изменённые после начала записи.
+function mergeQueuedSettings(before, edited, current) {
+  var merged = Object.assign({}, current);
+  Object.keys(edited).forEach(function (key) {
+    var value = edited[key];
+    if (key === 'ui' || key === 'customTheme') {
+      merged[key] = mergeQueuedSettings(before[key], value, current?.[key]);
+    } else if (value !== before[key] && safeJsonSignature(value) !== safeJsonSignature(before[key])) {
+      merged[key] = value;
+    }
+  });
+  return merged;
+}
+
+// Событие предыдущей ревизии панель пропустит. Берём оформление из той же
+// копии, на которой сохранили заметку или следующую за ней правку.
+function applySavedNoteSettings(stored, local) {
+  panelAppearanceUpdatedAt = getSettingsStorageTimestamp(stored);
+  var merged = core.normalizeSettings(stored);
+  merged.enabled = true;
+  var savedGradient = core.normalizeGradient(local[GRADIENT_KEY]);
+  var savedPresets = core.normalizePresetsArray(local[PRESET_KEY]);
+  if (safeJsonSignature(merged) === safeJsonSignature(settings) &&
+      safeJsonSignature(savedGradient) === safeJsonSignature(gradient) &&
+      safeJsonSignature(savedPresets) === safeJsonSignature(presets)) return;
+  settings = merged;
+  gradient = savedGradient;
+  presets = savedPresets;
+  syncForumThemeRoot();
+  if (typeof syncPanelUiAfterSyncHook === 'function') syncPanelUiAfterSyncHook();
+  applyPostEnhancements(true);
 }
 
 // Для проверки старой записи и для отправки нужен один и тот же набор полей.
@@ -140,17 +176,37 @@ async function withLocalSettingsLock(storage, write, extraKeys) {
 
 function safeStorageSet(values, areaName, settingsTimestamp, onError, options) {
   var localEdit = areaName !== 'sync' && values[SETTINGS_KEY] && settingsTimestamp === undefined;
-  var saving = persistStorageWrite(values, areaName, settingsTimestamp, onError, options);
+  var queuedBase = localEdit && !options?.reset && !options?.importing &&
+    typeof options?.cloudChoice !== 'boolean' && pendingNoteBase;
+  if (localEdit && (options?.noteKey || queuedBase)) {
+    pendingNoteBase = {
+      settings: core.normalizeSettings(values[SETTINGS_KEY]),
+      gradient: core.normalizeGradient(gradient),
+      presets: safeJsonSignature(presets)
+    };
+    if (queuedBase && !options?.noteKey) {
+      values = Object.assign({}, values, { [SETTINGS_KEY]: pendingNoteBase.settings });
+      if (values[GRADIENT_KEY]) {
+        if (safeJsonSignature(pendingNoteBase.gradient) === safeJsonSignature(queuedBase.gradient)) delete values[GRADIENT_KEY];
+        else values[GRADIENT_KEY] = pendingNoteBase.gradient;
+      }
+      if (pendingNoteBase.presets === queuedBase.presets) delete values[PRESET_KEY];
+    }
+  }
+  var saving = persistStorageWrite(values, areaName, settingsTimestamp, onError, options, queuedBase);
   if (localEdit) {
     pendingLocalSettingsWrite = saving;
     saving.then(function () {
-      if (pendingLocalSettingsWrite === saving) pendingLocalSettingsWrite = null;
+      if (pendingLocalSettingsWrite === saving) {
+        pendingLocalSettingsWrite = null;
+        pendingNoteBase = null;
+      }
     });
   }
   return saving;
 }
 
-async function persistStorageWrite(values, areaName, settingsTimestamp, onError, options) {
+async function persistStorageWrite(values, areaName, settingsTimestamp, onError, options, queuedBase) {
   var storage = getExtensionStorage(areaName);
   if (!storage) {
     if (onError) onError();
@@ -162,12 +218,13 @@ async function persistStorageWrite(values, areaName, settingsTimestamp, onError,
   // измениться, пока вкладка ждёт своей очереди.
   var noteKey = options?.noteKey;
   var noteText = noteKey && values[SETTINGS_KEY]?.ui?.userNotes?.[noteKey];
-  var confirmedNotes;
+  var confirmedNotes, noteSnapshot;
   var payload = prepareStorageWritePayload(values, areaName, settingsTimestamp);
   try {
     if (areaName === 'sync' && isCloudPayloadTooLarge(payload, storage)) throw new Error('QUOTA_BYTES_PER_ITEM');
     if (areaName !== 'sync' && payload[SETTINGS_KEY]) {
       var replacingTemplates = options?.importing && Object.hasOwn(payload, COMPOSER_TEMPLATES_KEY);
+      var extraKeys = replacingTemplates ? [COMPOSER_TEMPLATES_KEY] : noteKey || queuedBase ? [GRADIENT_KEY, PRESET_KEY] : [];
       await withLocalSettingsLock(storage, function (current, local) {
         var next = payload[SETTINGS_KEY];
         var consent = current?.ui?.sevenTvEnabled === true;
@@ -190,6 +247,22 @@ async function persistStorageWrite(values, areaName, settingsTimestamp, onError,
           options.savedSettings = next;
         } else if (options?.reset) {
           if (current) next.ui.userNotes = core.normalizeUserNotesMap(current.ui?.userNotes);
+        } else if (noteKey) {
+          // Из панели берём только действие над одним автором. Даже отсутствие
+          // поля согласия в свежей копии важно при отзыве 7TV на пределе квоты.
+          noteSnapshot = local;
+          var noteBase = current || core.normalizeSettings(null);
+          confirmedNotes = core.normalizeUserNotesMap(noteBase.ui?.userNotes);
+          if (typeof noteText === 'string') {
+            if (!Object.hasOwn(confirmedNotes, noteKey) && Object.keys(confirmedNotes).length >= core.MAX_USER_NOTES) {
+              throw new Error('Notes full');
+            }
+            confirmedNotes[noteKey] = noteText;
+          } else delete confirmedNotes[noteKey];
+          next = payload[SETTINGS_KEY] = Object.assign({}, noteBase, {
+            storageUpdatedAt: next.storageUpdatedAt,
+            ui: Object.assign({}, noteBase.ui, { userNotes: confirmedNotes })
+          });
         } else {
           if (settingsTimestamp !== undefined && getSettingsStorageTimestamp(current) !== (options?.fromTimestamp ?? settingsTimestamp)) {
             throw new Error('Settings changed');
@@ -202,13 +275,14 @@ async function persistStorageWrite(values, areaName, settingsTimestamp, onError,
             // Совпадение времени не гарантирует, что в панели актуальные
             // заметки. Обычная настройка никогда не заменяет их своим снимком.
             if (settingsTimestamp === undefined) {
-              confirmedNotes = core.normalizeUserNotesMap(current?.ui?.userNotes);
-              if (noteKey && typeof noteText === 'string') {
-                if (!Object.hasOwn(confirmedNotes, noteKey) && Object.keys(confirmedNotes).length >= core.MAX_USER_NOTES) {
-                  throw new Error('Notes full');
+              if (queuedBase) {
+                noteSnapshot = local;
+                next = payload[SETTINGS_KEY] = mergeQueuedSettings(queuedBase.settings, next, current || core.normalizeSettings(null));
+                if (payload[GRADIENT_KEY]) {
+                  payload[GRADIENT_KEY] = mergeQueuedSettings(queuedBase.gradient, payload[GRADIENT_KEY], core.normalizeGradient(local[GRADIENT_KEY]));
                 }
-                confirmedNotes[noteKey] = noteText;
-              } else if (noteKey) delete confirmedNotes[noteKey];
+              }
+              confirmedNotes = core.normalizeUserNotesMap(current?.ui?.userNotes);
               next.ui = Object.assign({}, next.ui, { userNotes: confirmedNotes });
             }
             next.ui.cloudSyncEnabled = cloudEnabled;
@@ -217,27 +291,39 @@ async function persistStorageWrite(values, areaName, settingsTimestamp, onError,
         }
         // Снимок и согласие могли измениться, пока вкладка ждала очередь.
         if (settingsTimestamp === undefined) {
-          if (next.ui.cloudSyncEnabled) next.cloudWriteId = payload[WRITE_META_KEY].writeId;
+          // При отказе возвращаемся к последней записи в хранилище, даже если
+          // несколько правок подряд получили предварительные метки.
+          previousTimestamp = getSettingsStorageTimestamp(current);
+          next.storageUpdatedAt = Math.max(next.storageUpdatedAt, previousTimestamp + 1);
+          if (next.ui.cloudSyncEnabled === true) next.cloudWriteId = payload[WRITE_META_KEY].writeId;
           else delete next.cloudWriteId;
         }
         var pending = pendingSelfWriteByKey['local:' + SETTINGS_KEY];
         if (pending?.writeId === payload[WRITE_META_KEY].writeId) {
           // Пока ждали очередь, onChanged мог вернуть время предыдущей
           // записи. Сохраняем ревизию только самой новой локальной правки.
-          if (settingsTimestamp === undefined) {
-            next.storageUpdatedAt = Math.max(next.storageUpdatedAt, getSettingsStorageTimestamp(current) + 1);
-            settingsStorageUpdatedAt = next.storageUpdatedAt;
-          }
+          if (settingsTimestamp === undefined) settingsStorageUpdatedAt = next.storageUpdatedAt;
           pending.json = safeJsonSignature(next);
+          if (queuedBase && payload[GRADIENT_KEY]) {
+            var pendingGradient = pendingSelfWriteByKey['local:' + GRADIENT_KEY];
+            if (pendingGradient?.writeId === pending.writeId) pendingGradient.json = safeJsonSignature(payload[GRADIENT_KEY]);
+          }
         }
         return storage.set(payload);
-      }, replacingTemplates ? [COMPOSER_TEMPLATES_KEY] : []);
+      }, extraKeys);
     } else {
       await storage.set(payload);
     }
   } catch (error) {
     // У отклонённой записи не будет onChanged. Не снимаем метки более новых записей.
     var meta = payload[WRITE_META_KEY];
+    if (queuedBase && !noteSnapshot && pendingSelfWriteByKey['local:' + SETTINGS_KEY]?.writeId === meta.writeId) {
+      // Соединение с фоном могло оборваться ещё до чтения под блокировкой.
+      // Не оставляем отклонённую правку в панели для следующего сохранения.
+      noteSnapshot = await safeStorageGet([SETTINGS_KEY, GRADIENT_KEY, PRESET_KEY], 'local');
+      if (noteSnapshot) previousTimestamp = getSettingsStorageTimestamp(noteSnapshot[SETTINGS_KEY]);
+    }
+    var restoreNote = queuedBase && noteSnapshot && pendingSelfWriteByKey['local:' + SETTINGS_KEY]?.writeId === meta.writeId;
     if (meta) {
       meta.keys.forEach(function (key) {
         var index = (areaName === 'sync' ? 'sync:' : 'local:') + key;
@@ -247,15 +333,18 @@ async function persistStorageWrite(values, areaName, settingsTimestamp, onError,
     if (areaName !== 'sync' && payload[SETTINGS_KEY]?.storageUpdatedAt === settingsStorageUpdatedAt) {
       settingsStorageUpdatedAt = previousTimestamp;
     }
+    if (restoreNote) applySavedNoteSettings(noteSnapshot[SETTINGS_KEY], noteSnapshot);
     if (onError) onError(error);
     else if (areaName !== 'sync' && error?.message !== 'Settings changed' && error?.message !== 'Notes full') showStorageUnavailable();
     return false;
   }
   if (areaName !== 'sync' && payload[SETTINGS_KEY]) {
+    if (payload[GRADIENT_KEY] && payload[PRESET_KEY]) panelAppearanceUpdatedAt = payload[SETTINGS_KEY].storageUpdatedAt;
     // Следующая правка могла уже поменять заметки, но ещё не сохраниться.
     // Согласия читаются под блокировкой и актуальны при каждой успешной записи.
     if (confirmedNotes && pendingSelfWriteByKey['local:' + SETTINGS_KEY]?.writeId === payload[WRITE_META_KEY].writeId) {
       settings.ui.userNotes = confirmedNotes;
+      if (noteSnapshot) applySavedNoteSettings(payload[SETTINGS_KEY], Object.assign({}, noteSnapshot, payload));
     }
     if (confirmedNotes || typeof options?.cloudChoice === 'boolean') {
       var savedUi = payload[SETTINGS_KEY].ui;

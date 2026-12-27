@@ -100,11 +100,12 @@ function setStatus(msg) {
 }
 
 function saveStorage(noteKey) {
-  return savePanelStorage({
-    [SETTINGS_KEY]: settings,
-    [GRADIENT_KEY]: gradient,
-    [PRESET_KEY]: presets.slice(0, 5)
-  }, undefined, { noteKey: noteKey });
+  var payload = { [SETTINGS_KEY]: settings };
+  if (!noteKey) {
+    payload[GRADIENT_KEY] = gradient;
+    payload[PRESET_KEY] = presets.slice(0, 5);
+  }
+  return savePanelStorage(payload, undefined, { noteKey: noteKey });
 }
 
 function savePanelStorage(payload, onError, options) {
@@ -128,7 +129,8 @@ showCloudStatusHook = function (message) {
 // переключатели вне панели. Шаблоны и избранное остаются в этом браузере.
 scheduleCloudSaveHook = function (stored) {
   var timestamp = stored.storageUpdatedAt;
-  if (timestamp !== settingsStorageUpdatedAt) return;
+  // У следующей правки уже может быть предварительная метка. Только её
+  // успешная запись заменит этот таймер, а при отказе отправим сохранённое.
   clearTimeout(saveTimer);
   if (!stored.ui.cloudSyncEnabled) {
     showCloudStatusHook('');
@@ -136,11 +138,11 @@ scheduleCloudSaveHook = function (stored) {
   }
   saveTimer = setTimeout(async function () {
     if (pendingLocalSettingsWrite) await pendingLocalSettingsWrite;
-    if (timestamp !== settingsStorageUpdatedAt || !stored.cloudWriteId) return;
+    if (!stored.cloudWriteId) return;
     var storage = getExtensionStorage('local');
     function stillCurrent(current) {
       return current?.ui?.cloudSyncEnabled === true && current.cloudWriteId === stored.cloudWriteId &&
-        getSettingsStorageTimestamp(current) === timestamp && settingsStorageUpdatedAt === timestamp;
+        getSettingsStorageTimestamp(current) === timestamp;
     }
     var tooLarge = false;
     var sending, synced;
@@ -148,14 +150,14 @@ scheduleCloudSaveHook = function (stored) {
       // Начинаем отправку только после проверки согласия под блокировкой.
       // Ответ sync ждём уже без неё, чтобы не задерживать локальные правки.
       await withLocalSettingsLock(storage, function (current, local) {
-        if (!stillCurrent(current)) return;
+        if (!stillCurrent(current) || local[CLOUD_ACK_KEY] === stored.cloudWriteId) return;
         sending = safeStorageSet(buildCloudSyncPayload(local), 'sync', timestamp, function (error) {
           tooLarge = /QUOTA_BYTES_PER_ITEM/i.test(String(error));
         });
-      }, [GRADIENT_KEY, PRESET_KEY]);
+      }, [GRADIENT_KEY, PRESET_KEY, CLOUD_ACK_KEY]);
       if (!sending) return;
       synced = await sending;
-      if (timestamp !== settingsStorageUpdatedAt) return;
+      if (pendingLocalSettingsWrite) await pendingLocalSettingsWrite;
       if (synced) {
         synced = await withLocalSettingsLock(storage, function (current) {
           if (!stillCurrent(current)) return;

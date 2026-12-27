@@ -1702,9 +1702,9 @@ function delaySettingsLock(ctx) {
   ctx.chrome.runtime.connect = options => options.name === 'FP_EDIT_SETTINGS'
     ? { ...connect(options), onMessage: { addListener(fn) { grant = fn; } } }
     : connect(options);
-  return () => {
+  return (ready = true) => {
     ctx.chrome.runtime.connect = connect;
-    grant(true);
+    grant(ready);
   };
 }
 
@@ -1897,6 +1897,307 @@ test('Ошибка записи заметки не возвращает ото�
   assert.equal(ui.starts, 1);
 });
 
+test('Заметка и оформление из разных вкладок сохраняются до доставки событий в любом порядке (#174)', async t => {
+  for (const sync of [false, true]) for (const noteFirst of [false, true]) {
+    for (const [action, text] of [['добавить', 'Новая'], ['изменить', 'После'], ['удалить', '']]) {
+      await t.test(`${action}, сначала ${noteFirst ? 'заметка' : 'оформление'}, sync=${sync}`, async () => {
+        const { ctx: a, b, local, writes, timers, second, cloud, deliver } = consentTabs();
+        const listenA = listenForLocalWrites(a);
+        const notes = { alice: 'Оставить' };
+        if (action !== 'добавить') notes.bob = 'До';
+        Object.assign(local.settings.ui, { cloudSyncEnabled: sync, userNotes: notes });
+        const before = structuredClone(local.settings);
+        for (const tab of [a, b]) tab.settings = core.normalizeSettings(before);
+        const expected = { alice: 'Оставить', ...(text ? { bob: text } : {}) };
+        const gradient = core.normalizeGradient({ enabled: true, color: '#123456', angle: 90 });
+        const presets = core.normalizePresetsArray([{ name: 'Свежая', theme: { bg: '#456789' } }]);
+        const appearance = async () => {
+          a.settings.ui.compactFeedEnabled = true;
+          a.settings.forumTheme = 'custom';
+          a.settings.customTheme.bg = '#345678';
+          a.gradient = gradient;
+          a.presets = presets;
+          assert.equal(await a.saveStorage(), true);
+        };
+        const note = () => b.saveUserNote('bob', text);
+        for (const save of noteFirst ? [note, appearance] : [appearance, note]) await save();
+        assert.equal(local.settings.ui.compactFeedEnabled, true);
+        assert.deepEqual(local.settings.ui.userNotes, expected);
+        assert.deepEqual(local.gradient, structuredClone(gradient));
+        assert.deepEqual(local.presets, structuredClone(presets));
+        assert.deepEqual(writes[noteFirst ? 0 : 1].meta.keys, ['settings']);
+        for (const index of [0, 1]) {
+          listenA(writes[index], index ? writes[0].settings : before);
+          deliver(index);
+        }
+        for (const send of [...timers, ...second.timers].filter(Boolean)) await send();
+        assert.equal(cloud.length, Number(sync));
+        if (sync) {
+          assert.ok(local.settings.cloudWriteId);
+          assert.equal(local.cloudAck, local.settings.cloudWriteId);
+          assert.equal(cloud[0].settings.storageUpdatedAt, local.settings.storageUpdatedAt);
+          assert.equal(cloud[0].settings.ui.compactFeedEnabled, true);
+          assert.deepEqual(cloud[0].settings.ui.userNotes, expected);
+          assert.deepEqual(cloud[0].gradient, local.gradient);
+          assert.deepEqual(cloud[0].presets, local.presets);
+        } else assert.equal(local.cloudAck, undefined);
+        const { ctx: reloaded } = backupImportContext();
+        reloaded.chrome.storage.local = a.chrome.storage.local;
+        reloaded.settings = core.normalizeSettings(local.settings);
+        reloaded.settingsStorageUpdatedAt = local.settings.storageUpdatedAt;
+        reloaded.gradient = core.normalizeGradient(local.gradient);
+        reloaded.presets = core.normalizePresetsArray(local.presets);
+        installCloudRestore(reloaded, cloud[0]);
+        assert.equal(await reloaded.restoreStartupSettings(local, false), false);
+        for (const tab of [a, b, reloaded]) {
+          assert.equal(tab.settings.ui.compactFeedEnabled, true);
+          assert.equal(tab.settings.ui.cloudSyncEnabled, sync);
+          assert.equal(tab.settings.forumTheme, 'custom');
+          assert.equal(tab.settings.customTheme.bg, '#345678');
+          assert.deepEqual(structuredClone(tab.settings.ui.userNotes), expected);
+          assert.deepEqual(structuredClone(tab.gradient), local.gradient);
+          assert.deepEqual(structuredClone(tab.presets), local.presets);
+          assert.equal(tab.settingsStorageUpdatedAt, local.settings.storageUpdatedAt);
+        }
+      });
+    }
+  }
+});
+
+test('Сразу после заметки другая правка в той же вкладке сохраняет свежее оформление и согласия (#174)', async () => {
+  const { ctx: a, b, local, choose, toggle, cloud, timers, second } = consentTabs();
+  a.settings.ui.compactFeedEnabled = true;
+  a.gradient = core.normalizeGradient({ enabled: true, color: '#123456' });
+  a.presets = core.normalizePresetsArray([{ name: 'Свежая' }]);
+  assert.equal(await a.saveStorage(), true);
+  await toggle(false);
+  await choose(false);
+  const before = structuredClone(local);
+  await b.saveUserNote('bob', 'Первая');
+  assert.equal(b.settings.ui.sevenTvEnabled, false);
+  assert.equal(b.settings.ui.cloudSyncEnabled, false);
+  assert.equal(b.settings.ui.compactFeedEnabled, true);
+  assert.deepEqual(local.settings.ui, { ...before.settings.ui, userNotes: { bob: 'Первая' } });
+  b.settings.ui.cardRadius = 19;
+  assert.equal(await b.saveStorage(), true);
+  assert.equal(local.settings.ui.cardRadius, 19);
+  assert.equal(local.settings.ui.compactFeedEnabled, true);
+  assert.equal(local.settings.ui.userNotes.bob, 'Первая');
+  assert.deepEqual(local.gradient, before.gradient);
+  assert.deepEqual(local.presets, before.presets);
+  for (const send of [...timers, ...second.timers].filter(Boolean)) await send();
+  assert.equal(cloud.length, 0);
+});
+
+test('После разрыва очереди вторая правка не остаётся в панели и не отправляется повторно (#176)', async () => {
+  const { b, local, area, cloud, second } = consentTabs();
+  const gate = Promise.withResolvers();
+  area.beforeWrite = () => gate.promise;
+  const note = b.saveUserNote('bob', 'Первая');
+  await flush();
+  const release = delaySettingsLock(b);
+  b.settings.ui.compactFeedEnabled = true;
+  const edit = b.saveStorage();
+  gate.resolve();
+  await note;
+  release(false);
+  assert.equal(await edit, false);
+  assert.equal(b.settings.ui.compactFeedEnabled, false);
+  assert.equal(b.settingsStorageUpdatedAt, local.settings.storageUpdatedAt);
+  for (const send of second.timers.filter(Boolean)) await send();
+  assert.equal(cloud.length, 1);
+  assert.equal(cloud[0].settings.ui.compactFeedEnabled, false);
+  assert.equal(cloud[0].settings.ui.userNotes.bob, 'Первая');
+  b.settings.ui.cardRadius = 19;
+  assert.equal(await b.saveStorage(), true);
+  assert.equal(local.settings.ui.compactFeedEnabled, false);
+});
+
+test('Правка во время сохранения заметки учитывает оформление из другой вкладки (#174, #176)', async t => {
+  for (const fail of [false, true]) {
+    await t.test(fail ? 'отказ правки' : 'успех обеих записей', async () => {
+      const { ctx: a, b, local, area, cloud, timers, second, writes, deliver } = consentTabs();
+      a.settings.ui.compactFeedEnabled = true;
+      a.settings.customTheme.bg = '#345678';
+      a.gradient = core.normalizeGradient({ enabled: true, color: '#123456' });
+      a.presets = core.normalizePresetsArray([{ name: 'Свежая' }]);
+      assert.equal(await a.saveStorage(), true);
+      const before = structuredClone(local);
+      const gate = Promise.withResolvers();
+      area.beforeWrite = () => gate.promise;
+      const note = b.saveUserNote('bob', 'Первая');
+      await flush();
+      const release = delaySettingsLock(b);
+      b.settings.ui.cardRadius = 19;
+      const edit = b.saveStorage();
+      gate.resolve();
+      await note;
+      assert.equal(b.settings.ui.cardRadius, 19);
+      area.beforeWrite = fail ? () => { throw new Error('disk full'); } : null;
+      release();
+      assert.equal(await edit, !fail);
+      area.beforeWrite = null;
+      for (let i = 0; i < (fail ? 2 : 3); i++) deliver(i);
+      for (const send of [...timers, ...second.timers].filter(Boolean)) await send();
+      assert.equal(cloud.length, 1);
+      assert.equal(writes.filter(write => write.cloudAck).length, 1);
+      assert.equal(local.settings.cloudWriteId, local.cloudAck);
+      for (const state of [local, cloud[0], b]) {
+        assert.equal(state.settings.ui.compactFeedEnabled, true);
+        assert.equal(state.settings.ui.cardRadius, fail ? before.settings.ui.cardRadius : 19);
+        assert.equal(state.settings.customTheme.bg, '#345678');
+        assert.equal(state.settings.ui.userNotes.bob, 'Первая');
+        assert.deepEqual(structuredClone(state.gradient), before.gradient);
+        assert.deepEqual(structuredClone(state.presets), before.presets);
+      }
+      b.settings.ui.cardBlur = 4;
+      assert.equal(await b.saveStorage(), true);
+      assert.equal(local.settings.ui.compactFeedEnabled, true);
+      assert.deepEqual(local.gradient, before.gradient);
+      assert.deepEqual(local.presets, before.presets);
+    });
+  }
+});
+
+test('После заметки старое событие не возвращает изменённый градиент и удалённый пресет (#174)', async () => {
+  const { ctx: a, b, local, deliver } = consentTabs();
+  a.gradient = core.normalizeGradient({ enabled: true, color: '#123456' });
+  a.presets = core.normalizePresetsArray([{ name: 'Свежая' }]);
+  assert.equal(await a.saveStorage(), true);
+  await b.saveUserNote('bob', 'Первая');
+  assert.equal(b.gradient.enabled, true);
+  assert.equal(b.presets.length, 1);
+  b.gradient.enabled = false;
+  b.presets = [];
+  assert.equal(await b.saveStorage(), true);
+  for (const i of [0, 1, 2]) deliver(i);
+  assert.equal(b.gradient.enabled, false);
+  assert.equal(b.presets.length, 0);
+  b.settings.ui.cardRadius = 19;
+  assert.equal(await b.saveStorage(), true);
+  assert.equal(local.gradient.enabled, false);
+  assert.deepEqual(local.presets, []);
+  const listener = listenForLocalWrites(b);
+  listener({ gradient: { enabled: true }, presets: [{ name: 'Отдельная запись' }] });
+  assert.equal(b.gradient.enabled, true);
+  assert.equal(b.presets[0].name, 'Отдельная запись');
+});
+
+test('Во время записи заметки изменение угла сохраняет цвет и включение градиента другой вкладки (#174)', async () => {
+  const { ctx: a, b, local, deliver } = consentTabs();
+  a.gradient = core.normalizeGradient({ enabled: true, color: '#123456' });
+  assert.equal(await a.saveStorage(), true);
+  const note = b.saveUserNote('bob', 'Первая');
+  const release = delaySettingsLock(b);
+  b.gradient.angle = 99;
+  const edit = b.saveStorage();
+  await note;
+  release();
+  assert.equal(await edit, true);
+  for (const i of [0, 1, 2]) deliver(i);
+  assert.deepEqual(local.gradient, { ...a.gradient, angle: 99 });
+  assert.deepEqual(structuredClone(b.gradient), local.gradient);
+});
+
+test('Облако получает последнюю успешную запись при пересечении заметки и настройки (#176)', async t => {
+  for (const overlap of [true, false]) for (const result of ['отказ', 'успех', 'отзыв', 'другая вкладка']) {
+    await t.test(`${overlap ? 'в очереди' : 'по очереди'} / ${result}`, async () => {
+      const { ctx: a, b, area, second, local, writes, cloud, toggle, timers, deliver } = consentTabs();
+      const gate = Promise.withResolvers();
+      area.beforeWrite = () => gate.promise;
+      const first = b.saveUserNote('bob', 'Первая');
+      await flush();
+      assert.equal(writes.length, 1);
+      if (!overlap) {
+        gate.resolve();
+        await first;
+      }
+      const release = delaySettingsLock(b);
+      b.settings = core.normalizeSettings(b.settings);
+      b.settings.ui.compactFeedEnabled = true;
+      const next = b.saveStorage();
+      gate.resolve();
+      await first;
+      assert.equal(b.settings.ui.compactFeedEnabled, true);
+      if (result !== 'успех') area.beforeWrite = () => { throw new Error('disk full'); };
+      release();
+      assert.equal(await next, result === 'успех');
+      area.beforeWrite = null;
+      deliver(0);
+      if (result === 'успех') deliver(1);
+      assert.equal(b.settingsStorageUpdatedAt, local.settings.storageUpdatedAt);
+      if (result === 'отзыв') await toggle(false);
+      if (result === 'другая вкладка') {
+        a.settings.ui.userNotes.alice = 'Вторая';
+        assert.equal(await a.saveStorage('alice'), true);
+      }
+      for (const send of [...second.timers, ...timers].filter(Boolean)) await send();
+      assert.equal(cloud.length, result === 'отзыв' ? 0 : 1);
+      assert.equal(writes.filter(write => write.cloudAck).length, cloud.length);
+      if (result === 'отзыв') return;
+      assert.equal(cloud[0].settings.ui.compactFeedEnabled, result === 'успех');
+      assert.equal(cloud[0].settings.ui.userNotes.bob, 'Первая');
+      if (result === 'другая вкладка') assert.equal(cloud[0].settings.ui.userNotes.alice, 'Вторая');
+      assert.equal(cloud[0].settings.storageUpdatedAt, local.settings.storageUpdatedAt);
+      assert.equal(local.cloudAck, local.settings.cloudWriteId);
+    });
+  }
+});
+
+test('Успешный ответ sync подтверждается при отказе следующей локальной записи (#176)', async () => {
+  const { b, area, local, second, writes } = consentTabs();
+  const sending = Promise.withResolvers();
+  b.chrome.storage.sync.set = () => sending.promise;
+  await b.saveUserNote('bob', 'Уже отправлена');
+  const confirming = second.timers.at(-1)();
+  await flush();
+  const gate = Promise.withResolvers();
+  area.beforeWrite = () => gate.promise;
+  b.settings.ui.compactFeedEnabled = true;
+  const next = b.saveStorage();
+  await flush();
+  sending.resolve();
+  await flush();
+  area.beforeWrite = null;
+  gate.reject(new Error('disk full'));
+  assert.equal(await next, false);
+  await confirming;
+  assert.equal(local.cloudAck, local.settings.cloudWriteId);
+  assert.equal(writes.filter(write => write.cloudAck).length, 1);
+});
+
+test('Отказ первой записи не отправляет её заметку, подтверждённая ревизия не уходит дважды (#176)', async () => {
+  for (const failBoth of [false, true]) {
+    const { b, area, second, local, cloud, writes } = consentTabs();
+    const gate = Promise.withResolvers();
+    area.beforeWrite = () => gate.promise;
+    const first = b.saveUserNote('bob', 'Отклонена');
+    await flush();
+    const release = delaySettingsLock(b);
+    b.settings = core.normalizeSettings(b.settings);
+    b.settings.ui.compactFeedEnabled = true;
+    const next = b.saveStorage();
+    gate.reject(new Error('disk full'));
+    await first;
+    if (!failBoth) area.beforeWrite = null;
+    release();
+    assert.equal(await next, !failBoth);
+    assert.equal(b.settingsStorageUpdatedAt, local.settings.storageUpdatedAt);
+    assert.equal(local.settings.ui.userNotes?.bob, undefined);
+    for (const send of second.timers.filter(Boolean)) {
+      await send();
+      await send();
+    }
+    assert.equal(cloud.length, failBoth ? 0 : 1);
+    assert.equal(writes.filter(write => write.cloudAck).length, cloud.length);
+    if (!failBoth) {
+      assert.equal(cloud[0].settings.ui.compactFeedEnabled, true);
+      assert.deepEqual(cloud[0].settings.ui.userNotes, {});
+      assert.equal(local.cloudAck, local.settings.cloudWriteId);
+    }
+  }
+});
+
 test('Две заметки из разных вкладок уходят в sync с первой попытки при обычной и поздней доставке событий (#171)', async t => {
   const cases = [
     { name: 'обычная доставка', earlyFirst: true },
@@ -1913,20 +2214,23 @@ test('Две заметки из разных вкладок уходят в syn
         const previous = index === 0 ? before : writes[index - 1].settings;
         for (const listener of listeners) listener(writes[index], previous);
       };
+      // Переключатель и заметка — разные действия пользователя.
+      second.ctx.settings.ui.compactFeedEnabled = !before.ui.compactFeedEnabled;
+      assert.equal(await second.ctx.saveStorage(), true);
+      deliver(0);
       ctx.settings.ui.userNotes.alice = 'Первая';
       assert.equal(await ctx.saveStorage('alice'), true);
-      if (earlyFirst) deliver(0);
+      if (earlyFirst) deliver(1);
       second.ctx.settings.ui.userNotes.bob = 'Вторая';
-      second.ctx.settings.ui.compactFeedEnabled = !before.ui.compactFeedEnabled;
       assert.equal(await second.ctx.saveStorage('bob'), true);
       const expected = { alice: 'Первая', bob: 'Вторая' };
       assert.deepEqual(local.settings.ui.userNotes, expected);
-      if (!earlyFirst) deliver(0);
-      if (!lateSecond) deliver(1);
+      if (!earlyFirst) deliver(1);
+      if (!lateSecond) deliver(2);
       // При отзыве в A таймер B ещё не получил событие отключения.
       if (revoke) await toggle(false);
       for (const send of [...timers, ...second.timers].filter(Boolean)) await send();
-      if (lateSecond) deliver(1);
+      if (lateSecond) deliver(2);
       if (revoke) {
         assert.equal(cloud.length, 0);
         assert.equal(local.cloudAck, undefined);
@@ -2042,9 +2346,11 @@ test('Быстрая правка во время переключения не 
 test('До onChanged соседняя правка не включает облако и не отправляет заметку по таймеру (#169)', async () => {
   const { local, cloud, second, toggle } = cloudSyncTabs();
   await toggle(false);
-  second.ctx.settings.ui.compactFeedEnabled = true;
   second.ctx.settings.ui.userNotes = { bob: 'Только здесь' };
   assert.equal(await second.ctx.saveStorage('bob'), true);
+  assert.equal(second.ctx.settings.ui.cloudSyncEnabled, false);
+  second.ctx.settings.ui.compactFeedEnabled = true;
+  assert.equal(await second.ctx.saveStorage(), true);
   for (const send of second.timers.filter(Boolean)) await send();
   assert.equal(cloud.length, 0);
   assert.equal(local.settings.ui.cloudSyncEnabled, false);

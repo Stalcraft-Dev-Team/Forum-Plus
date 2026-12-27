@@ -139,11 +139,14 @@ try {
           });
         }
       }
-      if (changes[GRADIENT_KEY] && !isSelfStorageWrite(area, GRADIENT_KEY, changes)) {
+      // Заметка уже могла прочитать это оформление, а пользователь — поменять
+      // его снова. Отдельные события без ревизии настроек по-прежнему принимаем.
+      var staleAppearance = incomingSettingsTimestamp && incomingSettingsTimestamp < panelAppearanceUpdatedAt;
+      if (!staleAppearance && changes[GRADIENT_KEY] && !isSelfStorageWrite(area, GRADIENT_KEY, changes)) {
         gradient = core.normalizeGradient(changes[GRADIENT_KEY].newValue);
         dirty = true;
       }
-      if (changes[PRESET_KEY] && !isSelfStorageWrite(area, PRESET_KEY, changes)) {
+      if (!staleAppearance && changes[PRESET_KEY] && !isSelfStorageWrite(area, PRESET_KEY, changes)) {
         presets = core.normalizePresetsArray(changes[PRESET_KEY].newValue);
         refreshPresets();
       }
