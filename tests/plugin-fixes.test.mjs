@@ -931,6 +931,90 @@ test('Повторный клик по одной звезде до сохран
   }
 });
 
+function openQrSettingsForTest() {
+  const ctx = qrSelectionContext();
+  ctx.data[ctx.key] = { favoriteReactionIds: [], enabled: true, quickReplyText: 'Сохранённый ответ' };
+  const plugin = ctx.load('quick-reaction/index').quickReactionPlugin;
+  const body = new ElementStub();
+  let panel;
+  plugin.init({
+    storage: ctx.api, registerPanel(value) { panel = value; }, registerStyle() {}, onCleanup() {},
+    observeDom: () => () => {}, refreshPanel() { panel.render(body); },
+  });
+  return { ...ctx, plugin, body, panel };
+}
+
+test('Черновик быстрого ответа переживает отказ записи и обновление избранного до повтора (#178)', async () => {
+  const { storage, body, plugin, data, key } = openQrSettingsForTest();
+  const reply = () => body.querySelector('.qr-reply-input');
+  const submit = () => reply().parentElement.dispatchEvent(new Event('submit', { cancelable: true }));
+  try {
+    await flush();
+    reply().value = 'Новый ответ';
+    reply().dispatchEvent(new Event('input'));
+    storage.failWrite = true;
+    submit();
+    await flush();
+    assert.equal(data[key].quickReplyText, 'Сохранённый ответ');
+    assert.equal(reply().value, 'Новый ответ');
+    storage.failWrite = false;
+    body.querySelector('.qr-reaction-star').click();
+    await flush();
+    assert.equal(reply().value, 'Новый ответ');
+    assert.equal(data[key].quickReplyText, 'Сохранённый ответ');
+    assert.equal(reply().parentElement.querySelector('button').disabled, false);
+    submit();
+    await flush();
+    assert.equal(data[key].quickReplyText, 'Новый ответ');
+    assert.equal(reply().parentElement.querySelector('button').disabled, true);
+    await storage.local.set({ [key]: { ...data[key], quickReplyText: 'Из другой вкладки' } });
+    assert.equal(reply().value, 'Из другой вкладки');
+  } finally { plugin.destroy(); }
+});
+
+test('Запоздалый ответ не заменяет текст, исправленный во время сохранения Quick Reaction (#178)', async () => {
+  const { storage, body, plugin, data, key, panel } = openQrSettingsForTest();
+  const reply = () => body.querySelector('.qr-reply-input');
+  const edit = text => {
+    reply().value = text;
+    reply().dispatchEvent(new Event('input'));
+  };
+  const gate = Promise.withResolvers();
+  try {
+    await flush();
+    storage.afterRead = () => gate.promise;
+    edit('Первый вариант');
+    reply().parentElement.dispatchEvent(new Event('submit', { cancelable: true }));
+    await flush();
+    edit('Сохранённый ответ');
+    panel.render(body);
+    gate.resolve();
+    await flush();
+    assert.equal(data[key].quickReplyText, 'Первый вариант');
+    assert.equal(reply().value, 'Сохранённый ответ');
+    assert.equal(reply().parentElement.querySelector('button').disabled, false);
+    panel.onClose();
+    panel.render(body);
+    assert.equal(reply().value, 'Первый вариант');
+  } finally { gate.resolve(); plugin.destroy(); }
+});
+
+test('Два нажатия на питание Quick Reaction до завершения записи возвращают исходное состояние (#178)', async () => {
+  const { storage, body, plugin, data, key } = openQrSettingsForTest();
+  const gate = Promise.withResolvers();
+  try {
+    await flush();
+    storage.afterRead = () => gate.promise;
+    body.querySelector('.qr-power-btn').click();
+    await flush();
+    body.querySelector('.qr-power-btn').click();
+    gate.resolve();
+    await flush();
+    assert.equal(data[key].enabled, true);
+    assert.equal(body.querySelector('.qr-power-btn').getAttribute('aria-pressed'), 'true');
+  } finally { gate.resolve(); plugin.destroy(); }
+});
+
 test('Закрытие и смена панели Quick Reaction отменяют запись хоткея и таймер сброса', () => {
   const { load, document, timers } = environment();
   const side = new ElementStub('aside');

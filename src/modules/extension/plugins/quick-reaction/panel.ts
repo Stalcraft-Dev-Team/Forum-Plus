@@ -54,6 +54,9 @@ export function createQrPanelRenderer(callbacks: QrPanelCallbacks): {
   let didInitialScroll = false;
   let focusFavorites = false;
   const pendingFavorites = new Map<string, { id: string; selected: boolean }>();
+  let pendingPower: { enabled: boolean } | undefined;
+  let replyDraft: string | undefined;
+  let pendingReply: { quickReplyText: string } | undefined;
 
   const stopChancesAnim = () => {
     if (cleanupChances) {
@@ -98,6 +101,7 @@ export function createQrPanelRenderer(callbacks: QrPanelCallbacks): {
     recordingHotkey = false;
     activeSubView = 'main';
     focusFavorites = false;
+    replyDraft = undefined;
     confirmingReset = false;
     didInitialScroll = false;
     clearTimeout(confirmResetTimer);
@@ -112,11 +116,11 @@ export function createQrPanelRenderer(callbacks: QrPanelCallbacks): {
     const { settings, reactions, counter, dailyCounter, reactionStats, snowmanMisses } = callbacks.getState();
 
     const prevScroll = container.scrollTop;
-    const prevSearchFocused =
-      document.activeElement && (document.activeElement as HTMLElement).id === 'qrPanelSearch';
-    const prevSelectionStart = prevSearchFocused
-      ? (document.activeElement as HTMLInputElement).selectionStart
-      : null;
+    const active = document.activeElement as HTMLInputElement | null;
+    const focusSearch = active?.id === 'qrPanelSearch';
+    const focusReply = active?.classList.contains('qr-reply-input');
+    const start = active?.selectionStart;
+    const end = active?.selectionEnd;
 
     container.innerHTML = '';
     ensureHotkeyListener();
@@ -177,10 +181,15 @@ export function createQrPanelRenderer(callbacks: QrPanelCallbacks): {
     powerBtn.className = 'qr-power-btn ' + (on ? 'is-on' : 'is-off');
     powerBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
     powerBtn.textContent = on ? 'Вкл' : 'Выкл';
-    powerBtn.addEventListener('click', (e) => {
+    powerBtn.addEventListener('click', async (e) => {
       e.stopPropagation();
-      statusMessage = 'Сохранено';
-      void callbacks.saveSettings({ enabled: !settings.enabled });
+      const change = { enabled: !(pendingPower?.enabled ?? on) };
+      pendingPower = change;
+      try {
+        await save(change);
+      } finally {
+        if (pendingPower === change) pendingPower = undefined;
+      }
     });
 
     actions.append(wnBtn, powerBtn);
@@ -246,11 +255,31 @@ export function createQrPanelRenderer(callbacks: QrPanelCallbacks): {
       onClear: () => { recordingHotkey = false; save({ hotkey: '' }); },
     }));
 
+    // Обновление звёзд и отказ записи тоже перерисовывают всю панель.
+    // Текст до нажатия «Сохранить» не должен попадать в другие правки.
+    if (!pendingReply && replyDraft === settings.quickReplyText) replyDraft = undefined;
+    const saveReply = async (quickReplyText: string, message?: string) => {
+      const change = { quickReplyText };
+      pendingReply = change;
+      try {
+        await save(change, message);
+      } finally {
+        if (pendingReply === change) {
+          pendingReply = undefined;
+          if (replyDraft === callbacks.getState().settings.quickReplyText) replyDraft = undefined;
+        }
+      }
+    };
     main.appendChild(buildQuickReplyCard({
       settings,
+      draft: replyDraft,
+      onEdit: value => { replyDraft = !pendingReply && value === settings.quickReplyText ? undefined : value; },
       onToggle: (v) => save({ showQuickReplyButton: v }),
-      onTextInput: (txt) => save({ quickReplyText: txt }),
-      onResetText: () => save({ quickReplyText: DEFAULT_QUICK_REPLY_TEXT }, 'Возвращён исходный текст ответа'),
+      onTextInput: saveReply,
+      onResetText: () => {
+        replyDraft = undefined;
+        return saveReply(DEFAULT_QUICK_REPLY_TEXT, 'Возвращён исходный текст ответа');
+      },
     }));
 
     main.appendChild(buildToggleCard('Показывать счётчик реакций', settings.showCounter, (v) => save({ showCounter: v })));
@@ -295,9 +324,10 @@ export function createQrPanelRenderer(callbacks: QrPanelCallbacks): {
       didInitialScroll = true;
       gridEl.querySelector('.qr-reaction-item.is-selected')?.scrollIntoView?.({ block: 'nearest' });
     }
-    if (prevSearchFocused) {
-      searchInput.focus();
-      if (prevSelectionStart != null) searchInput.setSelectionRange(prevSelectionStart, prevSelectionStart);
+    if (focusSearch || focusReply) {
+      const input = focusSearch ? searchInput : main.querySelector<HTMLInputElement>('.qr-reply-input');
+      input?.focus({ preventScroll: true });
+      if (start != null && end != null) input?.setSelectionRange(start, end);
     }
   }
 

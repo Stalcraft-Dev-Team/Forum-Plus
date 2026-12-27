@@ -128,6 +128,8 @@ export function buildHotkeyCard(opts: {
 
 export function buildQuickReplyCard(opts: {
   settings: QrSettings;
+  draft?: string;
+  onEdit: (value: string) => void;
   onToggle: (enabled: boolean) => void;
   onTextInput: (text: string) => void;
   onResetText: () => void;
@@ -152,7 +154,7 @@ export function buildQuickReplyCard(opts: {
   input.className = 'qr-search-input qr-reply-input';
   input.setAttribute('aria-label', 'Текст быстрого ответа');
   input.placeholder = DEFAULT_QUICK_REPLY_TEXT;
-  input.value = opts.settings.quickReplyText;
+  input.value = opts.draft ?? opts.settings.quickReplyText;
 
   const actions = document.createElement('div');
   actions.className = 'qr-reply-actions';
@@ -160,18 +162,20 @@ export function buildQuickReplyCard(opts: {
   saveBtn.type = 'submit';
   saveBtn.className = 'qr-btn-secondary qr-btn-compact';
   saveBtn.textContent = 'Сохранить текст';
-  saveBtn.disabled = true;
 
   const resetBtn = document.createElement('button');
   resetBtn.type = 'button';
   resetBtn.className = 'qr-btn-secondary qr-btn-compact';
   resetBtn.textContent = 'Вернуть исходный текст';
-  resetBtn.disabled = opts.settings.quickReplyText === DEFAULT_QUICK_REPLY_TEXT;
-
-  input.addEventListener('input', () => {
+  const updateActions = () => {
     saveBtn.disabled = input.value.trim() === '' || input.value === opts.settings.quickReplyText;
     resetBtn.disabled = input.value === DEFAULT_QUICK_REPLY_TEXT
       && opts.settings.quickReplyText === DEFAULT_QUICK_REPLY_TEXT;
+  };
+  updateActions();
+  input.addEventListener('input', () => {
+    opts.onEdit(input.value);
+    updateActions();
   });
   form.addEventListener('submit', (e) => {
     e.preventDefault();
