@@ -3171,6 +3171,43 @@ test('Отдельные элементы одной группы можно с�
   assert.deepEqual(local.settings.ui.panelLayout.quickTabsHidden, ['bookmarks']);
 });
 
+test('Перестановки разных групп с общим списком порядка сохраняются до onChanged (#174)', async t => {
+  const source = read('content/theme-panel/layout-editor.ts');
+  const syncOrder = source.slice(source.indexOf('var syncOrderFromDom'), source.indexOf('var refreshNudges'));
+  for (const [section, key] of [['features', 'featureSectionsOrder'], ['buttons', 'fastButtonsOrder'], ['features', 'postFeaturesOrder']]) {
+    await t.test(key, async () => {
+      const { ctx: a, b, local, cloud, second, deliver } = consentTabs();
+      const expected = Array.from(a.settings.ui.panelLayout[key]);
+      for (const [index, tab] of [a, b].entries()) {
+        Object.assign(tab, {
+          leCloseBtn: null, leResetBtn: null,
+          layoutEditorModal: { querySelectorAll: () => [], addEventListener() {} }
+        });
+        const groups = [['forumShortcutsEnabled', 'dimReadThreadsEnabled'], ['collapseLongPosts', 'collapseOverquotesEnabled']];
+        tab.panel.querySelectorAll = selector => selector === '[data-post-feature-group]' ? groups.map(ids => ({
+          dataset: { panelSection: ids[0] },
+          querySelectorAll: () => ids.map(featureItem => ({ dataset: { featureItem } }))
+        })) : [];
+        run(tab, 'content/theme-panel/layout-editor');
+        tab.grp = tab.LE_GROUPS[section].filter(group => group.orderKey === key)[index];
+        const order = tab.settings.ui.panelLayout[key].filter(id => tab.grp.items.includes(id));
+        const first = expected.indexOf(order[0]), secondIndex = expected.indexOf(order[1]);
+        [expected[first], expected[secondIndex]] = [order[1], order[0]];
+        [order[0], order[1]] = [order[1], order[0]];
+        tab.listEl = { querySelectorAll: () => order.map(leId => ({ dataset: { leId } })) };
+        vm.runInContext(syncOrder + 'syncOrderFromDom();', tab);
+        assert.ok(await tab.pendingLocalSettingsWrite);
+      }
+      deliver(0);
+      deliver(1);
+      await second.timers.at(-1)();
+      for (const state of [b, local, cloud[0]]) {
+        assert.deepEqual(Array.from(state.settings.ui.panelLayout[key]), expected);
+      }
+    });
+  }
+});
+
 test('Разные разделы раскладки объединяются до onChanged, явный сброс восстанавливает все разделы (#174)', async () => {
   const { ctx: a, b, local, cloud, second, deliver, writes } = consentTabs();
   for (const tab of [a, b]) {
@@ -3240,6 +3277,64 @@ test('Отказ чтения при удалении шаблона не пер
   b.settings.ui.cardRadius = 19;
   assert.ok(await b.saveStorage());
   assert.equal(local.presets[0]?.name, 'Прежняя тема');
+});
+
+test('После двух переименований и отказа чтения остаются подтверждённое имя и последний ввод (#174)', async t => {
+  for (const firstSaved of [false, true]) {
+    await t.test(firstSaved ? 'первая запись прошла' : 'обе записи отклонены', async () => {
+      const { b, area, local } = consentTabs();
+      const button = new EventTarget(), input = { value: 'Первое имя' };
+      b.panel.querySelector = s => s === '[data-rename]' ? button : s === '[data-template-name]' ? input : null;
+      const src = read('content/theme-panel/panel-actions-and-backup.ts');
+      vm.runInContext(src.slice(0, src.indexOf('// #40 Short Theme')), b);
+      b.presets = core.normalizePresetsArray(local.presets);
+      b.selectedPreset = 0;
+      const get = area.get;
+      let reads = 0;
+      area.get = async keys => {
+        if (++reads === 1 && firstSaved) return get(keys);
+        throw new Error('Storage unavailable');
+      };
+      button.dispatchEvent(new Event('click'));
+      const first = b.pendingLocalSettingsWrite;
+      const grant = delaySettingsLock(b);
+      input.value = 'Второе имя';
+      button.dispatchEvent(new Event('click'));
+      const second = b.pendingLocalSettingsWrite;
+      assert.equal(await first, firstSaved);
+      grant();
+      assert.equal(await second, false);
+      assert.equal(local.presets[0].name, firstSaved ? 'Первое имя' : 'Прежняя тема');
+      assert.equal(b.presets[0].name, local.presets[0].name);
+      assert.equal(input.value, 'Второе имя');
+    });
+  }
+});
+
+test('Отказ правки шаблона не переносит более поздний выбор к другому слоту (#174)', async () => {
+  for (const deleting of [false, true]) {
+    const { b, local } = consentTabs();
+    const actions = read('content/theme-panel/panel-actions-and-backup.ts');
+    const controls = read('content/theme-panel/color-and-preset-controls.ts');
+    vm.runInContext(actions.slice(0, actions.indexOf('// #40 Short Theme')), b);
+    vm.runInContext(controls.slice(controls.indexOf('function applyPreset(')), b);
+    local.presets = core.normalizePresetsArray([{ name: 'А' }, { name: 'Б', theme: { bg: '#00f100' } }]);
+    b.replacePanelPresets(local.presets.slice());
+    b.selectedPreset = 0;
+    const reject = delaySettingsLock(b);
+    const change = b.savePresetChange(0, deleting ? null : { ...b.presets[0], name: 'А1' }, 'Готово');
+    const allow = delaySettingsLock(b);
+    b.selectedPreset = deleting ? 0 : 1;
+    b.applyPreset(b.presets[b.selectedPreset]);
+    const applied = b.pendingLocalSettingsWrite;
+    reject(false);
+    await change;
+    allow();
+    assert.ok(await applied);
+    assert.equal(local.settings.customTheme.bg, '#00f100');
+    assert.equal(b.presets[b.selectedPreset]?.name, 'Б');
+    assert.equal(b.selectedPreset, 1);
+  }
 });
 
 test('Одинаковое удаление в двух вкладках не возвращает шаблон в панель после конфликта (#174)', async () => {

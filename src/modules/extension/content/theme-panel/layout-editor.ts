@@ -48,7 +48,7 @@ function showLayoutEditorNote(msg) {
   }, 3200);
 }
 
-function updatePanelLayoutSetting(patch, statusText, resetLayout) {
+function updatePanelLayoutSetting(patch, statusText, options) {
   var curLayout = typeof core.normalizePanelLayout === 'function'
     ? core.normalizePanelLayout(settings.ui && settings.ui.panelLayout)
     : {};
@@ -61,7 +61,7 @@ function updatePanelLayoutSetting(patch, statusText, resetLayout) {
   layoutEditorKey = JSON.stringify(nextLayout);
   syncUiControls();
   applyPostEnhancements(true);
-  saveStorage(null, { resetLayout: resetLayout });
+  saveStorage(null, options);
   if (statusText) {
     setStatus(statusText);
   }
@@ -132,16 +132,15 @@ function renderLayoutEditorModal() {
         if (r.dataset.leId) newOrder.push(r.dataset.leId);
       });
       var patch = {};
+      var orderGroup;
       if (grp.items) {
         var current = core.normalizePanelLayout(settings.ui && settings.ui.panelLayout)[grp.orderKey];
-        var groupIndex = 0;
-        patch[grp.orderKey] = current.map(function (id) {
-          return grp.items.includes(id) ? newOrder[groupIndex++] : id;
-        });
+        patch[grp.orderKey] = applyLayoutGroupOrder(current, grp.items, newOrder);
+        orderGroup = { key: grp.orderKey, items: grp.items, order: newOrder };
       } else {
         patch[grp.orderKey] = newOrder;
       }
-      updatePanelLayoutSetting(patch, 'Порядок элементов обновлён');
+      updatePanelLayoutSetting(patch, 'Порядок элементов обновлён', { layoutOrderGroup: orderGroup });
     };
 
     var refreshNudges = function () {
@@ -320,7 +319,7 @@ if (leResetBtn) {
     var defaultLayout = typeof core.normalizePanelLayout === 'function'
       ? core.normalizePanelLayout(null)
       : clone(core.DEFAULT_UI_CONFIG.panelLayout);
-    updatePanelLayoutSetting(defaultLayout, 'Расположение кнопок и функций сброшено', true);
+    updatePanelLayoutSetting(defaultLayout, 'Расположение кнопок и функций сброшено', { resetLayout: true });
     renderLayoutEditorModal();
     showLayoutEditorNote('Стандартный порядок и видимость восстановлены.');
   });

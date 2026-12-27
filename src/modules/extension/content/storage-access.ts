@@ -88,10 +88,19 @@ function applyStoredConsents(sevenTvEnabled, cloudSyncEnabled) {
   if (typeof syncPanelUiAfterSyncHook === 'function') syncPanelUiAfterSyncHook();
 }
 
+// Несколько групп редактора делят один массив порядка. Меняем только
+// позиции своей группы, в том числе при повторном применении под блокировкой.
+function applyLayoutGroupOrder(current, items, order) {
+  var index = 0;
+  return current.map(function (id) { return items.includes(id) ? order[index++] : id; });
+}
+
 // Видимость каждой кнопки меняется независимо, даже внутри одной группы.
-// Порядок группы при перетаскивании по-прежнему задаётся целиком.
-function mergeQueuedLayout(before, edited, current) {
+function mergeQueuedLayout(before, edited, current, orderGroup) {
   var layout = mergeQueuedSettings(before, edited, current);
+  if (orderGroup && layout[orderGroup.key] !== current[orderGroup.key]) {
+    layout[orderGroup.key] = applyLayoutGroupOrder(current[orderGroup.key], orderGroup.items, orderGroup.order);
+  }
   Object.keys(edited).forEach(function (key) {
     if (!key.endsWith('Hidden') || layout[key] === current[key]) return;
     var hidden = new Set(current[key]);
@@ -103,14 +112,14 @@ function mergeQueuedLayout(before, edited, current) {
 }
 
 // Переносим на свежую копию только изменённые в этой вкладке поля.
-function mergeQueuedSettings(before, edited, current) {
+function mergeQueuedSettings(before, edited, current, orderGroup) {
   var merged = Object.assign({}, current);
   Object.keys(edited).forEach(function (key) {
     var value = edited[key];
     if (key === 'ui' || key === 'customTheme') {
-      merged[key] = mergeQueuedSettings(before[key], value, current?.[key]);
+      merged[key] = mergeQueuedSettings(before[key], value, current?.[key], orderGroup);
     } else if (value !== before[key] && safeJsonSignature(value) !== safeJsonSignature(before[key])) {
-      merged[key] = key === 'panelLayout' ? mergeQueuedLayout(before[key], value, current[key]) : value;
+      merged[key] = key === 'panelLayout' ? mergeQueuedLayout(before[key], value, current[key], orderGroup) : value;
     }
   });
   return merged;
@@ -135,6 +144,8 @@ function capturePanelBase(source, local) {
   return {
     settings: normalizePanelSettings(source),
     gradient: core.normalizeGradient(local ? local[GRADIENT_KEY] : gradient),
+    // Редактор перед правкой копирует массив, поэтому снимок можно хранить по ссылке.
+    presets: local ? local[PRESET_KEY] || [] : presets,
     timestamp: local ? getSettingsStorageTimestamp(local[SETTINGS_KEY]) : settingsStorageUpdatedAt
   };
 }
@@ -176,6 +187,8 @@ function replacePanelPresets(savedPresets) {
     }
   }
   presets = savedPresets;
+  // Отдельное событие списка может прийти без обновления настроек.
+  if (confirmedPanelBase) confirmedPanelBase.presets = savedPresets;
 }
 
 // Событие предыдущей ревизии панель пропустит. Берём оформление из той же
@@ -397,7 +410,7 @@ async function persistStorageWrite(values, areaName, settingsTimestamp, onError,
             if (settingsTimestamp === undefined) {
               if (queuedBase) {
                 var edited = next;
-                next = payload[SETTINGS_KEY] = mergeQueuedSettings(queuedBase.settings, edited, normalizePanelSettings(current));
+                next = payload[SETTINGS_KEY] = mergeQueuedSettings(queuedBase.settings, edited, normalizePanelSettings(current), options?.layoutOrderGroup);
                 // Выбранная тема задаёт и те цвета, которые уже были в панели.
                 if (options?.replaceTheme) {
                   next.enabled = edited.enabled;

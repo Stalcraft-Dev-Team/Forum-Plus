@@ -179,28 +179,37 @@ onPanelClick('[data-undo]', function () {
   setStatus('Последнее изменение отменено');
 });
 
+var presetNameRevision = 0;
 async function savePresetChange(index, item, message, input) {
   var presetBase = core.normalizePresetsArray(presets);
   var previousIndex = selectedPreset;
   var name = input?.value;
+  var nameRevision = input && ++presetNameRevision;
   if (input) input.value = '';
   presets = presets.slice();
   if (item) presets[index] = item;
   else presets.splice(index, 1);
-  selectedPreset = item ? index : -1;
+  var editedIndex = item ? index : -1;
+  selectedPreset = editedIndex;
   refreshPresets();
   var editedPresets = presets;
   var saved = await saveStorage(null, {
     presetBase: presetBase, presetIndex: index,
     onError: function (error) {
-      // Если даже перечитать хранилище не удалось, отменяем только свою
-      // предварительную правку. Более новый список не трогаем.
+      // При отказе чтения предыдущая правка тоже могла не сохраниться.
+      // Восстанавливаем подтверждённый список, если панель ещё не обновилась.
       if (presets === editedPresets) {
-        presets = presetBase;
-        selectedPreset = previousIndex;
+        presets = core.normalizePresetsArray(confirmedPanelBase?.presets || presetBase);
+        if (selectedPreset !== editedIndex) {
+          // После удаления номер слота мог сдвинуться. Ищем выбранную позже тему по содержимому.
+          selectedPreset = findPanelPresetSlot(editedPresets, presets, selectedPreset);
+        } else {
+          selectedPreset = safeJsonSignature(presetBase) === safeJsonSignature(presets)
+            ? previousIndex : findPanelPresetSlot(presetBase, presets, previousIndex);
+        }
         refreshPresets();
       }
-      if (input && !input.value) input.value = name;
+      if (input && nameRevision === presetNameRevision && !input.value) input.value = name;
       setStatus(error?.message === 'Presets changed'
         ? 'Список шаблонов изменился в другой вкладке. Проверьте его и повторите действие.'
         : 'Не удалось сохранить изменения шаблонов.');
