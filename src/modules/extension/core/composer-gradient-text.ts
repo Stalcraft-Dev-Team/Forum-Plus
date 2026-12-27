@@ -104,9 +104,10 @@ function scanComposerMarkdownLinks(text, escapedPreview) {
   var code = codes.next().value;
   // В предпросмотре кавычки уже экранированы. Скобка в заголовке не завершает URL.
   var title = /[ \t]+(["']|&quot;|&#39;)((?:\\.|(?!\1)[^\\\r\n])*)\1[ \t]*\)/y;
+  // После обратной косой черты берём весь &lt; или &gt; как один символ.
   var angleUrl = escapedPreview
-    ? /[ \t]*&lt;((?:(?!&[lg]t;)[^<>\r\n])*)&gt;([ \t]*\))?/y
-    : /[ \t]*<([^<>\r\n]*)>([ \t]*\))?/y;
+    ? /[ \t]*&lt;((?:\\(?:&[lg]t;|(?!&[lg]t;)[^\r\n])|(?!&[lg]t;)[^\\<>\r\n])*)&gt;([ \t]*\))?/y
+    : /[ \t]*<((?:\\[^\r\n]|[^\\<>\r\n])*)>([ \t]*\))?/y;
   for (var i = 0; i < text.length; i++) {
     while (code && code.index < i) code = codes.next().value;
     if (code && code.index === i) {

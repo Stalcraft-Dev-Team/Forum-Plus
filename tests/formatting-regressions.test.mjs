@@ -40,12 +40,49 @@ test('Предпросмотр использует адрес без углов
 test('Автоцвет и градиент оставляют курсив смайла внутри спойлера и правильно вкладывают цвет (#175)', () => {
   const open = '<details class="fp-prev-spoiler" open><summary>Спойлер</summary><div>';
   const close = '</div></details>';
-  for (const color of [solid, gradient]) {
-    const spoiler = '||_:Kappa:_||';
-    assert.equal(color(spoiler), spoiler);
-    assert.equal(render(color(spoiler)), open + '<em>:Kappa:</em>' + close);
-    const mixed = '||_Я :Kappa:_||';
-    assert.equal(color(mixed), '||_[color=#000000]Я[/color] :Kappa:_||');
-    assert.equal(render(color(mixed)), open + '<em><span style="color:#000000">Я</span> :Kappa:</em>' + close);
+  for (const [left, right] of [['||', '||'], ['>!', '!<']]) {
+    for (const marker of ['_', '*']) {
+      const wrap = text => left + marker + text + marker + right;
+      for (const color of [solid, gradient]) {
+        const spoiler = wrap(':Kappa:');
+        assert.equal(color(spoiler), spoiler);
+        assert.equal(render(color(spoiler)), open + '<em>:Kappa:</em>' + close);
+        const mixed = wrap('Я :Kappa:');
+        assert.equal(color(mixed), wrap('[color=#000000]Я[/color] :Kappa:'));
+        assert.equal(render(color(mixed)), open + '<em><span style="color:#000000">Я</span> :Kappa:</em>' + close);
+      }
+    }
   }
+  assert.equal(render('||*А|| ||Б*||'), open + '*А' + close + ' ' + open + 'Б*' + close);
+  assert.equal(render('*до ||слово|| после*'), '<em>до ' + open + 'слово' + close + ' после</em>');
+  assert.equal(render('*до [center]слово*[/center]'), '*до <div class="fp-prev-center">слово*</div>');
+});
+
+test('Экранированные угловые скобки в адресе не обрывают ссылку и картинку (#175)', () => {
+  for (const prefix of ['', '!']) {
+    const link = prefix + '[А](<https://ex.bo/i\\>mg(\\<1.png> "Фото")';
+    const text = 'Я ' + link;
+    for (const color of [solid, gradient]) assert.equal(color(text), color('Я') + ' ' + link);
+    const start = text.indexOf('mg');
+    assert.equal(core.buildComposerGradientBbcode(text, stops, undefined, start, text.length), text.slice(start));
+    const html = render(link);
+    assert.ok(html.includes((prefix ? 'src' : 'href') + '="https://ex.bo/i&gt;mg(&lt;1.png"'), html);
+    assert.match(html, /title="Фото"/);
+  }
+});
+
+test('Разметка спойлера внутри адреса и подсказки не меняет атрибуты предпросмотра (#175)', () => {
+  const target = '(<https://ex.bo/img)1?x=a||b||c&y=2> "Карта ||день||")';
+  const html = render('||[А]' + target + '![Б]' + target + '||');
+  assert.equal(html, '<details class="fp-prev-spoiler" open><summary>Спойлер</summary><div>' +
+    '<a class="fp-prev-link" href="https://ex.bo/img)1?x=a||b||c&amp;y=2" title="Карта ||день||" target="_blank" rel="noopener noreferrer">А</a>' +
+    '<img class="fp-prev-img" src="https://ex.bo/img)1?x=a||b||c&amp;y=2" alt="Б" title="Карта ||день||" referrerpolicy="no-referrer">' +
+    '</div></details>');
+  assert.equal(render('&#FPTARGET0;'), '&amp;#FPTARGET0;');
+  const title = '[img]https://ex.bo/map.png[/img]';
+  assert.ok(render('[А](<https://ex.bo/map(> "' + title + '")').includes('title="' + title + '"'));
+  assert.equal(render('[x](<file:///img(1.png>)'), '[x](&lt;file:///img(1.png&gt;)');
+  assert.doesNotMatch(render('[x](https://ex.bo/a[b](<file:///img(1.png>))'), /<a\b|FPTARGET/);
+  const sample = '[x](<https://ex.bo/a> "T [code]") [code][x](<https://ex.bo/B>)[/code]';
+  assert.ok(render(sample).endsWith('<pre class="fp-prev-code"><code>[x](&lt;https://ex.bo/B&gt;)</code></pre>'));
 });

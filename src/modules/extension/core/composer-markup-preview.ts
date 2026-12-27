@@ -13,7 +13,7 @@ function escapePreviewHtml(str) {
 
 function sanitizePreviewHref(rawUrl) {
   var s = String(rawUrl || '').trim();
-  if (!/^https?:\/\/[^\s"'<>]+$/i.test(s) || /&#FP(?:CODE|INLINE)/.test(s)) {
+  if (!/^https?:\/\/[^\s"'<>]+$/i.test(s) || /&#FP(?:CODE|INLINE|TARGET)/.test(s)) {
     return '';
   }
   return s;
@@ -57,7 +57,24 @@ function renderComposerMarkupPreview(rawText) {
   var codeTokens = [];
   // Метки ставим после экранирования, поэтому буквальная метка из сообщения
   // не превратится в разметку. Для alt берём текст кода, для сообщения — тег.
-  var html = escapePreviewHtml(text).replace(composerCodePattern, function (_match, fence, tilde, bbcode, inline) {
+  var html = escapePreviewHtml(text);
+  // Прячем адрес в <…> и подсказку до разбора блоков, чтобы || в них
+  // не открывали спойлер. Подпись по-прежнему может содержать разметку.
+  var previewTargets = new Map();
+  if (html.includes('&lt;') && html.includes('](')) {
+    var beforeTarget = '';
+    var targetOffset = 0;
+    for (var target of scanComposerMarkdownLinks(html, true).values()) {
+      if (target.angleUrl == null) continue;
+      var targetStart = target.labelEnd + 2;
+      var marker = '&#FPTARGET' + previewTargets.size + ';';
+      beforeTarget += html.slice(targetOffset, targetStart) + marker;
+      targetOffset = target.end - 1;
+      previewTargets.set(marker, { url: target.angleUrl, title: target.title, source: html.slice(targetStart, targetOffset) });
+    }
+    html = beforeTarget + html.slice(targetOffset);
+  }
+  html = html.replace(composerCodePattern, function (_match, fence, tilde, bbcode, inline) {
     var code = inline ?? (fence ?? tilde ?? bbcode).replace(/^\n+|\n+$/g, '');
     codeTokens.push({
       text: code,
@@ -180,7 +197,12 @@ function renderComposerMarkupPreview(rawText) {
       var link = links.get(i);
       if (!link || link.image !== images) continue;
       var url = link.angleUrl ?? value.slice(link.labelEnd + 2, link.urlEnd ?? link.end - 1);
-      var safe = sanitizePreviewHref(url.replace(/\\([\\()[\]])/g, '$1'));
+      var target = previewTargets.get(url);
+      if (target) {
+        url = target.url;
+        link.title = target.title;
+      }
+      var safe = sanitizePreviewHref(url.replace(/\\([\\()[\]]|&[lg]t;)/g, '$1'));
       if (!safe) continue;
       var label = value.slice(link.labelStart, link.labelEnd);
       out += value.slice(offset, i);
@@ -257,7 +279,15 @@ function renderComposerMarkupPreview(rawText) {
     .replace(/\[u\]([\s\S]*?)\[\/u\]/gi, '<u>$1</u>')
     .replace(/\[s\]([\s\S]*?)\[\/s\]/gi, '<del>$1</del>')
     .replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>')
-    .replace(/(^|[\s(])\*([^*\n]+)\*(?=[\s).,!?:;]|$)/g, '$1<em>$2</em>')
+    .replace(/(^|[\s(]|<div>)\*([^*\n]+)\*(?=[\s).,!?:;]|$|<\/div><\/details>)/g, function (match, lead, inner) {
+      // Курсив может охватить спойлер целиком, но не пересекать его границу.
+      var depth = 0;
+      for (var tag of inner.matchAll(/<\/?div\b[^>]*>/g)) {
+        depth += tag[0][1] === '/' ? -1 : 1;
+        if (depth < 0) return match;
+      }
+      return depth ? match : lead + '<em>' + inner + '</em>';
+    })
     .replace(/~~([^~\n]+)~~/g, '<del>$1</del>');
   html = renderPreviewColors(html)
     .replace(/&#(42|91|92|93|94|95|126);/g, function (_m, code) { return String.fromCharCode(code); })
@@ -279,7 +309,9 @@ function renderComposerMarkupPreview(rawText) {
     .replace(/<\/ol><br>/g, '</ol>');
 
   html = html.replace(/&#FPINLINE(\d+);/g, function (_m, index) { return inlineTokens[index]; });
-  return html.replace(/&#FPCODE(\d+);/g, function (_m, index) { return codeTokens[index].html; });
+  html = html.replace(/&#FPCODE(\d+);/g, function (_m, index) { return codeTokens[index].html; });
+  // Если схема запрещена или ссылка не разобрана, возвращаем экранированный исходник.
+  return html.replace(/&#FPTARGET\d+;/g, function (marker) { return previewTargets.get(marker)?.source ?? marker; });
 }
 
 function sanitizeGalleryImageUrl(rawUrl) {
