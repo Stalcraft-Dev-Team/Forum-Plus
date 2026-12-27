@@ -219,17 +219,19 @@ function splitComposerGradientParts(rawText, selectionStart, selectionEnd, inLin
   ].concat(getComposerMentionPatterns(), [
     composerEmotePattern.source,
     '\\\\[\\\\`*_{}\\[\\]()#+\\-.!>|~]',
-    '\\*\\*\\*|\\*\\*|___|__|~~',
+    // Соседние закрывающие и открывающие маркеры нельзя разбивать цветом.
+    '\\*{2,}|_{2,}|~~',
     // В **_текст_**, __*текст*__ и ~~_текст_~~ внутренний маркер
     // тоже должен находиться за пределами всех цветовых сегментов.
-    '(?<=\\*\\*|~~)_(?=\\S)|(?<=\\S)_(?=\\*\\*|~~)',
+    '(?<=\\*\\*|~~)_(?=\\S)(?!\\*(?!\\*))|(?<=\\S)_(?=\\*\\*|~~)',
     '(?<=__|~~)\\*(?=\\S)|(?<=\\S)\\*(?=__|~~)',
-    '(?<=\\[(?:[bius]|su[bp]|center|size=\\d{1,2})\\])[*_](?=\\S)|(?<=\\S)[*_](?=\\[\\/(?:[bius]|su[bp]|center|size)\\])',
     // У индекса должна быть закрывающая скобка или вложенный токен,
     // внутри которого собственные скобки и угловые скобки допустимы.
-    '[~^]\\((?=[^()<>\\r\\n]*(?:\\)|\\[|\\x60|~~~|[@#]&?"|https?://))|\\)',
-    '(?<=^|[\\s(\\["\'«>]|\\|\\||>!|!<|\\[spoiler(?:=[^\\]\\r\\n]+)?\\]|\\[/spoiler\\])(?:\\*_(?!_)|_\\*(?!\\*)|[*_])(?=\\S)',
-    '(?<=\\S)(?:\\*_|_\\*|[*_])(?=$|[\\s).,!?:;\\]"\'»<]|\\|\\||>!|\\[spoiler(?:=[^\\]\\r\\n]+)?\\]|\\[/spoiler\\])',
+    '[~^]\\((?=[^()<>\\r\\n]*(?:\\)|\\[|\\x60|~~~|>!|\\|\\||[@#]&?"|https?://))|\\)',
+    // Курсив может примыкать к обеим границам ссылки, BBCode или индекса.
+    '(?<=^|[\\s(\\[\\]"\'«>:\\x60]|\\|\\||>!|!<|\\*\\*|~~)(?:\\*_(?!_)|_\\*(?!\\*)|[*_])(?=\\S)',
+    '(?<=\\S)(?:\\*_|_\\*|[*_])(?=$|[\\s().,!?:;\\[\\]"\'»<@#\\x60]|\\|\\||>!|[~^]\\(|\\*\\*|~~)',
+    '(?<=\\))(?<afterParen>_\\*(?!\\*)|\\*_(?!_)|[*_])(?=\\S)',
     '\\|'
   ]).join('|'), partial ? 'dgmiu' : 'gmiu');
 
@@ -243,6 +245,11 @@ function splitComposerGradientParts(rawText, selectionStart, selectionEnd, inLin
   var pendingIndexTokens = [];
   var indexBody = -1;
   var indexLimit = text.lastIndexOf(')');
+  var inlineEnd = -1;
+  var underlineWidth = 0;
+  var lastUnderscore = text.lastIndexOf('_');
+  // У незакрытого спойлера не сканируем остаток строки заново за каждым открытием.
+  var indexSpoiler = /\|\|[^|\r\n]+\|\||>!(?:(?!>!)[^\r\n])*?!<|\[spoiler(?:=[^\]\r\n]+)?\](?:(?!\[spoiler[=\]])[^\r\n])*?\[\/spoiler\]/iy;
   // После адреса без пробела может начинаться ||спойлер||. Ищем пару до первой
   // следующей «|» или переноса строки. В запросе и фрагменте сохраняем «||» как часть URL.
   var urlTail = /(?:(?!\|\|[^|\r\n]+\|\|)[^\s<>\[\]?#])*(?:[?#][^\s<>\[\]]*)?/y;
@@ -255,7 +262,8 @@ function splitComposerGradientParts(rawText, selectionStart, selectionEnd, inLin
       continue;
     }
     // Спойлеры действуют до конца строки. Учитываем и токены до начала выделения.
-    if ((spoilerStart >= 0 || pipeSpoiler) && /[\r\n]/.test(text.slice(checkedTo, match.index))) {
+    if ((spoilerStart >= 0 || pipeSpoiler || underlineWidth) && /[\r\n]/.test(text.slice(checkedTo, match.index))) {
+      underlineWidth = 0;
       spoilerStart = -1;
       pipeSpoiler = false;
     }
@@ -267,9 +275,28 @@ function splitComposerGradientParts(rawText, selectionStart, selectionEnd, inLin
       if (image && image.image) link = { ...image, start: match.index, image: false };
     }
     if (!link && (match[0] === '[' || match[0] === '!')) continue;
+    // В (A+B)*C за скобкой стоит знак умножения, в [А](url)*Б* — курсив.
+    if (match.groups.afterParen && match.index !== inlineEnd &&
+        !(match[0][0] === '_' && tokenRx.lastIndex <= lastUnderscore)) continue;
+    // Цветовые теги не должны превращать x__текст__ или __текст__x в жирное
+    // выделение. Учитываем парные маркеры той же длины, что и в предпросмотре.
+    if ((match[0] === '__' || match[0] === '___') && (!underlineWidth || underlineWidth === match[0].length)) {
+      var beforeWord = /[\p{L}\p{N}]$/u.test(text.slice(Math.max(0, match.index - 2), match.index));
+      var afterWord = /^[\p{L}\p{N}]/u.test(text.slice(tokenRx.lastIndex, tokenRx.lastIndex + 2));
+      if (underlineWidth && match.index && !/\s/.test(text[match.index - 1])) {
+        if (afterWord) continue;
+        underlineWidth = 0;
+      } else if (!beforeWord && tokenRx.lastIndex < text.length && !/\s/.test(text[tokenRx.lastIndex])) {
+        underlineWidth = match[0].length;
+      } else if (beforeWord && match.index !== inlineEnd && (afterWord || text[tokenRx.lastIndex] === '*')) {
+        continue;
+      }
+    }
     // Пока нет внешней скобки, индекс может оказаться обычным текстом.
     // Храним только вложенные токены, чтобы не разбирать их повторно.
     var opensIndex = match[0] === '^(' || match[0] === '~(';
+    var insideSpoiler = pendingIndex && match.index < indexBody;
+    if (insideSpoiler && (opensIndex || match[0] === ')')) continue;
     if (pendingIndex && (opensIndex || /[()<>\r\n]/.test(text.slice(indexBody, match.index)))) {
       flushPendingComposerIndex();
       if (match.index >= end) break;
@@ -318,16 +345,23 @@ function splitComposerGradientParts(rawText, selectionStart, selectionEnd, inLin
     }
     // Учитываем и токены, которые начались до выделения или заканчиваются после него.
     var tokenEnd = match.index + keepText.length;
+    if (link || keepText.startsWith('@') || keepText.startsWith('#')) inlineEnd = tokenEnd;
     // У обычного адреса без скобок Markdown конечная ')' входит в URL.
     // В таком случае следующий текст уже не относится к индексу.
     if (pendingIndex) {
-      if (keepText === ')' || (match.groups.bareUrl && keepText.includes(')'))) {
+      if (keepText === ')' || (!insideSpoiler && match.groups.bareUrl && keepText.includes(')'))) {
         emitComposerGradientToken(pendingIndex, null, tokenEnd);
+        inlineEnd = tokenEnd;
         pendingIndex = null;
         pendingIndexTokens.length = 0;
       } else {
         if (match.index < end && tokenEnd > start) pendingIndexTokens.push({ match: match, link: link, end: tokenEnd });
-        indexBody = tokenEnd;
+        // Скобки внутри спойлера принадлежат ему. Токены продолжаем собирать
+        // на случай, если у внешнего индекса не окажется закрывающей скобки.
+        if (!insideSpoiler) {
+          indexSpoiler.lastIndex = match.index;
+          indexBody = indexSpoiler.test(text) ? indexSpoiler.lastIndex : tokenEnd;
+        }
       }
     } else {
       emitComposerGradientToken(match, link, tokenEnd);
@@ -345,7 +379,7 @@ function splitComposerGradientParts(rawText, selectionStart, selectionEnd, inLin
     if (match.index > lastIdx) {
       var plain = text.slice(lastIdx, match.index);
       parts.push({ type: 'plain', text: plain });
-      plainCharTotal += plain.replace(/\s+/g, '').length;
+      plainCharTotal += Array.from(plain.replace(/\s+/g, '')).length;
     }
     lastIdx = Math.min(end, tokenEnd);
     var tokenStart = Math.max(start, match.index);
@@ -377,7 +411,7 @@ function splitComposerGradientParts(rawText, selectionStart, selectionEnd, inLin
   if (lastIdx < end) {
     var tail = text.slice(lastIdx, end);
     parts.push({ type: 'plain', text: tail });
-    plainCharTotal += tail.replace(/\s+/g, '').length;
+    plainCharTotal += Array.from(tail.replace(/\s+/g, '')).length;
   }
   return {
     parts: parts,

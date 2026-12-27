@@ -277,6 +277,63 @@ test('Автоцвет не отделяет курсив от границ сп
   }
 });
 
+test('Окраска сохраняет курсив вплотную к ссылке, картинке, BBCode и индексу (#175)', () => {
+  for (const token of ['[А](<https://ex.bo/map)1>)', '![А](https://ex.bo/a.png)', '[url=https://ex.bo]А[/url]',
+    '[img]https://ex.bo/a.png[/img]', '[b]А[/b]', '^(2)', '~(2)']) {
+    for (const mark of ['*', '_']) {
+      const source = mark + 'до' + mark + token + mark + 'после' + mark;
+      assert.equal(render(source), '<em>до</em>' + render(token) + '<em>после</em>');
+      for (const format of [solid, gradient]) {
+        const colored = format(source);
+        assert.equal(render(colored).replace(/<span style="color:#[a-f0-9]{6}">|<\/span>/g, ''), render(source), colored);
+      }
+    }
+  }
+  assert.equal(solid('(A+B)*C'), '[color=#000000](A+B)*C[/color]');
+  assert.equal(solid('(a)_tag'), '[color=#000000](a)_tag[/color]');
+});
+
+test('Окраска сохраняет границы выделения у кода, упоминаний и соседних маркеров (#175)', () => {
+  const cases = [
+    '[А](https://ex.bo)_текст_`код`', '`код`_текст_[b]А[/b]', '(текст)_курсив_[b]Б[/b]',
+    '[А](https://ex.bo)_*текст*_[Б](https://ex.bo)', '**Ж**_*текст*_', '**А****Б**',
+    '_текст_@"A__B"#4', 'x__слово__', '__слово__x', 'x__*слово*__', '__*слово*__x',
+    '__Ж___текст___Ж__', '__Ж___текст_[b]А[/b]', 'x__слово__x\n__другая строка__'
+  ];
+  for (const fragment of cases) {
+    for (const raw of [fragment, 'До __раз__ ' + fragment + ' __два__ после.']) {
+      for (const format of [solid, gradient]) {
+        const strip = html => html.replace(/<span style="color:#[a-f0-9]{6}">|<\/span>/g, '');
+        assert.equal(strip(render(format(raw))), strip(render(raw)), raw);
+      }
+    }
+  }
+});
+
+test('Градиент считает символы вне BMP один раз, включая выделение за ссылкой (#175)', () => {
+  const link = '[А](https://ex.bo)';
+  const expected = '[color=#000000]🍊[/color]' + link + '[color=#ffffff]Я[/color]';
+  assert.equal(gradient('🍊' + link + 'Я'), expected);
+  const wrapped = 'до 🍊' + link + 'Я после';
+  assert.equal(core.buildComposerGradientBbcode(wrapped, stops, undefined, 3, wrapped.indexOf(' после')), expected);
+  assert.equal(gradient('А🍊'), '[color=#000000]А[/color][color=#ffffff]🍊[/color]');
+});
+
+test('Индекс со спойлером сохраняет внешние и внутренние скобки за пределами цвета (#175)', () => {
+  for (const marker of ['^', '~']) {
+    for (const spoiler of ['>!Я!<', '>![Карта](<https://ex.bo/map)1>)!<', '>!а)б!<', '||а(б||', '[spoiler]а(б)[/spoiler]']) {
+      const index = marker + '(до ' + spoiler + ' после)';
+      for (const format of [solid, gradient]) {
+        assert.equal(format('x' + index), format('x') + index);
+        assert.equal(render(format('x' + index)), render(format('x')) + render(index));
+        const draft = 'x' + index.slice(0, -1);
+        assert.equal(format(draft), format(draft.replace(marker, '+')).replace('+', marker));
+      }
+      assert.equal(core.buildComposerGradientBbcode('x' + index, stops, undefined, 3, 5), 'до');
+    }
+  }
+});
+
 test('Градиент продолжает цветовой сегмент после ссылки и меняет оттенок на следующем шаге (#175)', () => {
   const link = '[карта](https://ex.bo)';
   const text = Array(12).fill('абвгд' + link + '12345').join('\n');
