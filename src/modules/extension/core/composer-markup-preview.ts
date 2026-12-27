@@ -255,15 +255,15 @@ function renderComposerMarkupPreview(rawText) {
   html = html.replace(composerEmotePattern, function (code) {
     return code.replace(/[_~*^]/g, protectPreviewChar);
   });
-  html = html.replace(/(<[^>]+>)|([\^~])\(([^<>()\n]+)\)/g, function (match, tag, marker, value) {
-    if (tag) return match;
-    var element = marker === '^' ? 'sup' : 'sub';
-    return '<' + element + '>' + value + '</' + element + '>';
-  });
   var previewMentionPattern = /(?:@(?:&amp;)?(?:&quot;(?:(?!&quot;)[^\n])+&quot;|"[^"\n]+"|[a-zA-Zа-яА-ЯёЁ0-9_.-]{1,64}#[pgu]?\d+|[a-zA-Zа-яА-ЯёЁ0-9_-]{2,32})(?:#[pgu]?\d+)?|#(?:&amp;)?(?:&quot;(?:(?!&quot;)[^\n])+&quot;|"[^"\n]+"|[a-zA-Zа-яА-ЯёЁ0-9_.-]{1,64})#[pgu]?\d+)/g;
   // В простом @ник начало выделения уже запрещено после @. Оставляем закрывающий _ у _@ник_.
   html = html.replace(previewMentionPattern, function (mention) {
-    return /[&#]/.test(mention) ? protectPreviewName(mention) : mention;
+    return /[&#]/.test(mention) ? protectPreviewName(mention).replace(/[()]/g, protectPreviewChar) : mention;
+  });
+  html = html.replace(/(<[^>]+>)|(\^|(?<!~)~)\(([^<>()\n]+)\)/g, function (match, tag, marker, value) {
+    if (tag) return match;
+    var element = marker === '^' ? 'sup' : 'sub';
+    return '<' + element + '>' + value + '</' + element + '>';
   });
   // Парные маркеры ссылки могут быть целиком внутри выделения или вокруг него.
   // Не соединяем курсив из двух разных подписей после восстановления тегов.
@@ -323,7 +323,7 @@ function renderComposerMarkupPreview(rawText) {
       .replace(/\*\*([^*\n]+)\*\*/g, function (match, inner) {
         return containsWholePreviewLinks(inner) ? '<strong>' + inner + '</strong>' : match;
       })
-      .replace(/(^|[\s(]|<div>|<em>|&#FPINLINE\d+;)\*([^*\n]+)\*(?=[\s).,!?:;]|$|<\/div><\/details>|<\/em>|&#FPINLINE\d+;)/g, function (match, lead, inner) {
+      .replace(/(^|[\s(]|<div>|<em>|&#FP(?:INLINE|GROUP)\d+;)\*([^*\n]+)\*(?=[\s).,!?:;]|$|<\/div>$|<\/em>|&#FP(?:INLINE|GROUP)\d+;)/g, function (match, lead, inner) {
         // Курсив может охватить спойлер целиком, но не пересекать его границу.
         var depth = 0;
         for (var tag of inner.matchAll(/<\/?(?:div|em)\b[^>]*>/g)) {
@@ -336,8 +336,8 @@ function renderComposerMarkupPreview(rawText) {
         return containsWholePreviewLinks(inner) ? '<del>' + inner + '</del>' : match;
       });
   }
-  // Спойлеры и индексы разбираем изнутри наружу. Во внешнем тексте каждая
-  // пара тегов заменена одной меткой, через которую проходят и pair, и plain.
+  // Спойлеры, индексы и подписи ссылок разбираем изнутри наружу.
+  // Незакрытый маркер в соседней подписи не должен забирать начало пары.
   var previewGroups = [];
   function renderPreviewGroup(value) {
     if (/[_*~\[]/.test(value)) value = renderPreviewInlineMarkup(value);
@@ -347,24 +347,29 @@ function renderComposerMarkupPreview(rawText) {
   }
   var previewGroupStack = [];
   var previewGroup = '', previewGroupOffset = 0;
-  for (var previewGroupTag of html.matchAll(/<details class="fp-prev-spoiler" open>|<\/details>|<\/?su[bp]>/g)) {
-    previewGroup += html.slice(previewGroupOffset, previewGroupTag.index);
+  for (var previewGroupTag of html.matchAll(/<details class="fp-prev-spoiler" open>|<\/details>|<\/?su[bp]>|&#FPINLINE(\d+);/g)) {
     var tag = previewGroupTag[0];
-    if (tag[1] !== '/') {
-      previewGroupStack.push(previewGroup);
-      previewGroup = tag;
-    } else if (previewGroupStack.length) {
-      var index = previewGroups.push(renderPreviewGroup(previewGroup + tag)) - 1;
-      previewGroup = previewGroupStack.pop() + '&#FPGROUP' + index + ';';
+    var element = previewGroupTag[1] == null ? tag : inlineTokens[previewGroupTag[1]];
+    var kind = /^<\/?(details|su[bp]|a)\b/.exec(element)?.[1];
+    if (!kind) continue;
+    previewGroup += html.slice(previewGroupOffset, previewGroupTag.index);
+    if (element[1] !== '/') {
+      previewGroupStack.push({ before: previewGroup, open: tag, kind: kind });
+      previewGroup = '';
+    } else if (previewGroupStack.at(-1)?.kind === kind) {
+      var parent = previewGroupStack.pop();
+      var index = previewGroups.push(parent.open + renderPreviewGroup(previewGroup) + tag) - 1;
+      previewGroup = parent.before + '&#FPGROUP' + index + ';';
     } else {
       // Пока идёт ввод, один край спойлера может попасть в alt картинки.
       previewGroup += tag;
     }
     previewGroupOffset = previewGroupTag.index + tag.length;
   }
-  html = renderPreviewGroup(previewGroupStack.join('') + previewGroup + html.slice(previewGroupOffset));
+  var unclosed = previewGroupStack.map(function (item) { return item.before + item.open; }).join('');
+  html = renderPreviewGroup(unclosed + previewGroup + html.slice(previewGroupOffset));
   html = renderPreviewColors(html)
-    .replace(/&#(42|91|92|93|94|95|126);/g, function (_m, code) { return String.fromCharCode(code); })
+    .replace(/&#(40|41|42|91|92|93|94|95|126);/g, function (_m, code) { return String.fromCharCode(code); })
     .replace(
       new RegExp('(<[^>]+>)|(?<=^|[\\s(>])(' + previewMentionPattern.source + ')', 'g'),
       function (match, tag, mention) {

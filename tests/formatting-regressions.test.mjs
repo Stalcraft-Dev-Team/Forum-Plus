@@ -124,6 +124,77 @@ test('Жирное начертание и зачёркивание не пер�
   }
 });
 
+test('Незакрытый маркер первой ссылки не забирает выделение второй подписи (#175)', () => {
+  for (const [mark, tag] of [['**', 'strong'], ['__', 'strong'], ['~~', 'del'], ['_', 'em'], ['*', 'em']]) {
+    const first = '[' + mark + 'А](https://ex.bo/a)';
+    const second = '[' + mark + 'Б' + mark + '](<https://ex.bo/img(> "Б")';
+    const label = render('[Б](<https://ex.bo/img(> "Б")').replace('>Б<', '><' + tag + '>Б</' + tag + '><');
+    assert.equal(render(first + ' ' + second), render(first) + ' ' + label);
+    assert.equal(render(mark + second + mark), '<' + tag + '>' + label + '</' + tag + '>');
+    assert.equal(render('||' + second + '||'), render('||Б||').replace('>Б<', '>' + label + '<'));
+  }
+});
+
+test('Курсив со звёздочками работает вплотную к спойлеру и внутри индекса (#175)', () => {
+  for (const format of [s => s, solid, gradient]) {
+    const adjacent = render(format('*Мир*||:Kappa:||*Мир*'));
+    assert.equal(adjacent, render(format('_Мир_||:Kappa:||_Мир_')));
+    assert.equal(adjacent.match(/<em>/g).length, 2);
+    assert.equal(render(format('H~(*a*)O')), render(format('H~(_a_)O')));
+  }
+  assert.equal(render('~~(пример)~~'), '<del>(пример)</del>');
+  assert.equal(render('~~H~(2)O~~'), '<del>H<sub>2</sub>O</del>');
+});
+
+test('Окрашивание индекса не разрывает ссылку, вложение, упоминание или код на внутренней скобке (#175)', () => {
+  for (const token of ['[url=https://x/ab)c]z[/url]', '[img]https://x/ab)c[/img]',
+    '[upl-image-preview url=https://ex.bo/img)1.png alt=test]', '[code]a)b[/code]',
+    '`a)b`', '~~~a)b~~~', '@"test)user"#p123', '[карта](<https://ex.bo/img)1>)', 'https://ex.bo/ab)c']) {
+    for (const marker of ['~', '^']) {
+      const body = marker + '(' + token + ')';
+      const text = 'H' + body;
+      for (const format of [solid, gradient]) assert.equal(format(text), format('H') + body);
+      const start = text.indexOf(')') + 1;
+      assert.equal(core.buildComposerGradientBbcode(text, stops, undefined, start, text.length), text.slice(start));
+    }
+  }
+});
+
+test('Скобки в имени не пересекают теги индекса и упоминания в предпросмотре (#175)', () => {
+  for (const mention of ['@"test)user"#p123', '@"A(B)"#p123', '@"имя ^(2)"#p123']) {
+    const expected = '<span class="fp-prev-mention">' + mention.replaceAll('"', '&quot;') + '</span>';
+    assert.equal(render(mention), expected);
+    for (const format of [s => s, solid, gradient]) {
+      assert.equal(render(format('x^(' + mention + ')')), render(format('x')) + '<sup>' + expected + '</sup>');
+      assert.equal(render(format('x~(' + mention + ')')), render(format('x')) + '<sub>' + expected + '</sub>');
+    }
+  }
+  assert.equal(render('&#40; &#41;'), '&amp;#40; &amp;#41;');
+});
+
+test('Индекс с обычным URL и незавершённый индекс не отключают окраску соседних фраз (#175)', () => {
+  for (const format of [solid, gradient]) {
+    const text = format('x^(https://ex.bo/a)b) Я ||:Kappa:|| (дальше)');
+    assert.ok(text.includes('^(https://ex.bo/a)b) [color='), text);
+    for (const tail of [' и (ещё)', '\n(ещё)']) {
+      const partial = 'x^(текст **слово**' + tail;
+      assert.equal(format(partial), format(partial.replace('^', '+')).replace('+', '^'));
+    }
+  }
+});
+
+test('Автоцвет не отделяет курсив от границ спойлеров Markdown и BBCode (#175)', () => {
+  for (const spoiler of ['||:Kappa:||', '>!:Kappa:!<', '[spoiler]:Kappa:[/spoiler]', '[spoiler=Мир]:Kappa:[/spoiler]']) {
+    for (const mark of ['*', '_']) {
+      for (const format of [solid, gradient]) {
+        const colored = format(mark + 'Я' + mark + spoiler + mark + 'Ты' + mark);
+        assert.ok(colored.includes(mark + spoiler + mark), colored);
+        assert.equal(render(colored).match(/<em>/g)?.length, 2);
+      }
+    }
+  }
+});
+
 test('Непарные подчёркивания перед индексами и спойлерами сохраняют все 12000 символов (#175)', () => {
   const text = '_x^(2)'.repeat(1000) + '||А||'.repeat(1200);
   assert.equal(text.length, 12000);

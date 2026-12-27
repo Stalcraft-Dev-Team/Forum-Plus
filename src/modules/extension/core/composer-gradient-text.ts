@@ -220,9 +220,11 @@ function splitComposerGradientParts(rawText, selectionStart, selectionEnd, inLin
     composerEmotePattern.source,
     '\\\\[\\\\`*_{}\\[\\]()#+\\-.!>|~]',
     '\\*\\*\\*|\\*\\*|__|~~',
-    '[~^]\\([^()<>\\r\\n]+\\)',
-    '(?<=^|[\\s(\\["\'«>]|\\|\\||>!|\\[spoiler(?:=[^\\]\\r\\n]+)?\\])(?:\\*_(?!_)|_\\*(?!\\*)|[*_])(?=\\S)',
-    '(?<=\\S)(?:\\*_|_\\*|[*_])(?=$|[\\s).,!?:;\\]"\'»<]|\\|\\||\\[/spoiler\\])',
+    // У индекса должна быть закрывающая скобка или вложенный токен,
+    // внутри которого собственные скобки и угловые скобки допустимы.
+    '[~^]\\((?=[^()<>\\r\\n]*(?:\\)|\\[|\\x60|~~~|[@#]&?"|https?://))|\\)',
+    '(?<=^|[\\s(\\["\'«>]|\\|\\||>!|!<|\\[spoiler(?:=[^\\]\\r\\n]+)?\\]|\\[/spoiler\\])(?:\\*_(?!_)|_\\*(?!\\*)|[*_])(?=\\S)',
+    '(?<=\\S)(?:\\*_|_\\*|[*_])(?=$|[\\s).,!?:;\\]"\'»<]|\\|\\||>!|\\[spoiler(?:=[^\\]\\r\\n]+)?\\]|\\[/spoiler\\])',
     '\\|'
   ]).join('|'), partial ? 'dgmiu' : 'gmiu');
 
@@ -232,6 +234,8 @@ function splitComposerGradientParts(rawText, selectionStart, selectionEnd, inLin
   var spoilerStart = -1;
   var pipeSpoiler = false;
   var checkedTo = 0;
+  var indexBody = -1;
+  var indexLimit = text.lastIndexOf(')');
   // После адреса без пробела может начинаться ||спойлер||. Ищем пару до первой
   // следующей «|» или переноса строки. В запросе и фрагменте сохраняем «||» как часть URL.
   var urlTail = /(?:(?!\|\|[^|\r\n]+\|\|)[^\s<>\[\]?#])*(?:[?#][^\s<>\[\]]*)?/y;
@@ -256,10 +260,15 @@ function splitComposerGradientParts(rawText, selectionStart, selectionEnd, inLin
       if (image && image.image) link = { ...image, start: match.index, image: false };
     }
     if (!link && (match[0] === '[' || match[0] === '!')) continue;
+    // Скобка внутри ссылки, упоминания или кода не завершает индекс.
+    // Сначала распознаём защищённые токены целиком, не разрезая их на первой ')'.
+    if (indexBody >= 0 && /[()<>\r\n]/.test(text.slice(indexBody, match.index))) indexBody = -1;
+    if (match[0] === ')' && indexBody < 0) continue;
+    if ((match[0] === '^(' || match[0] === '~(') && match.index >= indexLimit) continue;
     if (match.index > lastIdx) {
       var plain = text.slice(lastIdx, match.index);
-      parts.push({ type: 'plain', text: plain });
-      plainCharTotal += plain.replace(/\s+/g, '').length;
+      parts.push({ type: indexBody >= 0 ? 'keep' : 'plain', text: plain });
+      if (indexBody < 0) plainCharTotal += plain.replace(/\s+/g, '').length;
     }
     var keepText = match[0];
     var color = colors.get(match.index);
@@ -297,10 +306,14 @@ function splitComposerGradientParts(rawText, selectionStart, selectionEnd, inLin
     }
     // Учитываем и токены, которые начались до выделения или заканчиваются после него.
     var tokenEnd = match.index + keepText.length;
+    // У обычного адреса без скобок Markdown конечная ')' входит в URL.
+    // В таком случае следующий текст уже не относится к индексу.
+    if (keepText === ')' || (match.groups.bareUrl && keepText.includes(')'))) indexBody = -1;
+    else if (indexBody >= 0 || keepText === '^(' || keepText === '~(') indexBody = tokenEnd;
     if (tokenEnd <= start) continue;
     lastIdx = Math.min(end, tokenEnd);
     var tokenStart = Math.max(start, match.index);
-    if (partial && (start > match.index || end < tokenEnd)) {
+    if (partial && indexBody < 0 && (start > match.index || end < tokenEnd)) {
       // Разбираем всю подпись или строку цитаты, чтобы распознать и обрезанные выделением смайлы.
       var ranges = match.indices.groups;
       var body = link ? (!link.image && [link.labelStart, link.labelEnd]) : ranges.mdQuote || ranges.urlLabel;
@@ -326,8 +339,9 @@ function splitComposerGradientParts(rawText, selectionStart, selectionEnd, inLin
   }
   if (lastIdx < end) {
     var tail = text.slice(lastIdx, end);
-    parts.push({ type: 'plain', text: tail });
-    plainCharTotal += tail.replace(/\s+/g, '').length;
+    var inIndex = indexBody >= 0 && end <= indexLimit && !/[()<>\r\n]/.test(tail);
+    parts.push({ type: inIndex ? 'keep' : 'plain', text: tail });
+    if (!inIndex) plainCharTotal += tail.replace(/\s+/g, '').length;
   }
   return {
     parts: parts,
