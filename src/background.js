@@ -685,9 +685,9 @@ function restoreSevenTvPause(entry, now) {
     // исходный сдвиг может оказаться больше остатка паузы.
     var savedSkew = Math.abs(entry.retryUntil - entry.retryAt);
     var currentSkew = Math.abs(now - wallNow);
-    // При округлении timeOrigin может чуть опережать часы даже без их перевода.
-    // В пределах того же допуска, что при записи, не теряем последние миллисекунды.
-    var rounding = currentSkew <= 100 && savedSkew <= 100 && Math.abs(wallLeft - left) <= 100;
+    // До и после перезапуска timeOrigin может округлиться в разные стороны.
+    // Допуск относится к каждому замеру отдельно.
+    var rounding = currentSkew <= 100 && savedSkew <= 100;
     if ((rounding || (currentSkew < savedSkew && currentSkew <= 1000)) &&
         (left > entry.retryAfterMs || wallLeft > left) && wallLeft <= entry.retryAfterMs) {
       left = wallLeft;

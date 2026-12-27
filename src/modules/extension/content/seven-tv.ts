@@ -88,6 +88,7 @@ function startSevenTv() {
   let resumeAt = 0;
   let pauseUntil = 0;
   let catalogRetry: 'waiting' | 'loading' | 'paused' | null = null;
+  let catalogClockOffset = 0;
   let catalogFailures = 0;
   const catalogWaitNames = new Set<string>();
   let request: Promise<void> | null = null;
@@ -430,7 +431,9 @@ function startSevenTv() {
       if (data?.rateLimited === true || Number.isSafeInteger(data?.retryUntil) || delay > 0) {
         if (data.rateLimited) catalogFailures++;
         catalogRetry = data.rateLimited && catalogFailures >= 3 ? 'paused' : 'waiting';
-        pauseUntil = Math.max(pauseUntil, lookupNow() + delay);
+        const deadline = lookupNow() + delay;
+        catalogClockOffset = data.retryAt - deadline;
+        pauseUntil = Math.max(pauseUntil, deadline);
       } else {
         resetCatalogRetry();
       }
@@ -450,7 +453,10 @@ function startSevenTv() {
   }
 
   async function loadPickerCatalog() {
-    if (catalogRetry && pauseUntil > lookupNow()) {
+    const now = lookupNow();
+    // При переводе часов фон должен уточнить сохранённый срок до перезапуска.
+    // Пока его пауза действует, он вернёт резервный набор без запроса к 7TV.
+    if (catalogRetry && pauseUntil > now && Math.abs(Date.now() - now - catalogClockOffset) <= 100) {
       catalogRetry = 'waiting';
       resumeLookups();
       return;

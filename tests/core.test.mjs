@@ -818,6 +818,7 @@ test('7TV сохраняет остаток паузы при выравнива
   const start = Date.UTC(2026, 0, 1);
   for (const [initialShift, wallShift, monoShift] of [
     [900, 900, 900], [900, 900, 950], [1000, 1000, 1000], // Перезапуск браузера.
+    [80, 80, 170], // Округление монотонных часов на −80 мс до перезапуска и +90 мс после.
     [-900, 0, 0], [0, -900, 0], [0, 900, 0], // Перевод часов и перезапуск только worker.
   ]) {
     const data = {}, clock = { now: start + initialShift, mono: start };
@@ -945,7 +946,7 @@ function sevenTvTab(worker, names, options = {}) {
     body, createTreeWalker() {}, getElementById() {},
     querySelectorAll: selector => selector.startsWith('.Post-body') ? bodies : []
   });
-  let observe, timer = null;
+  let observe, openPicker, timer = null;
   const ctx = {
     document, isForumPlusActive: () => true, getExtensionStorage: () => null, safeStorageGet: async () => options.storage ?? {},
     Date: { now: () => worker.clock.now }, performance: options.performance ?? worker.performance,
@@ -961,7 +962,7 @@ function sevenTvTab(worker, names, options = {}) {
       disconnect() {}
     },
     chrome: { runtime: { sendMessage: () => options.loadCatalog?.() ?? options.catalog ?? null, connect: worker.connect } },
-    createSevenTvPicker: () => ({ mount() {}, destroy() {} }),
+    createSevenTvPicker(load) { openPicker = load; return { mount() {}, destroy() {} }; },
     refreshSevenTvShortCodes() {},
     createSevenTvPostRenderer: (getId, resolve) => post => post.names.forEach(name => {
       const id = getId(name);
@@ -983,8 +984,43 @@ function sevenTvTab(worker, names, options = {}) {
     }
     assert.equal(timer, null);
   }
-  return { document, window: ctx.window, bodies, rendered, observe, session, drain, hasTimer: () => Boolean(timer) };
+  return { document, window: ctx.window, bodies, rendered, observe, openPicker, session, drain, hasTimer: () => Boolean(timer) };
 }
+
+test('Открытие панели во время паузы самого каталога 7TV уточняет срок до перезапуска (#177)', async () => {
+  const start = Date.UTC(2026, 0, 1), key = 'fpp_mod_seven-tv_globalEmotes';
+  for (const shift of [3600000, -3600000]) {
+    const clock = { now: start, mono: start };
+    const data = { [key]: { timestamp: 0, emotes: { Old: 'a'.repeat(24) } } };
+    const worker = sevenTvWorkerFixture(() => new Response(null,
+      { status: 429, headers: { 'Retry-After': '60' } }), data, clock);
+    let messages = 0;
+    const tab = sevenTvTab(worker, ['Old'], { storage: data, loadCatalog() {
+      messages++;
+      return worker.globals();
+    } });
+    await new Promise(setImmediate);
+    assert.ok(tab.hasTimer());
+    await tab.openPicker();
+    assert.equal(messages, 1, 'при прежнем времени фон не нужен');
+    clock.now += shift + 10000;
+    clock.mono += 10000;
+    await tab.openPicker();
+    await tab.openPicker();
+    assert.equal(messages, 2, 'уточняем срок только один раз');
+    assert.deepEqual(worker.calls, [{ global: true }]);
+    tab.session.destroy();
+    clock.now += 10000;
+    clock.mono = clock.now;
+    const restarted = sevenTvWorkerFixture(() => sevenTvPage(), data, clock);
+    assert.equal((await restarted.search('Try')).retryAfterMs, 40000);
+    assert.equal(restarted.calls.length, 0);
+    clock.now += 40000;
+    clock.mono += 40000;
+    assert.equal((await restarted.search('Try')).hasMore, false);
+    assert.equal(restarted.calls.length, 1);
+  }
+});
 
 test('Вкладка 7TV сохраняет приоритет каталога при переводе часов в момент получения чужой паузы (#177)', async () => {
   for (const [shift, elapsed] of [[3600000, 0], [3600000, 2500], [-3600000, 2500], [0, 2500], [-3600000, 12000]]) {
