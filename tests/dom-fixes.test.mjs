@@ -1743,6 +1743,160 @@ function listenForLocalWrites(ctx) {
     [key, { oldValue: key === 'settings' ? oldValue : undefined, newValue: structuredClone(newValue) }])), 'local');
 }
 
+function consentTabs() {
+  const tabs = cloudSyncTabs();
+  const { ctx: a, second: { ctx: b }, writes, local } = tabs;
+  const before = structuredClone(local.settings);
+  const listener = listenForLocalWrites(b);
+  b.document = { querySelector: () => null };
+  b.panel.querySelectorAll = () => [];
+  b.notePopover = { querySelector: () => null };
+  b.getCurrentSessionUsername = () => '';
+  b.isForumPlusActive = () => true;
+  run(b, 'content/post-enhancements', 'content/theme-panel/user-notes', 'content/theme-panel/panel-ui-settings-controls');
+  b.applyPostEnhancements = () => {};
+  const source = read('content/seven-tv.ts');
+  vm.runInContext(transformSync(source.slice(0, source.indexOf('function isSevenTvEmoteId')), { loader: 'ts' }).code, b);
+  const ui = { starts: 0, stops: 0 };
+  b.startSevenTv = () => {
+    ui.starts++;
+    return { destroy() { ui.stops++; } };
+  };
+  b.syncSevenTvZoomState = () => {};
+  b.syncForumThemeRoot = b.syncSevenTvState;
+  b.syncUiControls = () => {
+    ui.seven = b.settings.ui.sevenTvEnabled;
+    ui.cloud = b.settings.ui.cloudSyncEnabled;
+  };
+  b.syncForumThemeRoot();
+  b.syncUiControls();
+  const deliver = index => listener(writes[index], index ? writes[index - 1].settings : before);
+  const choose = checked => a.saveSevenTvChoice({ checked });
+  return { ...tabs, b, ui, deliver, choose };
+}
+
+test('Отзыв 7TV при сохранении заметки останавливает сессию до поздних событий и сохраняет отправку (#173)', async () => {
+  const { choose, b, ui, deliver, local, second, cloud } = consentTabs();
+  await choose(false);
+  await b.saveUserNote('bob', 'Новая');
+  assert.equal(ui.stops, 1);
+  assert.equal(ui.seven, false);
+  deliver(0);
+  deliver(1);
+  for (const send of second.timers.filter(Boolean)) await send();
+  assert.deepEqual(ui, { starts: 1, stops: 1, seven: false, cloud: true });
+  assert.equal(cloud.length, 1);
+  assert.equal(cloud[0].settings.ui.userNotes.bob, 'Новая');
+  assert.equal(local.cloudAck, local.settings.cloudWriteId);
+});
+
+test('Заметка в B обновляет тумблер облака после отзыва в A без встречной отправки (#173)', async () => {
+  const { toggle, b, ui, deliver, cloud, second } = consentTabs();
+  await toggle(false);
+  await b.saveUserNote('bob', 'Локальная');
+  deliver(0);
+  deliver(1);
+  for (const send of second.timers.filter(Boolean)) await send();
+  assert.equal(ui.cloud, false);
+  assert.equal(ui.stops, 0);
+  assert.equal(cloud.length, 0);
+});
+
+test('Переключение облака учитывает отзыв 7TV, даже если в ожидании пришла соседняя заметка (#173)', async () => {
+  const { ctx, choose, b, ui, deliver } = consentTabs();
+  ctx.settings.ui.userNotes.alice = 'Первая';
+  await ctx.saveStorage('alice');
+  await choose(false);
+  const release = delaySettingsLock(b);
+  const saving = b.saveCloudSyncChoice({ checked: false });
+  deliver(0);
+  release();
+  await saving;
+  deliver(1);
+  deliver(2);
+  await flush();
+  assert.deepEqual(ui, { starts: 1, stops: 1, seven: false, cloud: false });
+  assert.equal(b.settings.ui.userNotes.alice, 'Первая');
+});
+
+test('Позднее включение 7TV с той же меткой не запускает отозванную сессию, новое согласие работает (#173)', async () => {
+  const { choose, ui, deliver } = consentTabs();
+  await choose(false);
+  await choose(true);
+  await choose(false);
+  deliver(0);
+  deliver(1);
+  await flush();
+  assert.equal(ui.starts, 1);
+  deliver(2);
+  await choose(true);
+  deliver(3);
+  await flush();
+  assert.deepEqual(ui, { starts: 2, stops: 1, seven: true, cloud: true });
+});
+
+test('Ошибка второй записи не скрывает отзыв согласий, подтверждённый первой записью (#173)', async () => {
+  const { toggle, choose, b, ui, area } = consentTabs();
+  await toggle(false);
+  await choose(false);
+  const first = delaySettingsLock(b);
+  const saving = b.saveStorage();
+  const second = delaySettingsLock(b);
+  const queued = b.saveStorage();
+  first();
+  assert.equal(await saving, true);
+  area.beforeWrite = () => { throw new Error('disk full'); };
+  second();
+  assert.equal(await queued, false);
+  assert.deepEqual(ui, { starts: 1, stops: 1, seven: false, cloud: false });
+});
+
+async function checkDelayedSevenTvRead(reset) {
+  const { choose, ui, deliver, area, b } = consentTabs();
+  await choose(false);
+  deliver(0);
+  await choose(true);
+  const gate = Promise.withResolvers();
+  const read = area.get;
+  area.get = async keys => {
+    const snapshot = await read(keys);
+    await gate.promise;
+    return snapshot;
+  };
+  deliver(1);
+  area.get = read;
+  if (reset) {
+    const settings = core.normalizeSettings(null);
+    assert.ok(await b.safeStorageSet({ settings }, 'local', undefined, undefined, { reset: true }));
+    b.settings = settings;
+    b.syncForumThemeRoot();
+  } else {
+    await choose(false);
+    deliver(2);
+  }
+  gate.resolve();
+  await flush();
+  assert.equal(ui.starts, 1);
+  assert.equal(b.settings.ui.sevenTvEnabled, false);
+}
+
+test('Поздний ответ чтения согласия не включает 7TV после отзыва (#173)', () => checkDelayedSevenTvRead(false));
+test('Поздний ответ чтения согласия не включает 7TV после сброса (#173)', () => checkDelayedSevenTvRead(true));
+
+test('Ошибка записи заметки не возвращает отозванное согласие 7TV (#173)', async () => {
+  const { choose, b, deliver, area, ui } = consentTabs();
+  await choose(false);
+  area.beforeWrite = () => {
+    deliver(0);
+    throw new Error('disk full');
+  };
+  await b.saveUserNote('bob', 'Не сохранена');
+  b.syncForumThemeRoot();
+  assert.equal(b.settings.ui.userNotes.bob, undefined);
+  assert.equal(b.settings.ui.sevenTvEnabled, false);
+  assert.equal(ui.starts, 1);
+});
+
 test('Две заметки из разных вкладок уходят в sync с первой попытки при обычной и поздней доставке событий (#171)', async t => {
   const cases = [
     { name: 'обычная доставка', earlyFirst: true },

@@ -4,6 +4,7 @@
 
 var pendingLocalSettingsWrite = null;
 var pendingSevenTvChoice = null;
+var sevenTvConsentRevision = 0;
 var scheduleCloudSaveHook = null;
 var showCloudStatusHook = null;
 
@@ -54,6 +55,21 @@ function safeStorageGet(keys, areaName) {
 function getSettingsStorageTimestamp(storedSettings) {
   var timestamp = storedSettings && storedSettings.storageUpdatedAt;
   return Number.isSafeInteger(timestamp) && timestamp > 0 ? timestamp : 0;
+}
+
+// Подтверждённая запись может первой сообщить об отзыве в соседней вкладке.
+// Её собственное событие не обязано повторно отрисовывать панель.
+function applyStoredConsents(sevenTvEnabled, cloudSyncEnabled) {
+  sevenTvConsentRevision++;
+  var sevenTvChanged = settings.ui.sevenTvEnabled !== sevenTvEnabled;
+  if (!sevenTvChanged && settings.ui.cloudSyncEnabled === cloudSyncEnabled) return;
+  settings.ui.sevenTvEnabled = sevenTvEnabled;
+  settings.ui.cloudSyncEnabled = cloudSyncEnabled;
+  if (sevenTvChanged) {
+    syncForumThemeRoot();
+    applyPostEnhancements(true);
+  }
+  if (typeof syncPanelUiAfterSyncHook === 'function') syncPanelUiAfterSyncHook();
 }
 
 // Для проверки старой записи и для отправки нужен один и тот же набор полей.
@@ -216,11 +232,6 @@ async function persistStorageWrite(values, areaName, settingsTimestamp, onError,
         }
         return storage.set(payload);
       }, replacingTemplates ? [COMPOSER_TEMPLATES_KEY] : []);
-      if (confirmedNotes && pendingSelfWriteByKey['local:' + SETTINGS_KEY]?.writeId === payload[WRITE_META_KEY].writeId) {
-        settings.ui.userNotes = confirmedNotes;
-        settings.ui.cloudSyncEnabled = payload[SETTINGS_KEY].ui.cloudSyncEnabled;
-        settings.ui.sevenTvEnabled = payload[SETTINGS_KEY].ui.sevenTvEnabled;
-      }
     } else {
       await storage.set(payload);
     }
@@ -240,8 +251,20 @@ async function persistStorageWrite(values, areaName, settingsTimestamp, onError,
     else if (areaName !== 'sync' && error?.message !== 'Settings changed' && error?.message !== 'Notes full') showStorageUnavailable();
     return false;
   }
-  if (areaName !== 'sync' && settingsTimestamp === undefined && payload[SETTINGS_KEY] && scheduleCloudSaveHook) {
-    scheduleCloudSaveHook(payload[SETTINGS_KEY]);
+  if (areaName !== 'sync' && payload[SETTINGS_KEY]) {
+    // Следующая правка могла уже поменять заметки, но ещё не сохраниться.
+    // Согласия читаются под блокировкой и актуальны при каждой успешной записи.
+    if (confirmedNotes && pendingSelfWriteByKey['local:' + SETTINGS_KEY]?.writeId === payload[WRITE_META_KEY].writeId) {
+      settings.ui.userNotes = confirmedNotes;
+    }
+    if (confirmedNotes || typeof options?.cloudChoice === 'boolean') {
+      var savedUi = payload[SETTINGS_KEY].ui;
+      applyStoredConsents(savedUi.sevenTvEnabled === true, savedUi.cloudSyncEnabled === true);
+    } else {
+      // Импорт, сброс и восстановление сами применят новый снимок настроек.
+      sevenTvConsentRevision++;
+    }
+    if (settingsTimestamp === undefined && scheduleCloudSaveHook) scheduleCloudSaveHook(payload[SETTINGS_KEY]);
   }
   return true;
 }

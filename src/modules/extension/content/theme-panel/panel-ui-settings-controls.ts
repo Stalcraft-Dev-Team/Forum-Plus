@@ -58,11 +58,7 @@ async function saveSevenTvChoice(input) {
     var pending = saving.then(function () { return true; }, function () { return false; });
     pendingSevenTvChoice = pendingLocalSettingsWrite = pending;
     await saving;
-    if (settings.ui.sevenTvEnabled !== enabled) {
-      settings.ui.sevenTvEnabled = enabled;
-      syncForumThemeRoot();
-      applyPostEnhancements(true);
-    }
+    applyStoredConsents(enabled, settings.ui.cloudSyncEnabled);
     setStatus('Настройка 7TV сохранена');
   } catch (error) {
     var reason = /quota|disk full|out of space/i.test(String(error))

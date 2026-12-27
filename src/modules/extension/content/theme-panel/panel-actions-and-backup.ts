@@ -36,6 +36,7 @@ async function applyForumSettingsSelection(nextSettings, nextGradient, moduleIds
     return persistSelection ? persistSelection(values) : (await saveForumModuleSelection(values))?.ok === true;
   });
   if (!saved) return false;
+  sevenTvConsentRevision++;
   settings = nextSettings;
   gradient = nextGradient;
   if (getComposerAutoGradState().enabled) saveComposerAutoGradState({ enabled: false });

@@ -117,7 +117,8 @@ async function saveUserNote(key, text) {
   }
   settings = next;
   if (!await saveStorage(cleanKey)) {
-    if (settings === next) settings = previous;
+    // Пока шла запись, в этой же копии могли обновиться согласия из другой вкладки.
+    if (settings === next) settings.ui.userNotes = previous.ui.userNotes;
     showNoteSaveError(cleanKey, 'Не удалось сохранить заметку. Попробуйте ещё раз.');
     return;
   }

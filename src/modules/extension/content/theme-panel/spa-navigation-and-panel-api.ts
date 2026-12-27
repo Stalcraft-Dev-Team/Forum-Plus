@@ -97,6 +97,12 @@ try {
       if (incomingSettingsTimestamp > 0 && !pendingLocalSettingsWrite && incomingSettingsTimestamp < settingsStorageUpdatedAt) {
         settingChange = null;
       }
+      var sevenTvWasEnabled = settingChange && settings.ui.sevenTvEnabled === true;
+      // Тумблер 7TV не создаёт облачную ревизию. Из такого события берём
+      // только согласие, чтобы не заменить остальную часть настроек.
+      var sevenTvChoiceOnly = settingChange && !changes[WRITE_META_KEY] && storedSettings?.ui &&
+        (settingChange.oldValue?.ui?.sevenTvEnabled === true) !== (storedSettings.ui.sevenTvEnabled === true) &&
+        getSettingsStorageTimestamp(settingChange.oldValue) === incomingSettingsTimestamp;
       if (settingChange && changes[WRITE_META_KEY]?.newValue?.cloudChoice && storedSettings?.ui) {
         // Соседняя вкладка изменила только согласие. Её снимок может быть
         // старше нашей заметки, которая уже ждёт записи или сохранена.
@@ -104,26 +110,33 @@ try {
         settingsStorageUpdatedAt = Math.max(settingsStorageUpdatedAt, incomingSettingsTimestamp);
         if (!settings.ui.cloudSyncEnabled && showCloudStatusHook) showCloudStatusHook('');
         dirty = true;
-      } else if (settingChange && !changes[WRITE_META_KEY] && storedSettings?.ui &&
-          (settingChange.oldValue?.ui?.sevenTvEnabled === true) !== (storedSettings.ui.sevenTvEnabled === true) &&
-          getSettingsStorageTimestamp(settingChange.oldValue) === incomingSettingsTimestamp) {
-        // Локальный тумблер не создаёт облачную ревизию. Пока доставлялось
-        // событие, соседняя настройка могла уже измениться в этой вкладке.
-        settings.ui.sevenTvEnabled = storedSettings.ui.sevenTvEnabled === true;
-        dirty = true;
-      } else if (settingChange && !isSelfStorageWrite(area, SETTINGS_KEY, changes)) {
+      } else if (settingChange && !sevenTvChoiceOnly && !isSelfStorageWrite(area, SETTINGS_KEY, changes)) {
         if (!pendingLocalSettingsWrite) settingsStorageUpdatedAt = incomingSettingsTimestamp;
         settings = core.normalizeSettings(storedSettings);
         if (!storedSettings?.cloudWriteId && showCloudStatusHook) showCloudStatusHook('');
         settings.enabled = true;
         dirty = true;
-      } else if (settingChange && storedSettings?.ui) {
+      } else if (settingChange && !sevenTvChoiceOnly && storedSettings?.ui) {
         // Запоздалое событие из другой вкладки могло заменить список между
         // подтверждением нашей записи и доставкой её собственного события.
         var savedNotes = core.normalizeUserNotesMap(storedSettings.ui.userNotes);
         if (safeJsonSignature(savedNotes) !== safeJsonSignature(settings.ui.userNotes)) {
           settings.ui.userNotes = savedNotes;
           dirty = true;
+        }
+      }
+      if (settingChange) {
+        // Переключения 7TV могут иметь одну метку. Отзыв применяем сразу,
+        // а перед запуском проверяем, что позднее включение ещё актуально.
+        var revision = ++sevenTvConsentRevision;
+        var allowSevenTv = storedSettings?.ui?.sevenTvEnabled === true;
+        settings.ui.sevenTvEnabled = sevenTvWasEnabled && allowSevenTv;
+        if (sevenTvWasEnabled && !allowSevenTv) dirty = true;
+        if (!sevenTvWasEnabled && allowSevenTv) {
+          safeStorageGet([SETTINGS_KEY], 'local').then(function (latest) {
+            if (revision !== sevenTvConsentRevision || latest?.[SETTINGS_KEY]?.ui?.sevenTvEnabled !== true) return;
+            applyStoredConsents(true, settings.ui.cloudSyncEnabled);
+          });
         }
       }
       if (changes[GRADIENT_KEY] && !isSelfStorageWrite(area, GRADIENT_KEY, changes)) {
