@@ -897,6 +897,37 @@ test('Отказ правки до ответа фона не отменяет �
   assert.notEqual(cloud[0].settings.ui.cardRadius, 19);
 });
 
+test('Поздний ответ набора не вытесняет отправку более свежей заметки при отказе следующей правки (#176, #178)', async () => {
+  const { ctx, local, timers, cloud } = starterStorageContext();
+  ctx.document = { querySelector: () => null };
+  const reply = Promise.withResolvers();
+  const send = ctx.sendBgMessage;
+  ctx.sendBgMessage = async msg => {
+    const result = await send(msg);
+    await reply.promise;
+    return result;
+  };
+  const selecting = ctx.saveForumModuleSelection({
+    settings: core.buildStarterForumSettings(ctx.settings, 'qol'), modules: {}
+  }, 'complete', true, true);
+  await flush();
+  assert.equal(local.settings.ui.liveDiscussionEnabled, true);
+  ctx.settings = core.normalizeSettings(local.settings);
+  ctx.settings.ui.userNotes = { bob: 'Первая' };
+  assert.equal(await ctx.saveStorage('bob'), true);
+  const grant = delaySettingsLock(ctx);
+  ctx.settings.ui.cardRadius = 19;
+  const editing = ctx.saveStorage();
+  reply.resolve();
+  assert.ok((await selecting).applied);
+  grant(false);
+  assert.equal(await editing, false);
+  for (const send of timers.filter(Boolean)) await send();
+  assert.equal(cloud.length, 1);
+  assert.equal(cloud[0].settings.ui.userNotes.bob, 'Первая');
+  assert.equal(local.cloudAck, local.settings.cloudWriteId);
+});
+
 test('Событие своей записи во время чтения набора не отменяет обновление панели (#178)', async () => {
   const { ctx, local, deliver, apply } = starterStorageContext();
   const storage = ctx.chrome.storage.local;
@@ -2130,6 +2161,135 @@ function consentTabs() {
   return { ...tabs, b, ui, deliver, choose };
 }
 
+test('Сброс из отставшей вкладки сохраняет свежие списки и оформление до выбора набора (#174, #178)', async () => {
+  const { ctx: a, b, local, writes } = consentTabs();
+  const reset = new EventTarget();
+  const stages = [];
+  b.panel.querySelector = s => s === '[data-reset-ui]' ? reset : null;
+  b.STARTER_RESET_PENDING = 'reset-pending';
+  b.closePanel = () => {};
+  b.syncStarterSettingsChoice = stage => stages.push(stage);
+  run(b, 'content/theme-panel/panel-ui-settings-controls');
+  const lists = {
+    vipUsers: ['alice'], feedStopWords: ['новое'], highlightKeywords: ['поиск'], installedCatalogFonts: ['gf-rubik']
+  };
+  Object.assign(a.settings.ui, lists, { compactFeedEnabled: true });
+  a.settings.customTheme.bg = '#341234';
+  a.settings.forumTheme = 'custom';
+  a.presets = core.normalizePresetsArray([{ name: 'Свежая' }]);
+  a.gradient = core.normalizeGradient({ enabled: true, angle: 73 });
+  assert.ok(await a.saveStorage());
+  const note = b.saveUserNote('bob', 'Первая');
+  const grant = delaySettingsLock(b);
+  reset.dispatchEvent(new Event('click'));
+  await note;
+  grant();
+  await flush();
+  assert.deepEqual(stages, ['reset-pending']);
+  assert.equal(writes.length, 3);
+  for (const state of [local, b]) {
+    assert.equal(state.settings.ui.compactFeedEnabled, false);
+    assert.equal(state.settings.ui.userNotes.bob, 'Первая');
+    for (const [key, list] of Object.entries(lists)) assert.deepEqual(structuredClone(state.settings.ui[key]), list);
+    assert.equal(state.settings.customTheme.bg, '#341234');
+    assert.equal(state.settings.forumTheme, 'custom');
+    assert.equal(state.presets[0].name, 'Свежая');
+    assert.equal(state.gradient.angle, 73);
+  }
+});
+
+test('Правка вслед за сбросом не включает прежние функции, 7TV и облако (#174, #178)', async () => {
+  const { b, local, ui } = consentTabs();
+  b.settings.ui.compactFeedEnabled = true;
+  assert.ok(await b.saveStorage());
+  const reset = new EventTarget();
+  b.panel.querySelector = s => s === '[data-reset-ui]' ? reset : null;
+  b.STARTER_RESET_PENDING = 'reset-pending';
+  b.closePanel = () => {};
+  b.syncStarterSettingsChoice = () => {};
+  run(b, 'content/theme-panel/panel-ui-settings-controls');
+  const releaseReset = delaySettingsLock(b);
+  reset.dispatchEvent(new Event('click'));
+  const releaseEdit = delaySettingsLock(b);
+  b.settings.ui.cardRadius = 19;
+  const editing = b.saveStorage();
+  releaseReset();
+  await flush();
+  assert.equal(ui.seven, false);
+  assert.equal(ui.cloud, false);
+  releaseEdit();
+  assert.ok(await editing);
+  for (const { settings } of [b, local]) {
+    assert.equal(settings.ui.compactFeedEnabled, false);
+    assert.equal(settings.ui.cardRadius, 19);
+    assert.equal(settings.ui.sevenTvEnabled, false);
+    assert.equal(settings.ui.cloudSyncEnabled, false);
+  }
+});
+
+test('Отказ выключателя облака не возобновляет отложенную отправку заметки в этой вкладке (#176)', async () => {
+  for (const timerStarted of [false, true]) {
+    const { b, local, area, second, cloud } = consentTabs();
+    const releaseNote = delaySettingsLock(b);
+    const note = b.saveUserNote('bob', 'Локальная');
+    let sending, grant;
+    if (timerStarted) {
+      releaseNote();
+      await note;
+      grant = delaySettingsLock(b);
+      sending = second.timers.at(-1)();
+      await flush();
+    }
+    const releaseOff = delaySettingsLock(b);
+    const disabling = b.saveCloudSyncChoice({ checked: false });
+    if (timerStarted) {
+      grant();
+      await flush();
+    } else {
+      releaseNote();
+      await note;
+    }
+    area.beforeWrite = () => { throw new Error('disk full'); };
+    releaseOff();
+    b.chrome.runtime.connect = sevenTvWritePort;
+    await disabling;
+    await sending;
+    area.beforeWrite = null;
+    for (const send of second.timers.filter(Boolean)) await send();
+    assert.equal(local.settings.ui.cloudSyncEnabled, true);
+    assert.match(second.status.at(-1), /Не удалось сохранить выбор/);
+    assert.equal(local.settings.ui.userNotes.bob, 'Локальная');
+    assert.equal(cloud.length, 0);
+    assert.equal(local.cloudAck, undefined);
+    await b.saveCloudSyncChoice({ checked: false });
+    await b.saveCloudSyncChoice({ checked: true });
+    await second.timers.at(-1)();
+    assert.equal(cloud.length, 1);
+  }
+});
+
+test('Правка до ответа об ошибке выключателя облака не перезапускает передачу (#176)', async () => {
+  const { b, local, area, second, cloud } = consentTabs();
+  await b.saveUserNote('bob', 'Первая');
+  const releaseOff = delaySettingsLock(b);
+  const disabling = b.saveCloudSyncChoice({ checked: false });
+  const releaseEdit = delaySettingsLock(b);
+  b.settings.ui.cardRadius = 19;
+  const editing = b.saveStorage();
+  area.beforeWrite = () => { throw new Error('disk full'); };
+  releaseOff();
+  await disabling;
+  area.beforeWrite = null;
+  releaseEdit();
+  b.chrome.runtime.connect = sevenTvWritePort;
+  assert.ok(await editing);
+  for (const send of second.timers.filter(Boolean)) await send();
+  assert.equal(cloud.length, 0);
+  assert.equal(local.settings.ui.cardRadius, 19);
+  assert.equal(local.settings.ui.userNotes.bob, 'Первая');
+  assert.equal(local.settings.ui.cloudSyncEnabled, true);
+});
+
 test('Отзыв 7TV при сохранении заметки останавливает сессию до поздних событий и сохраняет отправку (#173)', async () => {
   const { choose, b, ui, deliver, local, second, cloud } = consentTabs();
   await choose(false);
@@ -2413,7 +2573,7 @@ test('Отзыв 7TV между заметкой и правкой не блок
   deliver(writes.length - 1);
   assert.equal(b.settings.ui.compactFeedEnabled, true);
   assert.equal(b.settings.ui.sevenTvEnabled, false);
-  assert.equal(b.pendingNoteBase, null);
+  assert.equal(b.pendingPanelBase, null);
 });
 
 test('Отключение облака в очереди заметки сохраняет оформление из соседней вкладки (#174)', async () => {

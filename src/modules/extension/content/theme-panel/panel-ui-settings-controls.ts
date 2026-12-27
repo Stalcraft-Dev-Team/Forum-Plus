@@ -182,18 +182,13 @@ if (resetUiBtn) {
     try {
       var saved = await safeStorageSet({
         [SETTINGS_KEY]: nextSettings,
-        [GRADIENT_KEY]: gradient,
-        [PRESET_KEY]: presets.slice(0, 5),
         [ONBOARDING_KEY]: STARTER_RESET_PENDING
       }, 'local', undefined, undefined, { reset: true });
       if (!saved) {
         setStatus('Не удалось сбросить вид и функции');
         return;
       }
-      settings = nextSettings;
-      syncForumThemeRoot();
-      syncUiControls();
-      applyPostEnhancements();
+      // Хранилище уже применило подтверждённый снимок вместе с актуальными списками.
       setStatus('Вид и функции сброшены к стандарту');
       closePanel();
       syncStarterSettingsChoice(STARTER_RESET_PENDING);

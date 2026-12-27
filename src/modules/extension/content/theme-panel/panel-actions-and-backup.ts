@@ -8,6 +8,7 @@ function onPanelClick(sel, fn) {
 }
 
 async function saveForumModuleSelection(values, stage, includesQol, reselect) {
+  var cloudRevision = cloudSaveRevision;
   var payload = prepareStorageWritePayload(stage ? Object.assign({ [ONBOARDING_KEY]: stage }, values) : values, 'local');
   var writeMeta = payload[WRITE_META_KEY];
   delete payload[WRITE_META_KEY];
@@ -32,7 +33,8 @@ async function saveForumModuleSelection(values, stage, includesQol, reselect) {
     var timestamp = getSettingsStorageTimestamp(result) || getSettingsStorageTimestamp(payload[SETTINGS_KEY]);
     // Предварительная метка следующей правки ещё не отменяет отправку.
     // Таймер перед отправкой заново проверит запись и согласие под блокировкой.
-    if (result.cloudSyncEnabled && scheduleCloudSaveHook && (timestamp >= settingsStorageUpdatedAt || pendingLocalSettingsWrite)) {
+    if (result.cloudSyncEnabled && scheduleCloudSaveHook && cloudRevision === cloudSaveRevision &&
+        (timestamp >= settingsStorageUpdatedAt || pendingLocalSettingsWrite)) {
       scheduleCloudSaveHook({ storageUpdatedAt: timestamp, cloudWriteId: writeMeta.writeId, ui: { cloudSyncEnabled: true } });
     }
     settingsStorageUpdatedAt = Math.max(settingsStorageUpdatedAt, timestamp);

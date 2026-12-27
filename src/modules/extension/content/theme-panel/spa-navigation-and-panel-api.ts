@@ -103,10 +103,10 @@ try {
       var sevenTvChoiceOnly = settingChange && !changes[WRITE_META_KEY] && storedSettings?.ui &&
         (settingChange.oldValue?.ui?.sevenTvEnabled === true) !== (storedSettings.ui.sevenTvEnabled === true) &&
         getSettingsStorageTimestamp(settingChange.oldValue) === incomingSettingsTimestamp;
-      // Пока сохраняется заметка, подмена полей панели между двумя правками
+      // Во время записи заметки или сброса подмена полей между двумя правками
       // выглядела бы как ручная отмена первой. Согласия применяем сразу,
       // остальное придёт из снимка последней записи под блокировкой.
-      var keepQueuedEdit = settingChange && !sevenTvChoiceOnly && pendingNoteBase;
+      var keepQueuedEdit = settingChange && !sevenTvChoiceOnly && pendingPanelBase;
       if (settingChange && (keepQueuedEdit || changes[WRITE_META_KEY]?.newValue?.cloudChoice) && storedSettings?.ui) {
         dirty = settings.ui.cloudSyncEnabled !== (storedSettings.ui.cloudSyncEnabled === true);
         settings.ui.cloudSyncEnabled = storedSettings.ui.cloudSyncEnabled === true;

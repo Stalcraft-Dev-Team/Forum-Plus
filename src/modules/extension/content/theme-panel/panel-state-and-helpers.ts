@@ -125,10 +125,15 @@ showCloudStatusHook = function (message) {
   else if (previous && status?.textContent === previous) setStatus('Настройки обновлены');
 };
 
+// Ответ о применении набора может прийти уже после более свежей записи.
+var latestCloudSaveTimestamp = 0;
 // Синхронизируем только подтверждённую локальную запись, включая быстрые
 // переключатели вне панели. Шаблоны и избранное остаются в этом браузере.
 scheduleCloudSaveHook = function (stored) {
   var timestamp = stored.storageUpdatedAt;
+  if (timestamp < latestCloudSaveTimestamp) return;
+  latestCloudSaveTimestamp = timestamp;
+  var cloudRevision = cloudSaveRevision;
   // У следующей правки уже может быть предварительная метка. Только её
   // успешная запись заменит этот таймер, а при отказе отправим сохранённое.
   clearTimeout(saveTimer);
@@ -150,7 +155,7 @@ scheduleCloudSaveHook = function (stored) {
       // Начинаем отправку только после проверки согласия под блокировкой.
       // Ответ sync ждём уже без неё, чтобы не задерживать локальные правки.
       await withLocalSettingsLock(storage, function (current, local) {
-        if (!stillCurrent(current) || local[CLOUD_ACK_KEY] === stored.cloudWriteId) return;
+        if (cloudRevision !== cloudSaveRevision || !stillCurrent(current) || local[CLOUD_ACK_KEY] === stored.cloudWriteId) return;
         sending = safeStorageSet(buildCloudSyncPayload(local), 'sync', timestamp, function (error) {
           tooLarge = /QUOTA_BYTES_PER_ITEM/i.test(String(error));
         });

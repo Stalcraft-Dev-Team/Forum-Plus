@@ -3,10 +3,11 @@
 // Часть общей области видимости content-скрипта: имена из других файлов видны без import, порядок файлов задаёт bundles.json.
 
 var pendingLocalSettingsWrite = null;
-var pendingNoteBase = null;
+var pendingPanelBase = null;
 var panelAppearanceUpdatedAt = 0;
 var pendingSevenTvChoice = null;
 var sevenTvConsentRevision = 0;
+var cloudSaveRevision = 0;
 var scheduleCloudSaveHook = null;
 var showCloudStatusHook = null;
 
@@ -190,37 +191,41 @@ async function withLocalSettingsLock(storage, write, extraKeys) {
 
 function safeStorageSet(values, areaName, settingsTimestamp, onError, options) {
   var localEdit = areaName !== 'sync' && values[SETTINGS_KEY] && settingsTimestamp === undefined;
-  var queuedBase = localEdit && !options?.reset && !options?.importing && pendingNoteBase;
-  if (localEdit && (options?.noteKey || queuedBase)) {
-    pendingNoteBase = {
-      settings: core.normalizeSettings(values[SETTINGS_KEY]),
+  var queuedBase = localEdit && !options?.reset && !options?.importing && pendingPanelBase;
+  if (localEdit && (options?.noteKey || options?.reset || queuedBase)) {
+    pendingPanelBase = {
+      // Пока сброс не подтверждён, пользователь ещё видит прежние настройки.
+      settings: core.normalizeSettings(options?.reset ? settings : values[SETTINGS_KEY]),
       gradient: core.normalizeGradient(gradient),
       presets: safeJsonSignature(presets)
     };
     if (queuedBase && !options?.noteKey && typeof options?.cloudChoice !== 'boolean') {
-      values = Object.assign({}, values, { [SETTINGS_KEY]: pendingNoteBase.settings });
+      values = Object.assign({}, values, { [SETTINGS_KEY]: pendingPanelBase.settings });
       if (values[GRADIENT_KEY]) {
-        if (safeJsonSignature(pendingNoteBase.gradient) === safeJsonSignature(queuedBase.gradient)) delete values[GRADIENT_KEY];
-        else values[GRADIENT_KEY] = pendingNoteBase.gradient;
+        if (safeJsonSignature(pendingPanelBase.gradient) === safeJsonSignature(queuedBase.gradient)) delete values[GRADIENT_KEY];
+        else values[GRADIENT_KEY] = pendingPanelBase.gradient;
       }
-      if (pendingNoteBase.presets === queuedBase.presets) delete values[PRESET_KEY];
+      if (pendingPanelBase.presets === queuedBase.presets) delete values[PRESET_KEY];
     }
   }
   var saving = persistStorageWrite(values, areaName, settingsTimestamp, onError, options, queuedBase);
   if (localEdit) {
-    var noteBaseForWrite = pendingNoteBase;
+    var baseForWrite = pendingPanelBase;
     pendingLocalSettingsWrite = saving;
     saving.then(function () {
       if (pendingLocalSettingsWrite === saving) pendingLocalSettingsWrite = null;
       // Тумблер 7TV может уже занять очередь, но он не наследует снимок
-      // заметки. Его сменит только следующая правка полей панели.
-      if (pendingNoteBase === noteBaseForWrite) pendingNoteBase = null;
+      // заметки или сброса. Его сменит только следующая правка полей панели.
+      if (pendingPanelBase === baseForWrite) pendingPanelBase = null;
     });
   }
   return saving;
 }
 
 async function persistStorageWrite(values, areaName, settingsTimestamp, onError, options, queuedBase) {
+  // Отмена действует и на предыдущие записи, ещё ожидающие ответа хранилища.
+  if (options?.cloudChoice === false || options?.reset) cloudSaveRevision++;
+  var cloudRevision = cloudSaveRevision;
   var storage = getExtensionStorage(areaName);
   if (!storage) {
     if (onError) onError();
@@ -242,9 +247,10 @@ async function persistStorageWrite(values, areaName, settingsTimestamp, onError,
     if (areaName === 'sync' && isCloudPayloadTooLarge(payload, storage)) throw new Error('QUOTA_BYTES_PER_ITEM');
     if (areaName !== 'sync' && payload[SETTINGS_KEY]) {
       var replacingTemplates = options?.importing && Object.hasOwn(payload, COMPOSER_TEMPLATES_KEY);
-      var extraKeys = replacingTemplates ? [COMPOSER_TEMPLATES_KEY] : noteKey || queuedBase ? [GRADIENT_KEY, PRESET_KEY] : [];
+      var readAppearance = noteKey || queuedBase || options?.reset;
+      var extraKeys = replacingTemplates ? [COMPOSER_TEMPLATES_KEY] : readAppearance ? [GRADIENT_KEY, PRESET_KEY] : [];
       await withLocalSettingsLock(storage, function (current, local) {
-        if (noteKey || queuedBase) panelSnapshot = local;
+        if (readAppearance) panelSnapshot = local;
         var next = payload[SETTINGS_KEY];
         var consent = current?.ui?.sevenTvEnabled === true;
         var cloudEnabled = current?.ui?.cloudSyncEnabled === true;
@@ -265,7 +271,15 @@ async function persistStorageWrite(values, areaName, settingsTimestamp, onError,
           payload[WRITE_META_KEY].cloudChoice = true;
           options.savedSettings = next;
         } else if (options?.reset) {
-          if (current) next.ui.userNotes = core.normalizeUserNotesMap(current.ui?.userNotes);
+          // Сброс вида не должен откатывать тему или списки из соседней вкладки.
+          if (current) {
+            var fresh = core.normalizeSettings(current);
+            next.forumTheme = fresh.forumTheme;
+            next.customTheme = fresh.customTheme;
+            ['userNotes', 'vipUsers', 'feedStopWords', 'highlightKeywords', 'installedCatalogFonts'].forEach(function (key) {
+              next.ui[key] = fresh.ui[key];
+            });
+          }
         } else if (noteKey) {
           // Из панели берём только действие над одним автором. Даже отсутствие
           // поля согласия в свежей копии важно при отзыве 7TV на пределе квоты.
@@ -335,7 +349,7 @@ async function persistStorageWrite(values, areaName, settingsTimestamp, onError,
     // У отклонённой записи не будет onChanged. Не снимаем метки более новых записей.
     var meta = payload[WRITE_META_KEY];
     var canRestorePanel = areaName !== 'sync' && payload[SETTINGS_KEY] && settingsTimestamp === undefined &&
-      !options?.importing && !options?.reset;
+      !options?.importing;
     if (canRestorePanel && !panelSnapshot && isLatestPanelWrite()) {
       panelSnapshot = await recoverPanelSnapshot([SETTINGS_KEY, GRADIENT_KEY, PRESET_KEY], isLatestPanelWrite);
     }
@@ -353,6 +367,8 @@ async function persistStorageWrite(values, areaName, settingsTimestamp, onError,
     } else if (areaName !== 'sync' && payload[SETTINGS_KEY]?.storageUpdatedAt === settingsStorageUpdatedAt) {
       settingsStorageUpdatedAt = previousTimestamp;
     }
+    // Не возобновляем отправку и для правок, начатых до сообщения об отказе.
+    if (options?.cloudChoice === false || options?.reset) cloudSaveRevision++;
     if (onError) onError(error);
     else if (areaName !== 'sync' && error?.message !== 'Settings changed' && error?.message !== 'Notes full') showStorageUnavailable();
     return false;
@@ -365,14 +381,16 @@ async function persistStorageWrite(values, areaName, settingsTimestamp, onError,
       if (panelSnapshot) applyStoredPanelSettings(payload[SETTINGS_KEY], Object.assign({}, panelSnapshot, payload));
       else settings.ui.userNotes = confirmedNotes;
     }
-    if (confirmedNotes || typeof options?.cloudChoice === 'boolean') {
+    if (confirmedNotes || options?.reset || typeof options?.cloudChoice === 'boolean') {
       var savedUi = payload[SETTINGS_KEY].ui;
       applyStoredConsents(savedUi.sevenTvEnabled === true, savedUi.cloudSyncEnabled === true);
     } else {
-      // Импорт, сброс и восстановление сами применят новый снимок настроек.
+      // Импорт и восстановление сами применят новый снимок настроек.
       sevenTvConsentRevision++;
     }
-    if (settingsTimestamp === undefined && scheduleCloudSaveHook) scheduleCloudSaveHook(payload[SETTINGS_KEY]);
+    if (settingsTimestamp === undefined && scheduleCloudSaveHook && cloudRevision === cloudSaveRevision) {
+      scheduleCloudSaveHook(payload[SETTINGS_KEY]);
+    }
   }
   return true;
 }
