@@ -188,7 +188,14 @@ function collectComposerColorBlocks(text) {
   return blocks;
 }
 
-function splitComposerGradientParts(rawText, selectionStart, selectionEnd, inLinkLabel) {
+// Один сегментатор для расчёта шага, окраски и границ выделения в textarea.
+var composerGradientSegmenter;
+function getComposerGradientSegments(text) {
+  if (!composerGradientSegmenter) composerGradientSegmenter = new Intl.Segmenter();
+  return composerGradientSegmenter.segment(text);
+}
+
+function splitComposerGradientParts(rawText, selectionStart, selectionEnd, forGradient, inLinkLabel) {
   var text = String(rawText == null ? '' : rawText);
   var start = selectionStart == null ? 0 : selectionStart;
   var end = selectionEnd == null ? text.length : selectionEnd;
@@ -229,9 +236,12 @@ function splitComposerGradientParts(rawText, selectionStart, selectionEnd, inLin
     // внутри которого собственные скобки и угловые скобки допустимы.
     '[~^]\\((?=[^()<>\\r\\n]*(?:\\)|\\[|\\x60|~~~|>!|\\|\\||[@#]&?"|https?://))|\\)',
     // Курсив может примыкать к обеим границам ссылки, BBCode или индекса.
-    '(?<=^|[\\s(\\[\\]"\'«>:\\x60]|\\|\\||>!|!<|\\*\\*|~~)(?:\\*_(?!_)|_\\*(?!\\*)|[*_])(?=\\S)',
-    '(?<=\\S)(?:\\*_|_\\*|[*_])(?=$|[\\s().,!?:;\\[\\]"\'»<@#\\x60]|\\|\\||>!|[~^]\\(|\\*\\*|~~)',
+    '(?<=^|[\\s(\\[\\]"\'«>:\\x60…–—„“”]|\\|\\||>!|!<|\\*\\*|~~)(?:\\*_(?!_)|_\\*(?!\\*)|[*_])(?=\\S)',
+    '(?<=\\S)(?:\\*_|_\\*|[*_])(?=$|[\\s().,!?:;\\[\\]"\'»<@#\\x60…–—„“”]|\\|\\||>!|[~^]\\(|\\*\\*|~~)',
     '(?<=\\))(?<afterParen>_\\*(?!\\*)|\\*_(?!_)|[*_])(?=\\S)',
+    // Для подчёркивания подойдут любые границы слова, как в предпросмотре.
+    '(?<![\\\\@\\p{L}\\p{N}_])(?:_\\*(?!\\*)|\\*_(?!_)|_)(?=\\S)',
+    '(?<=\\S)(?:_\\*|\\*_|_)(?![\\p{L}\\p{N}_])',
     '\\|'
   ]).join('|'), partial ? 'dgmiu' : 'gmiu');
 
@@ -275,9 +285,15 @@ function splitComposerGradientParts(rawText, selectionStart, selectionEnd, inLin
       if (image && image.image) link = { ...image, start: match.index, image: false };
     }
     if (!link && (match[0] === '[' || match[0] === '!')) continue;
+    // Звёздочка клавиши *️⃣ не входит в маркер, даже сразу после **.
+    if (match[0].endsWith('*') && /^\uFE0F?\u20E3/.test(text.slice(tokenRx.lastIndex, tokenRx.lastIndex + 2))) {
+      if (match[0] === '*') continue;
+      tokenRx.lastIndex--;
+      match[0] = match[0].slice(0, -1);
+    }
     // В (A+B)*C за скобкой стоит знак умножения, в [А](url)*Б* — курсив.
     if (match.groups.afterParen && match.index !== inlineEnd &&
-        !(match[0][0] === '_' && tokenRx.lastIndex <= lastUnderscore)) continue;
+        !(match[0].includes('_') && tokenRx.lastIndex <= lastUnderscore)) continue;
     // Цветовые теги не должны превращать x__текст__ или __текст__x в жирное
     // выделение. Учитываем парные маркеры той же длины, что и в предпросмотре.
     if ((match[0] === '__' || match[0] === '___') && (!underlineWidth || underlineWidth === match[0].length)) {
@@ -374,12 +390,26 @@ function splitComposerGradientParts(rawText, selectionStart, selectionEnd, inLin
     pendingIndexTokens.length = 0;
     pendingIndex = null;
   }
+  function appendPlainGradientPart(plain) {
+    var part = { type: 'plain', text: plain };
+    // В обычном русском и латинском тексте один символ занимает одну единицу UTF-16.
+    // В остальных случаях делим на графемы один раз. Для сплошного цвета нужен
+    // только признак наличия текста, делить его на графемы не нужно.
+    if (forGradient && /[^\x00-\u02ffа-яА-ЯёЁ…–—„“”]/.test(plain)) {
+      part.chars = [];
+      for (var item of getComposerGradientSegments(plain)) {
+        part.chars.push(item.segment);
+        if (!/\s/.test(item.segment)) plainCharTotal++;
+      }
+    } else {
+      plainCharTotal += plain.replace(/\s+/g, '').length;
+    }
+    parts.push(part);
+  }
   function emitComposerGradientToken(match, link, tokenEnd) {
     if (tokenEnd <= start) return;
     if (match.index > lastIdx) {
-      var plain = text.slice(lastIdx, match.index);
-      parts.push({ type: 'plain', text: plain });
-      plainCharTotal += Array.from(plain.replace(/\s+/g, '')).length;
+      appendPlainGradientPart(text.slice(lastIdx, match.index));
     }
     lastIdx = Math.min(end, tokenEnd);
     var tokenStart = Math.max(start, match.index);
@@ -398,7 +428,7 @@ function splitComposerGradientParts(rawText, selectionStart, selectionEnd, inLin
       if (body && tokenStart < body[1] && lastIdx > body[0]) {
         var from = Math.max(tokenStart, body[0]);
         var to = Math.min(lastIdx, body[1]);
-        var inner = splitComposerGradientParts(text.slice(body[0], body[1]), from - body[0], to - body[0], !!link);
+        var inner = splitComposerGradientParts(text.slice(body[0], body[1]), from - body[0], to - body[0], forGradient, !!link);
         if (tokenStart < from) parts.push({ type: 'keep', text: text.slice(tokenStart, from) });
         for (var part of inner.parts) parts.push(part);
         plainCharTotal += inner.plainCharTotal;
@@ -409,9 +439,7 @@ function splitComposerGradientParts(rawText, selectionStart, selectionEnd, inLin
     parts.push({ type: 'keep', text: text.slice(tokenStart, lastIdx) });
   }
   if (lastIdx < end) {
-    var tail = text.slice(lastIdx, end);
-    parts.push({ type: 'plain', text: tail });
-    plainCharTotal += Array.from(tail.replace(/\s+/g, '')).length;
+    appendPlainGradientPart(text.slice(lastIdx, end));
   }
   return {
     parts: parts,
@@ -454,12 +482,12 @@ function renderMultiStopGradientParts(parsed, stops, seenOffset, stepSize) {
       out += part.text;
       continue;
     }
-    var chars = Array.from(part.text);
+    var chars = part.chars || part.text;
     var activeColor = '';
     var pendingText = '';
     for (var i = 0; i < chars.length; i++) {
       var ch = chars[i];
-      if (ch === '\r' || ch === '\n') {
+      if (ch === '\r' || ch === '\n' || ch === '\r\n') {
         out += flushPendingGradientText(pendingText, activeColor) + ch;
         pendingText = '';
         activeColor = '';
@@ -497,10 +525,23 @@ function buildComposerGradientBbcode(rawText, stopsOrStart, endOpt, selectionSta
   var stops = Array.isArray(stopsOrStart)
     ? normalizeComposerGradientStops(stopsOrStart)
     : normalizeComposerGradientStops([stopsOrStart, endOpt]);
-  var parsed = splitComposerGradientParts(text, selectionStart, selectionEnd);
+  var start = selectionStart ?? 0;
+  var end = selectionEnd ?? text.length;
+  if (start > 0 || end < text.length) {
+    // Смещения textarea заданы в UTF-16. Если выбрана только часть графемы,
+    // возвращаем этот край без тегов, сохраняя исходные границы замены.
+    var segments = getComposerGradientSegments(text);
+    var first = segments.containing(start);
+    var last = segments.containing(end);
+    if (first && first.index < start) start = first.index + first.segment.length;
+    if (last && last.index < end) end = last.index;
+    if (end <= start) return text.slice(selectionStart, selectionEnd);
+  }
+  var parsed = splitComposerGradientParts(text, start, end, true);
   if (parsed.plainCharTotal === 0) return text.slice(selectionStart, selectionEnd);
   var stepSize = computeGradientStepSize(parsed.plainCharTotal, stops.length);
-  return renderMultiStopGradientParts(parsed, stops, 0, stepSize);
+  return text.slice(selectionStart ?? 0, start) + renderMultiStopGradientParts(parsed, stops, 0, stepSize) +
+    text.slice(end, selectionEnd);
 }
 
 function applyAutoGradientToComposerText(rawText, stopsOrStart, endOpt) {
@@ -509,7 +550,7 @@ function applyAutoGradientToComposerText(rawText, stopsOrStart, endOpt) {
   var stops = Array.isArray(stopsOrStart)
     ? normalizeComposerGradientStops(stopsOrStart)
     : normalizeComposerGradientStops([stopsOrStart, endOpt]);
-  var parsed = splitComposerGradientParts(text);
+  var parsed = splitComposerGradientParts(text, 0, text.length, true);
   if (parsed.plainCharTotal === 0) return text;
   var stepSize = computeGradientStepSize(parsed.plainCharTotal, stops.length);
   return renderMultiStopGradientParts(parsed, stops, 0, stepSize);

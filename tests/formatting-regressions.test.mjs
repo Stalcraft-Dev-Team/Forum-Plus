@@ -319,6 +319,63 @@ test('Градиент считает символы вне BMP один раз,
   assert.equal(gradient('А🍊'), '[color=#000000]А[/color][color=#ffffff]🍊[/color]');
 });
 
+test('Градиент сохраняет составные эмодзи и диакритику целиком, в том числе в подписи ссылки (#175)', () => {
+  for (const symbol of ['👍🏽', '🇷🇺', '👨‍👩‍👧‍👦', '❤️', '1️⃣', '*️⃣', 'и\u0306']) {
+    const text = 'Я ' + symbol;
+    const expected = '[color=#000000]Я[/color] [color=#ffffff]' + symbol + '[/color]';
+    assert.equal(gradient(text), expected);
+    assert.equal(core.buildComposerGradientBbcode(text, stops), expected);
+    const raw = '🍊 [' + text + '](https://ex.bo)';
+    const start = raw.indexOf('Я');
+    assert.equal(core.buildComposerGradientBbcode(raw, stops, undefined, start, start + text.length), expected);
+  }
+  assert.ok(gradient('Как дела? 👍🏽').endsWith(' [color=#ffffff]👍🏽[/color]'));
+  assert.equal(gradient('🇷🇺\r\n👍🏽'), '[color=#000000]🇷🇺[/color]\r\n[color=#ffffff]👍🏽[/color]');
+  assert.equal(gradient('***️⃣**'), '**[color=#000000]*️⃣[/color]**');
+  assert.equal(render('***️⃣**'), '<strong>*️⃣</strong>');
+});
+
+test('Ручной градиент не вставляет цвет внутрь графемы на границе выделения UTF-16 (#175)', () => {
+  const left = '👍🏽', right = '👨‍👩‍👧‍👦';
+  const text = left + 'АБ' + right;
+  for (let start = 1; start < left.length; start++) {
+    for (let end = left.length + 3; end < text.length; end++) {
+      const selected = core.buildComposerGradientBbcode(text, stops, undefined, start, end);
+      assert.equal(text.slice(0, start) + selected + text.slice(end), left + gradient('АБ') + right);
+    }
+  }
+  assert.equal(core.buildComposerGradientBbcode(right, stops, undefined, 1, 5), right.slice(1, 5));
+});
+
+test('Автоцвет и градиент сохраняют курсив у знаков препинания и внутри кавычек (#175)', () => {
+  for (const raw of ['*Курсив*.', '(*Курсив*)', '__*класс*!__', '„_слово_“', '“*слово*”', '—_слово_…']) {
+    const expected = render(raw);
+    assert.match(expected, /<em>/);
+    for (const format of [solid, gradient]) {
+      assert.equal(render(format(raw)).replace(/<span style="color:#[a-f0-9]{6}">|<\/span>/g, ''), expected);
+    }
+  }
+});
+
+test('Окраска не создаёт курсив на стыке со словом или скобкой (#175)', () => {
+  for (const raw of ['[а](https://ex.bo)*текст*(текст)', 'x***текст***', '***текст***x', '(пример)*__текст__*']) {
+    const expected = render(raw);
+    assert.doesNotMatch(expected, /<em>/);
+    for (const format of [solid, gradient]) {
+      assert.equal(render(format(raw)).replace(/<span style="color:#[a-f0-9]{6}">|<\/span>/gi, ''), expected);
+    }
+  }
+});
+
+test('Подчёркивания различают границы слова и эмодзи даже рядом с тегами цвета (#175)', () => {
+  for (const raw of ['👍🏽_ответ_—', '»_текст_—', '🇷🇺_слово_!', '…_*текст*_Я', 'Я_*текст*_', '🤖*_слово_*«', '(да)*_текст_*«']) {
+    const expected = render(raw);
+    for (const format of [solid, gradient]) {
+      assert.equal(render(format(raw)).replace(/<span style="color:#[a-f0-9]{6}">|<\/span>/gi, ''), expected, raw);
+    }
+  }
+});
+
 test('Индекс со спойлером сохраняет внешние и внутренние скобки за пределами цвета (#175)', () => {
   for (const marker of ['^', '~']) {
     for (const spoiler of ['>!Я!<', '>![Карта](<https://ex.bo/map)1>)!<', '>!а)б!<', '||а(б||', '[spoiler]а(б)[/spoiler]']) {

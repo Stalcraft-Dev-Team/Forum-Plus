@@ -255,6 +255,7 @@ function renderComposerMarkupPreview(rawText) {
   html = html.replace(composerEmotePattern, function (code) {
     return code.replace(/[_~*^]/g, protectPreviewChar);
   });
+  html = html.replace(/\*(?=\uFE0F?\u20E3)/g, protectPreviewChar);
   var previewMentionPattern = /(?:@(?:&amp;)?(?:&quot;(?:(?!&quot;)[^\n])+&quot;|"[^"\n]+"|[a-zA-Zа-яА-ЯёЁ0-9_.-]{1,64}#[pgu]?\d+|[a-zA-Zа-яА-ЯёЁ0-9_-]{2,32})(?:#[pgu]?\d+)?|#(?:&amp;)?(?:&quot;(?:(?!&quot;)[^\n])+&quot;|"[^"\n]+"|[a-zA-Zа-яА-ЯёЁ0-9_.-]{1,64})#[pgu]?\d+)/g;
   // В простом @ник начало выделения уже запрещено после @. Оставляем закрывающий _ у _@ник_.
   html = html.replace(previewMentionPattern, function (mention) {
@@ -282,8 +283,9 @@ function renderComposerMarkupPreview(rawText) {
   }
   function renderPreviewEmphasis(value) {
     if (!value.includes('_')) return value;
-    var start = /<[^>]+>|https?:\/\/(?:(?!&#FPGROUP)[^\s<>])+|(?<![\\@\p{L}\p{N}_])(_{1,3})(?![\s_])/giu;
-    var pair = /(_{1,3})(?![\s_])((?:[^\n<>_]|(?<=\S)_)+?)(?<![\\\s_])\1(?![\p{L}\p{N}_])/iyu;
+    // Учитываем буквы соседнего цветового сегмента, иначе теги сами создадут курсив.
+    var start = /<[^>]+>|https?:\/\/(?:(?!&#FPGROUP)[^\s<>])+|(?<![\\@\p{L}\p{N}_](?:\[\/color\])?)(_{1,3})(?![\s_])/giu;
+    var pair = /(_{1,3})(?![\s_])((?:[^\n<>_]|(?<=\S)_)+?)(?<![\\\s_])\1(?!(?:\[color=#[a-f\d]{6}\])?[\p{L}\p{N}_])/iyu;
     var plain = /(?:[^\n<>_]|(?<=\S)_)+/yu;
     var checked = [0, 0, 0, 0];
     var result = '', offset = 0, mark;
@@ -326,7 +328,8 @@ function renderComposerMarkupPreview(rawText) {
       .replace(/\*\*([^*\n]+)\*\*/g, function (match, inner) {
         return isWholePreviewFragment(inner) ? '<strong>' + inner + '</strong>' : match;
       })
-      .replace(/(^|[\s(>]|~~|&#FP(?:INLINE|GROUP)\d+;)\*([^*\n]+)\*(?=[\s).,!?:;<]|$|~~|&#FP(?:INLINE|GROUP)\d+;)/g, function (match, lead, inner) {
+      // Тег цвета сам по себе не граница слова. Проверяем знак по другую сторону тега.
+      .replace(/(^|[\s(>«…–—„“”](?:\[\/color\])?|~~|&#FP(?:INLINE|GROUP)\d+;)\*([^*\n]+)\*(?=(?:\[color=#[a-f\d]{6}\])?[\s).,!?:;<»…–—„“”]|$|~~|&#FP(?:INLINE|GROUP)\d+;)/gi, function (match, lead, inner) {
         return isWholePreviewFragment(inner) ? lead + '<em>' + inner + '</em>' : match;
       })
       .replace(/~~([^~\n]+)~~/g, function (match, inner) {
