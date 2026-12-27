@@ -1052,8 +1052,33 @@ test('Вкладка 7TV сохраняет приоритет каталога 
   }
 });
 
+test('Округление часов вкладки 7TV не запускает заново паузу при задержке доставки (#177)', async () => {
+  for (const [precision, delivered] of [[2, 60001], [100, 30050]]) {
+    const start = Date.UTC(2026, 0, 1), clock = { now: start, mono: start };
+    const worker = sevenTvWorkerFixture(() => worker.calls.length === 1
+      ? new Response(null, { status: 429, headers: { 'Retry-After': '60' } })
+      : Response.json({ emotes: [{ name: 'Cat', id: 'a'.repeat(24) }] }), {}, clock);
+    const tab = sevenTvTab(worker, ['Cat'], {
+      performance: { timeOrigin: start + 1, now: () => Math.floor(worker.performance.now() / precision) * precision },
+      async loadCatalog() {
+        const reply = await worker.globals();
+        if (reply.rateLimited) {
+          clock.now += delivered;
+          clock.mono += delivered;
+        }
+        return reply;
+      }
+    });
+    await tab.drain();
+    assert.equal(clock.mono - start, Math.max(60000, delivered));
+    assert.equal(worker.calls.length, 2);
+    assert.ok(tab.rendered.some(([name]) => name === 'Cat'));
+    tab.session.destroy();
+  }
+});
+
 test('Вкладка 7TV при расхождении шкал с фоном ждёт остаток паузы без цикла мгновенных повторов (#177)', async () => {
-  for (const [offset, shift] of [[3600000, 0], [-3600000, 0], [3600000, -3600000]]) {
+  for (const [offset, shift] of [[3600000, 0], [-3600000, 0], [3600000, -3600000], [0, 50]]) {
     for (const catalog of [true, false]) {
       const start = Date.UTC(2026, 0, 1), clock = { now: start, mono: start };
       const id = 'a'.repeat(24);
