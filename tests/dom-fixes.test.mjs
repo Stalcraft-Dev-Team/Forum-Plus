@@ -2049,6 +2049,52 @@ test('Ошибка записи заметки не возвращает ото�
   assert.equal(ui.starts, 1);
 });
 
+test('Отказ заметки сохраняет оформление, заметки и отзыв согласий из соседней вкладки до onChanged (#173, #174)', async () => {
+  const { ctx: a, b, local, area, choose, toggle, ui } = consentTabs();
+  a.settings.ui.compactFeedEnabled = true;
+  a.gradient = core.normalizeGradient({ enabled: true, color: '#123456' });
+  a.presets = core.normalizePresetsArray([{ name: 'Свежая' }]);
+  assert.ok(await a.saveStorage());
+  a.settings.ui.userNotes.bob = 'Соседняя';
+  assert.ok(await a.saveStorage('bob'));
+  await toggle(false);
+  await choose(false);
+  area.beforeWrite = () => { throw new Error('disk full'); };
+  await b.saveUserNote('bob', 'Отклонена');
+  assert.equal(b.settings.ui.userNotes.bob, 'Соседняя');
+  assert.deepEqual(ui, { starts: 1, stops: 1, seven: false, cloud: false });
+  assert.equal(b.settingsStorageUpdatedAt, local.settings.storageUpdatedAt);
+  area.beforeWrite = null;
+  b.settings.ui.cardRadius = 19;
+  assert.ok(await b.saveStorage());
+  assert.equal(local.settings.ui.compactFeedEnabled, true);
+  assert.equal(local.settings.ui.userNotes.bob, 'Соседняя');
+  assert.equal(local.gradient.color, '#123456');
+  assert.equal(local.presets[0].name, 'Свежая');
+});
+
+test('Отказ отдельной правки после заметки не переносит её в следующее сохранение (#176)', async () => {
+  const { b, local, area, second, cloud } = consentTabs();
+  await b.saveUserNote('bob', 'Сохранена');
+  area.beforeWrite = () => { throw new Error('disk full'); };
+  b.settings.ui.compactFeedEnabled = true;
+  b.gradient.enabled = true;
+  b.presets = [];
+  assert.equal(await b.saveStorage(), false);
+  area.beforeWrite = null;
+  b.settings.ui.cardRadius = 19;
+  assert.ok(await b.saveStorage());
+  for (const send of second.timers.filter(Boolean)) await send();
+  assert.equal(cloud.length, 1);
+  for (const state of [local, cloud[0]]) {
+    assert.equal(state.settings.ui.userNotes.bob, 'Сохранена');
+    assert.equal(state.settings.ui.compactFeedEnabled, false);
+    assert.equal(state.settings.ui.cardRadius, 19);
+    assert.equal(state.gradient.enabled, false);
+    assert.equal(state.presets[0].name, 'Прежняя тема');
+  }
+});
+
 test('Заметка и оформление из разных вкладок сохраняются до доставки событий в любом порядке (#174)', async t => {
   for (const sync of [false, true]) for (const noteFirst of [false, true]) {
     for (const [action, text] of [['добавить', 'Новая'], ['изменить', 'После'], ['удалить', '']]) {
@@ -2141,6 +2187,53 @@ test('Сразу после заметки другая правка в той �
   assert.equal(cloud.length, 0);
 });
 
+test('Отзыв 7TV между заметкой и правкой не блокирует последующие события соседней вкладки (#173, #174)', async () => {
+  const { ctx: a, b, local, writes, deliver } = consentTabs();
+  const grants = [];
+  b.chrome.runtime.connect = options => ({
+    ...sevenTvWritePort(options),
+    onMessage: { addListener(fn) { grants.push(fn); } }
+  });
+  const note = b.saveUserNote('bob', 'Сохранена');
+  const choice = b.saveSevenTvChoice({ checked: false });
+  b.settings.ui.cardRadius = 19;
+  const edit = b.saveStorage();
+  for (const saving of [note, edit, choice]) {
+    grants.shift()(true);
+    await saving;
+  }
+  assert.equal(b.pendingLocalSettingsWrite, null);
+  assert.equal(local.settings.ui.cardRadius, 19);
+  assert.equal(local.settings.ui.userNotes.bob, 'Сохранена');
+  a.settings.ui.compactFeedEnabled = true;
+  assert.ok(await a.saveStorage());
+  deliver(writes.length - 1);
+  assert.equal(b.settings.ui.compactFeedEnabled, true);
+  assert.equal(b.settings.ui.sevenTvEnabled, false);
+  assert.equal(b.pendingNoteBase, null);
+});
+
+test('Отключение облака в очереди заметки сохраняет оформление из соседней вкладки (#174)', async () => {
+  const { ctx: a, b, local, timers, second, cloud } = consentTabs();
+  a.gradient = core.normalizeGradient({ enabled: true, color: '#123456' });
+  a.presets = core.normalizePresetsArray([{ name: 'Свежая' }]);
+  assert.ok(await a.saveStorage());
+  const note = b.saveUserNote('bob', 'Первая');
+  const release = delaySettingsLock(b);
+  const choice = b.saveCloudSyncChoice({ checked: false });
+  await note;
+  release();
+  await choice;
+  b.settings.ui.cardRadius = 19;
+  assert.ok(await b.saveStorage());
+  assert.equal(local.settings.ui.cloudSyncEnabled, false);
+  assert.equal(local.settings.ui.userNotes.bob, 'Первая');
+  assert.equal(local.gradient.color, '#123456');
+  assert.equal(local.presets[0].name, 'Свежая');
+  for (const send of [...timers, ...second.timers].filter(Boolean)) await send();
+  assert.equal(cloud.length, 0);
+});
+
 test('После разрыва очереди вторая правка не остаётся в панели и не отправляется повторно (#176)', async () => {
   const { b, local, area, cloud, second } = consentTabs();
   const gate = Promise.withResolvers();
@@ -2163,6 +2256,32 @@ test('После разрыва очереди вторая правка не о
   b.settings.ui.cardRadius = 19;
   assert.equal(await b.saveStorage(), true);
   assert.equal(local.settings.ui.compactFeedEnabled, false);
+});
+
+test('Отзыв 7TV во время восстановления после разрыва очереди не теряется из-за позднего чтения (#173, #176)', async () => {
+  const { b, area, choose, deliver, ui } = consentTabs();
+  const note = b.saveUserNote('bob', 'Первая');
+  const release = delaySettingsLock(b);
+  b.settings.ui.compactFeedEnabled = true;
+  const edit = b.saveStorage();
+  await note;
+  const gate = Promise.withResolvers();
+  const read = area.get;
+  area.get = async keys => {
+    const snapshot = await read(keys);
+    await gate.promise;
+    return snapshot;
+  };
+  release(false);
+  await flush();
+  area.get = read;
+  await choose(false);
+  deliver(1);
+  gate.resolve();
+  assert.equal(await edit, false);
+  assert.deepEqual(ui, { starts: 1, stops: 1, seven: false, cloud: true });
+  assert.equal(b.settings.ui.compactFeedEnabled, false);
+  assert.equal(b.settings.ui.userNotes.bob, 'Первая');
 });
 
 test('Правка во время сохранения заметки учитывает оформление из другой вкладки (#174, #176)', async t => {
@@ -2208,6 +2327,35 @@ test('Правка во время сохранения заметки учит�
       assert.deepEqual(local.gradient, before.gradient);
       assert.deepEqual(local.presets, before.presets);
     });
+  }
+});
+
+test('Событие между двумя правками в очереди заметки не отменяет первую правку (#174)', async () => {
+  const { ctx: a, b, local, deliver } = consentTabs();
+  a.settings.ui.compactFeedEnabled = true;
+  a.settings.ui.cardRadius = 9;
+  a.gradient = core.normalizeGradient({ enabled: true, color: '#123456', angle: 90 });
+  assert.ok(await a.saveStorage());
+  const note = b.saveUserNote('bob', 'Первая');
+  const releaseRadius = delaySettingsLock(b);
+  b.settings.ui.cardRadius = 19;
+  b.gradient.angle = 99;
+  const radius = b.saveStorage();
+  await note;
+  deliver(0);
+  const releaseBlur = delaySettingsLock(b);
+  b.settings.ui.cardBlur = 4;
+  const blur = b.saveStorage();
+  releaseRadius();
+  assert.ok(await radius);
+  releaseBlur();
+  assert.ok(await blur);
+  for (const state of [local, b]) {
+    assert.equal(state.settings.ui.userNotes.bob, 'Первая');
+    assert.equal(state.settings.ui.cardRadius, 19);
+    assert.equal(state.settings.ui.cardBlur, 4);
+    assert.equal(state.settings.ui.compactFeedEnabled, true);
+    assert.deepEqual(structuredClone(state.gradient), { ...a.gradient, angle: 99 });
   }
 });
 

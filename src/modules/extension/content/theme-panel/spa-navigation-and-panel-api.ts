@@ -103,13 +103,15 @@ try {
       var sevenTvChoiceOnly = settingChange && !changes[WRITE_META_KEY] && storedSettings?.ui &&
         (settingChange.oldValue?.ui?.sevenTvEnabled === true) !== (storedSettings.ui.sevenTvEnabled === true) &&
         getSettingsStorageTimestamp(settingChange.oldValue) === incomingSettingsTimestamp;
-      if (settingChange && changes[WRITE_META_KEY]?.newValue?.cloudChoice && storedSettings?.ui) {
-        // Соседняя вкладка изменила только согласие. Её снимок может быть
-        // старше нашей заметки, которая уже ждёт записи или сохранена.
+      // Пока сохраняется заметка, подмена полей панели между двумя правками
+      // выглядела бы как ручная отмена первой. Согласия применяем сразу,
+      // остальное придёт из снимка последней записи под блокировкой.
+      var keepQueuedEdit = settingChange && !sevenTvChoiceOnly && pendingNoteBase;
+      if (settingChange && (keepQueuedEdit || changes[WRITE_META_KEY]?.newValue?.cloudChoice) && storedSettings?.ui) {
+        dirty = settings.ui.cloudSyncEnabled !== (storedSettings.ui.cloudSyncEnabled === true);
         settings.ui.cloudSyncEnabled = storedSettings.ui.cloudSyncEnabled === true;
         settingsStorageUpdatedAt = Math.max(settingsStorageUpdatedAt, incomingSettingsTimestamp);
         if (!settings.ui.cloudSyncEnabled && showCloudStatusHook) showCloudStatusHook('');
-        dirty = true;
       } else if (settingChange && !sevenTvChoiceOnly && !isSelfStorageWrite(area, SETTINGS_KEY, changes)) {
         if (!pendingLocalSettingsWrite) settingsStorageUpdatedAt = incomingSettingsTimestamp;
         settings = core.normalizeSettings(storedSettings);
@@ -141,7 +143,7 @@ try {
       }
       // Заметка уже могла прочитать это оформление, а пользователь — поменять
       // его снова. Отдельные события без ревизии настроек по-прежнему принимаем.
-      var staleAppearance = incomingSettingsTimestamp && incomingSettingsTimestamp < panelAppearanceUpdatedAt;
+      var staleAppearance = keepQueuedEdit || (incomingSettingsTimestamp && incomingSettingsTimestamp < panelAppearanceUpdatedAt);
       if (!staleAppearance && changes[GRADIENT_KEY] && !isSelfStorageWrite(area, GRADIENT_KEY, changes)) {
         gradient = core.normalizeGradient(changes[GRADIENT_KEY].newValue);
         dirty = true;
