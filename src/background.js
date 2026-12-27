@@ -988,6 +988,13 @@ chrome.runtime.onMessage.addListener(function (msg, sender, sendResponse) {
   if (!msg || typeof msg.type !== 'string') {
     return false;
   }
+  if (msg.type === 'FP_RESOLVE_PROFILE_MUSIC') {
+    if (sender.id !== chrome.runtime.id || !sender.url?.startsWith(FORUM_HOME_URL)) return false;
+    const link = normalizeProfileMusicUrl(msg.url);
+    if (!link) return false;
+    resolveProfileMusic(link).then(sendResponse, () => sendResponse({ error: 'unavailable' }));
+    return true;
+  }
   if (msg.type === 'FP_SAVE_STARTER_SELECTION' || msg.type === 'FP_UPDATE_MODULE_SELECTION') {
     return handleModuleSelection(msg, sender, sendResponse);
   }
@@ -1033,3 +1040,125 @@ chrome.runtime.onMessage.addListener(function (msg, sender, sendResponse) {
 
 dpasteRuleReady = ensureDpasteDnrRule();
 
+
+// Сетевые запросы музыки не используют форумную сессию. Подписанные URL живут только в памяти.
+const profileMusicCache = new Map();
+let clientLookup;
+
+async function musicRequest(url, signal, options) {
+  const response = await fetch(url, {
+    ...options, signal, credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer'
+  });
+  if (!response.ok) throw new Error(String(response.status));
+  return response;
+}
+
+async function soundCloudClient(signal, refresh) {
+  if (!refresh) {
+    const { fpSoundCloudClient: saved } = await chrome.storage.local.get('fpSoundCloudClient');
+    if (saved?.until > Date.now() && /^[\da-z]{32}$/i.test(saved.id)) return saved.id;
+  }
+  if (!clientLookup) {
+    clientLookup = (async () => {
+      const html = await (await musicRequest('https://soundcloud.com/', signal)).text();
+      const scripts = html.match(/https:\/\/a-v2\.sndcdn\.com\/assets\/[\w.-]+\.js/g) || [];
+      for (const src of scripts.reverse().slice(0, 10)) {
+        const js = await (await musicRequest(src, signal)).text();
+        const id = js.match(/\bclient_id["']?\s*[:=]\s*["']([a-z0-9]{32})["']/i)?.[1];
+        if (!id) continue;
+        await chrome.storage.local.set({ fpSoundCloudClient: { id, until: Date.now() + 86400000 } }).catch(() => {});
+        return id;
+      }
+      throw new Error('client');
+    })().finally(() => { clientLookup = null; });
+  }
+  return clientLookup;
+}
+
+function allowedMusicStream(value, domain) {
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' && !url.port && !url.username && !url.password &&
+      (url.hostname === domain || url.hostname.endsWith('.' + domain));
+  } catch (_) { return false; }
+}
+
+async function resolveSoundCloud(link, signal, refresh = false) {
+  if (link.startsWith('https://on.soundcloud.com/')) {
+    // При redirect: manual браузер скрывает Location. HEAD не загружает страницу трека.
+    const response = await fetch(link, {
+      method: 'HEAD', credentials: 'omit', referrerPolicy: 'no-referrer', redirect: 'follow', signal
+    });
+    const target = new URL(response.url);
+    link = normalizeProfileMusicUrl(target.origin + target.pathname);
+    if (!response.ok || !link.startsWith('https://soundcloud.com/')) throw new Error('share');
+  }
+  const id = await soundCloudClient(signal, refresh);
+  async function api(endpoint) {
+    endpoint.searchParams.set('client_id', id);
+    return (await musicRequest(endpoint.href, signal)).json();
+  }
+  try {
+    const endpoint = new URL('https://api-v2.soundcloud.com/resolve');
+    endpoint.searchParams.set('url', link);
+    const track = await api(endpoint);
+    if (track.kind !== 'track' || track.policy === 'BLOCK') throw new Error('track');
+    const formats = track.media?.transcodings || [];
+    const mp3 = f => f.format?.mime_type === 'audio/mpeg';
+    const choices = [
+      formats.find(f => f.format?.protocol === 'progressive' && mp3(f)),
+      formats.find(f => f.format?.protocol === 'hls' && mp3(f)),
+      formats.find(f => f.format?.protocol === 'hls' && /^audio\/(mp4|aac)/.test(f.format.mime_type))
+    ];
+    for (const format of choices) {
+      if (!format || format.snipped) continue;
+      const media = new URL(format.url);
+      if (media.origin !== endpoint.origin || !media.pathname.startsWith('/media/')) continue;
+      if (track.track_authorization) media.searchParams.set('track_authorization', track.track_authorization);
+      try {
+        const { url } = await api(media);
+        if (allowedMusicStream(url, 'sndcdn.com')) {
+          return { url, title: track.title, hls: format.format.protocol === 'hls' };
+        }
+      } catch (error) {
+        if (signal.aborted || /^(401|403)$/.test(error.message)) throw error;
+      }
+    }
+    throw new Error('format');
+  } catch (error) {
+    if (!refresh && /^(401|403)$/.test(error.message)) return resolveSoundCloud(link, signal, true);
+    throw error;
+  }
+}
+
+async function resolveYouTube(link, signal) {
+  const videoId = link.split('/').pop();
+  const client = { clientName: 'ANDROID', clientVersion: '20.10.38', androidSdkVersion: 34, hl: 'ru' };
+  const response = await musicRequest('https://www.youtube.com/youtubei/v1/player?prettyPrint=false', signal, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ context: { client }, videoId })
+  });
+  const result = await response.json();
+  if (result.playabilityStatus?.status !== 'OK') throw new Error('unavailable');
+  const audio = (result.streamingData?.adaptiveFormats || [])
+    .filter(f => /^audio\/(mp4|webm)\b/.test(f.mimeType) && allowedMusicStream(f.url, 'googlevideo.com'))
+    .sort((a, b) => b.bitrate - a.bitrate)[0];
+  if (!audio) throw new Error('format');
+  return { url: audio.url, title: result.videoDetails?.title, hls: false };
+}
+
+function resolveProfileMusic(link) {
+  const cached = profileMusicCache.get(link);
+  if (cached?.until > Date.now()) return cached.request;
+  const signal = AbortSignal.timeout(18000);
+  const resolve = link.startsWith('https://youtu.be/') ? resolveYouTube : resolveSoundCloud;
+  const request = resolve(link, signal).then(stream => ({
+    ...stream, title: String(stream.title || 'Трек').slice(0, 160)
+  })).catch(error => {
+    profileMusicCache.delete(link);
+    throw error;
+  });
+  if (profileMusicCache.size >= 32) profileMusicCache.delete(profileMusicCache.keys().next().value);
+  profileMusicCache.set(link, { until: Date.now() + 90000, request });
+  return request;
+}

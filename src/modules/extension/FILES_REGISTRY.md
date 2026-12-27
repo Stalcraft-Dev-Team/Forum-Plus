@@ -190,3 +190,6 @@
 - `plugins/true-ignore/{constants,describe,matcher,styles,stylesPanel,ignoreFeedAndNotif,ignoreMessages,ignoreQuotes,ignoreProfile,ignoreRouter,panel,index}.ts` — Модуль `True Ignore` (`Nikita Bezrukov · Stalcraft Lab`, `v1.0.0`).
 - `plugins/zone-anonymizer/{types,catalog,callsigns,gearQuotes,namesAndFactions,styles,domRenderer,domEngine,panel,index}.ts` — Модуль `Сталкерская анонимизация` (`Med0nt · Forum+`, `v1.0.0`, единый сид позывных по аккаунту).
 - `page-bridge/forum-search-and-live-thread.ts` — Поиск тем, ников и сообщений по тексту и вложениям, обновление ленты и чтение дат тем из загруженных моделей Flarum (`feed-discussion-dates`).
+
+- `core/profile-music-url.ts` — проверка ссылок в core и background.
+- `content/theme-panel/profile-music.ts` — проигрыватель, управление и очистка на переходах SPA.

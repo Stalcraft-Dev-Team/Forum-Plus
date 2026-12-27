@@ -147,6 +147,10 @@ function normalizeUiConfig(raw, legacyHighlight) {
       ? input.showDevBadges
       : DEFAULT_UI_CONFIG.showDevBadges,
     hideRegionBadges: input.hideRegionBadges === true,
+    profileMusicEnabled: typeof input.profileMusicEnabled === 'boolean'
+      ? input.profileMusicEnabled : DEFAULT_UI_CONFIG.profileMusicEnabled,
+    profileMusicVolume: Number.isFinite(input.profileMusicVolume)
+      ? clampNumber(input.profileMusicVolume, 0, 100, 20) : DEFAULT_UI_CONFIG.profileMusicVolume,
     profileThemesEnabled: typeof input.profileThemesEnabled === 'boolean'
       ? input.profileThemesEnabled
       : DEFAULT_UI_CONFIG.profileThemesEnabled,

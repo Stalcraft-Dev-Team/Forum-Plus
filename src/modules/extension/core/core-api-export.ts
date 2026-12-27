@@ -110,6 +110,7 @@ var api = {
   MAX_PROFILE_BIO_CHARS: MAX_PROFILE_BIO_CHARS,
   sanitizeProfileUrl: sanitizeProfileUrl,
   normalizeProfileLinks: normalizeProfileLinks,
+  normalizeProfileMusicUrl: normalizeProfileMusicUrl,
   normalizeProfileCustomization: normalizeProfileCustomization,
   hasActiveProfileCustomization: hasActiveProfileCustomization,
   encodeProfileCode: encodeProfileCode,

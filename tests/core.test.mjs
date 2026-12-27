@@ -2364,6 +2364,8 @@ test('normalizeSettings applies 8-color defaults and clamps extended UI config c
     inlineBadgesEnabled: false,
     showDevBadges: true,
     hideRegionBadges: false,
+    profileMusicEnabled: true,
+    profileMusicVolume: 20,
     profileThemesEnabled: true,
     profileEditButtonVisible: true,
     hideProfileBioChip: false,
@@ -5522,4 +5524,42 @@ test('оформление профилей Forum+ везде зависит о�
   assert.equal((queue.match(/isForumPlusActive\(\)/g) || []).length, 0, 'очередь аватаров не должна смотреть только на общий выключатель');
   assert.ok(queue.includes('var active = isProfileThemesActive();'));
   assert.ok(read('user-profile-cache-and-post-avatars').includes('var active = isProfileThemesActive();'));
+});
+
+test('profile music links are canonical, optional and survive FPP1', () => {
+  const ui = core.normalizeUiConfig({});
+  assert.equal(ui.profileMusicEnabled, true);
+  assert.equal(ui.profileMusicVolume, 20);
+  assert.equal(core.normalizeUiConfig({ profileMusicEnabled: false }).profileMusicEnabled, false);
+  for (const [value, expected] of [[-1, 0], [0, 0], [101, 100], [NaN, 20], ['50', 20]]) {
+    assert.equal(core.normalizeUiConfig({ profileMusicVolume: value }).profileMusicVolume, expected);
+  }
+  for (const [link, expected] of [
+    ['https://www.youtube.com/watch?v=abcdefghijk&t=2', 'https://youtu.be/abcdefghijk'],
+    ['https://youtu.be/abcdefghijk?si=test', 'https://youtu.be/abcdefghijk'],
+    ['https://soundcloud.com/artist/track?utm_source=abc', 'https://soundcloud.com/artist/track'],
+    ['https://on.soundcloud.com/gpuv6n3q503dlJVgnZ?si=abc', 'https://on.soundcloud.com/gpuv6n3q503dlJVgnZ'],
+    ['https://on.soundcloud.com.evil.test/abcd', ''], ['https://on.soundcloud.com/abc/def', ''],
+    ['https://soundcloud.com.evil.test/a/b', ''], ['https://soundcloud.com/user/sets/test', ''],
+    ['https://youtu.be/no', ''], ['https://user@youtube.com/watch?v=abcdefghijk', ''], ['', '']
+  ]) {
+    const code = core.encodeProfileCode({ musicUrl: link });
+    assert.equal(core.decodeProfileCode(code).profile.musicUrl, expected);
+    if (!expected) assert.equal(code, core.encodeProfileCode({}));
+  }
+});
+
+test('profile music clips round-trip in seconds and invalid intervals revert to full playback', () => {
+  const musicUrl = 'https://soundcloud.com/user/track';
+  function roundTrip(musicStart, musicEnd, url = musicUrl) {
+    const code = core.encodeProfileCode({ musicUrl: url, musicStart, musicEnd });
+    const { profile } = core.decodeProfileCode(code);
+    return [profile.musicStart, profile.musicEnd];
+  }
+  assert.deepEqual(roundTrip(15, 80), [15, 80]);
+  assert.deepEqual(roundTrip(0, 30), [0, 30]);
+  assert.deepEqual(roundTrip(1, 5, ''), [0, 0]);
+  for (const pair of [[-1, 10], [2, 2], [6, 5], [0, 86401], ['1', 5], [1.5, 6]]) {
+    assert.deepEqual(roundTrip(...pair), [0, 0]);
+  }
 });

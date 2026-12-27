@@ -41,6 +41,11 @@ if (peImportBtn && peImportInput) {
 
 profileEditorModal.querySelectorAll('[data-pe-copy]').forEach(function (copyBtn) {
   copyBtn.addEventListener('click', function () {
+    if (profileDraft.musicUrl && musicModeField.value === 'clip' && !profileDraft.musicEnd) {
+      setProfileEditorStatus('Проверьте начало и конец отрезка.', true);
+      musicStartField.focus();
+      return;
+    }
     var mode = copyBtn.getAttribute('data-pe-copy');
     var labelNoun = mode === 'code' ? 'Код' : 'Ссылка';
     var targetField = profileEditorModal.querySelector(mode === 'code' ? '[data-pe-out-code]' : '[data-pe-out-link]');
@@ -156,6 +161,7 @@ function openProfileEditorModal() {
 }
 
 function closeProfileEditorModal() {
+  stopMusicPreview();
   profileEditorModal.hidden = true;
   setProfileEditorStatus('', false);
   if (typeof closePeAvDecoderHook === 'function') {

@@ -7,6 +7,8 @@ function encodeProfilePayload(rawProfile) {
   var presetId = findBestProfilePresetMatch(p);
   var base = presetId ? normalizeProfileCustomization(PROFILE_PRESETS[presetId]) : DEFAULT_PROFILE_THEME;
   var compact = presetId ? { p: presetId } : { v: 1 };
+  if (p.musicUrl) compact.m = packProfileUrl(p.musicUrl);
+  if (p.musicEnd) compact.mt = [p.musicStart, p.musicEnd];
   if (p.bannerUrl !== base.bannerUrl) compact.b = packProfileUrl(p.bannerUrl);
   if (p.bannerPosX !== base.bannerPosX) compact.bx = p.bannerPosX;
   if (p.bannerPosY !== base.bannerPosY) compact.by = p.bannerPosY;
@@ -104,6 +106,9 @@ function decodeProfileCode(rawInput) {
         })
       : presetBase.links;
     var profile = normalizeProfileCustomization({
+      musicUrl: parsed.m !== undefined ? unpackProfileUrl(parsed.m) : parsed.musicUrl,
+      musicStart: Array.isArray(parsed.mt) ? parsed.mt[0] : parsed.musicStart,
+      musicEnd: Array.isArray(parsed.mt) ? parsed.mt[1] : parsed.musicEnd,
       bannerUrl: parsed.b !== undefined ? unpackProfileUrl(parsed.b) : presetBase.bannerUrl,
       bannerPosX: parsed.bx !== undefined ? parsed.bx : presetBase.bannerPosX,
       bannerPosY: parsed.by !== undefined ? parsed.by : presetBase.bannerPosY,

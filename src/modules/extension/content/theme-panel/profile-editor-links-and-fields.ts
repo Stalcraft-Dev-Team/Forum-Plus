@@ -81,12 +81,98 @@ function renderProfileLinksInputs() {
   });
 }
 
+var musicModeField = profileEditorModal.querySelector('#fp-pe-music-mode');
+var musicStartField = profileEditorModal.querySelector('#fp-pe-start');
+var musicEndField = profileEditorModal.querySelector('#fp-pe-end');
+
+var musicPreviewButton = profileEditorModal.querySelector('[data-pe-listen]');
+var musicStopButton = profileEditorModal.querySelector('[data-pe-stop]');
+var musicPreviewStatus = profileEditorModal.querySelector('[data-pe-track-status]');
+
+function stopMusicPreview() {
+  var preview = profileMusicPreview;
+  profileMusicPreview = null;
+  if (preview) {
+    releaseProfileAudio(preview);
+    if (profileMusic?.playing) setProfileMusicGain(profileMusic, profileMusicLevel(profileMusic), 0.25);
+  }
+  musicPreviewButton.textContent = '▶ Предпрослушать';
+  musicPreviewButton.disabled = !core.normalizeProfileMusicUrl(profileDraft.musicUrl) ||
+    !profileEditorModal.querySelector('#fp-pe-time-error').hidden;
+  musicStopButton.disabled = true;
+  musicPreviewStatus.textContent = '';
+}
+
+musicStopButton.addEventListener('click', stopMusicPreview);
+musicPreviewButton.addEventListener('click', function () {
+  if (profileMusicPreview) return toggleProfileAudio(profileMusicPreview);
+  var draft = core.normalizeProfileCustomization(profileDraft);
+  if (!draft.musicUrl || !isForumPlusActive()) return;
+  var preview = profileMusicPreview = {
+    button: musicPreviewButton, url: draft.musicUrl, start: draft.musicStart,
+    end: draft.musicEnd, path: location.pathname, attempt: 0
+  };
+  if (profileMusic?.playing) setProfileMusicGain(profileMusic, 0, 0.08);
+  musicPreviewButton.disabled = true;
+  musicStopButton.disabled = false;
+  musicPreviewStatus.textContent = 'Загрузка трека…';
+  try {
+    // Активируем контекст в обработчике клика до асинхронного запроса потока.
+    preview.context = new AudioContext();
+    preview.context.resume().catch(function () {});
+    loadProfileMusic(preview);
+  } catch (_) { failProfileMusic(preview); }
+});
+
+function musicTimeText(seconds) {
+  return Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
+}
+
+function musicTimeSeconds(value) {
+  var match = value.trim().match(/^(\d{1,4}):([0-5]\d)$/);
+  return match ? Number(match[1]) * 60 + Number(match[2]) : NaN;
+}
+
+function readProfileClip() {
+  var clip = musicModeField.value === 'clip';
+  var start = musicTimeSeconds(musicStartField.value);
+  var end = musicTimeSeconds(musicEndField.value);
+  var valid = start >= 0 && end > start && end <= 86400;
+  profileEditorModal.querySelector('#fp-pe-clip').hidden = !clip;
+  profileEditorModal.querySelector('#fp-pe-time-error').hidden = !clip || valid;
+  profileDraft.musicStart = clip && valid ? start : 0;
+  profileDraft.musicEnd = clip && valid ? end : 0;
+  stopMusicPreview();
+}
+
+function changeProfileClip() {
+  readProfileClip();
+  renderProfilePreviewAndCode();
+}
+
+musicModeField.addEventListener('change', changeProfileClip);
+musicStartField.addEventListener('input', changeProfileClip);
+musicEndField.addEventListener('input', changeProfileClip);
+
+function validateProfileMusicField(input) {
+  var invalid = Boolean(input.value.trim() && !core.normalizeProfileMusicUrl(input.value));
+  var error = profileEditorModal.querySelector('#fp-pe-music-error');
+  error.hidden = !invalid;
+  input.setCustomValidity(invalid ? error.textContent : '');
+  input.setAttribute('aria-invalid', String(invalid));
+}
+
 function syncProfileEditorFieldsFromDraft() {
   profileDraft = core.normalizeProfileCustomization(profileDraft);
+  musicModeField.value = profileDraft.musicEnd ? 'clip' : 'full';
+  musicStartField.value = musicTimeText(profileDraft.musicStart);
+  musicEndField.value = musicTimeText(profileDraft.musicEnd || 30);
+  readProfileClip();
   profileEditorModal.querySelectorAll('[data-pe-field]').forEach(function (input) {
     var key = input.getAttribute('data-pe-field');
     if (!key || !Object.prototype.hasOwnProperty.call(profileDraft, key)) return;
     input.value = String(profileDraft[key] == null ? '' : profileDraft[key]);
+    if (key === 'musicUrl') validateProfileMusicField(input);
   });
   profileEditorModal.querySelectorAll('[data-pe-color]').forEach(function (cInput) {
     var key = cInput.getAttribute('data-pe-color');
@@ -144,6 +230,10 @@ profileEditorModal.querySelectorAll('[data-pe-field]').forEach(function (input) 
       }
     } else {
       profileDraft[key] = input.value;
+      if (key === 'musicUrl') {
+        validateProfileMusicField(input);
+        readProfileClip();
+      }
       if (key === 'avatarUrl') {
         profileDraft.avatarFreezeFrame = -1;
       }

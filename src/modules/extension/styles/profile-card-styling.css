@@ -303,3 +303,18 @@ html.fp-inline-badges .PostUser-badges.badges .Badge {
 html.fp-inline-badges .PostUser-badges.badges .Badge.fp-dev-badge {
   position: relative !important;
 }
+
+.UserCard .fp-profile-music.Button {
+  display: block;
+  max-width: min(100%, 340px);
+  margin-top: 8px;
+  padding: 5px 12px;
+  border-radius: 16px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: #fff;
+  background: rgba(15, 23, 42, .72);
+}
+.UserCard .fp-profile-music.Button:hover { background: rgba(15, 23, 42, .92); }
+.UserCard .fp-profile-music.Button[hidden] { display: none; }

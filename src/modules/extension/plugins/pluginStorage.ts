@@ -18,6 +18,7 @@ declare const chrome: {
 export const ENABLED_MODULES_KEY = 'fpp_enabled_modules';
 
 const CORE_PROTECTED_KEYS = new Set([
+  'fpSoundCloudClient',
   'exboQrSettings',
   'forumPlusCloudAck',
   'forumPlusThemePresets',

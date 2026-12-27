@@ -121,7 +121,7 @@ panel.querySelectorAll('[data-ui-toggle]').forEach(function (input) {
       if (!input.checked) closeNotePopover();
       syncProfilePageEnhancements(false);
     }
-    if (key === 'profileEditButtonVisible') {
+    if (key === 'profileEditButtonVisible' || key === 'profileMusicEnabled' || key === 'profileThemesEnabled') {
       syncProfilePageEnhancements(false);
     }
     applyPostEnhancements(true);
@@ -138,6 +138,7 @@ panel.querySelectorAll('[data-ui-range]').forEach(function (range) {
     settings = core.normalizeSettings(Object.assign({}, settings, { ui: nextUi }));
     syncForumThemeRoot();
     syncUiControls();
+    if (key === 'profileMusicVolume') updateProfileMusicVolume();
     if (key === 'postFontSize' || key === 'postLineHeight') {
       showFontPreviewPopup(settings.ui.postFontFamily, 'metrics');
     }

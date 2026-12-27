@@ -5,6 +5,9 @@
 var VALID_PROFILE_FRAME_STYLES = new Set(['none', 'glow', 'gradient', 'dashed']);
 
 var DEFAULT_PROFILE_THEME = {
+  musicUrl: '',
+  musicStart: 0,
+  musicEnd: 0,
   bannerUrl: '',
   bannerPosX: 50,
   bannerPosY: 50,
@@ -153,7 +156,13 @@ function normalizeProfileCustomization(raw) {
   var status = typeof src.status === 'string'
     ? src.status.trim().replace(/\s+/g, ' ').slice(0, 64)
     : '';
+  var musicUrl = normalizeProfileMusicUrl(src.musicUrl);
+  var clip = musicUrl && Number.isSafeInteger(src.musicStart) && Number.isSafeInteger(src.musicEnd) &&
+    src.musicStart >= 0 && src.musicEnd > src.musicStart && src.musicEnd <= 86400;
   return {
+    musicUrl: musicUrl,
+    musicStart: clip ? src.musicStart : 0,
+    musicEnd: clip ? src.musicEnd : 0,
     bannerUrl: sanitizeProfileUrl(src.bannerUrl, 512),
     bannerPosX: clampNumber(src.bannerPosX == null ? DEFAULT_PROFILE_THEME.bannerPosX : src.bannerPosX, 0, 100, DEFAULT_PROFILE_THEME.bannerPosX),
     bannerPosY: clampNumber(src.bannerPosY == null ? DEFAULT_PROFILE_THEME.bannerPosY : src.bannerPosY, 0, 100, DEFAULT_PROFILE_THEME.bannerPosY),
@@ -180,6 +189,7 @@ function normalizeProfileCustomization(raw) {
 function hasActiveProfileCustomization(raw) {
   var p = normalizeProfileCustomization(raw);
   return Boolean(
+    p.musicUrl ||
     p.bannerUrl ||
     p.bannerPosX !== DEFAULT_PROFILE_THEME.bannerPosX ||
     p.bannerPosY !== DEFAULT_PROFILE_THEME.bannerPosY ||

@@ -133,6 +133,7 @@ function syncSingleProfileCard(ctx, forceReapply) {
 }
 
 function syncProfilePageEnhancements(forceReapply) {
+  var musicCard = null;
   var prevRestoring = isRestoringProfileCardStyles;
   isRestoringProfileCardStyles = true;
   try {
@@ -155,6 +156,9 @@ function syncProfilePageEnhancements(forceReapply) {
       var ctx = buildProfileCardContext(cardEl, userPage);
       if (ctx) {
         syncSingleProfileCard(ctx, forceReapply);
+        if (ctx.isProfilePage && !ctx.isPopover && ctx.username.toLowerCase() === profileMusicUser()) {
+          musicCard = cardEl;
+        }
       } else {
         cardEl.querySelector('.fp-profile-note-btn')?.remove();
       }
@@ -167,6 +171,7 @@ function syncProfilePageEnhancements(forceReapply) {
       discardObserverRecordsHook();
     }
     isRestoringProfileCardStyles = prevRestoring;
+    syncProfileMusic(musicCard);
   }
 }
 

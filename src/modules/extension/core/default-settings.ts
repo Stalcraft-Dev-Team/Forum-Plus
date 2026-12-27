@@ -30,6 +30,8 @@ var DEFAULT_UI_CONFIG = {
   inlineBadgesEnabled: true,
   showDevBadges: true,
   hideRegionBadges: false,
+  profileMusicEnabled: true,
+  profileMusicVolume: 20,
   profileThemesEnabled: true,
   profileEditButtonVisible: true,
   hideProfileBioChip: false,
@@ -90,6 +92,7 @@ var DEFAULT_UI_CONFIG = {
 };
 
 var NEW_FEATURE_BADGES = {
+  'f-profile-music': { tab: 'profiles', label: 'Музыка в профилях' },
   'f-share-code': { tab: 'appearance', label: 'Короткий код темы' },
   'f-bg-autopalette': { tab: 'appearance', label: 'Автоподбор палитры из фона' },
   'f-ambient': { tab: 'appearance', label: 'Атмосферные эффекты' },
