@@ -2341,6 +2341,55 @@ function consentTabs() {
   return { ...tabs, b, ui, deliver, choose };
 }
 
+test('Начальное чтение учитывает смену набора, отзыв 7TV и паузу до монтирования панели (#178)', async t => {
+  for (const mode of ['соседняя вкладка', 'старое событие', 'два старых события', 'непрерывные события', 'временный отказ', 'постоянный отказ', 'первый запуск']) {
+    await t.test(mode, async () => {
+      const { ctx } = backupImportContext();
+      const listeners = new Set();
+      const local = mode === 'первый запуск' ? {} : {
+        settings: { ui: { sevenTvEnabled: true } }, stage: 'welcome-pending', global: true
+      };
+      const staleEvents = { 'старое событие': 1, 'два старых события': 2, 'непрерывные события': 3 }[mode] || 0;
+      const unavailable = mode === 'постоянный отказ' || mode === 'непрерывные события';
+      if (staleEvents) Object.assign(local, { settings: { ui: {} }, global: false, stage: 'complete' });
+      let reads = 0;
+      Object.assign(ctx, {
+        document: { querySelector: () => null }, ONBOARDING_KEY: 'stage', GLOBAL_ENABLED_KEY: 'global',
+        THREADS_DATA_KEY: 'threads', SEEN_BADGES_KEY: 'seen', USER_PROFILE_CACHE_KEY: 'profile'
+      });
+      ctx.chrome.storage.onChanged = {
+        addListener(fn) { listeners.add(fn); }, removeListener(fn) { listeners.delete(fn); }
+      };
+      ctx.chrome.storage.local.get = async () => {
+        reads++;
+        if (mode === 'постоянный отказ' || (mode === 'временный отказ' && reads === 1)) throw Error('Read failed');
+        const snapshot = structuredClone(local);
+        if (reads <= staleEvents) {
+          for (const fn of listeners) fn({ settings: { newValue: { ui: { sevenTvEnabled: true } } }, global: { newValue: true } }, 'local');
+        }
+        if (mode === 'соседняя вкладка' && reads === 1) {
+          const values = { settings: { ui: { sevenTvEnabled: false, cardRadius: 19 } }, global: false, stage: 'complete' };
+          Object.assign(local, values);
+          for (const fn of listeners) {
+            fn(Object.fromEntries(Object.entries(values).map(([k, newValue]) => [k, { newValue }])), 'local');
+            fn({ settings: { newValue: snapshot.settings } }, 'sync');
+          }
+        }
+        return snapshot;
+      };
+      const init = read('content/content-init.ts');
+      const stage = await vm.runInContext(init.slice(0, init.indexOf('  var FP_OWN_ROOT_IDS')) + 'return localData?.[ONBOARDING_KEY]; });', ctx);
+      assert.equal(stage, unavailable ? undefined : local.stage);
+      assert.equal(ctx.globalEnabled, mode === 'первый запуск' || mode === 'временный отказ');
+      assert.equal(ctx.settings.ui.sevenTvEnabled, mode === 'временный отказ');
+      if (mode === 'соседняя вкладка') assert.equal(ctx.settings.ui.cardRadius, 19);
+      assert.equal(ctx.extensionStorageUnavailable, unavailable);
+      assert.equal(listeners.size, 0);
+      assert.equal(reads, mode === 'первый запуск' ? 1 : staleEvents >= 2 ? 3 : 2);
+    });
+  }
+});
+
 function pausedConsentTabs() {
   const tabs = consentTabs();
   const { b } = tabs;
@@ -2812,6 +2861,40 @@ test('Сразу после заметки другая правка в той �
   assert.deepEqual(local.presets, before.presets);
   for (const send of [...timers, ...second.timers].filter(Boolean)) await send();
   assert.equal(cloud.length, 0);
+});
+
+test('После разрыва порта позднее подтверждение тумблера 7TV не включает отозванное согласие (#178)', async () => {
+  const { b, ui, area, choose, deliver, local } = consentTabs();
+  await choose(false);
+  deliver(0);
+  const starts = ui.starts;
+  const gate = Promise.withResolvers();
+  let disconnect;
+  b.chrome.runtime.connect = options => ({
+    ...sevenTvWritePort(options),
+    onDisconnect: { addListener(fn) { disconnect = fn; } }
+  });
+  const save = area.set;
+  area.set = async values => {
+    await save(values);
+    await gate.promise;
+  };
+  const input = { checked: true };
+  const enabling = b.saveSevenTvChoice(input);
+  await flush();
+  assert.equal(local.settings.ui.sevenTvEnabled, true);
+  disconnect();
+  area.set = save;
+  await choose(false);
+  deliver(1);
+  deliver(2);
+  gate.resolve();
+  await enabling;
+  await flush();
+  assert.equal(ui.starts, starts);
+  assert.equal(input.checked, false);
+  assert.equal(b.settings.ui.sevenTvEnabled, false);
+  assert.equal(local.settings.ui.sevenTvEnabled, undefined);
 });
 
 test('Отзыв 7TV между заметкой и правкой не блокирует последующие события соседней вкладки (#173, #174)', async () => {

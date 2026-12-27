@@ -42,6 +42,7 @@ async function saveSevenTvChoice(input) {
       setStatus('Не удалось прочитать настройки. Выбор 7TV не сохранён.');
       return;
     }
+    var choiceRevision;
     var saving = withLocalSettingsLock(storage, function (stored) {
       var before = stored || settings;
       var next = Object.assign({}, before, { ui: Object.assign({}, before.ui) });
@@ -51,6 +52,7 @@ async function saveSevenTvChoice(input) {
       }
       if (enabled) next.ui.sevenTvEnabled = true;
       else delete next.ui.sevenTvEnabled;
+      choiceRevision = sevenTvConsentRevision;
       return storage.set({ [SETTINGS_KEY]: next });
     });
     // В других вкладках выбор применит onChanged. Здесь сразу после
@@ -58,6 +60,20 @@ async function saveSevenTvChoice(input) {
     var pending = saving.then(function () { return true; }, function () { return false; });
     pendingSevenTvChoice = pendingLocalSettingsWrite = pending;
     await saving;
+    // После разрыва порта другая вкладка могла успеть изменить выбор
+    // до подтверждения нашей записи. Поздний ответ не заменяет свежий отзыв.
+    if (choiceRevision !== sevenTvConsentRevision && settings.ui.sevenTvEnabled !== enabled) {
+      var latest = await recoverPanelSnapshot([SETTINGS_KEY]);
+      if (!latest) {
+        applyStoredConsents(false, settings.ui.cloudSyncEnabled);
+        setStatus('Не удалось проверить выбор 7TV. Обновите страницу форума.');
+        return;
+      }
+      if ((latest[SETTINGS_KEY]?.ui?.sevenTvEnabled === true) !== enabled) {
+        setStatus('Выбор 7TV уже изменён в другой вкладке.');
+        return;
+      }
+    }
     applyStoredConsents(enabled, settings.ui.cloudSyncEnabled);
     setStatus('Настройка 7TV сохранена');
   } catch (error) {
