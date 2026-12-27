@@ -638,6 +638,7 @@ var sevenTvLookupTimes = [];
 var sevenTvMaxLookupPages = 2;
 var sevenTvRetryUntil = null;
 var sevenTvRateLimitDelay = 1000;
+var sevenTvRateLimitGeneration = 0;
 var sevenTvCacheWrite = Promise.resolve();
 var sevenTvController = null;
 chrome.storage?.onChanged?.addListener(function (changes, area) {
@@ -680,8 +681,11 @@ function restoreSevenTvPause(entry, now) {
     // После полного перезапуска timeOrigin снова близок к системным часам.
     // Возврат часов при перезапуске одного worker выглядит так же. Если
     // оба срока возможны, берём больший остаток, чтобы не повторить запрос раньше.
-    var skewTolerance = 1000;
-    if (Math.abs(entry.retryUntil - entry.retryAt) > skewTolerance && Math.abs(now - wallNow) <= skewTolerance &&
+    // Допуск на округление относится к текущим часам. Даже небольшой
+    // исходный сдвиг может оказаться больше остатка паузы.
+    var savedSkew = Math.abs(entry.retryUntil - entry.retryAt);
+    var currentSkew = Math.abs(now - wallNow);
+    if (currentSkew < savedSkew && currentSkew <= 1000 &&
         (left > entry.retryAfterMs || wallLeft > left) && wallLeft <= entry.retryAfterMs) {
       left = wallLeft;
     }
@@ -743,6 +747,7 @@ async function fetchSevenTv(url, options, signal, automatic = false) {
     if (sevenTvLookupTimes.length >= 8) return sevenTvRetryInfo(sevenTvLookupTimes[0] + sevenTvLookupWindow);
     sevenTvLookupTimes.push(now);
   }
+  var rateLimitGeneration = sevenTvRateLimitGeneration;
   var response = await fetch(url, {
     ...options,
     credentials: 'omit',
@@ -750,7 +755,8 @@ async function fetchSevenTv(url, options, signal, automatic = false) {
     signal: AbortSignal.any([signal, AbortSignal.timeout(10000)])
   });
   if (response.status !== 429) {
-    if (response.ok && now >= sevenTvRetryUntil) sevenTvRateLimitDelay = 1000;
+    // Старый ответ может прийти уже после снятия паузы и начала повтора.
+    if (response.ok && rateLimitGeneration === sevenTvRateLimitGeneration) sevenTvRateLimitDelay = 1000;
     return response;
   }
   var header = response.headers?.get('Retry-After')?.trim() || '';
@@ -764,6 +770,7 @@ async function fetchSevenTv(url, options, signal, automatic = false) {
   // Одновременные отказы относятся к одной паузе. Удлиняем только следующую,
   // при этом Retry-After сервиса всегда задаёт нижнюю границу ожидания.
   if (now >= sevenTvRetryUntil) {
+    sevenTvRateLimitGeneration++;
     sevenTvRetryUntil = now + sevenTvRateLimitDelay;
     sevenTvRateLimitDelay = Math.min(60000, sevenTvRateLimitDelay * 2);
   }

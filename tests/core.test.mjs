@@ -770,6 +770,27 @@ test('7TV не сокращает паузу, когда после переза
   }
 });
 
+test('7TV сохраняет остаток паузы при выравнивании часов менее чем на секунду (#177)', async () => {
+  const start = Date.UTC(2026, 0, 1);
+  for (const [initialShift, wallShift, monoShift] of [
+    [900, 900, 900], [900, 900, 950], [1000, 1000, 1000], // Перезапуск браузера.
+    [-900, 0, 0], [0, -900, 0], [0, 900, 0], // Перевод часов и перезапуск только worker.
+  ]) {
+    const data = {}, clock = { now: start + initialShift, mono: start };
+    const initial = sevenTvWorkerFixture(() => new Response(null, { status: 429, headers: { 'Retry-After': '45' } }), data, clock);
+    await initial.search('Cat');
+    clock.now = start + 44900 + wallShift;
+    clock.mono = start + 44900 + monoShift;
+    const restored = sevenTvWorkerFixture(() => sevenTvPage(), data, clock);
+    assert.equal((await restored.search('Cat')).retryAfterMs, 100);
+    assert.equal(restored.calls.length, 0);
+    clock.now += 100;
+    clock.mono += 100;
+    assert.equal((await restored.search('Cat')).hasMore, false);
+    assert.equal(restored.calls.length, 1);
+  }
+});
+
 test('7TV после сброса обеих шкал заново отсчитывает не больше исходной паузы один раз (#177)', async () => {
   const data = {};
   const clock = { now: Date.UTC(2026, 0, 1) };
@@ -1023,6 +1044,30 @@ test('После двух 429 глобальный набор восстанав
   assert.ok(times[1] - times[0] >= 1000 && times[2] - times[1] >= 2000);
   assert.ok(tab.rendered.some(([name, value]) => name === 'Global' && value === id));
   tab.session.destroy();
+});
+
+test('7TV сбрасывает растущую паузу только при успехе запроса, начатого после 429 (#177)', async () => {
+  const catalog = Promise.withResolvers(), retry = Promise.withResolvers();
+  const limited = () => new Response(null, { status: 429, headers: { 'Retry-After': '1' } });
+  const worker = sevenTvWorkerFixture(({ global, query }) => {
+    if (global) return catalog.promise;
+    if (query === 'Retry') return retry.promise;
+    return query === 'Success' ? sevenTvPage() : limited();
+  });
+  const old = worker.globals();
+  await new Promise(setImmediate);
+  assert.equal((await worker.search('Busy')).retryAfterMs, 1000);
+  worker.clock.now += 1000;
+  const next = worker.search('Retry');
+  await new Promise(setImmediate);
+  // Первая пауза уже снята, но второй отказ ещё не пришёл.
+  catalog.resolve(Response.json({ emotes: [{ name: 'Cat', id: 'a'.repeat(24) }] }));
+  await old;
+  retry.resolve(limited());
+  assert.equal((await next).retryAfterMs, 2000);
+  worker.clock.now += 2000;
+  assert.equal((await worker.search('Success')).hasMore, false);
+  assert.equal((await worker.search('Busy')).retryAfterMs, 1000);
 });
 
 test('Постоянные 429 каталога 7TV останавливают повторы, новый пост восстанавливает очередь после паузы (#163)', async () => {
