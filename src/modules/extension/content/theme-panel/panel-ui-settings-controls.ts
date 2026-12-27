@@ -43,6 +43,7 @@ async function saveSevenTvChoice(input) {
       return;
     }
     var choiceRevision;
+    var lock = {};
     var saving = withLocalSettingsLock(storage, function (stored) {
       var before = stored || settings;
       var next = Object.assign({}, before, { ui: Object.assign({}, before.ui) });
@@ -54,7 +55,7 @@ async function saveSevenTvChoice(input) {
       else delete next.ui.sevenTvEnabled;
       choiceRevision = sevenTvConsentRevision;
       return storage.set({ [SETTINGS_KEY]: next });
-    });
+    }, [], lock);
     // В других вкладках выбор применит onChanged. Здесь сразу после
     // подтверждения записи меняем только один флаг, сохраняя другие правки.
     var pending = saving.then(function () { return true; }, function () { return false; });
@@ -62,7 +63,7 @@ async function saveSevenTvChoice(input) {
     await saving;
     // После разрыва порта другая вкладка могла успеть изменить выбор
     // до подтверждения нашей записи. Поздний ответ не заменяет свежий отзыв.
-    if (choiceRevision !== sevenTvConsentRevision && settings.ui.sevenTvEnabled !== enabled) {
+    if (lock.disconnected || (choiceRevision !== sevenTvConsentRevision && settings.ui.sevenTvEnabled !== enabled)) {
       var latest = await recoverPanelSnapshot([SETTINGS_KEY]);
       if (!latest) {
         applyStoredConsents(false, settings.ui.cloudSyncEnabled);
@@ -70,6 +71,7 @@ async function saveSevenTvChoice(input) {
         return;
       }
       if ((latest[SETTINGS_KEY]?.ui?.sevenTvEnabled === true) !== enabled) {
+        applyStoredConsents(!enabled, settings.ui.cloudSyncEnabled);
         setStatus('Выбор 7TV уже изменён в другой вкладке.');
         return;
       }
@@ -100,6 +102,7 @@ async function saveCloudSyncChoice(input) {
       showCloudStatusHook('Не удалось сохранить выбор синхронизации. Проверьте свободное место и повторите попытку.');
     }, choice);
     if (!saved) return;
+    if (choice.reconciled) return;
     // До onChanged редактор ещё может показывать старую копию. Подхватим
     // данные, на которых сохранён выбор, если не началась следующая правка.
     if (settings === before) {
@@ -196,15 +199,17 @@ if (resetUiBtn) {
     }));
     clearTimeout(saveTimer);
     try {
+      var reset = { reset: true };
       var saved = await safeStorageSet({
         [SETTINGS_KEY]: nextSettings,
         [ONBOARDING_KEY]: STARTER_RESET_PENDING
-      }, 'local', undefined, undefined, { reset: true });
+      }, 'local', undefined, undefined, reset);
       if (!saved) {
         setStatus('Не удалось сбросить вид и функции');
         return;
       }
       // Хранилище уже применило подтверждённый снимок вместе с актуальными списками.
+      if (reset.reconciled && reset.stage !== STARTER_RESET_PENDING) return;
       setStatus('Вид и функции сброшены к стандарту');
       closePanel();
       syncStarterSettingsChoice(STARTER_RESET_PENDING);

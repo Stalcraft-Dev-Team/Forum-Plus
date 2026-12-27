@@ -2863,6 +2863,120 @@ test('Сразу после заметки другая правка в той �
   assert.equal(cloud.length, 0);
 });
 
+function delayPanelConfirmation(tab, area, fail = false) {
+  const gate = Promise.withResolvers();
+  let disconnect;
+  const connect = tab.chrome.runtime.connect;
+  tab.chrome.runtime.connect = options => ({
+    ...sevenTvWritePort(options),
+    onDisconnect: { addListener(fn) { disconnect = fn; } }
+  });
+  const save = area.set;
+  area.set = async values => {
+    if (!fail) await save(values);
+    await gate.promise;
+    if (fail) throw Error('Write failed');
+  };
+  return {
+    drop() {
+      disconnect();
+      tab.chrome.runtime.connect = connect;
+      area.set = save;
+    },
+    finish: gate.resolve
+  };
+}
+
+test('Поздний ответ панели после потери порта не возвращает отозванный 7TV (#174, #178)', async t => {
+  for (const mode of ['правка', 'заметка', 'отказ', 'нет события', 'новая тема']) await t.test(mode, async () => {
+    const { ctx: a, b, area, choose, deliver, local, ui } = consentTabs();
+    const fail = mode === 'отказ';
+    const delay = delayPanelConfirmation(b, area, fail);
+    if (mode !== 'заметка') b.settings.ui.compactFeedEnabled = true;
+    const pending = mode === 'заметка' ? b.saveUserNote('bob', 'Первая') : b.saveStorage();
+    await flush();
+    delay.drop();
+    await choose(false);
+    if (mode !== 'нет события') deliver(fail ? 0 : 1);
+    if (mode === 'новая тема') {
+      a.settings.ui.cardRadius = 21;
+      assert.ok(await a.saveStorage());
+      deliver(2);
+    }
+    delay.finish();
+    await pending;
+    await flush();
+    assert.equal(b.settings.ui.sevenTvEnabled, false);
+    assert.deepEqual([ui.starts, ui.stops], [1, 1]);
+    assert.equal(b.settings.ui.compactFeedEnabled, !fail && mode !== 'заметка');
+    assert.equal(b.settingsStorageUpdatedAt, local.settings.storageUpdatedAt);
+    if (mode === 'заметка') assert.equal(b.settings.ui.userNotes.bob, 'Первая');
+    if (mode === 'новая тема') assert.equal(b.settings.ui.cardRadius, 21);
+  });
+});
+
+test('После потери порта облако, импорт и тумблеры не переносят старое согласие в панель (#174, #178)', async t => {
+  for (const mode of ['облако', 'импорт', 'синхронизация', 'включение без события', 'отказ чтения']) await t.test(mode, async () => {
+    const { ctx: a, b, area, choose, deliver, local, ui, second, writes } = consentTabs();
+    if (mode === 'включение без события') {
+      await choose(false);
+      deliver(0);
+    }
+    const starts = ui.starts;
+    const delay = delayPanelConfirmation(b, area);
+    const input = { checked: true };
+    let pending;
+    if (mode === 'облако') {
+      installCloudRestore(b);
+      b.chrome.storage.sync.get = async () => ({ settings: { storageUpdatedAt: 456, ui: { cloudSyncEnabled: true, cardRadius: 19 } } });
+      pending = b.restoreCloudSettings(false);
+    } else if (mode === 'импорт') {
+      second.file.settings.ui.sevenTvEnabled = true;
+      second.file.sevenTvFavorites = [];
+      pending = second.restore();
+    } else if (mode === 'синхронизация') {
+      pending = b.saveCloudSyncChoice(input);
+    } else if (mode === 'отказ чтения') {
+      pending = b.saveStorage();
+    } else pending = b.saveSevenTvChoice(input);
+    await flush();
+    assert.equal(writes.at(-1)?.settings.ui.sevenTvEnabled, true);
+    delay.drop();
+    await choose(false);
+    if (mode === 'синхронизация') await a.saveCloudSyncChoice({ checked: false });
+    if (mode === 'отказ чтения') area.get = async () => { throw Error('Read failed'); };
+    delay.finish();
+    await pending;
+    await flush();
+    assert.equal(b.settings.ui.sevenTvEnabled, false);
+    assert.equal(ui.starts, starts);
+    assert.notEqual(local.settings.ui.sevenTvEnabled, true);
+    if (mode === 'синхронизация') assert.equal(input.checked, false);
+    if (mode === 'облако') assert.equal(b.settings.ui.cardRadius, 19);
+    if (mode === 'импорт') assert.equal(b.composerTemplates[0].body, 'После');
+  });
+});
+
+test('Заметка отправляется после разрыва порта при отказе более новой правки (#176)', async () => {
+  const { b, area, cloud, second, local } = consentTabs();
+  const delay = delayPanelConfirmation(b, area);
+  const note = b.saveUserNote('bob', 'Первая');
+  await flush();
+  delay.drop();
+  const release = delaySettingsLock(b);
+  b.settings.ui.compactFeedEnabled = true;
+  const edit = b.saveStorage();
+  delay.finish();
+  await note;
+  release(false);
+  assert.equal(await edit, false);
+  assert.equal(local.settings.ui.userNotes.bob, 'Первая');
+  for (const send of second.timers.filter(Boolean)) await send();
+  assert.equal(cloud.length, 1);
+  assert.equal(cloud[0].settings.ui.userNotes.bob, 'Первая');
+  assert.equal(cloud[0].settings.ui.compactFeedEnabled, false);
+});
+
 test('После разрыва порта позднее подтверждение тумблера 7TV не включает отозванное согласие (#178)', async () => {
   const { b, ui, area, choose, deliver, local } = consentTabs();
   await choose(false);

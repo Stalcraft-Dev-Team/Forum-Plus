@@ -273,24 +273,24 @@ function prepareStorageWritePayload(values, areaName, settingsTimestamp) {
 
 // Все вкладки сохраняют согласие в том же объекте, что и остальные настройки.
 // Между последней проверкой и set другая вкладка не должна успеть его отозвать.
-async function withLocalSettingsLock(storage, write, extraKeys) {
+async function withLocalSettingsLock(storage, write, extraKeys, lock) {
   var port = chrome.runtime.connect({ name: 'FP_EDIT_SETTINGS' });
-  var disconnected = false;
+  lock = lock || {};
   try {
     var ready = await new Promise(function (resolve) {
       port.onMessage.addListener(function (value) { resolve(value === true); });
       port.onDisconnect.addListener(function () {
-        disconnected = true;
+        lock.disconnected = true;
         void chrome.runtime.lastError;
         resolve(false);
       });
     });
     if (!ready) throw new Error('Settings queue closed');
     var local = await storage.get([SETTINGS_KEY].concat(extraKeys || []));
-    if (disconnected || !local) throw new Error('Settings unavailable');
+    if (lock.disconnected || !local) throw new Error('Settings unavailable');
     return await write(local[SETTINGS_KEY], local);
   } finally {
-    if (!disconnected) port.disconnect();
+    if (!lock.disconnected) port.disconnect();
   }
 }
 
@@ -340,9 +340,15 @@ async function persistStorageWrite(values, areaName, settingsTimestamp, onError,
   var noteKey = options?.noteKey;
   var noteText = noteKey && values[SETTINGS_KEY]?.ui?.userNotes?.[noteKey];
   var confirmedNotes, panelSnapshot;
+  var lock = {};
   var payload = prepareStorageWritePayload(values, areaName, settingsTimestamp);
   function isLatestPanelWrite() {
     return pendingSelfWriteByKey['local:' + SETTINGS_KEY]?.writeId === payload[WRITE_META_KEY].writeId;
+  }
+  function scheduleConfirmedWrite() {
+    if (settingsTimestamp === undefined && scheduleCloudSaveHook && cloudRevision === cloudSaveRevision) {
+      scheduleCloudSaveHook(payload[SETTINGS_KEY]);
+    }
   }
   if (areaName !== 'sync' && payload[SETTINGS_KEY]) settingsStorageUpdatedAt = payload[SETTINGS_KEY].storageUpdatedAt;
   try {
@@ -475,7 +481,7 @@ async function persistStorageWrite(values, areaName, settingsTimestamp, onError,
           });
         }
         return storage.set(payload);
-      }, extraKeys);
+      }, extraKeys, lock);
     } else {
       await storage.set(payload);
     }
@@ -484,8 +490,10 @@ async function persistStorageWrite(values, areaName, settingsTimestamp, onError,
     var meta = payload[WRITE_META_KEY];
     var canRestorePanel = areaName !== 'sync' && payload[SETTINGS_KEY] && settingsTimestamp === undefined &&
       !options?.importing;
-    if (canRestorePanel && !panelSnapshot && isLatestPanelWrite()) {
+    // После потери порта снимок до set уже может предшествовать чужой записи.
+    if (canRestorePanel && (!panelSnapshot || lock.disconnected) && isLatestPanelWrite()) {
       panelSnapshot = await recoverPanelSnapshot([SETTINGS_KEY, GRADIENT_KEY, PRESET_KEY], isLatestPanelWrite);
+      if (!panelSnapshot && lock.disconnected && isLatestPanelWrite()) applyStoredConsents(false, settings.ui.cloudSyncEnabled);
     }
     var restoreCurrentPanel = canRestorePanel && isLatestPanelWrite();
     if (meta) {
@@ -520,6 +528,30 @@ async function persistStorageWrite(values, areaName, settingsTimestamp, onError,
     return false;
   }
   if (areaName !== 'sync' && payload[SETTINGS_KEY]) {
+    // Браузер мог подтвердить запись уже после выдачи очереди другой вкладке.
+    // Не применяем старый снимок даже на один кадр. Прямое чтение требуется
+    // только при обрыве порта во время set, саму запись не повторяем.
+    if (lock.disconnected) {
+      var keys = [SETTINGS_KEY, GRADIENT_KEY, PRESET_KEY];
+      if (options?.reset) keys.push(ONBOARDING_KEY);
+      var latest = await recoverPanelSnapshot(keys, isLatestPanelWrite);
+      if (options) options.reconciled = true;
+      // Следующая правка ещё может завершиться отказом. Таймер перед
+      // отправкой сверит согласие и идентификатор именно этой записи.
+      scheduleConfirmedWrite();
+      if (!latest?.[SETTINGS_KEY]) {
+        if (isLatestPanelWrite()) {
+          applyStoredConsents(false, settings.ui.cloudSyncEnabled);
+          showStorageUnavailable();
+        }
+        return true;
+      }
+      if (options?.reset) options.stage = latest[ONBOARDING_KEY];
+      settingsStorageUpdatedAt = getSettingsStorageTimestamp(latest[SETTINGS_KEY]);
+      sevenTvConsentRevision++;
+      applyStoredPanelSettings(latest[SETTINGS_KEY], latest);
+      return true;
+    }
     if (payload[GRADIENT_KEY] && payload[PRESET_KEY]) panelAppearanceUpdatedAt = payload[SETTINGS_KEY].storageUpdatedAt;
     // Следующая правка могла уже поменять заметки, но ещё не сохраниться.
     // Согласия читаются под блокировкой и актуальны при каждой успешной записи.
@@ -538,9 +570,7 @@ async function persistStorageWrite(values, areaName, settingsTimestamp, onError,
       // Импорт и восстановление сами применят новый снимок настроек.
       sevenTvConsentRevision++;
     }
-    if (settingsTimestamp === undefined && scheduleCloudSaveHook && cloudRevision === cloudSaveRevision) {
-      scheduleCloudSaveHook(payload[SETTINGS_KEY]);
-    }
+    scheduleConfirmedWrite();
   }
   return true;
 }

@@ -79,13 +79,15 @@ async function restoreCloudSettings(allowFreshRestore, onStartup) {
     if (cloud[GRADIENT_KEY]) restored[GRADIENT_KEY] = core.normalizeGradient(cloud[GRADIENT_KEY]);
     if (Array.isArray(cloud[PRESET_KEY])) restored[PRESET_KEY] = core.normalizePresetsArray(cloud[PRESET_KEY]);
 
-    var saving = safeStorageSet(restored, 'local', cloudTimestamp, undefined, {
+    var restore = {
       fromTimestamp: getSettingsStorageTimestamp(localSettings),
       freshRestore: allowFreshRestore && !localSettings
-    });
+    };
+    var saving = safeStorageSet(restored, 'local', cloudTimestamp, undefined, restore);
     var timestamp = settingsStorageUpdatedAt;
     return saving.then(function (saved) {
       if (!saved || settingsStorageUpdatedAt !== timestamp) return false;
+      if (restore.reconciled) return true;
       settings = next;
       if (restored[GRADIENT_KEY]) gradient = restored[GRADIENT_KEY];
       if (restored[PRESET_KEY]) replacePanelPresets(restored[PRESET_KEY]);

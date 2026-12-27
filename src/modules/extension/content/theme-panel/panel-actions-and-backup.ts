@@ -451,6 +451,7 @@ async function confirmBackupImport(backup, beforeUi) {
 async function restoreFullBackup(backup, raw, before, keys) {
   var errorMessage = 'Не удалось сохранить данные. Импорт прерван.';
   var importTimestamp, previousTemplates;
+  var importOptions;
   function persistBackup(favorites, local) {
     if (!local) return false;
     // Проверяем хранилище уже под блокировкой избранного. Событие onChanged
@@ -486,6 +487,11 @@ async function restoreFullBackup(backup, raw, before, keys) {
     if (backup.hasTemplates) payload[COMPOSER_TEMPLATES_KEY] = backup.templates;
     if (favorites) payload[sevenTvFavoritesKey] = favorites;
     previousTemplates = composerTemplates;
+    importOptions = {
+      importing: true, sevenTvEnabled: beforeUi?.sevenTvEnabled === true,
+      settingsBefore: safeJsonSignature(local[SETTINGS_KEY]),
+      templatesBefore: backup.hasTemplates ? safeJsonSignature(local[COMPOSER_TEMPLATES_KEY]) : undefined
+    };
     var saving = savePanelStorage(payload, function (error) {
       if (error?.message === 'Consent changed') {
         errorMessage = 'Выбор 7TV изменился в другой вкладке. Проверьте настройки и выберите файл ещё раз.';
@@ -499,11 +505,7 @@ async function restoreFullBackup(backup, raw, before, keys) {
       if (/quota|disk full|out of space/i.test(String(error))) {
         errorMessage = 'Недостаточно места в хранилище расширения. Импорт прерван, прежние данные сохранены.';
       }
-    }, {
-      importing: true, sevenTvEnabled: beforeUi?.sevenTvEnabled === true,
-      settingsBefore: safeJsonSignature(local[SETTINGS_KEY]),
-      templatesBefore: backup.hasTemplates ? safeJsonSignature(local[COMPOSER_TEMPLATES_KEY]) : undefined
-    });
+    }, importOptions);
     importTimestamp = settingsStorageUpdatedAt;
     return saving;
   }
@@ -525,10 +527,10 @@ async function restoreFullBackup(backup, raw, before, keys) {
   // Пока ждали запись, другая вкладка или редактор могли сохранить более свежие данные.
   var templatesChanged = previousTemplates !== composerTemplates &&
     (!backup.hasTemplates || safeJsonSignature(composerTemplates) !== safeJsonSignature(backup.templates));
-  var changed = importTimestamp !== settingsStorageUpdatedAt || templatesChanged;
+  var changed = importOptions.reconciled || importTimestamp !== settingsStorageUpdatedAt || templatesChanged;
   if (changed) {
     if (pendingLocalSettingsWrite) await pendingLocalSettingsWrite;
-    var current = await safeStorageGet([SETTINGS_KEY, GRADIENT_KEY, PRESET_KEY, COMPOSER_TEMPLATES_KEY], 'local');
+    var current = await recoverPanelSnapshot([SETTINGS_KEY, GRADIENT_KEY, PRESET_KEY, COMPOSER_TEMPLATES_KEY]);
     if (!current) {
       setStatus('Копия сохранена. Обновите страницу для загрузки актуальных настроек.');
       return;
