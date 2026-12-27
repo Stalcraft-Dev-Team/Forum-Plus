@@ -6,14 +6,55 @@
 // otherwise the next save would overwrite the user's settings with defaults.
 var bootSettingsLoaded = false;
 
-function restoreCloudSettings(allowFreshRestore) {
-  var keys = [SETTINGS_KEY, GRADIENT_KEY, PRESET_KEY];
-  return Promise.all([safeStorageGet(keys, 'local'), safeStorageGet(keys, 'sync')]).then(function (data) {
-    var local = data[0];
-    var cloud = data[1];
-    if (!local || !cloud || !cloud[SETTINGS_KEY]) return false;
+function stopExpiredNewYearMode(ui) {
+  if (ui?.newYearMode !== true || ui.newYearAutoStopJan11 === false) return false;
+  var countdown = core.getNewYearCountdown();
+  if (countdown.isHolidaySeason && countdown.remainingMs > 0) return false;
+  ui.newYearMode = false;
+  if (ui.extensionTheme === 'newyear') ui.extensionTheme = 'classic';
+  return true;
+}
 
+async function restoreStartupSettings(localData, expired) {
+  var initial = localData[SETTINGS_KEY];
+  if ((settings.ui.cloudSyncEnabled || !initial) && await restoreCloudSettings(!initial, true)) return true;
+  if (!expired || pendingLocalSettingsWrite) return false;
+  // Автоотключение не является правкой пользователя. Не меняем ни возраст
+  // локальной копии, ни метку её синхронизации, даже если облако недоступно.
+  var current = (await safeStorageGet([SETTINGS_KEY], 'local'))?.[SETTINGS_KEY];
+  if (current && !pendingLocalSettingsWrite && settingsStorageUpdatedAt === getSettingsStorageTimestamp(current) &&
+      safeJsonSignature(current) === safeJsonSignature(initial)) {
+    if (stopExpiredNewYearMode(current.ui)) {
+      await safeStorageSet({ [SETTINGS_KEY]: current }, 'local', settingsStorageUpdatedAt);
+    }
+  }
+  return false;
+}
+
+async function restoreCloudSettings(allowFreshRestore, onStartup) {
+  var keys = [SETTINGS_KEY, GRADIENT_KEY, PRESET_KEY];
+  // Локальное согласие не меняет облачную метку времени. Пока ждали sync,
+  // пользователь мог отозвать его, в том числе в другой вкладке.
+  var cloud = await safeStorageGet(keys, 'sync');
+  if (pendingSevenTvChoice) await pendingSevenTvChoice;
+  return safeStorageGet(keys.concat(CLOUD_ACK_KEY), 'local').then(function (local) {
+    if (!local) return false;
     var localSettings = local[SETTINGS_KEY];
+    var pending = localSettings?.cloudWriteId && localSettings.cloudWriteId !== local[CLOUD_ACK_KEY];
+    // У 1.0.8 ещё нет cloudWriteId. Если даже без локальных полей запись
+    // превышает квоту, более новая облачная копия не содержит этих правок.
+    var checkSize = localSettings?.ui?.cloudSyncEnabled && (!localSettings.cloudWriteId || (pending && onStartup));
+    var tooLarge = checkSize && isCloudPayloadTooLarge(buildCloudSyncPayload(local), getExtensionStorage('sync'));
+    if (pending || tooLarge) {
+      if (onStartup && showCloudStatusHook) {
+        showCloudStatusHook(tooLarge
+          ? 'Есть несинхронизированные изменения. Превышен лимит синхронизации. Скачайте резервную копию перед уменьшением объёма данных.'
+          : 'Есть несинхронизированные изменения. Повторите сохранение настроек.');
+      }
+      return false;
+    }
+    if (!cloud || !cloud[SETTINGS_KEY] || pendingLocalSettingsWrite ||
+        getSettingsStorageTimestamp(localSettings) < settingsStorageUpdatedAt) return false;
     var cloudTimestamp = getSettingsStorageTimestamp(cloud[SETTINGS_KEY]);
     var next = core.normalizeSettings(cloud[SETTINGS_KEY]);
     if (!next.ui.cloudSyncEnabled) return false;
@@ -25,17 +66,23 @@ function restoreCloudSettings(allowFreshRestore) {
     }
 
     var localUi = core.normalizeSettings(localSettings).ui;
+    // Даже старая облачная копия с true не даёт разрешения в этом профиле.
+    next.ui.sevenTvEnabled = localUi.sevenTvEnabled;
     if (core.isLocalFontId(localUi.postFontFamily)) next.ui.postFontFamily = localUi.postFontFamily;
     if (!next.ui.bgImageUrl && localUi.bgImageUrl.indexOf('data:') === 0) {
       next.ui.bgImageUrl = localUi.bgImageUrl;
       next.ui.bgImageEnabled = localUi.bgImageEnabled;
     }
     next.enabled = true;
+    stopExpiredNewYearMode(next.ui);
     var restored = { [SETTINGS_KEY]: next };
     if (cloud[GRADIENT_KEY]) restored[GRADIENT_KEY] = core.normalizeGradient(cloud[GRADIENT_KEY]);
     if (Array.isArray(cloud[PRESET_KEY])) restored[PRESET_KEY] = core.normalizePresetsArray(cloud[PRESET_KEY]);
 
-    var saving = safeStorageSet(restored, 'local', cloudTimestamp);
+    var saving = safeStorageSet(restored, 'local', cloudTimestamp, undefined, {
+      fromTimestamp: getSettingsStorageTimestamp(localSettings),
+      freshRestore: allowFreshRestore && !localSettings
+    });
     var timestamp = settingsStorageUpdatedAt;
     return saving.then(function (saved) {
       if (!saved || settingsStorageUpdatedAt !== timestamp) return false;
@@ -147,6 +194,7 @@ safeStorageGet([SETTINGS_KEY, GRADIENT_KEY, PRESET_KEY, ONBOARDING_KEY, THREADS_
 
     for (var i = 0; i < mutations.length; i++) {
       var mut = mutations[i];
+      if (mut.type === 'characterData') continue;
       if (mut.type === 'attributes') {
         var attrEl = mut.target && mut.target.nodeType === 1 ? mut.target : null;
         if (!attrEl) continue;
@@ -272,6 +320,7 @@ safeStorageGet([SETTINGS_KEY, GRADIENT_KEY, PRESET_KEY, ONBOARDING_KEY, THREADS_
   }
 
   var observer = new MutationObserver(function (mutations) {
+    sevenTvSession?.sync(mutations);
     if (isApplyingPostEnhancements || isRestoringProfileCardStyles) {
       processMutationBatch(mutations, true);
       return;
@@ -282,6 +331,7 @@ safeStorageGet([SETTINGS_KEY, GRADIENT_KEY, PRESET_KEY, ONBOARDING_KEY, THREADS_
     if (observer && typeof observer.takeRecords === 'function') {
       var queued = observer.takeRecords();
       if (queued && queued.length) {
+        sevenTvSession?.sync(queued);
         processMutationBatch(queued, true);
       }
     }
@@ -289,6 +339,7 @@ safeStorageGet([SETTINGS_KEY, GRADIENT_KEY, PRESET_KEY, ONBOARDING_KEY, THREADS_
   if (document.body) {
     observer.observe(document.body, {
       childList: true,
+      characterData: true,
       subtree: true,
       attributes: true,
       attributeFilter: ['style', 'class', 'data-id', 'data-type']
@@ -340,19 +391,17 @@ safeStorageGet([SETTINGS_KEY, GRADIENT_KEY, PRESET_KEY, ONBOARDING_KEY, THREADS_
   };
   seenFeaturesSet = new Set(core.normalizeSeenFeatures(localData && localData[SEEN_BADGES_KEY]));
 
-  if (settings.ui.newYearMode && settings.ui.newYearAutoStopJan11) {
-    var cdInit = core.getNewYearCountdown();
-    if (!cdInit.isHolidaySeason || cdInit.remainingMs <= 0) {
-      settings.ui.newYearMode = false;
-      if (settings.ui.extensionTheme === 'newyear') {
-        settings.ui.extensionTheme = 'classic';
-      }
-      safeStorageSet({ [SETTINGS_KEY]: settings }, 'local');
-    }
-  }
+  var expired = stopExpiredNewYearMode(settings.ui);
 
   syncForumThemeRoot();
   mountThemeEditor();
+  var startedOnboardingSimulation = __FP_TEST_BUILD__ && startOnboardingSimulation();
+  if (__FP_TEST_BUILD__) {
+    window.addEventListener('hashchange', function (event) {
+      startOnboardingSimulation(event.newURL);
+    }, true);
+  }
+  if (!startedOnboardingSimulation) scheduleSevenTvIntro();
   if (window.__FPP_PLUGIN_SYSTEM__ && typeof window.__FPP_PLUGIN_SYSTEM__.initAll === 'function') {
     window.__FPP_PLUGIN_SYSTEM__.initAll({
       globalEnabled: Boolean(globalEnabled),
@@ -390,14 +439,15 @@ safeStorageGet([SETTINGS_KEY, GRADIENT_KEY, PRESET_KEY, ONBOARDING_KEY, THREADS_
   }
 
   function showStarterSettings(restoredSettings) {
+    if (startedOnboardingSimulation) return;
     if (localData && typeof syncStarterSettingsChoiceHook === 'function') {
       syncStarterSettingsChoiceHook(localData[ONBOARDING_KEY], hasLocal || restoredSettings === true);
     }
   }
 
   // Restore an opted-in profile when it is newer or this browser has no local settings.
-  if (localData && (settings.ui.cloudSyncEnabled || !hasLocal)) {
-    restoreCloudSettings(!hasLocal).then(showStarterSettings, function () { showStarterSettings(false); });
+  if (localData && (expired || settings.ui.cloudSyncEnabled || !hasLocal)) {
+    restoreStartupSettings(localData, expired).then(showStarterSettings, function () { showStarterSettings(false); });
   } else {
     showStarterSettings(false);
   }

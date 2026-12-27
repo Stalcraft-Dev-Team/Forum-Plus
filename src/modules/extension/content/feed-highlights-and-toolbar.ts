@@ -2,7 +2,7 @@
 // Подсветка ключевых слов, огонёк горячей темы, данные ленты и тулбар ленты (`syncFeedToolbar`).
 // Часть общей области видимости content-скрипта: имена из других файлов видны без import, порядок файлов задаёт bundles.json.
 
-function applyKeywordHighlights(postBody, regex) {
+function applyKeywordHighlights(postBody, regex, protectSevenTv) {
   if (!postBody) return;
   var existing = postBody.querySelectorAll('mark.fp-kw-hit');
   if (existing.length) {
@@ -43,10 +43,14 @@ function applyKeywordHighlights(postBody, regex) {
     regex.lastIndex = 0;
 
     var frag = document.createDocumentFragment();
+    var protectedRanges = protectSevenTv ? sevenTvProtectedRanges(tn) : [];
+    var rangeIdx = 0;
     var lastIdx = 0;
     var match;
     while ((match = regex.exec(val)) !== null) {
       if (!match[0]) break;
+      while (rangeIdx < protectedRanges.length && protectedRanges[rangeIdx][1] <= match.index) rangeIdx++;
+      if (rangeIdx < protectedRanges.length && protectedRanges[rangeIdx][0] < regex.lastIndex) continue;
       if (match.index > lastIdx) {
         frag.appendChild(document.createTextNode(val.slice(lastIdx, match.index)));
       }
@@ -56,6 +60,7 @@ function applyKeywordHighlights(postBody, regex) {
       frag.appendChild(mark);
       lastIdx = match.index + match[0].length;
     }
+    if (!lastIdx) continue;
     if (lastIdx < val.length) {
       frag.appendChild(document.createTextNode(val.slice(lastIdx)));
     }

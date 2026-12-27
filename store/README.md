@@ -7,11 +7,11 @@
 | `raw/` | Исходные снимки форума 1440×900 с Forum+. Сняты с включённой анонимизацией, ник автора скрыт. |
 | `screenshots/` | Скриншоты для карточек, 1280×800 JPEG. |
 | `promo/` | Промо-баннеры Chrome Web Store: 440×280 и 1400×560. |
-| `render.cjs` | Генератор: собирает `screenshots/` и `promo/` из `raw/` и иконки. |
+| `render.cjs` | Собирает `screenshots/` и `promo/` из исходных снимков и иконки. |
 
 ## Пересборка
 
-Нужен Playwright с Chromium. Подписи к скриншотам заданы в массиве `SHOTS` в `render.cjs`.
+Нужен Playwright с Chromium. Подписи к снимкам 01–07 заданы в массиве `SHOTS` в `render.cjs`. Для `08-seven-tv.jpg` функция `sevenTvHtml` использует [снимок каталога 7TV](../src/setting-examples/seven-tv-picker.png) из справки.
 
 ```sh
 npx playwright install chromium

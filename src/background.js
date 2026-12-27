@@ -23,6 +23,7 @@ function handleModuleSelection(msg, sender, sendResponse) {
   moduleSelectionQueue = moduleSelectionQueue.then(async function () {
     var qrKey = 'fpp_mod_exbo-quick-reaction_settings';
     var keys = patch ? [ENABLED_MODULES_KEY] : [];
+    if (patch && msg.values.exboQrSettings) keys.push('exboQrSettings');
     if (starter) keys.push(ONBOARDING_KEY);
     if (starter && msg.includesQol) keys.push(qrKey);
     var local = await chrome.storage.local.get(keys);
@@ -41,12 +42,26 @@ function handleModuleSelection(msg, sender, sendResponse) {
       for (var key of ['exboQrSettings', 'forumPlusThemeGradient', 'fpp_global_enabled']) {
         if (Object.hasOwn(msg.values, key)) values[key] = msg.values[key];
       }
+      // Стартовый набор и «Отключить функции» сохраняют выбор синхронизации
+      // из той же очереди, даже если другая вкладка ещё не получила onChanged.
+      if (values.exboQrSettings?.ui) {
+        var cloudEnabled = local.exboQrSettings?.ui?.cloudSyncEnabled === true;
+        values.exboQrSettings.ui.cloudSyncEnabled = cloudEnabled;
+        if (local.exboQrSettings) values.exboQrSettings.ui.userNotes = local.exboQrSettings.ui?.userNotes || {};
+        if (!cloudEnabled) delete values.exboQrSettings.cloudWriteId;
+        else if (msg.writeMeta?.writeId) values.exboQrSettings.cloudWriteId = msg.writeMeta.writeId;
+      }
       if (starter && msg.includesQol) {
         values[qrKey] = Object.assign({}, local[qrKey], { enabled: true, showQuickReplyButton: false });
       }
     }
     await chrome.storage.local.set(values);
-    return starter ? { stage: msg.stage, applied: true } : { ok: true };
+    var result = starter ? { stage: msg.stage, applied: true } : { ok: true };
+    if (values.exboQrSettings?.ui) {
+      result.cloudSyncEnabled = values.exboQrSettings.ui.cloudSyncEnabled;
+      result.userNotes = values.exboQrSettings.ui.userNotes;
+    }
+    return result;
   }).then(sendResponse, function () { sendResponse(null); }).catch(function () { /* Вкладка закрылась. */ });
   return true;
 }
@@ -61,6 +76,26 @@ function openForumForOnboarding(upgraded) {
     });
   });
 }
+
+// Версия, добавившая текущие карточки анонса. Учитываем и пропуск нескольких релизов.
+// Сохраняем старое имя ключа, чтобы не повторять показ при обновлении или перезагрузке.
+const featureIntroVersion = '1.0.9';
+function supportsFeatureIntro(version) {
+  const parts = version.split('.').map(Number);
+  const minimum = featureIntroVersion.split('.').map(Number);
+  for (let i = 0; i < minimum.length; i++) {
+    if ((parts[i] || 0) !== minimum[i]) return (parts[i] || 0) > minimum[i];
+  }
+  return true;
+}
+
+chrome.runtime.onInstalled.addListener(async function (details) {
+  if (details.reason !== 'update' || !details.previousVersion) return;
+  const version = chrome.runtime.getManifest().version;
+  if (supportsFeatureIntro(version) && !supportsFeatureIntro(details.previousVersion)) {
+    await chrome.storage.local.set({ fpp_7tv_intro_version: version });
+  }
+});
 
 chrome.runtime.onInstalled.addListener(function (details) {
   if (!details) {
@@ -378,6 +413,30 @@ async function readImageWithinLimit(resp, maxBytes) {
   return bytes.buffer;
 }
 
+// До 64 смайлов одной PNG-карточки могут ждать одного чтения настроек.
+var sevenTvImageSettings = null;
+async function fetchBackgroundImage(rawUrl, session) {
+  var isForumHost = /^https:\/\/([a-z0-9-]+\.)*exbo\.net(\/|$)/i.test(rawUrl);
+  var options = {
+    credentials: isForumHost ? 'include' : 'omit',
+    cache: 'default',
+    redirect: 'follow',
+    signal: AbortSignal.timeout(IMAGE_REQUEST_TIMEOUT_MS)
+  };
+  if (session) {
+    if (!sevenTvImageSettings) {
+      sevenTvImageSettings = chrome.storage.local.get(['fpp_global_enabled', 'exboQrSettings'])
+        .then(isSevenTvEnabled, function () { return false; })
+        .finally(function () { if (!session.aborted) sevenTvImageSettings = null; });
+    }
+    if (!await sevenTvImageSettings || session.aborted) return null;
+    options.credentials = 'omit';
+    options.referrerPolicy = 'no-referrer';
+    options.signal = AbortSignal.any([session, options.signal]);
+  }
+  return fetch(rawUrl, options);
+}
+
 function handleImageFetchMessage(msg, sendResponse) {
   var isSample = msg.type === 'FP_SAMPLE_IMAGE_PIXELS';
   var rawUrl = typeof msg.url === 'string' ? msg.url.trim() : '';
@@ -386,19 +445,16 @@ function handleImageFetchMessage(msg, sendResponse) {
     return false;
   }
 
-  var isForumHost = /^https:\/\/([a-z0-9-]+\.)*exbo\.net(\/|$)/i.test(rawUrl);
+  var session = msg.sevenTv === true && !isSample ? sevenTvSessionSignal() : null;
   var maxBytes = isSample ? 32 * 1024 * 1024 : 20 * 1024 * 1024;
-  fetch(rawUrl, {
-    credentials: isForumHost ? 'include' : 'omit',
-    cache: 'default',
-    redirect: 'follow',
-    signal: AbortSignal.timeout(IMAGE_REQUEST_TIMEOUT_MS)
-  }).then(function (resp) {
+  fetchBackgroundImage(rawUrl, session).then(function (resp) {
+    if (session && (!resp || session.aborted)) return sendResponse({ ok: false, cancelled: true });
     if (!resp || !resp.ok) {
       throw new Error('HTTP ' + (resp ? resp.status : 0));
     }
     var headerMime = (resp.headers && resp.headers.get('content-type')) || '';
     return readImageWithinLimit(resp, maxBytes).then(function (buf) {
+      session?.throwIfAborted();
       var bytes = new Uint8Array(buf);
       var mime = detectImageMime(bytes, rawUrl, headerMime);
       if (!mime) {
@@ -441,7 +497,7 @@ function handleImageFetchMessage(msg, sendResponse) {
       sendResponse({ ok: true, dataUrl: dataUrl });
     });
   }).catch(function () {
-    sendResponse({ ok: false });
+    sendResponse(session?.aborted ? { ok: false, cancelled: true } : { ok: false });
   });
 
   return true;
@@ -545,12 +601,319 @@ function handleHostAccessRequest(msg, sendResponse) {
   return true;
 }
 
+var sevenTvCacheKey = 'fpp_mod_seven-tv_globalEmotes';
+var sevenTvCacheTtl = 12 * 60 * 60 * 1000;
+var sevenTvRequest = null;
+var sevenTvKnownNamesKey = 'fpp_mod_seven-tv_knownNames';
+var sevenTvKnownNamesWrite = Promise.resolve();
+var sevenTvPendingNames = new Map();
+var sevenTvUnresolvedNames = new Map();
+var sevenTvLookupSlots = Array.from({ length: 2 }, function () { return Promise.resolve(); });
+var sevenTvNextSlot = 0;
+var sevenTvLookupWindow = 10000;
+var sevenTvLookupTimes = [];
+var sevenTvMaxLookupPages = 2;
+var sevenTvRetryAt = 0;
+var sevenTvRateLimitDelay = 1000;
+var sevenTvCacheWrite = Promise.resolve();
+var sevenTvController = null;
+chrome.storage?.onChanged?.addListener(function (changes, area) {
+  if (area !== 'local') return;
+  var disabled = changes.exboQrSettings && changes.exboQrSettings.newValue?.ui?.sevenTvEnabled !== true;
+  if (!disabled && changes.fpp_global_enabled?.newValue !== false) return;
+  sevenTvController?.abort();
+  sevenTvController = null;
+  sevenTvImageSettings = null;
+  sevenTvPendingNames.clear();
+  sevenTvRequest = null;
+});
+
+function sevenTvSessionSignal() {
+  if (!sevenTvController) sevenTvController = new AbortController();
+  return sevenTvController.signal;
+}
+
+// Храним срок паузы вместе с набором, чтобы перезапуск MV3 не сбрасывал 429.
+// Ответ глобального набора и 429 из другой вкладки могут прийти одновременно.
+function saveSevenTvGlobalCache(result) {
+  sevenTvCacheWrite = sevenTvCacheWrite.then(async function () {
+    var entry = result || (await chrome.storage.local.get(sevenTvCacheKey))[sevenTvCacheKey] || {};
+    if (sevenTvRetryAt > Date.now()) entry = { ...entry, retryAt: sevenTvRetryAt };
+    await chrome.storage.local.set({ [sevenTvCacheKey]: entry });
+  }).catch(function () {});
+  return sevenTvCacheWrite;
+}
+
+function isSevenTvEnabled(stored) {
+  return stored.fpp_global_enabled !== false && stored.exboQrSettings?.ui?.sevenTvEnabled === true;
+}
+
+async function fetchSevenTv(url, options, signal, automatic = false) {
+  // В очереди могут оставаться запросы из вкладок, открытых до выключения.
+  signal.throwIfAborted();
+  var stored = await chrome.storage.local.get(['fpp_global_enabled', 'exboQrSettings', sevenTvCacheKey]);
+  if (!isSevenTvEnabled(stored)) return null;
+  signal.throwIfAborted();
+  var now = Date.now();
+  var savedPause = stored[sevenTvCacheKey]?.retryAt;
+  if (Number.isSafeInteger(savedPause)) sevenTvRetryAt = Math.max(sevenTvRetryAt, savedPause);
+  if (sevenTvRetryAt > now) return { retryAt: sevenTvRetryAt };
+  // Ручной поиск не ждёт фоновой очереди. Считаем каждую страницу, а не только имя.
+  if (automatic) {
+    while (sevenTvLookupTimes.length && sevenTvLookupTimes[0] + sevenTvLookupWindow <= now) sevenTvLookupTimes.shift();
+    if (sevenTvLookupTimes.length >= 8) return { retryAt: sevenTvLookupTimes[0] + sevenTvLookupWindow };
+    sevenTvLookupTimes.push(now);
+  }
+  var response = await fetch(url, {
+    ...options,
+    credentials: 'omit',
+    referrerPolicy: 'no-referrer',
+    signal: AbortSignal.any([signal, AbortSignal.timeout(10000)])
+  });
+  if (response.status !== 429) {
+    if (response.ok && now >= sevenTvRetryAt) sevenTvRateLimitDelay = 1000;
+    return response;
+  }
+  var header = response.headers?.get('Retry-After')?.trim() || '';
+  now = Date.now();
+  var until = /^\d+$/.test(header) ? now + Number(header) * 1000 : Date.parse(header);
+  if (!Number.isSafeInteger(until) || until < now) until = now + 60000;
+  // Одновременные отказы относятся к одной паузе. Удлиняем только следующую,
+  // при этом Retry-After сервиса всегда задаёт нижнюю границу ожидания.
+  if (now >= sevenTvRetryAt) {
+    sevenTvRetryAt = now + sevenTvRateLimitDelay;
+    sevenTvRateLimitDelay = Math.min(60000, sevenTvRateLimitDelay * 2);
+  }
+  sevenTvRetryAt = Math.max(sevenTvRetryAt, until);
+  await saveSevenTvGlobalCache();
+  return { retryAt: sevenTvRetryAt, rateLimited: true };
+}
+var sevenTvSearchQuery = 'query ForumPlusEmotes($query: String, $page: Int, $exact: Boolean!) {'
+  + ' emotes { search(query: $query, page: $page, perPage: 36, filters: { exactMatch: $exact },'
+  + ' sort: { sortBy: TOP_ALL_TIME, order: DESCENDING }) { items { id defaultName } pageCount } } }';
+
+async function searchSevenTvEmotes(query, page, exact, signal) {
+  if (typeof query !== 'string' || query.length > 100 || !Number.isSafeInteger(page) || page < 1) return null;
+  query = query.trim();
+  var response = await fetchSevenTv('https://api.7tv.app/v4/gql', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ query: sevenTvSearchQuery, variables: { query: query, page: page, exact: exact === true } }),
+  }, signal, exact);
+  if (response?.retryAt) return response;
+  if (!response?.ok) return null;
+  var payload = await response.json();
+  var results = payload.data?.emotes?.search;
+  if (!Array.isArray(results?.items) || !Number.isSafeInteger(results.pageCount)) return null;
+  var items = results.items
+      .filter(function (entry) {
+        return validSevenTvName(entry?.defaultName) && validSevenTvId(entry.id);
+      })
+      .map(function (entry) { return { name: entry.defaultName, id: entry.id }; });
+  return { items: items, hasMore: page < results.pageCount };
+}
+
+function validSevenTvName(name) {
+  return typeof name === 'string' && /^[^\s:]{1,100}$/u.test(name);
+}
+
+function validSevenTvId(id) {
+  return typeof id === 'string' && /^[a-z\d]{24,26}$/i.test(id);
+}
+
+// И полный набор, и подбор по имени должны видеть один и тот же кэш.
+function readSevenTvGlobalCache(entry) {
+  if (!Number.isSafeInteger(entry?.timestamp) || entry.timestamp < 0 ||
+      !entry.emotes || typeof entry.emotes !== 'object' || Array.isArray(entry.emotes)) return null;
+  var names = Object.entries(entry.emotes);
+  if (!names.length || !names.every(function ([name, id]) { return validSevenTvName(name) && validSevenTvId(id); })) return null;
+  // После перевода часов старый набор годится только на случай отказа API.
+  return entry.timestamp > Date.now() ? { ...entry, timestamp: 0 } : entry;
+}
+
+function sevenTvKnownNames(value) {
+  return Array.isArray(value) ? value.filter(function (item) {
+    return validSevenTvName(item?.name) && validSevenTvId(item.id);
+  }) : [];
+}
+
+function rememberSevenTvEmote(emote) {
+  var write = sevenTvKnownNamesWrite.then(async function () {
+    var stored = await chrome.storage.local.get(sevenTvKnownNamesKey);
+    var previous = sevenTvKnownNames(stored[sevenTvKnownNamesKey]);
+    var existing = previous.find(function (item) { return item.name === emote.name; });
+    if (existing) return existing.id;
+    var next = previous.slice(-1023);
+    next.push(emote);
+    await chrome.storage.local.set({ [sevenTvKnownNamesKey]: next });
+    return emote.id;
+  }).catch(function () { return emote.id; });
+  sevenTvKnownNamesWrite = write;
+  return write;
+}
+
+async function fetchSevenTvEmoteId(name, page, signal) {
+  signal.throwIfAborted();
+  var stored = await chrome.storage.local.get([sevenTvKnownNamesKey, sevenTvCacheKey]).catch(function () { return {}; });
+  var globals = readSevenTvGlobalCache(stored[sevenTvCacheKey])?.emotes;
+  if (globals && Object.hasOwn(globals, name)) return globals[name];
+  var named = sevenTvKnownNames(stored[sevenTvKnownNamesKey]).find(function (item) { return item.name === name; });
+  if (named) return named.id;
+  if ((sevenTvUnresolvedNames.get(name) || 0) > Date.now()) return { missing: true };
+
+  var results;
+  do {
+    results = await searchSevenTvEmotes(name, page, true, signal);
+    if (!results || signal.aborted) return null;
+    if (results.retryAt) return { ...results, page: page };
+    var exact = results.items.find(function (item) { return item.name === name; });
+    if (exact) return rememberSevenTvEmote(exact);
+    page++;
+  } while (results.hasMore && page <= sevenTvMaxLookupPages);
+
+  if (sevenTvUnresolvedNames.size >= 1024) sevenTvUnresolvedNames.delete(sevenTvUnresolvedNames.keys().next().value);
+  sevenTvUnresolvedNames.set(name, Date.now() + 60 * 1000);
+  return { missing: true };
+}
+
+function startSevenTvLookup(name, page) {
+  var job = { controller: new AbortController(), clients: new Set() };
+  var signal = AbortSignal.any([sevenTvSessionSignal(), job.controller.signal]);
+  var slot = sevenTvNextSlot++ % sevenTvLookupSlots.length;
+  job.result = sevenTvLookupSlots[slot].then(function () {
+    return fetchSevenTvEmoteId(name, page, signal);
+  }).catch(function () { return null; }).finally(function () {
+    if (sevenTvPendingNames.get(name) === job) sevenTvPendingNames.delete(name);
+  });
+  sevenTvPendingNames.set(name, job);
+  sevenTvLookupSlots[slot] = job.result;
+  return job;
+}
+
+// Только сигнал очереди. Сами настройки и избранное читает и сохраняет вкладка.
+// Отключение порта освобождает очередь и при закрытии вкладки до начала записи.
+var sevenTvFavoritesQueue = Promise.resolve();
+function queueForumWrite(port, previous) {
+  var connected = true;
+  var done = new Promise(function (resolve) {
+    port.onDisconnect.addListener(function () {
+      connected = false;
+      resolve();
+    });
+  });
+  return previous.then(function () {
+    if (!connected) return;
+    try { port.postMessage(true); } catch (_err) { return; }
+    return done;
+  });
+}
+
+// Один автоматический показ на профиль, в том числе между окнами Firefox.
+var releaseIntroOwner = null;
+chrome.runtime.onConnect?.addListener(function (port) {
+  if (!['FP_RESOLVE_7TV_EMOTE', 'FP_EDIT_7TV_FAVORITES', 'FP_EDIT_SETTINGS', 'FP_RELEASE_INTRO'].includes(port.name)) return;
+  if (port.sender?.id !== chrome.runtime.id || !port.sender?.url?.startsWith(FORUM_HOME_URL)) {
+    port.disconnect();
+    return;
+  }
+  if (port.name === 'FP_RELEASE_INTRO') {
+    if (releaseIntroOwner) {
+      port.disconnect();
+      return;
+    }
+    releaseIntroOwner = port;
+    function releaseIntro() {
+      if (releaseIntroOwner === port) releaseIntroOwner = null;
+    }
+    port.onDisconnect.addListener(releaseIntro);
+    // Вкладка поддерживает service worker сообщениями, пока открыто окно.
+    port.onMessage.addListener(function () {});
+    try { port.postMessage(true); } catch (_err) { releaseIntro(); }
+    return;
+  }
+  if (port.name === 'FP_EDIT_7TV_FAVORITES') {
+    sevenTvFavoritesQueue = queueForumWrite(port, sevenTvFavoritesQueue);
+    return;
+  }
+  if (port.name === 'FP_EDIT_SETTINGS') {
+    // У импорта уже может быть блокировка избранного. Настройки и
+    // стартовые наборы используют свою очередь и не ждут избранное.
+    moduleSelectionQueue = queueForumWrite(port, moduleSelectionQueue);
+    return;
+  }
+  // Прерываем общий запрос имени, только если он больше никому не нужен.
+  var job;
+  port.onMessage.addListener(function (msg) {
+    var name = msg?.name;
+    if (job || !validSevenTvName(name) || !/^[\p{L}\p{N}_-]+$/u.test(name) || /^\d+$/.test(name)) {
+      port.disconnect();
+      return;
+    }
+    job = sevenTvPendingNames.get(name) || startSevenTvLookup(name, msg.page === 2 ? 2 : 1);
+    job.clients.add(port);
+    port.onDisconnect.addListener(function () {
+      job.clients.delete(port);
+      if (!job.clients.size && sevenTvPendingNames.get(name) === job) {
+        sevenTvPendingNames.delete(name);
+        job.controller.abort();
+      }
+    });
+    job.result.then(function (result) {
+      if (!job.clients.delete(port)) return;
+      try { port.postMessage(result); } catch (_err) { /* Вкладка уже закрыта. */ }
+    });
+  });
+});
+
+async function loadSevenTvGlobalEmotes(signal) {
+  var stored = await chrome.storage.local.get(sevenTvCacheKey).catch(function () { return {}; });
+  var cached = readSevenTvGlobalCache(stored[sevenTvCacheKey]);
+  var age = cached ? Date.now() - cached.timestamp : Infinity;
+  // Пауза других запросов в общем кэше не требует перезагрузки свежего набора.
+  if (age >= 0 && age < sevenTvCacheTtl) return { timestamp: cached.timestamp, emotes: cached.emotes };
+
+  try {
+    var response = await fetchSevenTv('https://api.7tv.app/v3/emote-sets/global', {}, signal);
+    if (!response) return cached;
+    if (response.retryAt) return { ...cached, ...response };
+    if (!response.ok) throw new Error('7TV HTTP ' + response.status);
+    var payload = await response.json();
+    if (!Array.isArray(payload?.emotes) || !payload.emotes.length) return cached;
+
+    var emotes = Object.create(null);
+    for (var entry of payload.emotes) {
+      if (!validSevenTvName(entry?.name) || !validSevenTvId(entry.id)) return cached;
+      emotes[entry.name] = entry.id;
+    }
+
+    var result = { timestamp: Date.now(), emotes: emotes };
+    await saveSevenTvGlobalCache(result);
+    return result;
+  } catch (_err) {
+    return cached;
+  }
+}
+
 chrome.runtime.onMessage.addListener(function (msg, sender, sendResponse) {
   if (!msg || typeof msg.type !== 'string') {
     return false;
   }
   if (msg.type === 'FP_SAVE_STARTER_SELECTION' || msg.type === 'FP_UPDATE_MODULE_SELECTION') {
     return handleModuleSelection(msg, sender, sendResponse);
+  }
+  if (msg.type === 'FP_GET_7TV_GLOBAL_EMOTES') {
+    if (!sevenTvRequest) {
+      var signal = sevenTvSessionSignal();
+      sevenTvRequest = loadSevenTvGlobalEmotes(signal).finally(function () {
+        if (!signal.aborted) sevenTvRequest = null;
+      });
+    }
+    sevenTvRequest.then(sendResponse, function () { sendResponse(null); });
+    return true;
+  }
+  if (msg.type === 'FP_SEARCH_7TV_EMOTES') {
+    searchSevenTvEmotes(msg.query, msg.page, false, sevenTvSessionSignal()).then(sendResponse, function () { sendResponse(null); });
+    return true;
   }
   if (msg.type === 'FP_OPEN_HELP') {
     try {

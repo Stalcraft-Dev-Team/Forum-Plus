@@ -29,20 +29,12 @@ try {
         restoreCloudSettings(false).catch(function () {});
       }
       if (area !== 'local') return;
+      if (changes[CLOUD_ACK_KEY] && showCloudStatusHook && !isSelfStorageWrite(area, CLOUD_ACK_KEY, changes)) {
+        showCloudStatusHook('');
+      }
       syncLocalFontStorageChanges(changes);
       if (area === 'local' && changes[GLOBAL_ENABLED_KEY] && !isSelfStorageWrite(area, GLOBAL_ENABLED_KEY, changes)) {
-        globalEnabled = changes[GLOBAL_ENABLED_KEY].newValue !== false;
-        if (!globalEnabled) {
-          clearHoveredPostHighlight();
-          var hc = document.getElementById('forumplus-hover-card');
-          if (hc) hc.hidden = true;
-        }
-        syncForumThemeRoot();
-        syncLauncherAndPanelLayout();
-        applyPostEnhancements(true);
-        if (typeof syncProfileEnhancementsHook === 'function') {
-          syncProfileEnhancementsHook(true);
-        }
+        setGlobalEnabled(changes[GLOBAL_ENABLED_KEY].newValue !== false, false, false);
       }
       if (area === 'local' && changes[ONBOARDING_KEY] && !isSelfStorageWrite(area, ONBOARDING_KEY, changes)) {
         syncStarterSettingsChoice(changes[ONBOARDING_KEY].newValue, false, true);
@@ -86,17 +78,66 @@ try {
           syncProfileCacheStatsHook();
         }
       }
-      if (area === 'local' && changes[COMPOSER_TEMPLATES_KEY] && !isSelfStorageWrite(area, COMPOSER_TEMPLATES_KEY, changes)) {
-        composerTemplates = core.normalizeComposerTemplates(changes[COMPOSER_TEMPLATES_KEY].newValue);
-        if (typeof refreshComposerTemplatesUiHook === 'function') refreshComposerTemplatesUiHook();
+      if (changes[COMPOSER_TEMPLATES_KEY]) {
+        // События импорта и следующего сохранения могут прийти уже после
+        // обеих записей. Не пропускаем собственное обновление списка.
+        var templates = core.normalizeComposerTemplates(changes[COMPOSER_TEMPLATES_KEY].newValue);
+        if (safeJsonSignature(templates) !== safeJsonSignature(composerTemplates)) {
+          composerTemplates = templates;
+          if (typeof refreshComposerTemplatesUiHook === 'function') refreshComposerTemplatesUiHook();
+        }
       }
       var dirty = false;
-      if (changes[SETTINGS_KEY] && !isSelfStorageWrite(area, SETTINGS_KEY, changes)) {
-        var storedSettings = changes[SETTINGS_KEY].newValue;
-        settingsStorageUpdatedAt = getSettingsStorageTimestamp(storedSettings);
+      var settingChange = changes[SETTINGS_KEY];
+      var storedSettings = settingChange?.newValue;
+      // Пока доставлялось событие соседней вкладки, мы могли уже сохранить
+      // более новую ревизию. Откат её метки отменил бы таймер отправки в sync.
+      // Во время записи своя метка ещё предварительная. Другие ключи независимы.
+      var incomingSettingsTimestamp = settingChange && getSettingsStorageTimestamp(storedSettings);
+      if (incomingSettingsTimestamp > 0 && !pendingLocalSettingsWrite && incomingSettingsTimestamp < settingsStorageUpdatedAt) {
+        settingChange = null;
+      }
+      var sevenTvWasEnabled = settingChange && settings.ui.sevenTvEnabled === true;
+      // Тумблер 7TV не создаёт облачную ревизию. Из такого события берём
+      // только согласие, чтобы не заменить остальную часть настроек.
+      var sevenTvChoiceOnly = settingChange && !changes[WRITE_META_KEY] && storedSettings?.ui &&
+        (settingChange.oldValue?.ui?.sevenTvEnabled === true) !== (storedSettings.ui.sevenTvEnabled === true) &&
+        getSettingsStorageTimestamp(settingChange.oldValue) === incomingSettingsTimestamp;
+      if (settingChange && changes[WRITE_META_KEY]?.newValue?.cloudChoice && storedSettings?.ui) {
+        // Соседняя вкладка изменила только согласие. Её снимок может быть
+        // старше нашей заметки, которая уже ждёт записи или сохранена.
+        settings.ui.cloudSyncEnabled = storedSettings.ui.cloudSyncEnabled === true;
+        settingsStorageUpdatedAt = Math.max(settingsStorageUpdatedAt, incomingSettingsTimestamp);
+        if (!settings.ui.cloudSyncEnabled && showCloudStatusHook) showCloudStatusHook('');
+        dirty = true;
+      } else if (settingChange && !sevenTvChoiceOnly && !isSelfStorageWrite(area, SETTINGS_KEY, changes)) {
+        if (!pendingLocalSettingsWrite) settingsStorageUpdatedAt = incomingSettingsTimestamp;
         settings = core.normalizeSettings(storedSettings);
+        if (!storedSettings?.cloudWriteId && showCloudStatusHook) showCloudStatusHook('');
         settings.enabled = true;
         dirty = true;
+      } else if (settingChange && !sevenTvChoiceOnly && storedSettings?.ui) {
+        // Запоздалое событие из другой вкладки могло заменить список между
+        // подтверждением нашей записи и доставкой её собственного события.
+        var savedNotes = core.normalizeUserNotesMap(storedSettings.ui.userNotes);
+        if (safeJsonSignature(savedNotes) !== safeJsonSignature(settings.ui.userNotes)) {
+          settings.ui.userNotes = savedNotes;
+          dirty = true;
+        }
+      }
+      if (settingChange) {
+        // Переключения 7TV могут иметь одну метку. Отзыв применяем сразу,
+        // а перед запуском проверяем, что позднее включение ещё актуально.
+        var revision = ++sevenTvConsentRevision;
+        var allowSevenTv = storedSettings?.ui?.sevenTvEnabled === true;
+        settings.ui.sevenTvEnabled = sevenTvWasEnabled && allowSevenTv;
+        if (sevenTvWasEnabled && !allowSevenTv) dirty = true;
+        if (!sevenTvWasEnabled && allowSevenTv) {
+          safeStorageGet([SETTINGS_KEY], 'local').then(function (latest) {
+            if (revision !== sevenTvConsentRevision || latest?.[SETTINGS_KEY]?.ui?.sevenTvEnabled !== true) return;
+            applyStoredConsents(true, settings.ui.cloudSyncEnabled);
+          });
+        }
       }
       if (changes[GRADIENT_KEY] && !isSelfStorageWrite(area, GRADIENT_KEY, changes)) {
         gradient = core.normalizeGradient(changes[GRADIENT_KEY].newValue);

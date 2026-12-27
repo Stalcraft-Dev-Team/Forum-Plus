@@ -63,6 +63,7 @@ html.exbo-qr-custom-font #fp-thread-preview-card .fp-tp-body {
   position: fixed;
   z-index: 2147482900;
   width: min(440px, calc(100vw - 24px));
+  box-sizing: border-box;
   max-height: min(520px, calc(100vh - 28px));
   display: flex;
   flex-direction: column;
@@ -286,7 +287,8 @@ html.exbo-qr-smooth #fp-thread-preview-card {
   object-fit: cover;
   transition: transform 0.16s ease;
 }
-.fp-tp-img-wrap:hover .fp-tp-img { transform: scale(1.015); }
+.fp-tp-img-wrap:disabled { cursor: default; opacity: 1; }
+.fp-tp-img-wrap:enabled:hover .fp-tp-img { transform: scale(1.015); }
 .fp-tp-img-pill {
   position: absolute;
   left: 8px;

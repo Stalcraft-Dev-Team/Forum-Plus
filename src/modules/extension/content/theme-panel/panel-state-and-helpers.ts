@@ -99,34 +99,84 @@ function setStatus(msg) {
   }
 }
 
-function saveStorage() {
-  clearTimeout(saveTimer);
-  var payload = {
+function saveStorage(noteKey) {
+  return savePanelStorage({
     [SETTINGS_KEY]: settings,
     [GRADIENT_KEY]: gradient,
     [PRESET_KEY]: presets.slice(0, 5)
-  };
-  var savedLocally = safeStorageSet(payload, 'local');
-  if (!settings.ui.cloudSyncEnabled) return savedLocally;
-  var timestamp = settingsStorageUpdatedAt;
-  saveTimer = setTimeout(function () {
-    savedLocally.then(function (saved) {
-      if (!saved || timestamp !== settingsStorageUpdatedAt) return;
-      var syncSettings = clone(payload[SETTINGS_KEY]);
-      if (core.isLocalFontId(syncSettings.ui.postFontFamily)) syncSettings.ui.postFontFamily = 'system';
-      if (syncSettings.ui && typeof syncSettings.ui.bgImageUrl === 'string' && syncSettings.ui.bgImageUrl.indexOf('data:') === 0 && syncSettings.ui.bgImageUrl.length > 4096) {
-        syncSettings.ui.bgImageUrl = '';
-        syncSettings.ui.bgImageEnabled = false;
-      }
-      safeStorageSet({
-        [SETTINGS_KEY]: syncSettings,
-        [GRADIENT_KEY]: payload[GRADIENT_KEY],
-        [PRESET_KEY]: payload[PRESET_KEY]
-      }, 'sync', timestamp);
-    });
-  }, 120);
-  return savedLocally;
+  }, undefined, { noteKey: noteKey });
 }
+
+function savePanelStorage(payload, onError, options) {
+  return safeStorageSet(payload, 'local', undefined, onError, options);
+}
+
+var cloudSyncProgress = 'Сохраняем настройки для синхронизации…';
+showCloudStatusHook = function (message) {
+  var hint = panel.querySelector('[data-cloud-status]');
+  var status = panel.querySelector('[data-status]');
+  var previous = hint?.textContent;
+  if (hint) {
+    hint.hidden = !message;
+    hint.textContent = message;
+  }
+  if (message) setStatus(message);
+  else if (previous && status?.textContent === previous) setStatus('Настройки обновлены');
+};
+
+// Синхронизируем только подтверждённую локальную запись, включая быстрые
+// переключатели вне панели. Шаблоны и избранное остаются в этом браузере.
+scheduleCloudSaveHook = function (stored) {
+  var timestamp = stored.storageUpdatedAt;
+  if (timestamp !== settingsStorageUpdatedAt) return;
+  clearTimeout(saveTimer);
+  if (!stored.ui.cloudSyncEnabled) {
+    showCloudStatusHook('');
+    return;
+  }
+  saveTimer = setTimeout(async function () {
+    if (pendingLocalSettingsWrite) await pendingLocalSettingsWrite;
+    if (timestamp !== settingsStorageUpdatedAt || !stored.cloudWriteId) return;
+    var storage = getExtensionStorage('local');
+    function stillCurrent(current) {
+      return current?.ui?.cloudSyncEnabled === true && current.cloudWriteId === stored.cloudWriteId &&
+        getSettingsStorageTimestamp(current) === timestamp && settingsStorageUpdatedAt === timestamp;
+    }
+    var tooLarge = false;
+    var sending, synced;
+    try {
+      // Начинаем отправку только после проверки согласия под блокировкой.
+      // Ответ sync ждём уже без неё, чтобы не задерживать локальные правки.
+      await withLocalSettingsLock(storage, function (current, local) {
+        if (!stillCurrent(current)) return;
+        sending = safeStorageSet(buildCloudSyncPayload(local), 'sync', timestamp, function (error) {
+          tooLarge = /QUOTA_BYTES_PER_ITEM/i.test(String(error));
+        });
+      }, [GRADIENT_KEY, PRESET_KEY]);
+      if (!sending) return;
+      synced = await sending;
+      if (timestamp !== settingsStorageUpdatedAt) return;
+      if (synced) {
+        synced = await withLocalSettingsLock(storage, function (current) {
+          if (!stillCurrent(current)) return;
+          return safeStorageSet({ [CLOUD_ACK_KEY]: stored.cloudWriteId }, 'local', undefined, function () {});
+        });
+        if (synced === undefined) return;
+      }
+    } catch (_error) {
+      synced = false;
+    }
+    if (timestamp !== settingsStorageUpdatedAt) return;
+    if (!synced) {
+      showCloudStatusHook(tooLarge
+        ? 'Сохранено только на этом устройстве. Для синхронизации превышен лимит размера записи браузера.'
+        : 'Изменения сохранены здесь. Синхронизацию подтвердить не удалось. Повторите сохранение позже.');
+      return;
+    }
+    showCloudStatusHook('');
+    if (panel.querySelector('[data-status]')?.textContent === cloudSyncProgress) setStatus('Настройки переданы браузеру для синхронизации');
+  }, 120);
+};
 
 function syncContrastIndicator() {
   var pill = panel.querySelector('[data-contrast-pill]');

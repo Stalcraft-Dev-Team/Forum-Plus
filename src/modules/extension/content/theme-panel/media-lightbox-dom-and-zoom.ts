@@ -12,7 +12,7 @@ mediaLightbox.setAttribute('aria-label', 'Просмотр медиа Forum+');
 mediaLightbox.innerHTML = [
   '<div class="fp-mlb-top">',
   '  <div class="fp-mlb-meta">',
-  '    <span class="fp-mlb-author" data-mlb-author>@author</span>',
+  '    <span class="fp-mlb-author" data-mlb-author></span>',
   '    <span class="fp-mlb-sep" data-mlb-post-sep>·</span>',
   '    <span data-mlb-post>#1</span>',
   '    <span class="fp-mlb-sep">·</span>',

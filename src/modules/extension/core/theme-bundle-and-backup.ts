@@ -140,21 +140,97 @@ function normalizePresetsArray(rawPresets) {
   return out;
 }
 
-function exportFullBackup(settingsObj, gradientObj, presetsArr, templatesArr) {
+function normalizeSevenTvFavorites(value) {
+  var items = new Map();
+  if (Array.isArray(value)) {
+    for (var entry of value) {
+      if (typeof entry?.id === 'string' && /^[a-z\d]{24,26}$/i.test(entry.id) &&
+          typeof entry.name === 'string' && /^[^\s:]{1,100}$/u.test(entry.name)) {
+        items.set(entry.id, { id: entry.id, name: entry.name });
+      }
+    }
+  }
+  return Array.from(items.values());
+}
+
+function exportFullBackup(settingsObj, gradientObj, presetsArr, templatesArr, sevenTvFavorites, compact) {
   var backedUpSettings = normalizeSettings(settingsObj);
   if (isLocalFontId(backedUpSettings.ui.postFontFamily)) backedUpSettings.ui.postFontFamily = 'system';
   return JSON.stringify({
     format: 'forum-plus-backup',
-    version: 3,
+    version: 4,
     exportedAt: new Date().toISOString(),
     settings: backedUpSettings,
     gradient: normalizeGradient(gradientObj),
     presets: normalizePresetsArray(presetsArr),
-    templates: normalizeComposerTemplates(templatesArr)
-  }, null, 2);
+    templates: normalizeComposerTemplates(templatesArr),
+    sevenTvFavorites: normalizeSevenTvFavorites(sevenTvFavorites)
+  }, null, compact ? 0 : 2);
 }
 
-function parseFullBackup(rawText) {
+// Нормализаторы подставляют значения по умолчанию. До их вызова отличаем
+// резервную копию от темы и проверяем разделы, которые заменят местные данные.
+function isBackupRecord(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function isBackupSection(value, defaults, complete, optional) {
+  if (!isBackupRecord(value)) return false;
+  if (complete && Object.keys(defaults).some(function (key) {
+    return !Object.hasOwn(value, key) && !optional?.includes(key);
+  })) return false;
+  var known = Object.keys(value).filter(function (key) { return Object.hasOwn(defaults, key); });
+  return known.length > 0 && known.every(function (key) {
+    var expected = defaults[key];
+    if (Array.isArray(expected)) {
+      return Array.isArray(value[key]) && value[key].every(function (entry) { return typeof entry === 'string' && entry.trim(); });
+    }
+    if (isBackupRecord(expected)) return isBackupRecord(value[key]);
+    if (typeof expected === 'number') return Number.isFinite(value[key]);
+    if (typeof expected === 'string' && expected.startsWith('#')) return !!normalizeHexColor(value[key], '');
+    return typeof value[key] === typeof expected;
+  });
+}
+
+function isBackupSettings(value, version) {
+  // Формат 2 использовался с 1.0.0 по 1.0.6. Часть переключателей появилась позже.
+  var optional = version < 4 ? ['hideProfileBioChip', 'hideProfileControls', 'sevenTvEnabled'] : [];
+  if (version === 2) optional.push(
+    'customPostFontSizeEnabled', 'customPostLineHeightEnabled', 'showDevBadges', 'profileThemesEnabled',
+    'profileEditButtonVisible', 'vipHighlightEnabled', 'threadStatsEnabled', 'forumShortcutsEnabled',
+    'notificationCountMode', 'hideRegionBadges', 'liveDiscussionEnabled', 'forumSearchEnabled',
+    'composerTemplatesEnabled', 'sidebarCollapseEnabled', 'sidebarCollapsed'
+  );
+  if (!isBackupSection(value, DEFAULT_SETTINGS, version) ||
+      !isBackupSection(value.ui, DEFAULT_UI_CONFIG, version, optional)) return false;
+  if (value.customTheme !== undefined && !isBackupSection(value.customTheme, DEFAULT_CUSTOM_THEME, version)) return false;
+  var ui = value.ui;
+  if (ui.panelLayout && !isBackupSection(ui.panelLayout, DEFAULT_UI_CONFIG.panelLayout, version)) return false;
+  // При замене личных данных нельзя молча отбрасывать дубли, пустые имена или лишние записи.
+  var normalized = normalizeUiConfig(ui);
+  if (ui.userNotes && (Object.keys(normalized.userNotes).length !== Object.keys(ui.userNotes).length ||
+      Object.entries(ui.userNotes).some(function (pair) { return pair[0].length > 48 || pair[1].length > 80; }))) return false;
+  return ['vipUsers', 'feedStopWords', 'highlightKeywords'].every(function (key) {
+    return !ui[key] || (normalized[key].length === ui[key].length && ui[key].every(function (entry) { return entry.length <= 48; }));
+  });
+}
+
+function isBackupPreset(item, complete) {
+  if (!isBackupRecord(item) || !isBackupSection(item.theme, DEFAULT_CUSTOM_THEME, complete)) return false;
+  if ((complete || item.name !== undefined) && (typeof item.name !== 'string' || !item.name.trim() || item.name.length > 32)) return false;
+  if ((complete || item.gradient !== undefined) && !isBackupSection(item.gradient, DEFAULT_GRADIENT, complete)) return false;
+  return item.ui === undefined || isBackupSection(item.ui, {
+    cardRadius: 0, cardOpacity: 0, cardBlur: 0, compactHeader: false
+  }, complete);
+}
+
+function isBackupTemplate(item, complete) {
+  if (!isBackupRecord(item) || typeof item.body !== 'string' || !item.body.trim() || item.body.length > COMPOSER_TEMPLATE_BODY_MAX) return false;
+  if ((complete || item.name !== undefined) && (typeof item.name !== 'string' || !item.name.trim() || item.name.length > COMPOSER_TEMPLATE_NAME_MAX)) return false;
+  return (!complete && item.id === undefined) || (typeof item.id === 'string' && /^[a-zA-Z0-9_-]{1,40}$/.test(item.id));
+}
+
+function parseFullBackup(rawText, current) {
   if (typeof rawText !== 'string' || !rawText.trim()) {
     return { ok: false, error: 'Файл резервной копии пуст.' };
   }
@@ -164,31 +240,68 @@ function parseFullBackup(rawText) {
   } catch (_err) {
     return { ok: false, error: 'Некорректный JSON в файле резервной копии.' };
   }
-  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+  if (!isBackupRecord(parsed)) {
     return { ok: false, error: 'Неверная структура резервной копии.' };
   }
-  if (!parsed.settings && !parsed.customTheme) {
-    return { ok: false, error: 'В файле не найдены настройки Forum+.' };
+  if (parsed.format === 'forum-plus-theme' || (!parsed.settings && parsed.customTheme)) {
+    return { ok: false, error: 'Это JSON темы. Откройте «Оформление» и нажмите «Применить JSON».' };
+  }
+  var tagged = parsed.format !== undefined;
+  if (tagged && parsed.format !== 'forum-plus-backup') {
+    return { ok: false, error: 'Неизвестный формат резервной копии Forum+.' };
+  }
+  if ((tagged || parsed.version !== undefined) && ![2, 3, 4].includes(parsed.version)) {
+    return { ok: false, error: 'Эта версия резервной копии не поддерживается.' };
+  }
+  // В копиях с меткой формата проверяем все разделы, которые экспортировала эта версия.
+  var invalid = { ok: false, error: 'В резервной копии отсутствуют или повреждены данные. Импорт отменён.' };
+  if (!isBackupSettings(parsed.settings, tagged ? parsed.version : 0)) return invalid;
+  if ((tagged || parsed.gradient !== undefined) && !isBackupSection(parsed.gradient, DEFAULT_GRADIENT, tagged)) return invalid;
+  if (tagged || parsed.presets !== undefined) {
+    if (!Array.isArray(parsed.presets) || parsed.presets.length > 5 || !parsed.presets.every(function (item) {
+      return isBackupPreset(item, tagged);
+    })) return invalid;
+  }
+  if ((tagged && parsed.version >= 3) || parsed.templates !== undefined) {
+    if (!Array.isArray(parsed.templates) || parsed.templates.length > COMPOSER_TEMPLATES_LIMIT ||
+        !parsed.templates.every(function (item) { return isBackupTemplate(item, tagged); })) return invalid;
+    if (tagged && new Set(parsed.templates.map(function (item) { return item.id; })).size !== parsed.templates.length) return invalid;
+  }
+  if ((tagged && parsed.version >= 4) || parsed.sevenTvFavorites !== undefined) {
+    if (!Array.isArray(parsed.sevenTvFavorites)) return invalid;
   }
 
-  var cleanSettings = parsed.settings
-    ? normalizeSettings(parsed.settings)
-    : normalizeSettings({
-        forumTheme: parsed.forumTheme || 'custom',
-        customTheme: parsed.customTheme,
-        ui: parsed.ui
-      });
-
-  var cleanGradient = normalizeGradient(parsed.gradient);
-  var cleanPresets = normalizePresetsArray(parsed.presets);
-
+  // В старых файлах без метки могли быть только отдельные настройки.
+  // Отсутствующий раздел сохраняем, явно переданный пустой список применяем.
+  if (!tagged && current) {
+    var before = current.settings;
+    var patch = parsed.settings;
+    parsed.settings = {
+      ...before, ...patch,
+      customTheme: { ...before.customTheme, ...patch.customTheme },
+      ui: { ...before.ui, ...patch.ui, panelLayout: { ...before.ui.panelLayout, ...patch.ui.panelLayout } }
+    };
+    // Устаревшие поля из файла важнее их новых аналогов из текущей конфигурации.
+    // Если файл содержит обе формы, оставляем обычный приоритет нормализатора.
+    if (patch.ui.hoverHighlight !== undefined && patch.highlightHoveredPost === undefined) {
+      parsed.settings.highlightHoveredPost = patch.ui.hoverHighlight;
+    }
+    if (patch.ui.ambientEffect !== undefined && patch.ui.ambientEffects === undefined) {
+      delete parsed.settings.ui.ambientEffects;
+    }
+    parsed.gradient = { ...current.gradient, ...parsed.gradient };
+    if (parsed.presets === undefined) parsed.presets = current.presets;
+  }
   return {
     ok: true,
     backup: {
-      settings: cleanSettings,
-      gradient: cleanGradient,
-      presets: cleanPresets,
-      templates: normalizeComposerTemplates(parsed.templates)
+      partial: !tagged,
+      settings: normalizeSettings(parsed.settings),
+      gradient: normalizeGradient(parsed.gradient),
+      presets: normalizePresetsArray(parsed.presets),
+      hasTemplates: parsed.templates !== undefined,
+      templates: normalizeComposerTemplates(parsed.templates),
+      sevenTvFavorites: normalizeSevenTvFavorites(parsed.sevenTvFavorites)
     }
   };
 }

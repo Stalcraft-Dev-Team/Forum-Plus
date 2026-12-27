@@ -5,6 +5,7 @@
 // В Firefox `window` изолированного мира — отдельный объект, а core.js пишет в `globalThis`, поэтому читаем оттуда.
 var core = globalThis.EXBO_QR_CORE;
 var SETTINGS_KEY = 'exboQrSettings';
+var CLOUD_ACK_KEY = 'forumPlusCloudAck';
 var PRESET_KEY = 'forumPlusThemePresets';
 var GRADIENT_KEY = 'forumPlusThemeGradient';
 var ONBOARDING_KEY = 'forumPlusOnboardingPending';

@@ -70,7 +70,7 @@ function syncComposerLayoutTools() {
         fixComposerFieldLayout(targetField, btn);
         if (typeof syncComposerHelpersHook === 'function') syncComposerHelpersHook();
       });
-      host.appendChild(btn);
+      host.insertBefore(btn, host.querySelector(':scope > .fp-7tv-control'));
     }
 
     if (studioEnabled && !host.querySelector('.fp-composer-side-launch-btn')) {
@@ -94,7 +94,7 @@ function syncComposerLayoutTools() {
           side.querySelector('[data-cs-tab].is-active').focus({ preventScroll: true });
         }
       });
-      host.appendChild(stBtn);
+      host.insertBefore(stBtn, host.querySelector(':scope > .fp-7tv-control'));
     }
 
     if (templatesEnabled && !host.querySelector('.fp-composer-templates-btn')) {
@@ -119,7 +119,7 @@ function syncComposerLayoutTools() {
         e.stopPropagation();
         toggleComposerTemplatesPopover(tplBtn);
       });
-      host.appendChild(tplBtn);
+      host.insertBefore(tplBtn, host.querySelector(':scope > .fp-7tv-control'));
     }
   });
 

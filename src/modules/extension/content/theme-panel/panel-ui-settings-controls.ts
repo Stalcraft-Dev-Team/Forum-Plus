@@ -28,10 +28,85 @@ panel.querySelectorAll('[data-user-list]').forEach(function (input) {
   });
 });
 
+// Согласие на 7TV остаётся в этом браузере. Меняем только одно поле без
+// новой облачной ревизии. При отзыве удаляем ключ (по умолчанию выключено),
+// чтобы запись помещалась даже при полностью исчерпанной квоте.
+async function saveSevenTvChoice(input) {
+  var enabled = input.checked;
+  input.disabled = true;
+  input.checked = settings.ui.sevenTvEnabled;
+  try {
+    if (pendingLocalSettingsWrite) await pendingLocalSettingsWrite;
+    var storage = getExtensionStorage('local');
+    if (!storage) {
+      setStatus('Не удалось прочитать настройки. Выбор 7TV не сохранён.');
+      return;
+    }
+    var saving = withLocalSettingsLock(storage, function (stored) {
+      var before = stored || settings;
+      var next = Object.assign({}, before, { ui: Object.assign({}, before.ui) });
+      if (!stored) {
+        next.ui.cloudSyncEnabled = false;
+        delete next.cloudWriteId;
+      }
+      if (enabled) next.ui.sevenTvEnabled = true;
+      else delete next.ui.sevenTvEnabled;
+      return storage.set({ [SETTINGS_KEY]: next });
+    });
+    // В других вкладках выбор применит onChanged. Здесь сразу после
+    // подтверждения записи меняем только один флаг, сохраняя другие правки.
+    var pending = saving.then(function () { return true; }, function () { return false; });
+    pendingSevenTvChoice = pendingLocalSettingsWrite = pending;
+    await saving;
+    applyStoredConsents(enabled, settings.ui.cloudSyncEnabled);
+    setStatus('Настройка 7TV сохранена');
+  } catch (error) {
+    var reason = /quota|disk full|out of space/i.test(String(error))
+      ? 'Недостаточно места в хранилище расширения.' : 'Ошибка хранилища расширения.';
+    setStatus(reason + (enabled ? ' Не удалось включить 7TV.' : ' Не удалось выключить 7TV.'));
+  } finally {
+    if (pendingSevenTvChoice === pending) pendingSevenTvChoice = null;
+    if (pendingLocalSettingsWrite === pending) pendingLocalSettingsWrite = null;
+    input.checked = settings.ui.sevenTvEnabled;
+    input.disabled = false;
+  }
+}
+
+async function saveCloudSyncChoice(input) {
+  var enabled = input.checked;
+  var before = settings;
+  var choice = { cloudChoice: enabled };
+  input.disabled = true;
+  input.checked = settings.ui.cloudSyncEnabled;
+  clearTimeout(saveTimer);
+  try {
+    var saved = await savePanelStorage({ [SETTINGS_KEY]: settings }, function () {
+      showCloudStatusHook('Не удалось сохранить выбор синхронизации. Проверьте свободное место и повторите попытку.');
+    }, choice);
+    if (!saved) return;
+    // До onChanged редактор ещё может показывать старую копию. Подхватим
+    // данные, на которых сохранён выбор, если не началась следующая правка.
+    if (settings === before) {
+      settings = core.normalizeSettings(choice.savedSettings);
+      syncForumThemeRoot();
+      syncUiControls();
+      applyPostEnhancements(true);
+    }
+    settings.ui.cloudSyncEnabled = enabled;
+    showCloudStatusHook(enabled ? cloudSyncProgress : '');
+    if (!enabled) setStatus('Синхронизация отключена');
+  } finally {
+    input.checked = settings.ui.cloudSyncEnabled;
+    input.disabled = false;
+  }
+}
+
 // Appearance & Feature toggles / ranges / segmented controls
 panel.querySelectorAll('[data-ui-toggle]').forEach(function (input) {
   input.addEventListener('change', function () {
     var key = input.dataset.uiToggle;
+    if (key === 'sevenTvEnabled') return saveSevenTvChoice(input);
+    if (key === 'cloudSyncEnabled') return saveCloudSyncChoice(input);
     var nextUi = Object.assign({}, settings.ui, { [key]: input.checked });
     settings = core.normalizeSettings(Object.assign({}, settings, {
       ui: nextUi,
@@ -52,17 +127,7 @@ panel.querySelectorAll('[data-ui-toggle]').forEach(function (input) {
     applyPostEnhancements(true);
     saveStorage();
 
-    if (key === 'cloudSyncEnabled' && input.checked) {
-      safeStorageGet([SETTINGS_KEY, GRADIENT_KEY, PRESET_KEY], 'sync').then(function (syncData) {
-        if (syncData && syncData[SETTINGS_KEY]) {
-          setStatus('Синхронизация включена и связана с Chrome Sync');
-        } else {
-          setStatus('Текущие настройки сохранены в Chrome Sync');
-        }
-      });
-    } else {
-      setStatus('Настройка обновлена');
-    }
+    setStatus('Настройка обновлена');
   });
 });
 
@@ -120,7 +185,7 @@ if (resetUiBtn) {
         [GRADIENT_KEY]: gradient,
         [PRESET_KEY]: presets.slice(0, 5),
         [ONBOARDING_KEY]: STARTER_RESET_PENDING
-      }, 'local');
+      }, 'local', undefined, undefined, { reset: true });
       if (!saved) {
         setStatus('Не удалось сбросить вид и функции');
         return;

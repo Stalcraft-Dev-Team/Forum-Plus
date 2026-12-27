@@ -24,6 +24,8 @@ function syncGlobalToggleUi() {
 function setGlobalEnabled(nextEnabled, shouldPersist, announce) {
   globalEnabled = Boolean(nextEnabled);
   if (!globalEnabled) {
+    if (galleryModal && !galleryModal.hidden) closeThreadGalleryModal();
+    if (mediaLightbox && !mediaLightbox.hidden) closeMediaLightbox();
     clearHoveredPostHighlight();
     if (typeof clearHoveredGifAvatarFreezeHook === 'function') clearHoveredGifAvatarFreezeHook();
     var hoverCardEl = document.getElementById('forumplus-hover-card');

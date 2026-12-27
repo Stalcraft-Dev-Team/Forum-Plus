@@ -113,12 +113,12 @@ syncBookmarksFeedModalHook = function () {
   }
 };
 
-function openBookmarksFeedModal() {
+function openBookmarksFeedModal(event) {
   applyExtensionThemeAttrs();
   markFeatureSeen('f-bookmarks-feed');
   renderBookmarksFeedModal();
   bookmarksFeedModal.hidden = false;
-  if (bfSearchInput) bfSearchInput.focus();
+  (shouldFocusSearch(event) ? bfSearchInput : bfCloseBtn)?.focus({ preventScroll: true });
 }
 
 function closeBookmarksFeedModal() {

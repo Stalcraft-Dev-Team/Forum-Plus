@@ -4,7 +4,7 @@
 
 var composerTemplatesPopover = null;
 var composerTemplatesAnchor = null;
-var composerTemplatesEditingId = '';
+var composerTemplateBeingEdited = null;
 var composerTemplatesQuery = '';
 var composerTemplatesPositionFrame = 0;
 
@@ -141,7 +141,7 @@ function renderComposerTemplatesList() {
 
   items.forEach(function (tpl) {
     var row = document.createElement('div');
-    row.className = 'fp-ct-row' + (tpl.id === composerTemplatesEditingId ? ' is-editing' : '');
+    row.className = 'fp-ct-row' + (tpl.id === composerTemplateBeingEdited?.id ? ' is-editing' : '');
     row.setAttribute('role', 'listitem');
 
     var main = document.createElement('button');
@@ -178,8 +178,38 @@ function renderComposerTemplatesList() {
   });
 }
 
-function persistComposerTemplates() {
-  safeStorageSet({ [COMPOSER_TEMPLATES_KEY]: composerTemplates }, 'local');
+async function persistComposerTemplates(id, replacement) {
+  var popover = ensureComposerTemplatesPopover();
+  if (popover.inert) return false;
+  popover.inert = true;
+  var previous = replacement ? composerTemplateBeingEdited : core.findComposerTemplate(composerTemplates, id);
+  try {
+    return await withLocalSettingsLock(getExtensionStorage('local'), async function (_current, local) {
+      var latest = core.normalizeComposerTemplates(local[COMPOSER_TEMPLATES_KEY]);
+      if (id && (!previous || safeJsonSignature(previous) !== safeJsonSignature(core.findComposerTemplate(latest, id)))) {
+        composerTemplates = latest;
+        renderComposerTemplatesList();
+        setComposerTemplatesStatus('Шаблон изменился в другой вкладке. Скопируйте свой текст и откройте шаблон заново.');
+        return false;
+      }
+      if (!id && latest.length >= core.COMPOSER_TEMPLATES_LIMIT) {
+        setComposerTemplatesStatus('Все ' + core.COMPOSER_TEMPLATES_LIMIT + ' мест заняты. Удалите ненужный шаблон.');
+        return false;
+      }
+      // Импорт мог закончиться, пока редактор ждал очередь. Применяем
+      // только изменение пользователя к списку, который хранится сейчас.
+      var next = replacement ? core.upsertComposerTemplate(latest, replacement) : core.removeComposerTemplate(latest, id);
+      var saved = await safeStorageSet({ [COMPOSER_TEMPLATES_KEY]: next }, 'local', undefined, function () {});
+      if (!saved) throw new Error('Templates unavailable');
+      composerTemplates = next;
+      return true;
+    }, [COMPOSER_TEMPLATES_KEY]);
+  } catch (_error) {
+    setComposerTemplatesStatus('Не удалось сохранить изменения. Проверьте хранилище и повторите попытку.');
+    return false;
+  } finally {
+    popover.inert = false;
+  }
 }
 
 function insertComposerTemplateIntoDraft(template) {
@@ -207,7 +237,7 @@ function startEditingComposerTemplate(id) {
   var tpl = typeof core.findComposerTemplate === 'function' ? core.findComposerTemplate(composerTemplates, id) : null;
   var popover = ensureComposerTemplatesPopover();
   if (!tpl) return;
-  composerTemplatesEditingId = tpl.id;
+  composerTemplateBeingEdited = tpl;
   var nameInput = popover.querySelector('[data-ct-name]');
   var bodyInput = popover.querySelector('[data-ct-body]');
   var titleEl = popover.querySelector('[data-ct-editor-title]');
@@ -226,7 +256,7 @@ function startEditingComposerTemplate(id) {
   }
 }
 
-function saveComposerTemplateFromForm() {
+async function saveComposerTemplateFromForm() {
   var popover = ensureComposerTemplatesPopover();
   var nameInput = popover.querySelector('[data-ct-name]');
   var bodyInput = popover.querySelector('[data-ct-body]');
@@ -236,23 +266,17 @@ function saveComposerTemplateFromForm() {
     if (bodyInput) bodyInput.focus({ preventScroll: true });
     return;
   }
-  var before = composerTemplates.length;
-  var next = core.upsertComposerTemplate(composerTemplates, {
-    id: composerTemplatesEditingId || '',
+  var id = composerTemplateBeingEdited?.id || '';
+  var saved = await persistComposerTemplates(id, {
+    id: id,
     name: String(nameInput && nameInput.value || ''),
     body: body
   });
-  if (!composerTemplatesEditingId && next.length === before && before >= core.COMPOSER_TEMPLATES_LIMIT) {
-    setComposerTemplatesStatus('Все ' + core.COMPOSER_TEMPLATES_LIMIT + ' мест заняты: удалите ненужный шаблон');
-    return;
-  }
-  var wasEditing = Boolean(composerTemplatesEditingId);
-  composerTemplates = next;
-  composerTemplatesEditingId = '';
-  persistComposerTemplates();
+  if (!saved) return;
+  composerTemplateBeingEdited = null;
   resetComposerTemplatesForm();
   renderComposerTemplatesList();
-  setComposerTemplatesStatus(wasEditing ? 'Шаблон обновлён' : 'Шаблон сохранён');
+  setComposerTemplatesStatus(id ? 'Шаблон обновлён' : 'Шаблон сохранён');
 }
 
 function fillComposerTemplateFromSelection() {
@@ -275,7 +299,7 @@ function fillComposerTemplateFromSelection() {
   if (nameInput && !nameInput.value.trim()) nameInput.focus({ preventScroll: true });
 }
 
-function onComposerTemplatesPopoverClick(event) {
+async function onComposerTemplatesPopoverClick(event) {
   var target = event.target && event.target.closest
     ? event.target.closest('[data-ct-insert], [data-ct-edit], [data-ct-del], [data-ct-close], [data-ct-save], [data-ct-cancel], [data-ct-from-selection]')
     : null;
@@ -292,7 +316,7 @@ function onComposerTemplatesPopoverClick(event) {
     return;
   }
   if (target.matches('[data-ct-cancel]')) {
-    composerTemplatesEditingId = '';
+    composerTemplateBeingEdited = null;
     resetComposerTemplatesForm();
     renderComposerTemplatesList();
     return;
@@ -314,12 +338,11 @@ function onComposerTemplatesPopoverClick(event) {
   }
   var deleteId = target.getAttribute('data-ct-del');
   if (deleteId) {
-    composerTemplates = core.removeComposerTemplate(composerTemplates, deleteId);
-    if (composerTemplatesEditingId === deleteId) {
-      composerTemplatesEditingId = '';
+    if (!await persistComposerTemplates(deleteId, null)) return;
+    if (composerTemplateBeingEdited?.id === deleteId) {
+      composerTemplateBeingEdited = null;
       resetComposerTemplatesForm();
     }
-    persistComposerTemplates();
     renderComposerTemplatesList();
     setComposerTemplatesStatus('Шаблон удалён');
   }
@@ -329,7 +352,7 @@ function openComposerTemplatesPopover(anchorBtn) {
   var popover = ensureComposerTemplatesPopover();
   composerTemplatesAnchor = anchorBtn || null;
   composerTemplatesQuery = '';
-  composerTemplatesEditingId = '';
+  composerTemplateBeingEdited = null;
   resetComposerTemplatesForm();
   renderComposerTemplatesList();
   popover.hidden = false;

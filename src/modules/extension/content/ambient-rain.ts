@@ -72,6 +72,9 @@ function spawnGlassDroplet(w, h, rects, onGlassBias) {
 
 function createRainPool(w, h, mult, sandbox) {
   var areaScale = sandbox ? Math.max(1, Math.min(2.4, h / 950)) : 1;
+  // Сохраняем скорость капель и настройку частоты, подбираем плотность по площади.
+  var touch = !sandbox && isTouchLayout();
+  if (touch) areaScale = Math.max(0.35, Math.min(1, w * h / (1024 * 768)));
   var streakCount = Math.round((sandbox ? 68 : 115) * mult * areaScale);
   var dropCount = Math.round((sandbox ? 22 : 34) * mult * areaScale);
   var streaks = [];
@@ -92,7 +95,7 @@ function createRainPool(w, h, mult, sandbox) {
   for (i = 0; i < dropCount; i++) {
     drops.push(spawnGlassDroplet(w, h, null, false));
   }
-  return { streaks: streaks, drops: drops, splashes: [], dropSprites: new Map() };
+  return { streaks: streaks, drops: drops, splashes: [], dropSprites: new Map(), trailLimit: touch ? 12 : 26 };
 }
 
 function stepAndDrawRainPool(ctx, pool, w, h, intensityAlpha, glassRects, frameScale) {
@@ -208,7 +211,7 @@ function stepAndDrawRainPool(ctx, pool, w, h, intensityAlpha, glassRects, frameS
           alpha: onGlass ? 0.72 : 0.48,
           onGlass: onGlass
         });
-        if (d.trail.length > 26) {
+        if (d.trail.length > pool.trailLimit) {
           d.trail.shift();
         }
       }

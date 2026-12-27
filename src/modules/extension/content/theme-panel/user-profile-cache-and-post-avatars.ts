@@ -203,7 +203,8 @@ function applyAvatarToPostItem(postItem, descInput) {
   if (!desc || !desc.header) return;
   var origAv = findOriginalPostAvatar(desc.header, postItem);
   if (!origAv) return;
-  applyCustomAvatarHost(postItem, origAv, desc, false);
+  var avatarHost = applyCustomAvatarHost(postItem, origAv, desc, false);
+  if (avatarHost && isTouchLayout()) ensurePostAvatarObserver()?.observe(avatarHost);
 }
 
 // Replaces one forum avatar `origAv` with the author's Forum+ avatar. `sigEl` keeps the signature of
@@ -231,7 +232,7 @@ function applyCustomAvatarHost(sigEl, origAv, desc, mini) {
     if (sig !== 'off' && existingHost && origAv.style.display !== 'none') {
       origAv.style.setProperty('display', 'none', 'important');
     }
-    return;
+    return existingHost;
   }
   if (existingHost) existingHost.remove();
 
@@ -351,4 +352,5 @@ function applyCustomAvatarHost(sigEl, origAv, desc, mini) {
   origAv.style.setProperty('display', 'none', 'important');
   origAv.insertAdjacentElement('afterend', host);
   sigEl.dataset.fpPostAvatarSig = sig;
+  return host;
 }

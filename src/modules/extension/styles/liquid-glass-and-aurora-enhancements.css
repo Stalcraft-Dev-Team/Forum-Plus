@@ -46,6 +46,25 @@ html.fp-ambient-liquid-glass-light #forumplus-liquid-glass .fp-lg-caustic {
   animation: none;
 }
 
+/* На телефоне размываем общий фон один раз. Сохраняем оттенок, блики и края
+   полного режима, не пересчитывая фон каждой карточки и кнопки при свайпе. */
+@media (hover: none), (pointer: coarse) {
+  html.fp-ambient-liquid-glass:not(.fp-ambient-liquid-glass-light) #forumplus-bg-layer .fp-bg-img {
+    filter: blur(max(12px, var(--exbo-qr-bg-blur, 4px))) saturate(145%);
+  }
+  html.fp-ambient-liquid-glass:not(.fp-ambient-liquid-glass-light) #forumplus-liquid-glass .fp-lg-caustic {
+    animation: none;
+  }
+  html.fp-ambient-liquid-glass:not(.fp-ambient-liquid-glass-light):not(.exbo-qr-sandbox)
+    :is(.DiscussionListItem, .CommentPost, .Post:not(.EventPost), .ReplyPlaceholder, .PostMention,
+        .Post-body blockquote, .Button, .sideNav .Dropdown-menu > li > a, .fp-tp-feed-btn,
+        .fp-feed-toolbar-btn, .fp-feed-pinned-btn, .App-header, #exbo-qr-theme-launch,
+        #exbo-qr-theme-panel button, #exbo-qr-theme-panel .fp-switch) {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
+}
+
 /* Wet optical surface enhancement when Liquid Glass + Rain are active together */
 html.fp-ambient-liquid-glass.fp-ambient-rain.exbo-qr-sandbox .exbo-forum-canvas .CommentPost.Post,
 html.fp-ambient-liquid-glass.fp-ambient-rain.exbo-qr-sandbox .exbo-forum-canvas .DiscussionListItem,

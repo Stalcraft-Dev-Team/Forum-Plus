@@ -205,6 +205,9 @@
   aspect-ratio: 640/300;
   object-fit: contain;
 }
+#forumplus-tour-card .fp-tour-example-7tv img {
+  aspect-ratio: 4 / 3;
+}
 #forumplus-tour-card figcaption {
   min-height: 56px;
   padding: 6px 12px;

@@ -6,6 +6,24 @@
 var postEnhancementSignatures = new WeakMap();
 var postKeywordSignatures = new WeakMap();
 
+function postBookmarkExcerpt(body) {
+  if (!body) return '';
+  var selector = '.fp-7tv-text img.fp-7tv-emote';
+  var text = '';
+  if (body.querySelector(selector)) {
+    // Собираем подписи в порядке чтения без копирования изображений и видео поста.
+    var walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
+    var node;
+    while ((node = walker.nextNode())) {
+      if (node.nodeType === Node.TEXT_NODE) text += node.nodeValue;
+      else if (node.matches(selector)) text += ':' + node.alt + ':';
+    }
+  } else {
+    text = body.textContent || '';
+  }
+  return text.trim().replace(/\s+/g, ' ').slice(0, 280);
+}
+
 // Notes are a plain object keyed by nickname: an own-property check keeps names such as
 // `constructor` from reading Object.prototype.
 function readUserNoteText(notesMap, lowerUsername) {
@@ -100,7 +118,7 @@ function applyPostEnhancements(forceAll) {
     // Notes are about other people: your own posts get no note button or badge.
     var myUsername = (fpActive && ui.showUserNotes) ? getCurrentSessionUsername() : '';
     var notesSig = (fpActive && ui.showUserNotes) ? (myUsername + ':' + JSON.stringify(notesMap)) : 'off';
-    var kwSig = kwActive ? ui.highlightKeywords.join(',') : 'off';
+    var kwSig = kwActive ? (ui.sevenTvEnabled ? '7tv:' : 'text:') + ui.highlightKeywords.join(',') : 'off';
     var postBmSig = (fpActive && ui.postBookmarksEnabled)
       ? (threadsData.postBookmarks || []).map(function (b) { return b.key; }).join(',')
       : 'off';
@@ -410,7 +428,7 @@ function enhanceSingleStalePost(entry, ctx, toMeasure, quotesToMeasure) {
             var threadTitle = heroTitleEl && heroTitleEl.textContent ? heroTitleEl.textContent.trim() : ('Тема #' + (permInfo.threadKey || ''));
             var timeEl = commentEl.querySelector('.PostMeta time, .PostMeta span');
             var timeTxt = timeEl && timeEl.textContent ? timeEl.textContent.trim() : '';
-            var excerptTxt = bodyEl && bodyEl.textContent ? bodyEl.textContent.trim().replace(/\s+/g, ' ').slice(0, 280) : '';
+            var excerptTxt = postBookmarkExcerpt(bodyEl);
             var record = {
               key: bKey, postId: pId, postNumber: pNum, threadKey: permInfo.threadKey,
               threadTitle: threadTitle, author: authorTxt || 'Аноним', createdAt: timeTxt,
@@ -438,7 +456,7 @@ function enhanceSingleStalePost(entry, ctx, toMeasure, quotesToMeasure) {
   applyExactTimestamps(postComment);
 
   if (postBody && postBody.isConnected && postBody.parentElement) {
-    applyKeywordHighlights(postBody, ctx.kwRegex);
+    applyKeywordHighlights(postBody, ctx.kwRegex, fpActive && ui.sevenTvEnabled);
     if (ctx.kwRegex) postKeywordSignatures.set(postBody, ctx.kwSig);
     if (typeof syncPostMediaPopButtons === 'function') {
       syncPostMediaPopButtons(postBody, Boolean(fpActive && ui.mediaLightboxEnabled !== false));

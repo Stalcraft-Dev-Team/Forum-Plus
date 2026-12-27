@@ -184,7 +184,7 @@ function renderFontCatalogCards() {
   });
 }
 
-function openFontCatalogModal() {
+function openFontCatalogModal(event) {
   if (typeof closeFontPopover === 'function') {
     closeFontPopover();
   }
@@ -195,9 +195,7 @@ function openFontCatalogModal() {
   renderCatalogCategories();
   renderFontCatalogCards();
   fontCatalogModal.hidden = false;
-  if (fcSearchInput) {
-    fcSearchInput.focus();
-  }
+  (shouldFocusSearch(event) ? fcSearchInput : fcCloseBtn)?.focus({ preventScroll: true });
 }
 
 function closeFontCatalogModal() {

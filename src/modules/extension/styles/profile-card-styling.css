@@ -102,6 +102,16 @@
   border-color: var(--fp-prof-accent, #38bdf8);
   transform: translateY(-1px);
 }
+/* На EXBO сам .UserCard-controls является Dropdown. Рядом с его кнопкой
+   располагается редактор Forum+, поэтому не скрываем контейнер целиком. */
+html.fp-hide-profile-controls .UserHero .UserCard-controls > .Dropdown-toggle,
+html.fp-hide-profile-controls .UserHero .UserCard-controls > .Dropdown-menu,
+html.fp-hide-profile-controls .UserHero .UserCard-controls .item-controls {
+  display: none !important;
+}
+html.fp-hide-profile-bio-chip .UserBio .fp-profile-bio-chip {
+  display: none !important;
+}
 .fp-profile-bio-chip {
   display: inline-flex;
   align-items: center;
@@ -144,6 +154,11 @@
 }
 .fp-post-avatar-host[data-fp-pos-rel="1"] {
   position: relative !important;
+}
+@media (hover: none), (pointer: coarse) {
+  .fp-post-avatar-host.fp-avatar-offscreen img {
+    display: none !important;
+  }
 }
 .Notification > .fp-post-avatar-host--mini {
   align-self: flex-start;

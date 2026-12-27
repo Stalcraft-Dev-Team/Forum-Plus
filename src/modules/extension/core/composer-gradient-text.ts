@@ -85,69 +85,227 @@ function findBalancedQuoteBlockEnd(text, openEndIdx) {
   return -1;
 }
 
-function splitComposerGradientParts(rawText) {
+// В Markdown между кодом и границей слова могут стоять _, __ или их сочетание ___.
+// Проверяем символ за ними, чтобы сохранить __:AYAYA:__, но не принять host_:name: за смайл.
+// Не захватываем разметку и двоеточие из https://, разрешаем точки в именах (Texas.Time).
+var composerEmotePattern = /:7tv~[A-Za-z0-9]{24,26}~[A-Za-z0-9%-]{1,1200}:|(?<=(?:^|[^\p{L}\p{N}_])_{0,3}):[^\s:\[\]<>\x60/]{1,100}:(?!\/\/)(?=_{0,3}(?:$|[^\p{L}\p{N}_]))/gu;
+
+// Сначала выделяем код. Скобки внутри примеров не относятся к ссылке или цвету.
+var composerCodePattern = /\x60{3}(?:[a-z0-9_-]*\r?\n)?([\s\S]*?)\x60{3}|~~~(?:[a-z0-9_-]*\r?\n)?([\s\S]*?)~~~|\[code\]([\s\S]*?)\[\/code\]|\x60([^\x60\n]+)\x60/gi;
+
+// Один проход для редактора и предпросмотра. В подписи допустимы вложенные
+// скобки и BBCode, в адресе — парные круглые скобки, но не перенос строки.
+function scanComposerMarkdownLinks(text) {
+  var links = new Map();
+  if (text.indexOf('](') < 0) return links;
+  var labels = [];
+  var targets = [];
+  var codes = text.matchAll(composerCodePattern);
+  var code = codes.next().value;
+  // В предпросмотре кавычки уже экранированы. Скобка в заголовке не завершает URL.
+  var title = /[ \t]+(["']|&quot;|&#39;)((?:\\.|(?!\1)[^\\\r\n])*)\1[ \t]*\)/y;
+  for (var i = 0; i < text.length; i++) {
+    while (code && code.index < i) code = codes.next().value;
+    if (code && code.index === i) {
+      i += code[0].length - 1;
+      continue;
+    }
+    var ch = text[i];
+    if (ch === '\\' && i + 1 < text.length && !/[\r\n]/.test(text[i + 1])) {
+      i++;
+    } else if (ch === '[' || (ch === '!' && text[i + 1] === '[')) {
+      labels.push({ start: i, image: ch === '!', labelStart: i + (ch === '!' ? 2 : 1) });
+      if (ch === '!') i++;
+    } else if (ch === ']') {
+      var label = labels.pop();
+      if (label && text[i + 1] === '(') {
+        label.labelEnd = i;
+        targets.push(label);
+        i++;
+      }
+    } else if (targets.length && targets[targets.length - 1] && (ch === ' ' || ch === '\t') && !/[ \t]/.test(text[i - 1])) {
+      title.lastIndex = i;
+      var caption = title.exec(text);
+      if (caption) {
+        var titled = targets.pop();
+        titled.urlEnd = i;
+        titled.title = caption[2];
+        titled.end = title.lastIndex;
+        links.set(titled.start, titled);
+        i = titled.end - 1;
+      }
+    } else if (targets.length && ch === '(') {
+      targets.push(null);
+    } else if (targets.length && ch === ')') {
+      var link = targets.pop();
+      if (link && i > link.labelEnd + 2) {
+        link.end = i + 1;
+        links.set(link.start, link);
+      }
+    } else if (ch === '\r' || ch === '\n') {
+      targets.length = 0;
+    }
+  }
+  return links;
+}
+
+// Ручной градиент внутри уже окрашенного текста создаёт вложенные пары тегов.
+function collectComposerColorBlocks(text) {
+  var blocks = new Map();
+  if (!/\[color=/i.test(text)) return blocks;
+  var stack = [];
+  var codes = text.matchAll(composerCodePattern);
+  var code = codes.next().value;
+  var tags = /\[color=([^\]\r\n]+)\]|\[\/color\]/gi;
+  var match;
+  while ((match = tags.exec(text))) {
+    while (code && code.index + code[0].length <= match.index) code = codes.next().value;
+    if (code && code.index <= match.index) continue;
+    if (match[1]) stack.push(match);
+    else if (stack.length) {
+      var open = stack.pop();
+      blocks.set(open.index, { color: open[1], close: match.index, end: tags.lastIndex });
+    }
+  }
+  return blocks;
+}
+
+function splitComposerGradientParts(rawText, selectionStart, selectionEnd, inLinkLabel) {
   var text = String(rawText == null ? '' : rawText);
+  var start = selectionStart == null ? 0 : selectionStart;
+  var end = selectionEnd == null ? text.length : selectionEnd;
+  var partial = start > 0 || end < text.length;
+  var links = scanComposerMarkdownLinks(text);
+  var colors = collectComposerColorBlocks(text);
   var tokenRx = new RegExp([
-    '```[\\s\\S]*?```',
-    '~~~[\\s\\S]*?~~~',
-    '`[^`\\n]+`',
+    composerCodePattern.source,
     '\\[upl-[a-z0-9-]+(?:\\s+[^\\]]*)?\\](?:[^\\[\\]]*\\[\\/upl-[a-z0-9-]+\\])?',
-    '\\[color=[^\\]]+\\][\\s\\S]*?\\[\\/color\\]',
-    '\\[code\\][\\s\\S]*?\\[\\/code\\]',
-    '\\[url=[^\\]]+\\][\\s\\S]*?\\[\\/url\\]',
+    '\\[url=[^\\]]+\\](?<urlLabel>[\\s\\S]*?)\\[\\/url\\]',
     '\\[url\\][\\s\\S]*?\\[\\/url\\]',
     '\\[img(?:=[^\\]]*|\\s+[^\\]]*)?\\][\\s\\S]*?\\[\\/img\\]',
     '\\[media(?:=[^\\]]*|\\s+[^\\]]*)?\\][\\s\\S]*?\\[\\/media\\]',
     '\\[video(?:=[^\\]]*|\\s+[^\\]]*)?\\][\\s\\S]*?\\[\\/video\\]',
     '\\[audio(?:=[^\\]]*|\\s+[^\\]]*)?\\][\\s\\S]*?\\[\\/audio\\]',
-    '!\\[[^\\]]*\\]\\([^)\\n]+\\)',
-    '\\[[^\\]\\n]+\\]\\([^)\\n]+\\)',
     '\\[\\/?[a-zA-Z0-9_*-]+(?:(?:\\s+|=)[^\\]]*)?\\]',
+    '!(?=\\[)|\\[',
     '>!|!<|\\|\\|',
     '^[ \\t]*\\|?(?:[ \\t]*:?-{2,}:?[ \\t]*\\|)+[ \\t]*(?::?-{2,}:?[ \\t]*\\|?)?[ \\t]*(?=\\r?\\n|$)',
     '^[ \\t]*(?:---+|___+|\\*\\*\\*+)[ \\t]*(?=\\r?\\n|$)',
-    '^[ \\t]*>(?!!)[^\\r\\n]*',
+    '^[ \\t]*(?:>(?!!)[ \\t]*)+(?<mdQuote>[^\\r\\n]*)',
     '^[ \\t]*#{1,6}[ \\t]+',
     '^[ \\t]*[-*+][ \\t]+\\[[ xX]\\][ \\t]+',
     '^[ \\t]*[-*+][ \\t]+',
     '^[ \\t]*\\d+[.)][ \\t]+',
-    '<https?:\\/\\/[^\\s>]+>',
-    'https?:\\/\\/[^\\s<>\\[\\]]+'
+    '<https?:\\/\\/[^\\s<>]+>',
+    '(?<bareUrl>https?:\\/\\/(?=[^\\s<>\\[\\]]))'
   ].concat(getComposerMentionPatterns(), [
-    ':[a-zA-Z0-9_+-]{2,32}:',
+    composerEmotePattern.source,
     '\\\\[\\\\`*_{}\\[\\]()#+\\-.!>|~]',
     '\\*\\*\\*|\\*\\*|__|~~',
-    '(?<=^|[\\s(\\[\\"\'«>])[*_](?=\\S)|(?<=\\S)[*_](?=$|[\\s).,!?:;\\]\\"\'»<])',
+    '(?<=^|[\\s(\\["\'«>])[*_](?=\\S)|(?<=\\S)[*_](?=$|[\\s).,!?:;\\]"\'»<])',
     '\\|'
-  ]).join('|'), 'gmi');
+  ]).join('|'), partial ? 'dgmiu' : 'gmiu');
 
   var parts = [];
   var plainCharTotal = 0;
-  var lastIdx = 0;
+  var lastIdx = start;
+  var spoilerStart = -1;
+  var pipeSpoiler = false;
+  var checkedTo = 0;
+  // После адреса без пробела может начинаться ||спойлер||. Ищем пару до первой
+  // следующей «|» или переноса строки. В запросе и фрагменте сохраняем «||» как часть URL.
+  var urlTail = /(?:(?!\|\|[^|\r\n]+\|\|)[^\s<>\[\]?#])*(?:[?#][^\s<>\[\]]*)?/y;
+  var pipeUrlTail = /(?:(?!\|\|)[^\s<>\[\]])+/y;
   var match;
   while ((match = tokenRx.exec(text)) !== null) {
+    if (match.index >= end) break;
     if (match[0].length === 0) {
       tokenRx.lastIndex += 1;
       continue;
     }
+    // Спойлеры действуют до конца строки. Учитываем и токены до начала выделения.
+    if ((spoilerStart >= 0 || pipeSpoiler) && /[\r\n]/.test(text.slice(checkedTo, match.index))) {
+      spoilerStart = -1;
+      pipeSpoiler = false;
+    }
+    checkedTo = match.index;
+    var link = links.get(match.index);
+    if (match.index === spoilerStart && match.groups.urlLabel == null) {
+      // Только если «!» уже вошёл в токен >!, за ним ссылка. После <URL> и в >!![фото] это картинка.
+      var image = links.get(match.index - 1);
+      if (image && image.image) link = { ...image, start: match.index, image: false };
+    }
+    if (!link && (match[0] === '[' || match[0] === '!')) continue;
     if (match.index > lastIdx) {
       var plain = text.slice(lastIdx, match.index);
       parts.push({ type: 'plain', text: plain });
       plainCharTotal += plain.replace(/\s+/g, '').length;
     }
     var keepText = match[0];
-    if (/^\[quote(?:\s|=|\])/i.test(keepText)) {
+    var color = colors.get(match.index);
+    if (link) {
+      keepText = text.slice(match.index, link.end);
+      tokenRx.lastIndex = link.end;
+    } else if (keepText === '>!') {
+      spoilerStart = tokenRx.lastIndex;
+    } else if (keepText === '!<') {
+      spoilerStart = -1;
+    } else if (keepText === '||') {
+      pipeSpoiler = !pipeSpoiler;
+    } else if (match.groups.bareUrl) {
+      // Внутри спойлера ближайшее || закрывает его, даже если за ним идёт текст.
+      var tailRx = pipeSpoiler ? pipeUrlTail : urlTail;
+      tailRx.lastIndex = tokenRx.lastIndex;
+      if (tailRx.test(text)) tokenRx.lastIndex = tailRx.lastIndex;
+      if (text[tokenRx.lastIndex - 1] === '!' &&
+          ((spoilerStart >= 0 && text[tokenRx.lastIndex] === '<') || links.has(tokenRx.lastIndex - 1))) {
+        tokenRx.lastIndex--;
+      }
+      keepText = text.slice(match.index, tokenRx.lastIndex);
+    } else if (color && (color.end <= start || (match.index >= start && color.end <= end))) {
+      // Когда граница выделения внутри блока, защищаем отдельно его теги,
+      // а текст между ними обрабатываем обычным разбором.
+      keepText = text.slice(match.index, color.end);
+      tokenRx.lastIndex = color.end;
+    } else if (/^\[quote(?:\s|=|\])/i.test(keepText)) {
       var quoteEndIdx = findBalancedQuoteBlockEnd(text, match.index + keepText.length);
-      if (quoteEndIdx > match.index) {
+      // Если граница выделения внутри цитаты, разбираем её содержимое между тегами.
+      if (quoteEndIdx > match.index && (quoteEndIdx <= start || (match.index >= start && quoteEndIdx <= end))) {
         keepText = text.slice(match.index, quoteEndIdx);
         tokenRx.lastIndex = quoteEndIdx;
       }
     }
-    parts.push({ type: 'keep', text: keepText });
-    lastIdx = match.index + keepText.length;
+    // Учитываем и токены, которые начались до выделения или заканчиваются после него.
+    var tokenEnd = match.index + keepText.length;
+    if (tokenEnd <= start) continue;
+    lastIdx = Math.min(end, tokenEnd);
+    var tokenStart = Math.max(start, match.index);
+    if (partial && (start > match.index || end < tokenEnd)) {
+      // Разбираем всю подпись или строку цитаты, чтобы распознать и обрезанные выделением смайлы.
+      var ranges = match.indices.groups;
+      var body = link ? (!link.image && [link.labelStart, link.labelEnd]) : ranges.mdQuote || ranges.urlLabel;
+      // [OK] в подписи — обычное слово в скобках. Настоящие парные теги и
+      // служебные одиночные теги остаются нетронутыми при выделении их части.
+      if (!body && inLinkLabel && /^\[[a-z0-9_-]+\]$/i.test(keepText) &&
+          !/^\[(?:br|hr|upl-[^\]]+)\]$/i.test(keepText) &&
+          !text.toLowerCase().includes('[/' + keepText.slice(1).toLowerCase())) {
+        body = [match.index + 1, tokenEnd - 1];
+      }
+      if (body && tokenStart < body[1] && lastIdx > body[0]) {
+        var from = Math.max(tokenStart, body[0]);
+        var to = Math.min(lastIdx, body[1]);
+        var inner = splitComposerGradientParts(text.slice(body[0], body[1]), from - body[0], to - body[0], !!link);
+        if (tokenStart < from) parts.push({ type: 'keep', text: text.slice(tokenStart, from) });
+        for (var part of inner.parts) parts.push(part);
+        plainCharTotal += inner.plainCharTotal;
+        if (to < lastIdx) parts.push({ type: 'keep', text: text.slice(to, lastIdx) });
+        continue;
+      }
+    }
+    parts.push({ type: 'keep', text: text.slice(tokenStart, lastIdx) });
   }
-  if (lastIdx < text.length) {
-    var tail = text.slice(lastIdx);
+  if (lastIdx < end) {
+    var tail = text.slice(lastIdx, end);
     parts.push({ type: 'plain', text: tail });
     plainCharTotal += tail.replace(/\s+/g, '').length;
   }
@@ -222,14 +380,14 @@ function renderMultiStopGradientParts(parsed, stops, seenOffset, stepSize) {
   return out;
 }
 
-function buildComposerGradientBbcode(rawText, stopsOrStart, endOpt) {
+function buildComposerGradientBbcode(rawText, stopsOrStart, endOpt, selectionStart, selectionEnd) {
   var text = String(rawText || '');
   if (!text) return '';
   var stops = Array.isArray(stopsOrStart)
     ? normalizeComposerGradientStops(stopsOrStart)
     : normalizeComposerGradientStops([stopsOrStart, endOpt]);
-  var parsed = splitComposerGradientParts(text);
-  if (parsed.plainCharTotal === 0) return text;
+  var parsed = splitComposerGradientParts(text, selectionStart, selectionEnd);
+  if (parsed.plainCharTotal === 0) return text.slice(selectionStart, selectionEnd);
   var stepSize = computeGradientStepSize(parsed.plainCharTotal, stops.length);
   return renderMultiStopGradientParts(parsed, stops, 0, stepSize);
 }

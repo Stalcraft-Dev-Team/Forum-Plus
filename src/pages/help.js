@@ -252,14 +252,24 @@
     document.querySelectorAll('.doc-section[id]')
   );
 
+  var topbar = document.querySelector('.topbar');
+  var anchorOffset = 90;
+  function updateAnchorOffset() {
+    anchorOffset = topbar.offsetHeight + 12;
+    document.documentElement.style.setProperty('--help-anchor-offset', anchorOffset + 'px');
+    syncActiveTocByScroll();
+  }
+  updateAnchorOffset();
+  new ResizeObserver(updateAnchorOffset).observe(topbar);
+
   function syncActiveTocByScroll() {
-    var topLine = 150;
+    var topLine = anchorOffset + 60;
     var bestId = '';
     for (var i = 0; i < observedSections.length; i++) {
       var el = observedSections[i];
       if (el.hidden) continue;
       var rect = el.getBoundingClientRect();
-      if (rect.top <= topLine && rect.bottom > 90) {
+      if (rect.top <= topLine && rect.bottom > anchorOffset) {
         bestId = el.id;
       }
     }

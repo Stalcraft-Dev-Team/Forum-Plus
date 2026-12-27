@@ -20,7 +20,7 @@
 - `core/list-and-layout-normalizers.ts` — Закладки, ключи прочитанного, шрифты каталога, раскладка панели, отсчёт до Нового года.
 - `core/settings-normalization.ts` — Нормализация темы, градиента, интерфейса и всех настроек (`normalizeSettings`).
 - `core/color-math-and-forum-theme.ts` — Цвета, контраст WCAG, HSL и палитра форума (`getContrastRatio`, `resolveForumTheme`).
-- `core/theme-bundle-and-backup.ts` — Экспорт и импорт тем, полный бэкап настроек (`exportThemeBundle`, `exportFullBackup`).
+- `core/theme-bundle-and-backup.ts` — Экспорт и импорт тем, проверка и восстановление копий форматов 2–4 (`exportThemeBundle`, `exportFullBackup`, `parseFullBackup`).
 - `core/share-codes.ts` — Короткие коды тем `FP1:` (`encodeShareCode`, `decodeShareCode`).
 - `core/profile-presets-and-customization.ts` — Шаблоны профиля и нормализация оформления (`PROFILE_PRESETS`, `normalizeProfileCustomization`).
 - `core/profile-code-encoding.ts` — Кодирование и разбор кода профиля `FPP1:` (`encodeProfileCode`, `decodeProfileCode`).
@@ -42,12 +42,14 @@
 - `core/core-api-export.ts` — Экспорт API в `EXBO_QR_CORE` и `module.exports` для тестов.
 
 ## Content (`content/`)
+- `content/seven-tv-intro.ts` и `styles/seven-tv-intro.css` — карточки новых функций после обновления и повторный просмотр в настройках. Для 7TV используются `assets/whats-new-7tv.gif` и `src/setting-examples/seven-tv-picker.png`.
+- `content/seven-tv.ts`, `content/seven-tv-renderer.ts`, `content/seven-tv-picker.ts` и `styles/seven-tv.css` — поиск, вставка, отображение и увеличение смайлов 7TV.
 > Собирается в `src/content.js`: IIFE плагинов и общая область видимости content-скрипта.
 - `content/core-api-and-storage-keys.ts` — Ссылка на `EXBO_QR_CORE` и ключи `chrome.storage` (`SETTINGS_KEY`, `PRESET_KEY`, `GRADIENT_KEY`, …).
 - `content/shared-state-and-hooks.ts` — Общее изменяемое состояние content-скрипта, хуки между файлами (`sync*Hook`) и `isForumPlusActive`.
 - `content/storage-self-write-tracking.ts` — Подпись данных и метки собственных записей в `chrome.storage` (`markSelfStorageWrite`, `isSelfStorageWrite`).
 - `content/theme-style-props.ts` — Список CSS-свойств темы, которые Forum+ ставит на `<html>` (`THEME_STYLE_PROPS`).
-- `content/storage-access.ts` — Доступ к `chrome.storage` с защитой от недоступного контекста (`safeStorageGet`, `safeStorageSet`).
+- `content/storage-access.ts` — Доступ к `chrome.storage`, проверка квоты синхронизации и отслеживание локальной записи (`safeStorageGet`, `safeStorageSet`).
 - `content/post-hover-highlight.ts` — Подсветка поста под курсором (`updateHoveredPostHighlight`).
 - `content/sandbox-detection.ts` — Определение локальной песочницы и её canvas (`detectSandboxEnv`).
 - `content/background-layer-and-fonts.ts` — Слой фоновой картинки и подгрузка шрифтов каталога (`syncBackgroundLayer`, `syncInstalledCatalogFonts`).

@@ -195,7 +195,7 @@ test('open forum tabs keep a local settings edit when cloud sync is behind', asy
     },
   });
   const chrome = {
-    runtime: { id: 'forum-plus' },
+    runtime: { id: 'forum-plus', connect: sevenTvWorkerFixture(() => assert.fail('локальная запись')).connect },
     storage: {
       local: storageArea('local', local),
       sync: storageArea('sync', sync),
@@ -205,7 +205,7 @@ test('open forum tabs keep a local settings edit when cloud sync is behind', asy
   const readContent = file => fs.readFileSync(path.resolve(__dirname, '../src/modules/extension/content', file), 'utf8');
   const init = readContent('content-init.ts').split('// Fast non-blocking boot')[0];
   const save = readContent('theme-panel/panel-state-and-helpers.ts');
-  const saveFunction = save.slice(save.indexOf('function saveStorage()'), save.indexOf('function syncContrastIndicator()'));
+  const saveFunction = save.slice(save.indexOf('function saveStorage('), save.indexOf('function syncContrastIndicator()'));
   const scripts = [
     readContent('storage-self-write-tracking.ts'),
     readContent('storage-access.ts'),
@@ -217,7 +217,8 @@ test('open forum tabs keep a local settings edit when cloud sync is behind', asy
   function openTab(id) {
     const root = { compactFeedEnabled: local[settingsKey]?.ui.compactFeedEnabled ?? false };
     const tab = vm.createContext({
-      chrome, core, SETTINGS_KEY: settingsKey, GRADIENT_KEY: gradientKey, PRESET_KEY: presetKey,
+      chrome, core, TextEncoder, SETTINGS_KEY: settingsKey, GRADIENT_KEY: gradientKey, PRESET_KEY: presetKey, CLOUD_ACK_KEY: 'cloudAck',
+      panel: { querySelector: () => null },
       GLOBAL_ENABLED_KEY: 'globalEnabled', ONBOARDING_KEY: 'onboarding', SEEN_BADGES_KEY: 'badges',
       THREADS_DATA_KEY: 'threads', USER_PROFILE_CACHE_KEY: 'profileCache',
       COMPOSER_TEMPLATES_KEY: 'templates', composerTemplates: [], refreshComposerTemplatesUiHook: null,
@@ -330,6 +331,1400 @@ test('only installation and upgrade to 1.0.5 open the tour without reloading ope
   onInstalled({ reason: 'update', previousVersion: '1.0.5' });
   assert.deepEqual(openedTabs, [installTour, updateTour, changelog, changelog]);
   assert.deepEqual(stages, ['welcome-pending', 'welcome-pending']);
+});
+
+test('Анонс функций срабатывает на переходе через 1.0.9, в том числе при пропуске версии (#135)', async () => {
+  const listeners = [];
+  let version = '1.0.9';
+  const data = {};
+  const chrome = {
+    runtime: {
+      getManifest: () => ({ version }),
+      getURL: file => file,
+      onInstalled: { addListener: fn => listeners.push(fn) },
+      onMessage: { addListener() {} }
+    },
+    storage: { local: {
+      get: async () => data,
+      set(values, done) { Object.assign(data, values); done?.(); }
+    } },
+    tabs: { create(options, done) { done(); } }
+  };
+  vm.runInNewContext(fs.readFileSync(path.resolve(__dirname, '../src/background.js'), 'utf8'), { chrome });
+  const notify = details => Promise.all(listeners.map(fn => fn(details)));
+  await notify({ reason: 'update', previousVersion: version });
+  assert.equal(data.fpp_7tv_intro_version, undefined);
+  await notify({ reason: 'update', previousVersion: '1.0.8' });
+  assert.equal(data.fpp_7tv_intro_version, version);
+  assert.equal(data.fpp_last_seen_version, undefined);
+  version = '1.0.10';
+  await notify({ reason: 'update', previousVersion: '1.0.9' });
+  assert.equal(data.fpp_7tv_intro_version, '1.0.9');
+  delete data.fpp_7tv_intro_version;
+  await notify({ reason: 'install' });
+  version = '1.0.11';
+  await notify({ reason: 'update', previousVersion: '1.0.10' });
+  assert.notEqual(data.fpp_7tv_intro_version, version);
+  await notify({ reason: 'update', previousVersion: '1.0.8' });
+  assert.equal(data.fpp_7tv_intro_version, '1.0.11');
+  delete data.fpp_7tv_intro_version;
+  version = '1.0.8';
+  await notify({ reason: 'update', previousVersion: '1.0.7' });
+  assert.equal(data.fpp_7tv_intro_version, undefined);
+});
+
+test('7TV resolves only standalone codes in published comments and keeps previews local (#122)', () => {
+  const { transformSync } = createRequire(import.meta.url)('esbuild');
+  const code = ['seven-tv-renderer', 'seven-tv'].map(name => profileModule('../' + name)).join('\n');
+  const ctx = { isForumPlusActive: () => false };
+  vm.runInNewContext(transformSync(code, { loader: 'ts' }).code, ctx);
+  assert.equal(ctx.startSevenTv(), null);
+  const queries = [];
+  let node;
+  ctx.NodeFilter = { SHOW_TEXT: 4, FILTER_ACCEPT: 1, FILTER_REJECT: 2 };
+  ctx.document = {
+    createTreeWalker(body, kind, filter) {
+      let next = filter.acceptNode(node) === 1;
+      return { currentNode: node, nextNode() { const hit = next; next = false; return hit; } };
+    }
+  };
+  const render = ctx.createSevenTvPostRenderer(() => undefined, name => queries.push(name));
+  const check = (data, published, preview = '') => {
+    node = { data, nodeValue: data, parentElement: { closest(selector) {
+      if (selector.includes('.PostStream-item')) return published;
+      return preview && selector.includes(preview);
+    } } };
+    render({ isConnected: true, querySelector() { return null; } });
+  };
+  check('12:34:56 текст:Demo42:конец :34: :foo/bar: (:AYAYA:) :cat_JAM:', true);
+  check(':Draft:', false);
+  for (const selector of ['.Post-preview', '.Post--preview', '.Composer', '[data-fp-composer-preview]']) {
+    check(':Secret:', true, selector);
+  }
+  assert.deepEqual(queries, ['AYAYA', 'cat_JAM']);
+});
+
+test('Вставка 7TV сохраняет ID и заменяет выделение одной нативной командой (#127, #119)', () => {
+  const { transformSync } = createRequire(import.meta.url)('esbuild');
+  const code = ['seven-tv-renderer', 'seven-tv-picker'].map(name => profileModule('../' + name)).join('\n');
+  const calls = [];
+  const document = {
+    execCommand(...args) { calls.push(args); return true; },
+    createElement() { return { dataset: {}, setAttribute() {}, addEventListener() {}, append(child) { this.child = child; } }; },
+    createDocumentFragment() { return { parts: [], append(...parts) { this.parts.push(...parts); } }; },
+    createTreeWalker(body) {
+      let next = true;
+      return { currentNode: body.node, nextNode() { const hit = next; next = false; return hit; } };
+    }
+  };
+  const ctx = { document, NodeFilter: { SHOW_TEXT: 4 } };
+  vm.runInNewContext(transformSync(code, { loader: 'ts' }).code, ctx);
+  const field = {
+    value: 'aXXXz', selectionStart: 1, selectionEnd: 4,
+    focus() { document.activeElement = this; },
+    setSelectionRange(start, end) { assert.deepEqual([start, end], [1, 4]); }
+  };
+  const a = 'a'.repeat(24), b = 'B'.repeat(26);
+  for (const [name, id] of [['cat', a], ['cat', b], ['123', b], ['мяу_~%', a]]) {
+    assert.equal(ctx.insertSevenTvEmote(field, { name, id }), true);
+    const [[cmd, ui, text]] = calls;
+    assert.equal(calls.length, 1);
+    calls.length = 0;
+    assert.equal(cmd, 'insertText');
+    assert.equal(ui, false);
+    assert.match(text, /^ :7tv~[A-Za-z0-9]{24,26}~[A-Za-z0-9%-]+: $/);
+    // У читателя другое соответствие по имени либо совсем нет кэша.
+    for (const cached of [undefined, a]) {
+      let rendered;
+      const body = { isConnected: true, querySelector() { return null; },
+        node: { data: text, replaceWith(fragment) { rendered = fragment.parts[1].child.child; } } };
+      ctx.createSevenTvPostRenderer(() => cached, () => assert.fail('выбранному смайлу не нужен поиск'))(body);
+      assert.equal(rendered.alt, name);
+      assert.equal(rendered.src, 'https://cdn.7tv.app/emote/' + id + '/1x.webp');
+    }
+  }
+});
+
+test('Резервная копия переносит только корректные уникальные избранные 7TV и читает старый формат (#143)', () => {
+  const plain = value => JSON.parse(JSON.stringify(value));
+  const a = 'a'.repeat(24), b = 'B'.repeat(26);
+  const json = core.exportFullBackup({ ui: { sevenTvEnabled: false } }, null, [], [], [
+    { name: 'Same', id: a, extra: true }, { name: 'Same', id: b }, { name: 'Same', id: a },
+    { name: 'bad name', id: 'c'.repeat(24) }, { name: 'ok', id: 'short' }, null
+  ]);
+  const payload = JSON.parse(json);
+  const valid = [{ name: 'Same', id: a }, { name: 'Same', id: b }];
+  assert.deepEqual(payload.sevenTvFavorites, valid);
+  assert.equal(payload.settings.ui.sevenTvEnabled, false);
+  payload.sevenTvFavorites.push({ name: ':bad:', id: a }, { name: 'xyz', id: 123 });
+  assert.deepEqual(plain(core.parseFullBackup(JSON.stringify(payload)).backup.sevenTvFavorites), valid);
+  assert.deepEqual(plain(core.parseFullBackup('{"settings":{"ui":{"cardRadius":8}},"version":3}').backup.sevenTvFavorites), []);
+});
+
+test('Полный импорт отклоняет JSON темы, пустые настройки и повреждённые разделы (#153)', () => {
+  const file = JSON.parse(core.exportFullBackup({ ui: { sevenTvEnabled: true } }));
+  const parse = patch => core.parseFullBackup(JSON.stringify({ ...file, ...patch }));
+  const theme = JSON.parse(core.exportThemeBundle({}, {}));
+  theme.ui.sevenTvEnabled = true;
+  assert.match(core.parseFullBackup(JSON.stringify(theme)).error, /JSON темы/);
+  assert.equal(core.parseFullBackup(JSON.stringify({ customTheme: theme.customTheme })).ok, false);
+  assert.equal(core.parseFullBackup('{"settings":"oops"}').ok, false);
+  for (const patch of [
+    { format: 'forum-plus-theme' }, { format: 'unknown' }, { version: undefined }, { version: '4' },
+    { version: 5 }, { version: 0 }, { settings: [] }, { settings: {} }, { settings: { ui: {} } },
+    { settings: { ui: { unknown: true } } }, { settings: { ui: { userNotes: [] } } },
+    { settings: { ui: { sevenTvEnabled: 'yes' } } }, { settings: { ui: { userNotes: { foo: 1 } } } },
+    { gradient: false }, { gradient: { enabled: 'yes' } }, { presets: {} }, { presets: [null] }, { templates: undefined },
+    { settings: { ui: { vipUsers: [false] } } }, { settings: { ui: { panelLayout: [] } } },
+    { templates: ['invalid'] }, { sevenTvFavorites: {} }, { sevenTvFavorites: undefined }
+  ]) assert.equal(parse(patch).ok, false, JSON.stringify(patch));
+});
+
+test('Импорт распознаёт копии форматов 2–4 и отличает отсутствие шаблонов от пустого списка (#153)', () => {
+  const file = JSON.parse(core.exportFullBackup({ ui: { userNotes: { tester: 'Текст' } } }, null, [], []));
+  for (const version of [4, 3, 2]) {
+    file.version = version;
+    if (version < 4) delete file.sevenTvFavorites;
+    if (version < 3) delete file.templates;
+    const restored = core.parseFullBackup(JSON.stringify(file));
+    assert.equal(restored.ok, true);
+    assert.equal(restored.backup.hasTemplates, version >= 3);
+    assert.equal(restored.backup.settings.ui.userNotes.tester, 'Текст');
+    assert.equal(restored.backup.settings.ui.sevenTvEnabled, false);
+  }
+});
+
+function sevenTvWorkerFixture(respond, data = {}) {
+  let handler, onConnect, changed;
+  const calls = [];
+  const chrome = {
+    runtime: {
+      id: 'test', onInstalled: { addListener() {} }, onMessage: { addListener(fn) { handler = fn; } },
+      onConnect: { addListener(fn) { onConnect = fn; } }
+    },
+    storage: {
+      onChanged: { addListener(fn) { changed = fn; } },
+      local: { get: async () => ({ exboQrSettings: { ui: { sevenTvEnabled: true } }, ...data }), set: async fields => Object.assign(data, fields) }
+    }
+  };
+  const clock = { now: Date.UTC(2026, 0, 1) };
+  class Clock extends Date { static now() { return clock.now; } }
+  const fetch = async (url, options) => {
+    const params = options.body ? JSON.parse(options.body).variables : { global: true };
+    calls.push(params);
+    return respond(params, options.signal);
+  };
+  vm.runInNewContext(fs.readFileSync(path.resolve(__dirname, '../src/background.js'), 'utf8'),
+    { chrome, AbortController, AbortSignal, Date: Clock, fetch });
+  const send = msg => new Promise(resolve => handler(msg, {}, resolve));
+  function connect({ name }) {
+    let receive, close, deliver, disconnected;
+    onConnect({
+      name, sender: { id: 'test', url: 'https://forum.exbo.net/d/1' },
+      onMessage: { addListener(fn) { receive = fn; } },
+      onDisconnect: { addListener(fn) { close = fn; } },
+      postMessage(value) { deliver(value); },
+      disconnect() { disconnected?.(); }
+    });
+    return {
+      onMessage: { addListener(fn) { deliver = fn; } },
+      onDisconnect: { addListener(fn) { disconnected = fn; } },
+      postMessage(msg) { receive(msg); },
+      disconnect() { close?.(); }
+    };
+  }
+  return {
+    calls, clock, connect, changed,
+    lookup: (name, page = 1) => new Promise(resolve => {
+      const port = connect({ name: 'FP_RESOLVE_7TV_EMOTE' });
+      port.onMessage.addListener(resolve);
+      port.postMessage({ name, page });
+    }),
+    search: query => send({ type: 'FP_SEARCH_7TV_EMOTES', query, page: 1 }),
+    globals: () => send({ type: 'FP_GET_7TV_GLOBAL_EMOTES' })
+  };
+}
+
+for (const name of ['FP_EDIT_7TV_FAVORITES', 'FP_EDIT_SETTINGS']) {
+  test('Очередь ' + name + ' пропускает закрытые вкладки и допускает только одну запись (#153, #168)', async () => {
+    const worker = sevenTvWorkerFixture(() => assert.fail('Запись настроек и избранного не требует сети'));
+    const ready = [];
+    function enqueue(id) {
+      const port = worker.connect({ name });
+      port.onMessage.addListener(value => { assert.equal(value, true); ready.push(id); });
+      return port;
+    }
+    const first = enqueue(1), closed = enqueue(2), third = enqueue(3);
+    await new Promise(setImmediate);
+    assert.deepEqual(ready, [1]);
+    closed.disconnect();
+    await new Promise(setImmediate);
+    assert.deepEqual(ready, [1]);
+    first.disconnect();
+    await new Promise(setImmediate);
+    assert.deepEqual(ready, [1, 3]);
+    third.disconnect();
+    assert.deepEqual(worker.calls, []);
+  });
+}
+
+function sevenTvPage(items = [], pageCount = 1) {
+  return Response.json({ data: { emotes: { search: { items, pageCount } } } });
+}
+
+test('7TV ограничивает фоновые страницы, объединяет имена и пропускает ручной поиск (#128)', async () => {
+  const id = 'a'.repeat(24);
+  const w = sevenTvWorkerFixture(({ query, page }) =>
+    sevenTvPage(query === 'Found' && page === 2 ? [{ id, defaultName: query }] : [], 200));
+  assert.deepEqual(await Promise.all([w.lookup('Found'), w.lookup('Found')]), [id, id]);
+  assert.equal(await w.lookup('Found'), id);
+  assert.equal(w.calls.length, 2);
+  await Promise.all(Array.from({ length: 48 }, (_, i) => w.lookup('Test' + i)));
+  assert.equal(w.calls.length, 8);
+  assert.ok(w.calls.every(({ page, exact }) => exact && page <= 2));
+  const limited = await w.lookup('Next');
+  assert.equal(limited.retryAt, w.clock.now + 10000);
+  assert.ok(await w.search('manual'));
+  assert.equal(w.calls.at(-1).exact, false);
+  assert.equal(w.calls.length, 9);
+  w.clock.now = limited.retryAt;
+  assert.equal((await w.lookup('Next')).missing, true);
+  assert.deepEqual(w.calls.slice(9).map(v => v.page), [1, 2]);
+});
+
+test('7TV соблюдает Retry-After для очереди и новых вкладок даже после перезапуска worker (#128)', async () => {
+  const cache = 'fpp_mod_seven-tv_globalEmotes';
+  for (const [header, delay] of [['45', 45000], ['Thu, 01 Jan 2026 00:01:30 GMT', 90000], [null, 60000], ['bad', 60000]]) {
+    const data = { [cache]: { timestamp: 0, emotes: { Saved: 'a'.repeat(24) } } };
+    const w = sevenTvWorkerFixture(() => new Response(null,
+      { status: 429, headers: header ? { 'Retry-After': header } : {} }), data);
+    const results = await Promise.all(Array.from({ length: 48 }, (_, i) => w.lookup('Test' + i)));
+    assert.ok(w.calls.length > 0 && w.calls.length <= 2, 'после 429 очередь не отправляет новые запросы');
+    const until = w.clock.now + delay;
+    assert.ok(results.every(item => item.retryAt === until));
+    const restarted = sevenTvWorkerFixture(() => sevenTvPage(), data);
+    restarted.clock.now = until - 1;
+    assert.equal((await restarted.search('Cat')).retryAt, until);
+    assert.equal((await restarted.lookup('Other')).retryAt, until);
+    const globals = await restarted.globals();
+    assert.equal(globals.emotes.Saved, 'a'.repeat(24));
+    assert.equal(globals.retryAt, until);
+    assert.equal(restarted.calls.length, 0);
+    restarted.clock.now++;
+    await restarted.lookup('Other');
+    assert.equal(restarted.calls.length, 1);
+  }
+});
+
+function sevenTvTab(worker, names, options = {}) {
+  const { transformSync } = createRequire(import.meta.url)('esbuild');
+  const body = {
+    isConnected: true, matches: () => true, names, id: '1',
+    closest() { return this; }, getAttribute() { return this.id; }
+  };
+  const bodies = [body];
+  const rendered = [];
+  const document = Object.assign(new EventTarget(), {
+    body, createTreeWalker() {}, getElementById() {},
+    querySelectorAll: selector => selector.startsWith('.Post-body') ? bodies : []
+  });
+  let observe, timer = null;
+  const ctx = {
+    document, isForumPlusActive: () => true, getExtensionStorage: () => null, safeStorageGet: async () => options.storage ?? {},
+    Date: { now: () => worker.clock.now }, settings: { ui: { sevenTvEnabled: true } }, queueMicrotask,
+    window: Object.assign(new EventTarget(), {
+      location: { pathname: '/d/1' },
+      setTimeout(fn, delay) { assert.ok(!timer); timer = { fn, delay }; return 1; },
+      clearTimeout() { timer = null; }
+    }),
+    IntersectionObserver: class {
+      constructor(callback) { observe = (isIntersecting, target = body) => callback([{ target, isIntersecting }]); }
+      observe() {}
+      disconnect() {}
+    },
+    chrome: { runtime: { sendMessage: () => options.loadCatalog?.() ?? options.catalog ?? null, connect: worker.connect } },
+    createSevenTvPicker: () => ({ mount() {}, destroy() {} }),
+    refreshSevenTvShortCodes() {},
+    createSevenTvPostRenderer: (getId, resolve) => post => post.names.forEach(name => {
+      const id = getId(name);
+      if (id) rendered.push([name, id]);
+      else if (!post.editing) resolve(name, post);
+    })
+  };
+  vm.runInNewContext(transformSync(profileModule('../seven-tv'), { loader: 'ts' }).code, ctx);
+  const session = ctx.startSevenTv();
+  async function drain() {
+    await new Promise(setImmediate);
+    for (let i = 0; timer && i < 100; i++) {
+      const { fn, delay } = timer;
+      timer = null;
+      worker.clock.now += delay;
+      fn();
+      await new Promise(setImmediate);
+    }
+    assert.equal(timer, null);
+  }
+  return { document, window: ctx.window, bodies, rendered, observe, session, drain, hasTimer: () => Boolean(timer) };
+}
+
+test('После 429 вкладка повторяет загрузку каталога 7TV до поиска по имени, в том числе со старым набором', async () => {
+  const globalId = 'a'.repeat(24), fallback = 'b'.repeat(24);
+  for (const stale of [false, true]) {
+    const storage = stale ? { 'fpp_mod_seven-tv_globalEmotes': { timestamp: 0, emotes: { Old: fallback } } } : {};
+    const worker = sevenTvWorkerFixture(({ global, query }) => {
+      if (!global) return sevenTvPage([{ defaultName: query, id: fallback }]);
+      if (worker.calls.length === 1) return new Response(null, { status: 429, headers: { 'Retry-After': '45' } });
+      return Response.json({ emotes: [{ name: 'AYAYA', id: globalId }] });
+    }, storage);
+    const started = worker.clock.now;
+    const tab = sevenTvTab(worker, ['AYAYA', 'Other'], { loadCatalog: worker.globals, storage });
+    await new Promise(setImmediate);
+    tab.observe(true);
+    await new Promise(setImmediate);
+    assert.deepEqual(worker.calls, [{ global: true }]);
+    assert.deepEqual(tab.rendered, []);
+    await tab.drain();
+    assert.equal(worker.clock.now, started + 45000);
+    assert.deepEqual(worker.calls.map(call => call.query ?? 'global'), ['global', 'global', 'Other']);
+    assert.ok(tab.rendered.some(([name, id]) => name === 'AYAYA' && id === globalId));
+    assert.ok(!tab.rendered.some(([name, id]) => name === 'AYAYA' && id === fallback));
+    tab.session.destroy();
+  }
+});
+
+test('Загрузка каталога 7TV и её повтор после 429 ждут открытия вкладки и отменяются при выключении', async () => {
+  for (const disable of [true, false]) {
+    const worker = sevenTvWorkerFixture(() => worker.calls.length === 1
+      ? new Response(null, { status: 429 }) : Response.json({ emotes: [{ name: 'Cat', id: 'a'.repeat(24) }] }));
+    const tab = sevenTvTab(worker, ['Cat'], { loadCatalog: worker.globals });
+    tab.document.hidden = true;
+    await tab.drain();
+    assert.equal(worker.calls.length, 0);
+    tab.document.hidden = false;
+    tab.document.dispatchEvent(new Event('visibilitychange'));
+    await new Promise(setImmediate);
+    tab.observe(true);
+    assert.ok(tab.hasTimer());
+    if (disable) tab.session.destroy();
+    else {
+      tab.document.hidden = true;
+      tab.document.dispatchEvent(new Event('visibilitychange'));
+    }
+    await tab.drain();
+    assert.equal(worker.calls.length, 1);
+    if (!disable) {
+      tab.document.hidden = false;
+      tab.document.dispatchEvent(new Event('visibilitychange'));
+      await tab.drain();
+      assert.deepEqual(worker.calls, [{ global: true }, { global: true }]);
+      assert.ok(tab.rendered.some(([name]) => name === 'Cat'));
+      tab.session.destroy();
+    }
+  }
+});
+
+test('После двух 429 глобальный набор восстанавливается без прокрутки до поиска неизвестных имён (#163)', async () => {
+  const times = [], id = 'a'.repeat(24);
+  const worker = sevenTvWorkerFixture(({ global }) => {
+    times.push(worker.clock.now);
+    if (!global) return sevenTvPage();
+    if (times.length <= 2) return new Response(null, { status: 429, headers: { 'Retry-After': '1' } });
+    return Response.json({ emotes: [{ name: 'Global', id }] });
+  });
+  const tab = sevenTvTab(worker, ['Global', 'Other'], { loadCatalog: worker.globals });
+  await new Promise(setImmediate);
+  tab.observe(true);
+  await tab.drain();
+  assert.deepEqual(worker.calls.map(call => call.query || 'global'), ['global', 'global', 'global', 'Other']);
+  assert.ok(times[1] - times[0] >= 1000 && times[2] - times[1] >= 2000);
+  assert.ok(tab.rendered.some(([name, value]) => name === 'Global' && value === id));
+  tab.session.destroy();
+});
+
+test('Постоянные 429 каталога 7TV останавливают повторы, новый пост восстанавливает очередь после паузы (#163)', async () => {
+  let busy = true;
+  const worker = sevenTvWorkerFixture(({ global }) => busy ? new Response(null, { status: 429 })
+    : global ? Response.json({ emotes: [{ name: 'AYAYA', id: 'b'.repeat(24) }] }) : sevenTvPage());
+  const tab = sevenTvTab(worker, ['AYAYA'], { loadCatalog: worker.globals });
+  await new Promise(setImmediate);
+  tab.observe(true);
+  await tab.drain();
+  assert.deepEqual(worker.calls, [{ global: true }, { global: true }, { global: true }]);
+  assert.equal(tab.hasTimer(), false);
+  const last = worker.clock.now;
+  busy = false;
+  // Flarum переиспользовал уже наблюдаемый узел для следующего поста.
+  tab.observe(false);
+  Object.assign(tab.bodies[0], { id: '2', names: ['AYAYA', 'NewName'] });
+  tab.observe(true);
+  await tab.drain();
+  assert.ok(worker.clock.now >= last + 60000);
+  assert.deepEqual(worker.calls.slice(3).map(call => call.query || 'global'), ['global', 'NewName']);
+  assert.ok(tab.rendered.some(([name]) => name === 'AYAYA'));
+  tab.session.destroy();
+});
+
+test('HTTP 429 одного имени 7TV даёт один повтор, а соседнее имя не теряет свою попытку (#163)', async () => {
+  const worker = sevenTvWorkerFixture(({ query }) => {
+    if (query === 'Busy' || worker.calls.filter(call => call.query === query).length === 1) {
+      return new Response(null, { status: 429, headers: { 'Retry-After': '2' } });
+    }
+    return sevenTvPage([{ defaultName: query, id: 'a'.repeat(24) }]);
+  });
+  const tab = sevenTvTab(worker, ['Busy', 'Next']);
+  await new Promise(setImmediate);
+  tab.observe(true);
+  await tab.drain();
+  assert.equal(worker.calls.filter(call => call.query === 'Busy').length, 2);
+  assert.equal(worker.calls.filter(call => call.query === 'Next').length, 2);
+  assert.ok(tab.rendered.some(([name]) => name === 'Next'));
+  tab.observe(true);
+  await tab.drain();
+  assert.equal(worker.calls.length, 4);
+  tab.session.destroy();
+});
+
+test('Пауза 7TV без запроса не расходует попытку, при отказе на второй странице повторяется вторая (#163)', async () => {
+  const worker = sevenTvWorkerFixture(({ query, page }) => {
+    if (query === 'Start' || (page === 2 && worker.calls.filter(call => call.page === 2).length === 1)) {
+      return new Response(null, { status: 429, headers: { 'Retry-After': '3' } });
+    }
+    return page === 1 ? sevenTvPage([], 2) : sevenTvPage([{ defaultName: query, id: 'b'.repeat(24) }], 2);
+  });
+  const limit = await worker.lookup('Start');
+  assert.equal(limit.rateLimited, true);
+  const paused = await worker.lookup('Later');
+  assert.equal(paused.retryAt, limit.retryAt);
+  assert.ok(!paused.rateLimited);
+  const tab = sevenTvTab(worker, ['Later']);
+  await new Promise(setImmediate);
+  tab.observe(true);
+  await tab.drain();
+  assert.deepEqual(worker.calls.slice(1).map(call => call.page), [1, 2, 2]);
+  assert.ok(tab.rendered.some(([name]) => name === 'Later'));
+  tab.session.destroy();
+});
+
+test('Невалидный ответ 7TV не вытесняет исправный каталог, испорченный старый кэш обновляется (#163)', async () => {
+  const cache = 'fpp_mod_seven-tv_globalEmotes', good = 'a'.repeat(24);
+  for (const bad of [[], [{ name: 'Global', id: 'broken' }], [{ name: 'x'.repeat(101), id: good }],
+    [{ name: 'Good', id: good }, { name: 'Global', id: 'broken' }]]) {
+    const data = { [cache]: { timestamp: 0, emotes: { Global: good } } };
+    const worker = sevenTvWorkerFixture(() => Response.json({ emotes: bad }), data);
+    const globals = await worker.globals();
+    assert.equal(globals.emotes.Global, good);
+    assert.equal(data[cache].timestamp, 0);
+    assert.equal(await worker.lookup('Global'), good);
+    assert.equal(worker.calls.length, 1);
+  }
+  const data = {};
+  const worker = sevenTvWorkerFixture(() => Response.json({ emotes: [{ name: 'Global', id: good }] }), data);
+  data[cache] = { timestamp: worker.clock.now - 100, emotes: { Global: 'broken' } };
+  assert.equal((await worker.globals()).emotes.Global, good);
+  assert.equal(data[cache].emotes.Global, good);
+  assert.equal(worker.calls.length, 1);
+});
+
+test('Кэш 7TV после перевода часов и частично повреждённый набор не подменяют новый ответ (#163)', async () => {
+  const key = 'fpp_mod_seven-tv_globalEmotes', saved = 'b'.repeat(24), fresh = 'a'.repeat(24);
+  for (const kind of ['clock', 'invalid']) {
+    const data = {};
+    const worker = sevenTvWorkerFixture(params => params.global
+      ? Response.json({ emotes: [{ name: 'Global', id: fresh }] })
+      : sevenTvPage([{ defaultName: 'Global', id: fresh }]), data);
+    const cached = { timestamp: worker.clock.now + (kind === 'clock' ? 3600000 : 0), emotes: { Global: saved } };
+    if (kind === 'invalid') cached.emotes.Oops = 'broken';
+    data[key] = cached;
+    const tab = sevenTvTab(worker, ['Global'], { storage: { [key]: cached }, loadCatalog: () => worker.globals() });
+    await new Promise(setImmediate);
+    assert.deepEqual(tab.rendered, [['Global', fresh]], kind);
+    assert.equal(data[key].emotes.Global, fresh);
+    assert.equal(worker.calls.length, 1);
+    tab.session.destroy();
+    if (kind === 'invalid') {
+      data[key] = cached;
+      assert.equal(await worker.lookup('Global'), fresh);
+      assert.equal(worker.calls.length, 2);
+    }
+  }
+});
+
+test('После второго 429 скрытие вкладки и выключение 7TV отменяют следующую попытку (#163)', async () => {
+  const worker = sevenTvWorkerFixture(() => new Response(null, { status: 429, headers: { 'Retry-After': '1' } }));
+  const tab = sevenTvTab(worker, ['AYAYA'], { loadCatalog: async () => {
+    const response = await worker.globals();
+    if (worker.calls.length === 2) {
+      tab.document.hidden = true;
+      tab.document.dispatchEvent(new Event('visibilitychange'));
+    }
+    return response;
+  } });
+  await new Promise(setImmediate);
+  tab.observe(true);
+  await tab.drain();
+  assert.equal(worker.calls.length, 2);
+  tab.document.hidden = false;
+  tab.document.dispatchEvent(new Event('visibilitychange'));
+  assert.ok(tab.hasTimer());
+  tab.session.destroy();
+  await tab.drain();
+  assert.equal(worker.calls.length, 2);
+});
+
+test('После 503 поиск 7TV повторяется один раз без прокрутки, пропускает пустую выдачу и не мешает остальным', async () => {
+  const id = 'a'.repeat(24);
+  const worker = sevenTvWorkerFixture(({ query }) => {
+    if (query === 'Empty' || query === 'Other') return sevenTvPage();
+    if (query === 'Found' && worker.calls.filter(call => call.query === query).length === 2) {
+      return sevenTvPage([{ defaultName: query, id }]);
+    }
+    return new Response(null, { status: 503 });
+  });
+  const started = worker.clock.now;
+  const tab = sevenTvTab(worker, ['Found', 'Empty', 'Offline', 'Other', 'Last']);
+  await new Promise(setImmediate);
+  tab.observe(true);
+  await tab.drain();
+  assert.equal(worker.clock.now, started + 60_000);
+  assert.deepEqual(worker.calls.map(call => call.query), ['Found', 'Empty', 'Offline', 'Other', 'Last', 'Found', 'Offline', 'Last']);
+  assert.ok(tab.rendered.some(([name, value]) => name === 'Found' && value === id));
+  tab.session.destroy();
+});
+
+test('Повтор поиска 7TV после сбоя требует видимый опубликованный код и активную вкладку', async () => {
+  for (const action of ['hide', 'scroll', 'removed', 'edit', 'disable', 'route']) {
+    const worker = sevenTvWorkerFixture(() => new Response(null, { status: 503 }));
+    const tab = sevenTvTab(worker, ['AYAYA']);
+    await new Promise(setImmediate);
+    tab.observe(true);
+    await new Promise(setImmediate);
+    assert.ok(tab.hasTimer());
+    if (action === 'hide') {
+      tab.document.hidden = true;
+      tab.document.dispatchEvent(new Event('visibilitychange'));
+    } else if (action === 'scroll') tab.observe(false);
+    else if (action === 'removed') tab.bodies[0].names = [];
+    else if (action === 'edit') tab.bodies[0].editing = true;
+    else if (action === 'disable') tab.session.destroy();
+    else {
+      tab.window.location.pathname = '/d/2';
+      tab.document.dispatchEvent(new Event('fpp-qr:route-change'));
+    }
+    await tab.drain();
+    assert.equal(worker.calls.length, 1, action);
+    if (action !== 'disable') tab.session.destroy();
+  }
+});
+
+test('Официальный ID 7TV приоритетнее кэша имён и раннего поиска при любом порядке ответов (#139)', async () => {
+  const globalId = 'a'.repeat(24), cachedId = 'b'.repeat(24);
+  const globals = { emotes: { AYAYA: globalId }, timestamp: 2 };
+  const storage = { 'fpp_mod_seven-tv_knownNames': [{ name: 'AYAYA', id: cachedId }] };
+  const worker = sevenTvWorkerFixture(() => sevenTvPage(), { ...storage, 'fpp_mod_seven-tv_globalEmotes': globals });
+  assert.equal(await worker.lookup('AYAYA'), globalId);
+  for (const slow of ['catalog', 'storage']) {
+    const pending = Promise.withResolvers();
+    const tab = sevenTvTab(worker, ['AYAYA'], { catalog: globals, storage, [slow]: pending.promise });
+    await tab.drain();
+    tab.observe(true);
+    await tab.drain();
+    assert.deepEqual(tab.rendered, []);
+    pending.resolve(slow === 'catalog' ? globals : storage);
+    await tab.drain();
+    assert.deepEqual(tab.rendered, [['AYAYA', globalId]]);
+    tab.session.destroy();
+  }
+  assert.equal(worker.calls.length, 0);
+});
+
+test('После ошибки каталога остаются локальные имена и точный поиск неизвестных смайлов (#139)', async () => {
+  const worker = sevenTvWorkerFixture(() => sevenTvPage());
+  const id = 'a'.repeat(24);
+  const pending = Promise.withResolvers();
+  const tab = sevenTvTab(worker, ['Cached', 'Unknown'], {
+    catalog: pending.promise, storage: { 'fpp_mod_seven-tv_knownNames': [{ name: 'Cached', id }] }
+  });
+  await tab.drain();
+  tab.observe(true);
+  await tab.drain();
+  assert.equal(worker.calls.length, 0);
+  pending.reject(new Error('offline'));
+  await tab.drain();
+  tab.observe(true);
+  await tab.drain();
+  assert.deepEqual(tab.rendered[0], ['Cached', id]);
+  assert.deepEqual(worker.calls.map(call => call.query), ['Unknown']);
+  tab.session.destroy();
+});
+
+test('Поздний ответ после перехода не возвращает старые посты в очередь 7TV (#139)', async () => {
+  for (const slow of ['catalog', 'storage']) {
+    const worker = sevenTvWorkerFixture(() => sevenTvPage());
+    const pending = Promise.withResolvers();
+    const tab = sevenTvTab(worker, ['OldTopic'], { [slow]: pending.promise });
+    await tab.drain();
+    tab.window.location.pathname = '/d/2-test/7';
+    tab.document.dispatchEvent(new Event('fpp-qr:route-change'));
+    const next = { ...tab.bodies[0], id: '2', names: ['NewTopic'] };
+    tab.bodies.push(next);
+    pending.resolve({});
+    await tab.drain();
+    tab.document.dispatchEvent(new Event('visibilitychange'));
+    tab.observe(true);
+    tab.observe(true, next);
+    await tab.drain();
+    assert.deepEqual(worker.calls.map(call => call.query), ['NewTopic']);
+    Object.assign(tab.bodies[0], { id: '3', names: ['ReusedPost'] });
+    tab.document.dispatchEvent(new Event('visibilitychange'));
+    tab.observe(true);
+    await tab.drain();
+    assert.deepEqual(worker.calls.map(call => call.query), ['NewTopic', 'ReusedPost']);
+    tab.session.destroy();
+  }
+});
+
+test('Автоцвет и градиент не разрывают разметку и адреса после двоеточия (#137)', () => {
+  const url = 'https://forum-cdn.exbo.net/screen.png';
+  for (const link of ['[img]' + url + '[/img]', '[media]' + url + '[/media]',
+    '[url=' + url + ']сайт[/url]', '[url]' + url + '[/url]', '![фото](' + url + ')', '[сайт](' + url + ')', url]) {
+    const text = 'Фото:' + link + ' ещё';
+    for (const result of [core.applyAutoSolidColorToComposerText(text, '#ff0000'),
+      core.applyAutoGradientToComposerText(text, '#ff0000', '#ffff00')]) {
+      assert.ok(result.includes(link), result);
+      assert.match(result, /\[color=/);
+      assert.equal(result.replace(/\[\/?color(?:=#[a-f0-9]{6})?\]/gi, ''), text);
+    }
+  }
+});
+
+test('Коды 7TV не влияют на выбор раскладки и сохраняются при частичном выделении (#138)', () => {
+  const code = ':7tv~' + 'a'.repeat(24) + '~Cat%5FJAM:';
+  const text = code + ' руддщ :Texas.Time:';
+  assert.equal(core.convertKeyboardLayout(text), code + ' hello :Texas.Time:');
+  assert.equal(core.convertKeyboardLayout(text, 'auto', 9, text.length - 2), (code + ' hello :Texas.Time:').slice(9, -2));
+  assert.equal(core.convertKeyboardLayout('ghbdtn :AYAYA: ' + code), 'привет :AYAYA: ' + code);
+  assert.equal(core.convertKeyboardLayout(code, 'en-to-ru'), code);
+});
+
+test('Регистр и типографика в Студии сохраняют смайлы и пробелы перед кодами (#141)', () => {
+  const codes = ':7tv~' + 'b'.repeat(24) + '~AYAYA: :PepeLaugh:';
+  assert.equal(core.cycleComposerTextCase('привет ' + codes), 'ПРИВЕТ ' + codes);
+  assert.equal(core.cycleComposerTextCase('ПРИВЕТ ' + codes), 'Привет ' + codes);
+  assert.equal(core.cycleComposerTextCase('Привет ' + codes), 'привет ' + codes);
+  assert.equal(core.cycleComposerTextCase(codes), codes);
+  const mention = '@"Имя"#p45 \uE0000\uE001';
+  assert.equal(core.cycleComposerTextCase(mention + ' да ' + codes), mention + ' ДА ' + codes);
+  assert.equal(core.applyComposerTypography('Привет :AYAYA:'), 'Привет :AYAYA:');
+  assert.equal(core.applyComposerTypography('"Привет ' + codes + '"... Да !'), '«Привет ' + codes + '»… Да!');
+  assert.equal(core.applyComposerTypography('Стоп : всё...'), 'Стоп: всё…');
+});
+
+test('Частичное выделение в Студии сохраняет края кодов и меняет только обычный текст (#141)', () => {
+  const left = ':7tv~' + 'b'.repeat(24) + '~AYAYA:';
+  const right = ':PepeLaugh:';
+  const text = left + ' привет... ' + right;
+  const start = 10;
+  const end = text.length - 4;
+  const selected = (plain) => left.slice(start) + plain + right.slice(0, -4);
+  assert.equal(core.cycleComposerTextCase(text, start, end), selected(' ПРИВЕТ... '));
+  assert.equal(core.applyComposerTypography(text, start, end), selected(' привет… '));
+  assert.equal(core.cycleComposerTextCase(text, start, start + 5), 'bbbbb');
+  const gradient = core.buildComposerGradientBbcode(text, ['#000000', '#ffffff'], undefined, start, end);
+  assert.equal(gradient, selected(' ' + core.buildComposerGradientBbcode('привет...', '#000000', '#ffffff') + ' '));
+
+  const calls = [];
+  const document = { execCommand(...args) { calls.push(args); return true; } };
+  const field = {
+    value: text, selectionStart: start, selectionEnd: end,
+    setSelectionRange(a, b) { this.selectionStart = a; this.selectionEnd = b; },
+    focus() { document.activeElement = this; }
+  };
+  const ctx = { core, document };
+  vm.runInNewContext(profileModule('composer-text-tools'), ctx);
+  assert.equal(ctx.applyComposerRangeTransform(field, core.applyComposerTypography), true);
+  assert.deepEqual(calls, [['insertText', false, selected(' привет… ')]]);
+  assert.deepEqual([field.selectionStart, field.selectionEnd], [start, end - 2]);
+});
+
+test('Ручной градиент окрашивает выделение в цитатах и подписях ссылок (#148)', () => {
+  const stops = ['#000000', '#ffffff'];
+  const url = 'https://forum.exbo.net/';
+  for (const [text, word] of [
+    ['> ответ на вопрос', 'ответ'],
+    ['[quote]Да[/quote]', 'Да'],
+    ['[подпись](' + url + ')', 'подпись'],
+    ['[url=' + url + ']моя ссылка[/url]', 'ссылка'],
+    ['[quote="Автор"][quote]Да[/quote][/quote]', 'Да'],
+    ['> [**текст**](' + url + ')', 'текст']
+  ]) {
+    const start = text.indexOf(word);
+    const result = core.buildComposerGradientBbcode(text, stops, undefined, start, start + word.length);
+    assert.equal(result, core.buildComposerGradientBbcode(word, stops), text);
+    assert.equal(core.buildComposerGradientBbcode(text, stops, undefined, 0, text.length), text);
+    assert.equal(core.applyAutoGradientToComposerText(text, stops), text);
+  }
+});
+
+test('В цитатах и ссылках градиент сохраняет разметку, адреса и части смайлов (#148)', () => {
+  const url = 'https://forum.exbo.net/';
+  const left = '__:Kappa:__ ';
+  const right = ' _:7tv~' + 'a'.repeat(24) + '~Cat%5FJAM:_';
+  const body = left + '**Да**' + right;
+  const selected = (text, start, end) => core.buildComposerGradientBbcode(text, '#000000', '#ffffff', start, end);
+  for (const text of ['> ' + body, '[quote]' + body + '[/quote]', '[' + body + '](' + url + ')']) {
+    const start = text.indexOf(body);
+    assert.equal(selected(text, start + 5, start + body.length - 7),
+      left.slice(5) + '**[color=#000000]Д[/color][color=#ffffff]а[/color]**' + right.slice(0, -7));
+  }
+  for (const text of ['> ' + url, '[quote]' + url + '[/quote]', '[текст](' + url + ')',
+    '[url=' + url + ']текст[/url]', '[url]' + url + '[/url]', '![фото](' + url + ')']) {
+    const start = text.indexOf('forum');
+    assert.equal(selected(text, start, start + 5), 'forum', text);
+  }
+  const link = '[Да](' + url + ')';
+  assert.equal(selected(link, 1, link.length - 1), '[color=#000000]Д[/color][color=#ffffff]а[/color]](' + url);
+});
+
+test('Студия сохраняет ссылку после ручного градиента подписи и пропускает её при автоцвете (#151)', () => {
+  const url = 'https://forum.exbo.net/';
+  const stops = ['#000000', '#ffffff'];
+  const original = '[Да](' + url + ')';
+  const label = core.buildComposerGradientBbcode(original, stops, undefined, 1, 3);
+  const link = original.replace('Да', label);
+  const anchor = '<a class="fp-prev-link" href="' + url + '" target="_blank" rel="noopener noreferrer">';
+  const spans = '<span style="color:#000000">Д</span><span style="color:#ffffff">а</span>';
+  assert.equal(core.renderComposerMarkupPreview(link), anchor + spans + '</a>');
+  assert.equal(core.renderComposerMarkupPreview('[url=' + url + ']' + label + '[/url]'), anchor + spans + '</a>');
+  for (const item of [link, '[ещё **' + label + '**](' + url + 'a_b?x=1&y=2)']) {
+    const text = 'А ' + item + ' Б';
+    const gradient = '[color=#000000]А[/color] ' + item + ' [color=#ffffff]Б[/color]';
+    assert.equal(core.applyAutoGradientToComposerText(text, stops), gradient);
+    assert.equal(core.applyAutoSolidColorToComposerText(text, '#000000'),
+      '[color=#000000]А[/color] ' + item + ' [color=#000000]Б[/color]');
+    const start = item.indexOf('forum');
+    assert.equal(core.buildComposerGradientBbcode(item, stops, undefined, start, start + 5), 'forum');
+  }
+  assert.equal(core.renderComposerMarkupPreview('[<script>' + label + '](' + url + ')'),
+    anchor + '&lt;script&gt;' + spans + '</a>');
+  assert.doesNotMatch(core.renderComposerMarkupPreview('[' + label + '](javascript:alert(1))'), /<a\b/);
+});
+
+test('Студия сохраняет многострочную подпись ссылки при просмотре и окраске (#119, #151)', () => {
+  const url = 'https://forum.exbo.net/a_b?x=1&y=2';
+  const stops = ['#000000', '#ffffff'];
+  const anchor = '<a class="fp-prev-link" href="https://forum.exbo.net/a_b?x=1&amp;y=2" target="_blank" rel="noopener noreferrer">';
+  for (const newline of ['\n', '\r\n']) {
+    const label = 'А' + newline + 'Б';
+    const link = '[' + label + '](' + url + ')';
+    const colored = core.buildComposerGradientBbcode(link, stops, undefined, 1, 1 + label.length);
+    const coloredLink = link.replace(label, colored);
+    assert.equal(core.renderComposerMarkupPreview(link), anchor + 'А<br>Б</a>');
+    assert.equal(core.renderComposerMarkupPreview(coloredLink),
+      anchor + '<span style="color:#000000">А</span><br><span style="color:#ffffff">Б</span></a>');
+    for (const item of [link, coloredLink]) {
+      const text = 'Я ' + item + ' Ю';
+      assert.equal(core.applyAutoGradientToComposerText(text, stops),
+        '[color=#000000]Я[/color] ' + item + ' [color=#ffffff]Ю[/color]');
+      assert.equal(core.applyAutoSolidColorToComposerText(text, '#000000'),
+        '[color=#000000]Я[/color] ' + item + ' [color=#000000]Ю[/color]');
+    }
+  }
+  assert.doesNotMatch(core.renderComposerMarkupPreview('[А\nБ](javascript:alert(1))'), /<a\b/);
+});
+
+test('Окраска и предпросмотр сохраняют ссылку с экранированными скобками в подписи (#157)', () => {
+  const render = core.renderComposerMarkupPreview;
+  const url = 'https://forum.exbo.net/';
+  const anchor = '<a class="fp-prev-link" href="' + url + '" target="_blank" rel="noopener noreferrer">';
+  const stops = ['#000000', '#ffffff'];
+  for (const [label, expected] of [
+    ['Клавиша \\[', 'Клавиша ['],
+    ['Клавиша \\]', 'Клавиша ]'],
+    ['А\\[Б\\]\r\n[В\\]Г]', 'А[Б]<br>[В]Г]'],
+    ['[color=#000000]А[/color]\n\\[', '<span style="color:#000000">А</span><br>['],
+    ['\\[b\\]текст\\[/b\\]', '[b]текст[/b]'],
+    ['Слеш \\\\', 'Слеш \\']
+  ]) {
+    const link = '[' + label + '](' + url + ')';
+    const text = 'А ' + link + ' Б';
+    const gradient = '[color=#000000]А[/color] ' + link + ' [color=#ffffff]Б[/color]';
+    assert.equal(core.applyAutoSolidColorToComposerText(text, stops[0]), gradient.replace('#ffffff', '#000000'));
+    assert.equal(core.applyAutoGradientToComposerText(text, stops), gradient);
+    assert.equal(core.buildComposerGradientBbcode(text, stops), gradient);
+    assert.equal(render(link), anchor + expected + '</a>');
+  }
+});
+
+test('Ручной градиент меняет только буквы, даже если выделение захватывает конец подписи и URL (#157)', () => {
+  const render = core.renderComposerMarkupPreview;
+  const url = 'https://forum.exbo.net/';
+  const anchor = '<a class="fp-prev-link" href="' + url + '" target="_blank" rel="noopener noreferrer">';
+  const stops = ['#000000', '#ffffff'];
+  const link = '[Да\\[](' + url + ')';
+  const part = core.buildComposerGradientBbcode(link, stops, undefined, 1, link.length);
+  assert.equal(part, '[color=#000000]Д[/color][color=#ffffff]а[/color]\\[](' + url + ')');
+  assert.equal(render('[' + part), anchor + '<span style="color:#000000">Д</span><span style="color:#ffffff">а</span>[</a>');
+});
+
+test('Окраска и предпросмотр не обрезают вложенные и экранированные скобки в адресах (#164)', () => {
+  const stops = ['#000000', '#ffffff'];
+  for (const [path, expected] of [
+    ['wiki/Zone_(Game)/Map', 'wiki/Zone_(Game)/Map'],
+    ['a(b(c(d)))?x=(1)&y=2', 'a(b(c(d)))?x=(1)&amp;y=2'],
+    ['a\\(b\\)/file\\).png', 'a(b)/file).png'],
+    ['img(1)/a_(b)~~c~~.png', 'img(1)/a_(b)~~c~~.png']
+  ]) {
+    const url = 'https://example.org/' + path;
+    for (const image of [true, false]) {
+      const link = (image ? '!' : '') + '[Карта [День]](' + url + ')';
+      const sample = 'А ' + link + ' Б';
+      const gradient = '[color=#000000]А[/color] ' + link + ' [color=#ffffff]Б[/color]';
+      assert.equal(core.applyAutoSolidColorToComposerText(sample, stops[0]), gradient.replace('#ffffff', '#000000'));
+      assert.equal(core.applyAutoGradientToComposerText(sample, stops), gradient);
+      assert.equal(core.buildComposerGradientBbcode(sample, stops), gradient);
+      const start = sample.indexOf(path);
+      assert.equal(core.buildComposerGradientBbcode(sample, stops, undefined, start, start + path.length), path);
+      const preview = core.renderComposerMarkupPreview(link);
+      assert.ok(preview.includes((image ? 'src' : 'href') + '="https://example.org/' + expected + '"'), preview);
+      assert.ok(preview.endsWith(image ? 'referrerpolicy="no-referrer">' : '>Карта [День]</a>'));
+    }
+  }
+});
+
+test('Окраска различает ссылку и картинку сразу после открытия спойлера', () => {
+  const stops = ['#000000', '#ffffff'];
+  const link = '[сайт](https://site.ru)';
+  const image = '![сайт](https://site.ru/map.png)';
+  for (const body of [link, image, '[Карта [b]зоны[/b]](https://site.ru/a_(b) "Карта)")',
+    '[' + image + '](https://site.ru)', link + image, 'https://site.ru' + image]) {
+    const spoiler = '>!' + body + '!<';
+    const sample = 'А' + spoiler + 'Б';
+    const expected = '[color=#000000]А[/color]' + spoiler + '[color=#ffffff]Б[/color]';
+    assert.equal(core.applyAutoSolidColorToComposerText(sample, stops[0]), expected.replace('#ffffff', '#000000'));
+    assert.equal(core.applyAutoGradientToComposerText(sample, stops), expected);
+    assert.equal(core.buildComposerGradientBbcode(sample, stops), expected);
+    const start = sample.indexOf('site.ru');
+    assert.equal(core.buildComposerGradientBbcode(sample, stops, undefined, start, start + 7), 'site.ru');
+  }
+  const selectLabel = body => {
+    const text = '>!' + body + '!<';
+    const start = text.indexOf('сайт');
+    return core.buildComposerGradientBbcode(text, stops, undefined, start, start + 4);
+  };
+  assert.equal(selectLabel(link), core.buildComposerGradientBbcode('сайт', stops));
+  assert.equal(selectLabel(image), 'сайт');
+  assert.match(core.renderComposerMarkupPreview('>!' + link + '!<'), /<div><a [^>]+>сайт<\/a><\/div>/);
+  assert.match(core.renderComposerMarkupPreview('>!' + image + '!<'), /<div><img [^>]+><\/div>/);
+});
+
+test('Окраска сохраняет границы спойлера после обычного URL и знаки внутри адреса', () => {
+  const stops = ['#000000', '#ffffff'];
+  for (const spoiler of ['>!https://site.ru!<', '>!https://site.ru/a!b_(c)?x=1&y=2!!<',
+    '>!https://site.ru...!<', '||https://site.ru||']) {
+    const text = 'А' + spoiler + 'Б';
+    const expected = '[color=#000000]А[/color]' + spoiler + '[color=#ffffff]Б[/color]';
+    assert.equal(core.applyAutoGradientToComposerText(text, stops), expected);
+    assert.equal(core.applyAutoSolidColorToComposerText(text, stops[0]), expected.replace('#ffffff', '#000000'));
+    assert.equal(core.buildComposerGradientBbcode(text, stops), expected);
+  }
+});
+
+test('Окраска отличает конец автоссылки перед картинкой от открытия спойлера', () => {
+  const stops = ['#000000', '#ffffff'];
+  const pair = '<https://a.ru>![фото](https://b.ru/x.jpg)';
+  for (const body of [pair, '>!' + pair + '!<', '||' + pair + '||', '[url=https://c.ru]' + pair + '[/url]']) {
+    const text = 'А' + body + 'Б';
+    const expected = '[color=#000000]А[/color]' + body + '[color=#ffffff]Б[/color]';
+    assert.equal(core.applyAutoSolidColorToComposerText(text, stops[0]), expected.replace('#ffffff', '#000000'));
+    assert.equal(core.applyAutoGradientToComposerText(text, stops), expected);
+    assert.equal(core.buildComposerGradientBbcode(text, stops), expected);
+    const start = text.indexOf('фото');
+    assert.equal(core.buildComposerGradientBbcode(text, stops, undefined, start, start + 4), 'фото');
+  }
+  const link = '>![url=https://a.ru](текст)[/url]!<';
+  const start = link.indexOf('текст');
+  assert.equal(core.buildComposerGradientBbcode(link, stops, undefined, start, start + 5),
+    core.buildComposerGradientBbcode('текст', stops));
+});
+
+test('Разделитель завершает обычный URL только внутри соответствующего спойлера на той же строке', () => {
+  const stops = ['#000000', '#ffffff'];
+  const query = 'https://site.ru/?query=A||B&foo=true';
+  const adjacent = 'https://site.ru!<https://site2.ru>';
+  for (const body of [query, adjacent, '>!' + query + '!<', '||' + adjacent + '||',
+    '||https://site.ru||' + query, '||\n' + query, '>!\n' + adjacent,
+    query + '![фото](https://site.ru/pic.jpg)']) {
+    assert.equal(core.applyAutoSolidColorToComposerText(body, stops[0]), body);
+    assert.equal(core.applyAutoGradientToComposerText(body, stops), body);
+    assert.equal(core.buildComposerGradientBbcode(body, stops), body);
+    const word = body.includes('foo') ? 'foo' : 'site2';
+    const start = body.indexOf(word);
+    assert.equal(core.buildComposerGradientBbcode(body, stops, undefined, start, start + word.length), word);
+  }
+});
+
+test('Парный спойлер сразу после URL окрашивается целиком и не разрывает следующий запрос', () => {
+  const stops = ['#000000', '#ffffff'];
+  const url = 'https://site.ru';
+  const query = 'https://site.ru/?query=A||B&foo=true';
+  for (const body of ['секрет', 'секрет в тексте']) {
+    const text = url + '||' + body + '||Б ' + query;
+    const solid = url + '||[color=#000000]' + body + '[/color]||[color=#000000]Б[/color] ' + query;
+    assert.equal(core.applyAutoSolidColorToComposerText(text, stops[0]), solid);
+    const gradient = url + core.buildComposerGradientBbcode('||' + body + '||Б', stops) + ' ' + query;
+    assert.equal(core.applyAutoGradientToComposerText(text, stops), gradient);
+    assert.equal(core.buildComposerGradientBbcode(text, stops), gradient);
+    const start = text.indexOf('секрет');
+    assert.equal(core.buildComposerGradientBbcode(text, stops, undefined, start, start + body.length),
+      core.buildComposerGradientBbcode(body, stops));
+  }
+  for (const text of [query + '||C', url + '/a||b\n' + url + '/c||d']) {
+    assert.equal(core.applyAutoSolidColorToComposerText(text, stops[0]), text);
+    assert.equal(core.applyAutoGradientToComposerText(text, stops), text);
+  }
+});
+
+test('Градиент внутри вложенной подписи не разрывает ссылку при отправке (#164)', () => {
+  const stops = ['#000000', '#ffffff'];
+  const url = 'https://example.org/path_(one)/Map';
+  for (const label of ['Путь [Да]', 'Путь [Раз [Да]]', 'Текст \\[ [Да] :Kappa:\nдальше']) {
+    const link = '[' + label + '](' + url + ')';
+    const i = link.indexOf('Да');
+    const selection = core.buildComposerGradientBbcode(link, stops, undefined, i, i + 2);
+    assert.equal(selection, core.buildComposerGradientBbcode('Да', stops));
+    const colored = link.replace('Да', selection);
+    assert.equal(core.applyAutoSolidColorToComposerText(colored, '#abcdef'), colored);
+    assert.equal(core.applyAutoGradientToComposerText(colored, stops), colored);
+    const preview = core.renderComposerMarkupPreview(colored);
+    assert.ok(preview.startsWith('<a class="fp-prev-link" href="' + url + '"'), preview);
+    assert.ok(preview.includes('[<span style="color:#000000">Д</span><span style="color:#ffffff">а</span>]'));
+    assert.ok(preview.endsWith('</a>'));
+  }
+});
+
+test('Соседние Markdown-ссылки, код и обычный текст сохраняют свои границы (#164)', () => {
+  const a = '[A](https://example.org/a_(x))', b = '[Б](https://example.org/(b))';
+  const value = a + b + ' конец';
+  assert.equal(core.applyAutoSolidColorToComposerText(value, '#abcdef'), a + b + ' [color=#abcdef]конец[/color]');
+  assert.equal(core.renderComposerMarkupPreview(value).match(/<a class=/g).length, 2);
+  const escaped = '[\\[color=red\\]слово\\[/color\\]](https://example.org/a_(x))';
+  assert.ok(core.renderComposerMarkupPreview(escaped).endsWith('>[color=red]слово[/color]</a>'));
+  const standalone = '[Карта](https://example.org/wiki/Zone_(Game)/Map)';
+  assert.equal(core.applyAutoSolidColorToComposerText(standalone, '#abcdef'), standalone);
+  assert.match(core.renderComposerMarkupPreview(standalone), /href="https:\/\/example\.org\/wiki\/Zone_\(Game\)\/Map"/);
+  assert.equal(core.renderComposerMarkupPreview('[[А](https://example.org/a)'), '[<a class="fp-prev-link" href="https://example.org/a" target="_blank" rel="noopener noreferrer">А</a>');
+  assert.doesNotMatch(core.renderComposerMarkupPreview('[Текст](javascript:alert(1))'), /<a\b/);
+  assert.doesNotMatch(core.renderComposerMarkupPreview('![Текст](file:///a_(b).png)'), /<img\b/);
+  assert.doesNotMatch(core.renderComposerMarkupPreview('[Текст](https://example.org/a_(b)'), /<a\b/);
+  assert.equal(core.renderComposerMarkupPreview('\x60' + a + '\x60'), '<code class="fp-prev-inline-code">' + a + '</code>');
+});
+
+test('Скобки в коде и заголовке Markdown-ссылки не обрывают её при обработке и предпросмотре (#164)', () => {
+  const stops = ['#000000', '#ffffff'];
+  const url = 'https://site.ru/wiki_(zone)/map?a=1&b=2';
+  for (const [label, title] of [
+    ['Кнопка \x60]\x60 внутри', ''],
+    ['Открыть \x60[\x60', ' "Отсюда (карта)"'],
+    ['Карта [Да]', ' "Указатель ) здесь"'],
+    ['Да', " 'Подсказка (здесь'"]
+  ]) {
+    for (const prefix of ['', '!']) {
+      const link = prefix + '[' + label + '](' + url + title + ')';
+      const text = 'А ' + link + ' Б';
+      const expected = '[color=#000000]А[/color] ' + link + ' [color=#ffffff]Б[/color]';
+      assert.equal(core.applyAutoGradientToComposerText(text, stops), expected, link);
+      assert.equal(core.applyAutoSolidColorToComposerText(text, stops[0]), expected.replace('#ffffff', '#000000'));
+      const start = link.indexOf('wiki');
+      assert.equal(core.buildComposerGradientBbcode(link, stops, undefined, start, link.length), link.slice(start));
+      const preview = core.renderComposerMarkupPreview(link);
+      assert.ok(preview.includes((prefix ? 'src' : 'href') + '="' + url.replace('&', '&amp;') + '"'), preview);
+      if (title) assert.ok(preview.includes('title="' + title.trim().slice(1, -1) + '"'), preview);
+      assert.ok(preview.endsWith(prefix ? 'referrerpolicy="no-referrer">' : '</a>'), preview);
+    }
+  }
+  const link = '[x](https://site.ru/a "Карта)") [y](https://site.ru/b)';
+  assert.equal(core.renderComposerMarkupPreview(link).match(/<a class=/g).length, 2);
+});
+
+test('Выделение внутри [OK] в подписи работает и сохраняет настоящие теги BBCode (#164)', () => {
+  const text = '[Путь [OK], [b]да[/b], [color=red]нет[/color], \x60]\x60](https://site.ru/one)';
+  const grad = (value, word) => core.buildComposerGradientBbcode(value, '#000000', '#ffffff', value.indexOf(word), value.indexOf(word) + word.length);
+  assert.equal(grad(text, 'OK'), '[color=#000000]O[/color][color=#ffffff]K[/color]');
+  assert.equal(grad(text, 'да'), '[color=#000000]д[/color][color=#ffffff]а[/color]');
+  for (const word of ['[b]', '[/b]', '[color=red]', '[/color]', '\x60]\x60', 'site.ru']) assert.equal(grad(text, word), word);
+  assert.equal(grad('[custom]текст[/custom]', 'custom'), 'custom');
+});
+
+test('Предпросмотр не форматирует URL как Markdown, ссылка может находиться внутри курсива или жирного текста (#164, #119)', () => {
+  const url = 'https://site.ru/u~~page~~/__dir__/a_(b)?a=1&b=2';
+  const safe = url.replace('&', '&amp;');
+  const src = 'https://site.ru/pic.png';
+  for (const token of ['[url=' + url + ']Подпись[/url]', '[url]' + url + '[/url]',
+    '[Подпись](' + url + ')', '[![Карта](' + src + ')](' + url + ')']) {
+    const html = core.renderComposerMarkupPreview('___Текст ' + token + '___');
+    assert.ok(html.startsWith('<em><strong>Текст <a class="fp-prev-link" href="' + safe + '"'), html);
+    assert.ok(html.endsWith('</a></strong></em>'), html);
+    assert.doesNotMatch(html, /<del>|FPINLINE/);
+    if (token.startsWith('[url]')) assert.ok(html.includes('>' + safe + '</a>'), html);
+    if (token.includes('![')) assert.ok(html.includes('src="' + src + '"'), html);
+  }
+  const link = core.renderComposerMarkupPreview('[__сайт__](https://site.ru/)');
+  assert.match(link, /<strong>сайт<\/strong><\/a>$/);
+});
+
+test('Кавычки в полях вложения и фрагменты кода не искажают атрибуты картинок (#119)', () => {
+  const render = core.renderComposerMarkupPreview;
+  const url = 'https://site.ru/a_(b).png?x=3&y=4';
+  for (const quote of ['"', "'", '']) {
+    const result = render('__Фото [upl-image-preview url=' + quote + url + quote + ' alt=' + quote + 'Фото дня' + quote + ']__');
+    assert.equal(result, '<strong>Фото <img class="fp-prev-img" src="https://site.ru/a_(b).png?x=3&amp;y=4" alt="Фото дня" referrerpolicy="no-referrer"></strong>');
+  }
+  const img = render('![\x60Фото\x60 и \x60"А"\x60](https://site.ru/a.png)');
+  assert.equal(img, '<img class="fp-prev-img" src="https://site.ru/a.png" alt="Фото и &quot;А&quot;" referrerpolicy="no-referrer">');
+  assert.equal(render('@@FPCODE0@@ \x60текст\x60'), '@@FPCODE0@@ <code class="fp-prev-inline-code">текст</code>');
+  assert.equal(render('\x60@@FPCODE1@@\x60 \x60x\x60'), '<code class="fp-prev-inline-code">@@FPCODE1@@</code> <code class="fp-prev-inline-code">x</code>');
+});
+
+test('Ручной градиент действует внутри цвета, автоматическое оформление оставляет весь блок как есть (#119)', () => {
+  const stops = ['#000000', '#ffffff'];
+  const sample = '[color=#00ff00]Ещё Да :Kappa: [А](https://example.org/(a)) здесь[/color]';
+  const apply = word => core.buildComposerGradientBbcode(sample, stops, undefined, sample.indexOf(word), sample.indexOf(word) + word.length);
+  const inner = apply('Да');
+  assert.equal(inner, '[color=#000000]Д[/color][color=#ffffff]а[/color]');
+  for (const part of ['#00ff00', 'app', 'example', '(a)', '/color']) assert.equal(apply(part), part);
+  const nested = sample.replace('Да', inner);
+  for (const text of [sample, nested]) {
+    assert.equal(core.applyAutoGradientToComposerText(text, stops), text);
+    assert.equal(core.applyAutoSolidColorToComposerText(text, stops[0]), text);
+    assert.equal(core.buildComposerGradientBbcode(text, stops), text);
+  }
+  const preview = core.renderComposerMarkupPreview(nested);
+  assert.ok(preview.startsWith('<span style="color:#00ff00">Ещё <span style="color:#000000">Д</span><span style="color:#ffffff">а</span> :Kappa: '), preview);
+  assert.ok(preview.endsWith(' здесь</span>'));
+  assert.equal(core.renderComposerMarkupPreview('[color=red]Нет конца'), '[color=red]Нет конца');
+});
+
+test('Курсив и жирный текст в предпросмотре могут включать фото Markdown, BBCode и вложения форума (#119)', () => {
+  const url = 'https://site.ru/a_(b)~~c~~.png';
+  for (const image of ['![Фото](' + url + ')', '[img]' + url + '[/img]', '[upl-image-preview url=' + url + ' alt={TEXT?}]']) {
+    for (const [marks, open, close] of [['_', '<em>', '</em>'], ['__', '<strong>', '</strong>'], ['___', '<em><strong>', '</strong></em>']]) {
+      const preview = core.renderComposerMarkupPreview(marks + 'Текст ' + image + marks);
+      assert.ok(preview.startsWith(open + 'Текст <img class="fp-prev-img" src="' + url + '"'), preview);
+      assert.ok(preview.endsWith('referrerpolicy="no-referrer">' + close), preview);
+    }
+  }
+  assert.equal(core.renderComposerMarkupPreview('&#FPINLINE0;'), '&amp;#FPINLINE0;');
+  assert.match(core.renderComposerMarkupPreview('__Текст ![Фото](https://site.ru/a.png)__'), /^<strong>Текст <img .*><\/strong>$/);
+});
+
+test('Предпросмотр совмещает выделение с нижним и верхним индексом (#119)', () => {
+  const render = core.renderComposerMarkupPreview;
+  assert.equal(render('__H~(2)O__ и __м^(2)__'), '<strong>H<sub>2</sub>O</strong> и <strong>м<sup>2</sup></strong>');
+  assert.equal(render('___м^(2)___ H~(__2__)O'), '<em><strong>м<sup>2</sup></strong></em> H<sub><strong>2</strong></sub>O');
+  assert.equal(render('[sub]A~(B)[/sub]'), '<sub>A<sub>B</sub></sub>');
+});
+
+test('Предпросмотр отделяет знаки Markdown от коротких имён и кодов каталога 7TV (#119)', () => {
+  const render = core.renderComposerMarkupPreview;
+  assert.equal(render('_:cat_:_ и __:cat__:__'), '<em>:cat_:</em> и <strong>:cat__:</strong>');
+  for (const code of [':7tv~' + 'a'.repeat(24) + '~AYAYA:', ':7tv~01FEJ586700007WK8WM6W04KQN~Cat%5FJAM:']) {
+    assert.equal(render('~~текст ' + code + '~~'), '<del>текст ' + code + '</del>');
+    assert.equal(render('__~~' + code + '~~__'), '<strong><del>' + code + '</del></strong>');
+  }
+  assert.equal(render('&#95; &#126; &#91; &#92; &#93;'), '&amp;#95; &amp;#126; &amp;#91; &amp;#92; &amp;#93;');
+});
+
+test('Предпросмотр сохраняет подчёркивания в упоминаниях и именах авторов цитат (#119)', () => {
+  const render = core.renderComposerMarkupPreview;
+  for (const mention of ['@"_Player_"#p123', '@"_Player_"', '@_Player_', '@&_Player_#g1',
+    '@&"_Player_"#g1', '#"_Player_"#3', '#&_Player_#u2', '#_Player_#4', '#&"__Игрок__"#g1']) {
+    const escaped = mention.replaceAll('&', '&amp;').replaceAll('"', '&quot;');
+    assert.equal(render(mention + ' _курсив_'), '<span class="fp-prev-mention">' + escaped + '</span> <em>курсив</em>');
+  }
+  assert.equal(render('[quote="_Player_"]Ответ[/quote]'),
+    '<blockquote class="fp-prev-quote"><div class="fp-prev-quote-author">_Player_</div>Ответ</blockquote>');
+  assert.equal(render('[quote=__Игрок__]_:cat_JAM:_ и __текст__[/quote]'),
+    '<blockquote class="fp-prev-quote"><div class="fp-prev-quote-author">__Игрок__</div><em>:cat_JAM:</em> и <strong>текст</strong></blockquote>');
+  assert.equal(render('_@Player_ _@"_Player_"#p123_ &#95;'),
+    '<em><span class="fp-prev-mention">@Player</span></em> <em><span class="fp-prev-mention">@&quot;_Player_&quot;#p123</span></em> &amp;#95;');
+  assert.match(render('[upl-image-preview url=https://forum.exbo.net/@_Player_#p123 alt={TEXT?}]'),
+    /src="https:\/\/forum\.exbo\.net\/@_Player_#p123"/);
+});
+
+test('Предпросмотр Студии отделяет подчёркивания Markdown от имён 7TV (#119)', () => {
+  const render = core.renderComposerMarkupPreview;
+  assert.equal(render('_:Kappa:_ __:cat_JAM:__ (___:Texas.Time:___)'),
+    '<em>:Kappa:</em> <strong>:cat_JAM:</strong> (<em><strong>:Texas.Time:</strong></em>)');
+  assert.equal(render('__привет :cat_JAM:__ и _:cat_JAM:_!'),
+    '<strong>привет :cat_JAM:</strong> и <em>:cat_JAM:</em>!');
+  assert.equal(render('_:Kappa:_host _:cat_JAM:_'), '_:Kappa:_host <em>:cat_JAM:</em>');
+  for (const plain of ['snake_case', 'имя__:Kappa:__2', 'a_b_c', 'host_:Kappa:_', '_:Kappa:_host',
+    ':_cat_JAM_:', '\\_:Kappa:\\_', 'https://forum.exbo.net/__example__/a_b']) {
+    assert.equal(render(plain), plain);
+  }
+  assert.equal(render('`_:Kappa:_`'), '<code class="fp-prev-inline-code">_:Kappa:_</code>');
+  assert.equal(render('[__сайт__](https://forum.exbo.net/__example__/_a_b_)'),
+    '<a class="fp-prev-link" href="https://forum.exbo.net/__example__/_a_b_" target="_blank" rel="noopener noreferrer"><strong>сайт</strong></a>');
+});
+
+test('Двоеточие перед скобкой не отнимает начало смайла у цвета, градиента и Alt+R (#141)', () => {
+  for (const code of [':AYAYA:', ':Texas.Time:', ':7tv~' + 'b'.repeat(24) + '~AYAYA:']) {
+    const text = 'Ответ:(' + code + ')';
+    for (const result of [core.applyAutoSolidColorToComposerText(text, '#ff0000'),
+      core.applyAutoGradientToComposerText(text, '#ff0000', '#ffff00'),
+      core.buildComposerGradientBbcode(text, '#ff0000', '#ffff00')]) {
+      assert.ok(result.includes('[/color]' + code + '[color='), result);
+      assert.equal(result.replace(/\[\/?color(?:=#[a-f0-9]{6})?\]/gi, ''), text);
+    }
+    assert.equal(core.convertKeyboardLayout('ghbdtn:(' + code + ')'), 'приветЖ(' + code + ')');
+    assert.equal(core.convertKeyboardLayout('руддщ:(' + code + ')'), 'hello:(' + code + ')');
+  }
+});
+
+test('Градиент, цвет, раскладка и регистр сохраняют смайлы внутри Markdown (#146)', () => {
+  const codes = '__:AYAYA:__ _:Kappa:_ __:smile:__ _:cat_JAM:_ __:Texas.Time:__ ___:wave:___ __:7tv~' + 'a'.repeat(24) + '~Cat%5FJAM:__';
+  const text = 'А ' + codes + ' Б';
+  const gradient = '[color=#000000]А[/color] ' + codes + ' [color=#ffffff]Б[/color]';
+  assert.equal(core.applyAutoGradientToComposerText(text, '#000000', '#ffffff'), gradient);
+  assert.equal(core.buildComposerGradientBbcode(text, '#000000', '#ffffff'), gradient);
+  assert.equal(core.applyAutoSolidColorToComposerText(text, '#000000'), gradient.replace('#ffffff', '#000000'));
+  assert.equal(core.convertKeyboardLayout('руддщ ' + codes), 'hello ' + codes);
+  assert.equal(core.convertKeyboardLayout(codes + ' ghbdtn'), codes + ' привет');
+  assert.equal(core.cycleComposerTextCase('да ' + codes), 'ДА ' + codes);
+  assert.equal(core.cycleComposerTextCase('__:Kappa: да :smile:__'), '__:Kappa: ДА :smile:__');
+  assert.equal(core.stripComposerFormatting('__:cat_JAM:__'), ':cat_JAM:');
+});
+
+test('Выделение внутри смайлов в Markdown сохраняет их части по краям (#146)', () => {
+  const text = '__:Kappa:__ ghbdtn _:smile:_';
+  const start = 4;
+  const end = text.length - 3;
+  const selected = (word) => ('__:Kappa:__ ' + word + ' _:smile:_').slice(start, -3);
+  assert.equal(core.convertKeyboardLayout(text, 'auto', start, end), selected('привет'));
+  assert.equal(core.cycleComposerTextCase(text, start, end), selected('GHBDTN'));
+  assert.equal(core.buildComposerGradientBbcode(text, '#000000', '#ffffff', start, end),
+    selected(core.buildComposerGradientBbcode('ghbdtn', '#000000', '#ffffff')));
+});
+
+test('Подчёркивания в словах не создают смайлы и не разрывают ссылки (#146)', () => {
+  for (const word of ['host_:Demo42:', ':Demo42:_host', 'имя__:Demo42:', ':Demo42:__2', 'a:Demo42:b']) {
+    assert.equal(core.cycleComposerTextCase(word), word.toUpperCase());
+    assert.ok(!core.applyAutoGradientToComposerText(word, '#000000', '#ffffff').includes(':Demo42:'), word);
+  }
+  assert.equal(core.applyAutoSolidColorToComposerText('snake_case', '#000000'), '[color=#000000]snake_case[/color]');
+  const url = 'https://forum.exbo.net/a_b/:Demo42:_host';
+  for (const link of [url, '[сайт](' + url + ')', '[url=' + url + ']сайт[/url]']) {
+    const text = '_:' + link + ' рядом';
+    assert.ok(core.buildComposerGradientBbcode(text, '#000000', '#ffffff').includes(link), text);
+  }
+});
+
+test('Отложенный поиск 7TV читает только видимые посты и завершает длинную очередь без повторов (#128)', async () => {
+  const worker = sevenTvWorkerFixture(() => sevenTvPage());
+  const names = Array.from({ length: 60 }, (_, i) => 'Name' + i);
+  const { document, observe, session, drain, hasTimer } = sevenTvTab(worker, names);
+  await new Promise(setImmediate);
+  observe(false);
+  assert.equal(worker.calls.length, 0);
+  observe(true);
+  await new Promise(setImmediate);
+  assert.equal(worker.calls.length, 4);
+  document.hidden = true;
+  document.dispatchEvent(new Event('visibilitychange'));
+  assert.equal(hasTimer(), false);
+  names.pop(); // последний код удалён до возобновления
+  document.hidden = false;
+  document.dispatchEvent(new Event('visibilitychange'));
+  await drain();
+  session.destroy();
+  assert.deepEqual(worker.calls.map(call => call.query), names);
+});
+
+test('Один переключатель 7TV выключен на чистой установке и при обновлении, хост 7TV не запрашивается (#129)', async () => {
+  for (const previous of [null, { ui: { composerTemplatesEnabled: true } }, { ui: { sevenTvEnabled: 'true' } }]) {
+    assert.equal(core.normalizeSettings(previous).ui.sevenTvEnabled, false);
+  }
+  assert.equal(core.normalizeUiConfig({ sevenTvEnabled: true }).sevenTvEnabled, true);
+  for (const file of ['base', 'chrome', 'firefox']) {
+    const manifest = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../manifests/' + file + '.json')));
+    assert.ok(!manifest.host_permissions?.some(host => host.includes('7tv.app')));
+  }
+  const data = { exboQrSettings: {} };
+  const w = sevenTvWorkerFixture(() => sevenTvPage(), data);
+  await Promise.all([w.globals(), w.lookup('Test'), w.search('Test')]);
+  assert.equal(w.calls.length, 0);
+  data.exboQrSettings = { ui: { sevenTvEnabled: true } };
+  await w.search('Test');
+  assert.equal(w.calls.length, 1);
+  data.exboQrSettings.ui.sevenTvEnabled = false;
+  await Promise.all([w.globals(), w.lookup('Another'), w.search('Another')]);
+  assert.equal(w.calls.length, 1);
+});
+
+test('Выключение 7TV отменяет начатый поиск даже при активном Forum+ (#129)', async () => {
+  let running;
+  const w = sevenTvWorkerFixture((_, signal) => {
+    running = signal;
+    return new Promise((resolve, reject) => signal.addEventListener('abort', () => reject(signal.reason)));
+  });
+  const lookup = w.lookup('Stop');
+  await new Promise(setImmediate);
+  assert.equal(running.aborted, false);
+  w.changed({ exboQrSettings: { newValue: { ui: { sevenTvEnabled: false } } } }, 'local');
+  assert.equal(running.aborted, true);
+  assert.equal(await lookup, null);
+});
+
+test('7TV не повторяет промахи при поздних совпадениях после истечения минутного кэша (#130)', async () => {
+  for (const count of [60, 80, 100]) {
+    const names = Array.from({ length: count }, (_, i) => 'Name' + i);
+    const worker = sevenTvWorkerFixture(({ query }) => {
+      const i = Number(query.slice(4));
+      const found = count === 60 ? i === 54 : count === 80 ? i % 10 === 8 : i > 46;
+      return sevenTvPage(found ? [{ id: 'a'.repeat(24), defaultName: query }] : []);
+    });
+    const tab = sevenTvTab(worker, names);
+    await new Promise(setImmediate);
+    tab.observe(true);
+    await tab.drain();
+    assert.deepEqual(worker.calls.map(x => x.query).sort(), names.slice().sort());
+    tab.session.destroy();
+  }
+});
+
+test('7TV продолжает со второй страницы при исчерпании лимита между страницами (#130)', async () => {
+  const worker = sevenTvWorkerFixture(({ query }) => sevenTvPage([], query === 'TwoPages' ? 2 : 1));
+  for (let i = 0; i < 7; i++) await worker.lookup('Other' + i);
+  const tab = sevenTvTab(worker, ['TwoPages']);
+  await new Promise(setImmediate);
+  tab.observe(true);
+  await tab.drain();
+  assert.deepEqual(worker.calls.slice(7).map(x => x.page), [1, 2]);
+  tab.session.destroy();
+});
+
+test('7TV снимает запросы при скрытии, закрытии, смене темы или уходе за экран (#130)', async () => {
+  for (const action of ['hide', 'close', 'route', 'scroll']) {
+    const signals = [];
+    const worker = sevenTvWorkerFixture((params, signal) => {
+      if (signals.length >= 2) return sevenTvPage();
+      signals.push(signal);
+      return new Promise((resolve, reject) => signal.addEventListener('abort', () => reject(signal.reason)));
+    });
+    const tab = sevenTvTab(worker, ['First', 'Second', 'Third', 'Fourth', 'Fifth']);
+    await new Promise(setImmediate);
+    tab.observe(true);
+    await new Promise(setImmediate);
+    assert.equal(worker.calls.length, 2);
+    if (action === 'hide') {
+      tab.document.hidden = true;
+      tab.document.dispatchEvent(new Event('visibilitychange'));
+    } else if (action === 'route') {
+      tab.window.location.pathname = '/d/1-first/2';
+      tab.document.dispatchEvent(new Event('fpp-qr:route-change'));
+      assert.ok(signals.every(s => !s.aborted));
+      tab.window.location.pathname = '/d/2';
+      tab.document.dispatchEvent(new Event('fpp-qr:route-change'));
+    } else if (action === 'scroll') tab.observe(false);
+    else tab.window.dispatchEvent(new Event('pagehide'));
+    if (action === 'route' || action === 'close') tab.observe(true); // запоздалая запись старой страницы
+    await tab.drain();
+    assert.ok(signals.every(s => s.aborted), action);
+    assert.equal(worker.calls.length, 2, action);
+    if (action === 'hide' || action === 'close') {
+      if (action === 'hide') {
+        tab.document.hidden = false;
+        tab.document.dispatchEvent(new Event('visibilitychange'));
+      } else {
+        tab.window.dispatchEvent(new Event('pageshow'));
+        tab.observe(true);
+      }
+      await tab.drain();
+      assert.equal(worker.calls.length, 7);
+    }
+    tab.session.destroy();
+  }
+});
+
+test('Уход одной вкладки не прерывает общий запрос 7TV другой вкладки (#130)', async () => {
+  let complete, signal;
+  const worker = sevenTvWorkerFixture((_, sig) => {
+    signal = sig;
+    return new Promise(resolve => { complete = resolve; });
+  });
+  const tabs = [sevenTvTab(worker, ['Same']), sevenTvTab(worker, ['Same'])];
+  await new Promise(setImmediate);
+  tabs.forEach(tab => tab.observe(true));
+  await new Promise(setImmediate);
+  assert.equal(worker.calls.length, 1);
+  tabs[0].session.destroy();
+  assert.equal(signal.aborted, false);
+  complete(sevenTvPage([{ defaultName: 'Same', id: 'b'.repeat(24) }]));
+  await tabs[1].drain();
+  assert.equal(await worker.lookup('Same'), 'b'.repeat(24));
+  assert.equal(worker.calls.length, 1);
+  tabs[1].session.destroy();
+});
+
+test('7TV worker honours a disabled startup, cancels requests and resumes after re-enabling (#122)', async () => {
+  let handler, changed, signal;
+  let enabled = false;
+  const chrome = {
+    runtime: { onInstalled: { addListener() {} }, onMessage: { addListener(fn) { handler = fn; } } },
+    storage: {
+      onChanged: { addListener(fn) { changed = fn; } },
+      local: { get: async () => ({ fpp_global_enabled: enabled, exboQrSettings: { ui: { sevenTvEnabled: true } } }) }
+    }
+  };
+  const fetch = async (url, opts) => {
+    signal = opts.signal;
+    return new Promise((resolve, reject) => signal.addEventListener('abort', () => reject(signal.reason)));
+  };
+  vm.runInNewContext(fs.readFileSync(path.resolve(__dirname, '../src/background.js'), 'utf8'),
+    { chrome, AbortController, AbortSignal, fetch });
+  const run = type => new Promise(resolve => handler({ type, name: 'AYAYA', query: 'cat', page: 1 }, {}, resolve));
+  await Promise.all(['FP_GET_7TV_GLOBAL_EMOTES', 'FP_SEARCH_7TV_EMOTES'].map(run));
+  assert.equal(signal, undefined);
+  for (let i = 0; i < 2; i++) {
+    enabled = true;
+    const pending = run('FP_SEARCH_7TV_EMOTES');
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(signal.aborted, false);
+    enabled = false;
+    changed({ fpp_global_enabled: { newValue: false } }, 'local');
+    assert.equal(signal.aborted, true);
+    assert.equal(await pending, null);
+  }
+});
+
+test('Стартовые наборы и отключение функций сохраняют выбор облака из другой вкладки (#169)', async () => {
+  for (const type of ['FP_SAVE_STARTER_SELECTION', 'FP_UPDATE_MODULE_SELECTION']) {
+    for (const enabled of [false, true]) {
+      const local = { exboQrSettings: { ui: { cloudSyncEnabled: enabled, userNotes: { bob: 'Свежая' } } } };
+      let handler;
+      const chrome = {
+        runtime: { id: 'forum-plus', onInstalled: { addListener() {} }, onMessage: { addListener(fn) { handler = fn; } } },
+        storage: { local: {
+          async get(keys) { return Object.fromEntries(keys.map(key => [key, local[key]])); },
+          async set(values) { Object.assign(local, values); },
+        } }
+      };
+      vm.runInNewContext(fs.readFileSync(path.resolve(__dirname, '../src/background.js'), 'utf8'), { chrome });
+      const values = {
+        fpp_enabled_modules: {},
+        exboQrSettings: { ui: { cloudSyncEnabled: !enabled }, cloudWriteId: 'stale' }
+      };
+      const result = await new Promise(resolve => handler(
+        { type, values, stage: 'complete', writeMeta: { writeId: 'new' } },
+        { id: chrome.runtime.id, url: 'https://forum.exbo.net/' }, resolve
+      ));
+      assert.equal(result.cloudSyncEnabled, enabled);
+      assert.equal(result.userNotes.bob, 'Свежая');
+      assert.equal(local.exboQrSettings.ui.userNotes.bob, 'Свежая');
+      assert.equal(local.exboQrSettings.ui.cloudSyncEnabled, enabled);
+      assert.equal(local.exboQrSettings.cloudWriteId, enabled ? 'new' : undefined);
+    }
+  }
 });
 
 test('starter selection can retry a failed write and competing tabs apply only one preset', async () => {
@@ -576,6 +1971,7 @@ test('normalizeSettings applies 8-color defaults and clamps extended UI config c
     composerPreviewEnabled: false,
     composerLayoutFixEnabled: false,
     composerTemplatesEnabled: true,
+    sevenTvEnabled: false,
     postBookmarksEnabled: false,
     postScreenshotEnabled: false,
     opOnlyFilterEnabled: false,
@@ -587,6 +1983,8 @@ test('normalizeSettings applies 8-color defaults and clamps extended UI config c
     hideRegionBadges: false,
     profileThemesEnabled: true,
     profileEditButtonVisible: true,
+    hideProfileBioChip: false,
+    hideProfileControls: false,
     compactFeedEnabled: true,
     sidebarCollapseEnabled: true,
     sidebarCollapsed: false,
@@ -1000,6 +2398,21 @@ test('post permalinks, bookmark feed, seen badges, search filters, and composer 
   assert.ok(gradBb.includes('[color=#000000]A[/color]'));
   assert.ok(gradBb.includes('[color=#808080]B[/color]'));
   assert.ok(gradBb.includes('[color=#ffffff]C[/color]'));
+
+  const emote = ':7tv~01FEJ586700007WK8WM6W04KQN~ThighHigh:';
+  const namedEmote = ':Texas.Time:';
+  const coloredEmote = `[color=#00ff00]${emote}[/color]`;
+  for (const applyColor of [
+    (text) => core.buildComposerGradientBbcode(text, '#000000', '#ffffff'),
+    (text) => core.applyAutoGradientToComposerText(text, '#000000', '#ffffff'),
+    (text) => core.applyAutoSolidColorToComposerText(text, '#ff0000'),
+  ]) {
+    const result = applyColor(`a ${emote} b ${namedEmote} c ${coloredEmote}`);
+    assert.ok(result.includes(` ${emote} `), result);
+    assert.ok(result.includes(` ${namedEmote} `), result);
+    assert.ok(result.endsWith(coloredEmote), result);
+    assert.ok(result.startsWith('[color='), result);
+  }
 
   const autoGrad = core.applyAutoGradientToComposerText(
     'Привет @artimns [color=#112233]готово[/color] https://exbo.net `code` мир',
@@ -3013,6 +4426,7 @@ test('thread custom avatars sit at mountThemeEditor top level and replace post a
     userProfileCache: {},
     USER_PROFILE_CACHE_KEY: 'forumPlusUserProfileCache',
     isForumPlusActive: () => true,
+    isTouchLayout: () => false,
     isProfileThemesActive: () => Boolean(ctx.settings.ui && ctx.settings.ui.profileThemesEnabled),
     safeStorageSet: () => {},
     detectSandboxEnv: () => false,
@@ -3188,15 +4602,15 @@ test('PNG card columns: balanced split keeps reading order and leaves no empty c
 
 // The PNG card layout and mention chips live in content/*.ts as plain functions: load just those files
 // into a sandbox with the built core, a fake text measurer and fake loaded images.
-function loadPngLayoutFunctions() {
+function loadPngLayoutFunctions(extra = {}) {
   const dir = path.resolve(__dirname, '../src/modules/extension/content/');
-  const source = ['canvas-rich-text.ts', 'canvas-images-and-badges.ts', 'png-styled-text-runs.ts', 'png-card-layout.ts']
+  const source = ['canvas-rich-text.ts', 'canvas-images-and-badges.ts', 'png-styled-text-runs.ts', 'png-card-layout.ts',
+    'png-node-text-and-media.ts', 'png-post-blocks.ts', 'png-image-loading.ts']
     .map((f) => fs.readFileSync(path.join(dir, f), 'utf8').replace(/\r\n?/g, '\n'))
     .join('\n');
-  const ctx = { core, window: {}, document: {}, Array, Math, Number, String, Boolean, Object, parseFloat };
-  vm.createContext(ctx);
-  vm.runInContext(source + '\n;this.__fn = { planAdaptivePostCardLayout, wrapCanvasRichLines, parsePngChipBackground, pickReadablePngChipText };', ctx);
-  return ctx.__fn;
+  const ctx = { core, window: {}, document: {}, Array, Math, Number, String, Boolean, Object, parseFloat, URL, ...extra };
+  vm.runInNewContext(source, ctx);
+  return ctx;
 }
 const pngFn = loadPngLayoutFunctions();
 const fakeMeasure = { font: '', measureText: (t) => ({ width: String(t).length * 8 }) };
@@ -3204,6 +4618,73 @@ const pngFonts = { bodyFont: '400 16px sans-serif', quoteFont: '400 14px sans-se
 const textBlock = (text) => ({ type: 'text', text, runs: [{ text, color: '', bold: false, italic: false, bg: '' }] });
 const imageBlock = (w, h) => ({ type: 'image', loadedImg: { naturalWidth: w, naturalHeight: h }, alt: '' });
 const planPng = (blocks) => pngFn.planAdaptivePostCardLayout(fakeMeasure, blocks, pngFonts, false, 250, 14);
+
+test('PNG card: 7TV остаётся в строке поста и цитаты, при ошибке виден код (#136)', async () => {
+  const requests = [];
+  const id = 'a'.repeat(24);
+  const src = 'https://cdn.7tv.app/emote/' + id + '/1x.webp';
+  const original = ':7tv~' + id + '~Cat:';
+  const settings = { ui: { sevenTvEnabled: true } };
+  const sevenTvOriginals = new WeakMap();
+  const png = loadPngLayoutFunctions({
+    settings, sevenTvOriginals, isForumPlusActive: () => true,
+    window: { setTimeout, clearTimeout, getComputedStyle: () => ({}) },
+    chrome: { runtime: { sendMessage(msg, done) {
+      requests.push(structuredClone(msg));
+      done({ ok: true, dataUrl: 'data:image/webp;base64,AA==' });
+    } } },
+    Image: class {
+      naturalWidth = 56;
+      naturalHeight = 28;
+      set src(value) { this.onload(); }
+    }
+  });
+  const text = nodeValue => ({ nodeType: 3, nodeValue });
+  const element = (tagName, ...childNodes) => ({ nodeType: 1, tagName, childNodes, querySelector: () => null });
+  const emote = (url = src) => {
+    const img = element('IMG');
+    const span = element('SPAN', element('BUTTON', img));
+    sevenTvOriginals.set(span, original);
+    img.className = 'emoji fp-7tv-emote';
+    img.classList = { contains: cls => img.className.split(' ').includes(cls) };
+    img.getAttribute = key => ({ src: url, alt: 'Cat' })[key];
+    img.closest = selector => selector === '.fp-7tv-text' ? span : null;
+    return span;
+  };
+  const quote = element('BLOCKQUOTE', emote());
+  quote.querySelectorAll = () => [quote.childNodes[0].childNodes[0].childNodes[0]];
+  const body = element('DIV', text('A'), emote(), emote(), text('B'), quote);
+  const raw = png.extractPostBlocksForPng(body);
+  const { blocks } = await png.loadPngImagesForBlocks(raw);
+  assert.deepEqual(requests, [{ type: 'FP_FETCH_IMAGE_DATA_URL', url: src, sevenTv: true }]);
+  assert.equal(raw[0].runs[1].loadedImg, undefined, 'исходные блоки пригодны для повтора без изображений');
+  for (const wide of [false, true]) {
+    const [post, cited] = png.buildSingleColumnLayoutBlocks(fakeMeasure, blocks, 240, pngFonts, wide);
+    assert.equal(post.textH, 28);
+    assert.equal(cited.boxH, 2 * cited.padY + 28);
+    assert.equal(cited.images.length, 0);
+    assert.ok(cited.lines[0][0].loadedImg);
+    const calls = [];
+    const ctx = { ...fakeMeasure, fillText: (s, x) => calls.push([s, x]),
+      drawImage: (img, ...rect) => calls.push(rect) };
+    const y = png.drawCanvasRichLines(ctx, post.lines, 0, 0, 16, post.lineH, 13, pngFonts.bodyFont, '#fff');
+    assert.equal(y, post.textH);
+    assert.deepEqual(calls, [['A', 0], [8, 0, 56, 28], [64, 0, 56, 28], ['B', 120]]);
+  }
+  const wrapped = png.wrapCanvasRichLines(fakeMeasure, blocks[0].runs, pngFonts.bodyFont, 64, 5);
+  assert.equal(wrapped.length, 2);
+  assert.equal(wrapped[1][0].drawW, 56);
+
+  png.chrome.runtime.sendMessage = (msg, done) => { requests.push(msg); done({ ok: false }); };
+  const failed = await png.loadPngImagesForBlocks(raw);
+  assert.equal(planPng(failed.blocks).columns[0][0].lines[0][0].text, 'A:Cat::Cat:B');
+  await png.loadPngImagesForBlocks(png.extractPostBlocksForPng(element('DIV', emote(src + '?private'))));
+  settings.ui.sevenTvEnabled = false;
+  const disabled = await png.loadPngImagesForBlocks(png.extractPostBlocksForPng(body));
+  assert.equal(disabled.blocks[0].runs[0].text, 'A' + original + original + 'B');
+  await png.loadPngImagesForBlocks(raw);
+  assert.equal(requests.length, 2, 'при ошибке нет запроса прав, изменённый URL и выключенный 7TV не загружаются');
+});
 
 test('PNG card layout: a post that fits stays a portrait card, pictures alone do not widen it', () => {
   // Post #1525: text, a wide image, text, three images in a row, text. Four pictures used to force the wide layout.
@@ -3342,6 +4823,26 @@ test('dev and region badges and the profile edit button can be hidden; all are s
   assert.ok(markup.includes('data-ui-toggle="showUserNotes"'), 'notes must keep their on/off switch');
   assert.ok(markup.includes('id="fp-forum-search"') && markup.includes('data-ui-toggle="forumSearchEnabled"'), 'search filters must keep their on/off switch');
   assert.ok(markup.includes('data-new-badge="f-forum-search"'));
+});
+
+test('Профили сохраняют два независимых переключателя скрытия и показывают новинки (#133, #134)', () => {
+  const markup = profileModule('launcher-and-panel-markup');
+  const profiles = markup.split('data-view="profiles"')[1].split('data-view=')[0];
+  assert.ok(markup.includes('data-tab-bang="profiles"'));
+  for (const [key, badge] of [['hideProfileBioChip', 'f-hide-profile-bio-chip'], ['hideProfileControls', 'f-hide-profile-controls']]) {
+    assert.equal(core.normalizeUiConfig({})[key], false);
+    assert.equal(core.normalizeUiConfig({ [key]: 'true' })[key], false);
+    const saved = core.normalizeSettings({ ui: { [key]: true } });
+    const loaded = core.normalizeSettings(JSON.parse(JSON.stringify(saved)));
+    assert.equal(loaded.ui[key], true);
+    assert.equal(loaded.ui.profileEditButtonVisible, true);
+    assert.equal(loaded.ui.profileThemesEnabled, true);
+    assert.equal(core.disableForumEnhancements(loaded).ui[key], false);
+    assert.equal(core.NEW_FEATURE_BADGES[badge].tab, 'profiles');
+    assert.ok(profiles.includes('data-new-target="' + badge + '"'));
+    assert.ok(profiles.includes('data-new-badge="' + badge + '"'));
+    assert.ok(profiles.includes('data-ui-toggle="' + key + '"'));
+  }
 });
 
 test('a media button follows the current player when Flarum reuses its container', () => {
@@ -3602,7 +5103,7 @@ test('шаблоны сообщений входят в полный бэкап 
   const restored = core.parseFullBackup(json);
   assert.equal(restored.ok, true);
   assert.deepEqual(plain(restored.backup.templates), templates);
-  assert.deepEqual(plain(core.parseFullBackup(JSON.stringify({ settings: { ui: {} } })).backup.templates), [], 'старый бэкап без шаблонов не ломает импорт');
+  assert.deepEqual(plain(core.parseFullBackup(JSON.stringify({ settings: { ui: { compactHeader: false } } })).backup.templates), [], 'старый бэкап без шаблонов не ломает импорт');
 });
 
 test('сворачиваемое меню разделов и шаблоны сообщений включаются по умолчанию и выключаются тумблерами', () => {

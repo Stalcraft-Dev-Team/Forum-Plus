@@ -60,7 +60,8 @@ html.exbo-qr-enabled.fp-media-lightbox-on .fp-gal-stage-view img {
   animation: fp-tab-in 0.2s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
-#forumplus-media-lightbox[hidden] {
+#forumplus-media-lightbox[hidden],
+#forumplus-media-lightbox [hidden] {
   display: none !important;
 }
 

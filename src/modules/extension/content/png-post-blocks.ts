@@ -177,12 +177,7 @@ function extractPostBlocksForPng(postBody) {
         if (imgEntry) {
           pushImageBlock(imgEntry);
         } else {
-          var eSrc = (child.getAttribute && (child.getAttribute('src') || child.getAttribute('data-src'))) || child.currentSrc || '';
-          if (typeof core.isLikelyEmojiOrIconImage === 'function' && core.isLikelyEmojiOrIconImage(eSrc, child.className)) {
-            var emAlt = String((child.getAttribute && child.getAttribute('alt')) || '').trim();
-            textBuf += emAlt;
-            if (typeof pushPngStyledText === 'function') pushPngStyledText(runsBuf, emAlt, childStyle);
-          }
+          textBuf += collectPngEmoji(child, runsBuf, childStyle);
         }
         continue;
       }

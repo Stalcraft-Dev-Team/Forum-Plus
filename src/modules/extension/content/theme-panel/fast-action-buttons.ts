@@ -85,9 +85,5 @@ if (fastExtractBgBtn) {
 
 var fastOpenFeedBtn = panel.querySelector('[data-fast-open-feed]');
 if (fastOpenFeedBtn) {
-  fastOpenFeedBtn.addEventListener('click', function () {
-    if (typeof openBookmarksFeedModal === 'function') {
-      openBookmarksFeedModal();
-    }
-  });
+  fastOpenFeedBtn.addEventListener('click', openBookmarksFeedModal);
 }

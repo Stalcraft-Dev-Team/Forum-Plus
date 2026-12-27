@@ -7,14 +7,19 @@ function onPanelClick(sel, fn) {
   if (el) el.addEventListener('click', fn);
 }
 
-function saveForumModuleSelection(values, stage, includesQol) {
+async function saveForumModuleSelection(values, stage, includesQol) {
   var payload = prepareStorageWritePayload(stage ? Object.assign({ [ONBOARDING_KEY]: stage }, values) : values, 'local');
   var writeMeta = payload[WRITE_META_KEY];
   delete payload[WRITE_META_KEY];
-  return sendBgMessage({
+  var result = await sendBgMessage({
     type: stage ? 'FP_SAVE_STARTER_SELECTION' : 'FP_UPDATE_MODULE_SELECTION',
     values: values ? payload : null, stage: stage, includesQol: includesQol, writeMeta: writeMeta
   });
+  if (typeof result?.cloudSyncEnabled === 'boolean' && values?.[SETTINGS_KEY]?.ui) {
+    values[SETTINGS_KEY].ui.cloudSyncEnabled = result.cloudSyncEnabled;
+    if (result.userNotes) values[SETTINGS_KEY].ui.userNotes = core.normalizeUserNotesMap(result.userNotes);
+  }
+  return result;
 }
 
 async function applyForumSettingsSelection(nextSettings, nextGradient, moduleIds, persistSelection) {
@@ -31,6 +36,7 @@ async function applyForumSettingsSelection(nextSettings, nextGradient, moduleIds
     return persistSelection ? persistSelection(values) : (await saveForumModuleSelection(values))?.ok === true;
   });
   if (!saved) return false;
+  sevenTvConsentRevision++;
   settings = nextSettings;
   gradient = nextGradient;
   if (getComposerAutoGradState().enabled) saveComposerAutoGradState({ enabled: false });
@@ -240,6 +246,10 @@ if (importCodeBtn) {
   });
 }
 
+onPanelClick('[data-seven-tv-intro]', function () {
+  void openSevenTvIntro({ markSeen: false });
+});
+
 onPanelClick('[data-export-json]', function () {
   var json = core.exportThemeBundle(settings, gradient);
   var box = panel.querySelector('[data-json-box]');
@@ -286,11 +296,29 @@ onPanelClick('[data-import-json]', function () {
 var backupExportBtn = panel.querySelector('[data-backup-export]');
 var backupImportBtn = panel.querySelector('[data-backup-import]');
 var backupFileInput = panel.querySelector('[data-backup-file]');
+var backupMaxBytes = 5 * 1024 * 1024;
 
 if (backupExportBtn) {
-  backupExportBtn.addEventListener('click', function () {
-    var json = core.exportFullBackup(settings, gradient, presets, composerTemplates);
-    var blob = new Blob([json], { type: 'application/json;charset=utf-8' });
+  backupExportBtn.addEventListener('click', async function () {
+    var data = await safeStorageGet([sevenTvFavoritesKey, COMPOSER_TEMPLATES_KEY, SETTINGS_KEY], 'local');
+    if (!data) {
+      setStatus('Не удалось прочитать данные расширения. Резервная копия не создана.');
+      return;
+    }
+    var exportSettings = Object.assign({}, settings, {
+      ui: Object.assign({}, settings.ui, { userNotes: core.normalizeUserNotesMap(data[SETTINGS_KEY]?.ui?.userNotes) })
+    });
+    var makeBlob = function (compact) {
+      var json = core.exportFullBackup(exportSettings, gradient, presets, data[COMPOSER_TEMPLATES_KEY], data[sevenTvFavoritesKey], compact);
+      return new Blob([json], { type: 'application/json;charset=utf-8' });
+    };
+    var blob = makeBlob(false);
+    // Убираем только отступы JSON. Содержимое копии не сокращаем.
+    if (blob.size > backupMaxBytes) blob = makeBlob(true);
+    if (blob.size > backupMaxBytes) {
+      setStatus('Копия больше 5 МБ. Файл не создан, все данные остались в браузере.');
+      return;
+    }
     var url = URL.createObjectURL(blob);
     var a = document.createElement('a');
     a.href = url;
@@ -303,50 +331,198 @@ if (backupExportBtn) {
   });
 }
 
+function backupImportBase(stored) {
+  return {
+    settings: core.normalizeSettings(stored[SETTINGS_KEY]),
+    gradient: core.normalizeGradient(stored[GRADIENT_KEY]),
+    presets: core.normalizePresetsArray(stored[PRESET_KEY])
+  };
+}
+
+async function confirmBackupImport(backup, beforeUi) {
+  var dialog = panel.querySelector('.fp-backup-confirm');
+  var toggle = dialog.querySelector('#fp-backup-seven-tv');
+  var cloudToggle = dialog.querySelector('#fp-backup-cloud-sync');
+  var askSevenTv = backup.settings.ui.sevenTvEnabled && !beforeUi.sevenTvEnabled;
+  var askCloud = backup.settings.ui.cloudSyncEnabled && !beforeUi.cloudSyncEnabled;
+  dialog.querySelector('[data-backup-opt-in]').hidden = !askSevenTv;
+  dialog.querySelector('[data-backup-cloud-opt-in]').hidden = !askCloud;
+  toggle.checked = false;
+  cloudToggle.checked = false;
+  dialog.querySelector('#fp-backup-summary').textContent =
+    (backup.partial
+      ? 'Данные из файла заменят соответствующие настройки. Пропущенные разделы сохранятся.' +
+        (backup.hasTemplates ? ' Список шаблонов будет заменён.' : ' Текущие шаблоны сохранятся.')
+      : backup.hasTemplates
+      ? 'Настройки, заметки, темы и шаблоны будут заменены данными из файла.'
+      : 'Настройки, заметки и темы будут заменены данными из файла. Текущие шаблоны сохранятся.') +
+    ' Избранные смайлы из копии добавятся к вашим.';
+  // Escape при повторном открытии не должен повторять предыдущее решение.
+  dialog.returnValue = '';
+  dialog.showModal();
+  await new Promise(function (resolve) {
+    dialog.addEventListener('close', resolve, { once: true });
+  });
+  if (dialog.returnValue !== 'restore') return false;
+  if (askSevenTv) backup.settings.ui.sevenTvEnabled = toggle.checked;
+  if (askCloud) backup.settings.ui.cloudSyncEnabled = cloudToggle.checked;
+  return true;
+}
+
+// До успешной записи не меняем ни состояние панели, ни отдельные ключи хранилища.
+async function restoreFullBackup(backup, raw, before, keys) {
+  var errorMessage = 'Не удалось сохранить данные. Импорт прерван.';
+  var importTimestamp, previousTemplates;
+  function persistBackup(favorites, local) {
+    if (!local) return false;
+    // Проверяем хранилище уже под блокировкой избранного. Событие onChanged
+    // другой вкладки может прийти позже, а время двух записей может совпасть.
+    var beforeUi = before[SETTINGS_KEY]?.ui;
+    var currentUi = local[SETTINGS_KEY]?.ui;
+    var consentChanged = ['cloudSyncEnabled', 'sevenTvEnabled'].some(function (key) {
+      return (beforeUi?.[key] === true) !== (currentUi?.[key] === true);
+    });
+    var templatesChanged = backup.hasTemplates &&
+      JSON.stringify(before[COMPOSER_TEMPLATES_KEY]) !== JSON.stringify(local[COMPOSER_TEMPLATES_KEY]);
+    var settingsChanged = keys.some(function (key) {
+      return key !== COMPOSER_TEMPLATES_KEY && JSON.stringify(before[key]) !== JSON.stringify(local[key]);
+    });
+    if (pendingLocalSettingsWrite || consentChanged || templatesChanged || (settingsChanged && !backup.partial)) {
+      errorMessage = 'Данные изменились во время восстановления. Импорт прерван. Проверьте настройки и выберите файл ещё раз.';
+      return false;
+    }
+    if (settingsChanged) {
+      // Старый частичный JSON накладываем на свежие данные. Ответы в диалоге
+      // при этом важнее повторно прочитанных значений из файла.
+      var fresh = core.parseFullBackup(raw, backupImportBase(local)).backup;
+      fresh.settings.ui.sevenTvEnabled = backup.settings.ui.sevenTvEnabled;
+      fresh.settings.ui.cloudSyncEnabled = backup.settings.ui.cloudSyncEnabled;
+      backup = fresh;
+    }
+    backup.settings.enabled = true;
+    var payload = {
+      [SETTINGS_KEY]: backup.settings,
+      [GRADIENT_KEY]: backup.gradient,
+      [PRESET_KEY]: backup.presets
+    };
+    if (backup.hasTemplates) payload[COMPOSER_TEMPLATES_KEY] = backup.templates;
+    if (favorites) payload[sevenTvFavoritesKey] = favorites;
+    previousTemplates = composerTemplates;
+    var saving = savePanelStorage(payload, function (error) {
+      if (error?.message === 'Consent changed') {
+        errorMessage = 'Выбор 7TV изменился в другой вкладке. Проверьте настройки и выберите файл ещё раз.';
+      }
+      if (error?.message === 'Settings changed') {
+        errorMessage = 'Настройки изменились во время восстановления. Проверьте их и выберите файл ещё раз.';
+      }
+      if (error?.message === 'Templates changed') {
+        errorMessage = 'Шаблоны изменились в другой вкладке. Импорт прерван. Проверьте шаблоны и выберите файл ещё раз.';
+      }
+      if (/quota|disk full|out of space/i.test(String(error))) {
+        errorMessage = 'Недостаточно места в хранилище расширения. Импорт прерван, прежние данные сохранены.';
+      }
+    }, {
+      importing: true, sevenTvEnabled: beforeUi?.sevenTvEnabled === true,
+      settingsBefore: safeJsonSignature(local[SETTINGS_KEY]),
+      templatesBefore: backup.hasTemplates ? safeJsonSignature(local[COMPOSER_TEMPLATES_KEY]) : undefined
+    });
+    importTimestamp = settingsStorageUpdatedAt;
+    return saving;
+  }
+  var saved;
+  if (backup.sevenTvFavorites.length) {
+    // Удерживаем блокировку избранного до завершения общей записи.
+    saved = await updateSevenTvFavorites(function (items) {
+      for (var item of backup.sevenTvFavorites) {
+        if (!items.has(item.id)) items.set(item.id, item.name);
+      }
+    }, persistBackup, keys);
+  } else {
+    saved = await persistBackup(null, await safeStorageGet(keys, 'local'));
+  }
+  if (!saved) {
+    setStatus(errorMessage);
+    return;
+  }
+  // Пока ждали запись, другая вкладка или редактор могли сохранить более свежие данные.
+  var templatesChanged = previousTemplates !== composerTemplates &&
+    (!backup.hasTemplates || safeJsonSignature(composerTemplates) !== safeJsonSignature(backup.templates));
+  var changed = importTimestamp !== settingsStorageUpdatedAt || templatesChanged;
+  if (changed) {
+    if (pendingLocalSettingsWrite) await pendingLocalSettingsWrite;
+    var current = await safeStorageGet([SETTINGS_KEY, GRADIENT_KEY, PRESET_KEY, COMPOSER_TEMPLATES_KEY], 'local');
+    if (!current) {
+      setStatus('Копия сохранена. Обновите страницу для загрузки актуальных настроек.');
+      return;
+    }
+    settings = core.normalizeSettings(current[SETTINGS_KEY]);
+    gradient = core.normalizeGradient(current[GRADIENT_KEY]);
+    presets = core.normalizePresetsArray(current[PRESET_KEY]);
+    composerTemplates = core.normalizeComposerTemplates(current[COMPOSER_TEMPLATES_KEY]);
+  } else {
+    settings = backup.settings;
+    gradient = backup.gradient;
+    presets = backup.presets;
+    if (backup.hasTemplates) composerTemplates = backup.templates;
+  }
+  selectedPreset = -1;
+  if (typeof refreshComposerTemplatesUiHook === 'function') refreshComposerTemplatesUiHook();
+  syncForumThemeRoot();
+  syncUiControls();
+  syncGradientControls();
+  renderColorControls();
+  refreshPresets();
+  applyPostEnhancements();
+  setStatus(changed ? 'Копия восстановлена с учётом последующих изменений.' : 'Резервная копия успешно восстановлена');
+}
+
 if (backupImportBtn && backupFileInput) {
+  panel.querySelector('.fp-backup-confirm').addEventListener('keydown', function (event) {
+    event.stopPropagation();
+  });
   backupImportBtn.addEventListener('click', function () {
     backupFileInput.value = '';
     backupFileInput.click();
   });
 
-  backupFileInput.addEventListener('change', function () {
+  backupFileInput.addEventListener('change', async function () {
     var file = backupFileInput.files && backupFileInput.files[0];
-    if (!file) {
+    if (!file || backupImportBtn.disabled) {
       return;
     }
-    if (file.size > 5 * 1024 * 1024) {
+    if (file.size > backupMaxBytes) {
       setStatus('Файл слишком большой (максимум 5 МБ)');
       return;
     }
-    var reader = new FileReader();
-    reader.onload = function () {
-      var res = core.parseFullBackup(String(reader.result || ''));
+    backupImportBtn.disabled = true;
+    var wasInert = panel.inert;
+    try {
+      var raw = await file.text();
+      var keys = [SETTINGS_KEY, GRADIENT_KEY, PRESET_KEY, COMPOSER_TEMPLATES_KEY];
+      var before = await safeStorageGet(keys, 'local');
+      if (!before) {
+        setStatus('Не удалось прочитать текущие настройки. Импорт прерван.');
+        return;
+      }
+      var base = backupImportBase(before);
+      var res = core.parseFullBackup(raw, base);
       if (!res.ok) {
         setStatus(res.error);
         return;
       }
-      settings = res.backup.settings;
-      settings.enabled = true;
-      gradient = res.backup.gradient;
-      presets = res.backup.presets;
-      selectedPreset = -1;
-      if (Array.isArray(res.backup.templates)) {
-        composerTemplates = res.backup.templates;
-        safeStorageSet({ [COMPOSER_TEMPLATES_KEY]: composerTemplates }, 'local');
-        if (typeof refreshComposerTemplatesUiHook === 'function') refreshComposerTemplatesUiHook();
+      if (!await confirmBackupImport(res.backup, base.settings.ui)) {
+        setStatus('Восстановление отменено. Данные не изменены.');
+        return;
       }
-      syncForumThemeRoot();
-      syncUiControls();
-      syncGradientControls();
-      renderColorControls();
-      refreshPresets();
-      applyPostEnhancements();
-      saveStorage();
-      setStatus('Резервная копия успешно восстановлена');
-    };
-    reader.onerror = function () {
-      setStatus('Не удалось прочитать файл');
-    };
-    reader.readAsText(file);
+      // Подвал со случайной темой при повороте экрана переезжает за пределы .fp-scroll.
+      panel.inert = true;
+      await restoreFullBackup(res.backup, raw, before, keys);
+    } catch (_error) {
+      setStatus('Не удалось восстановить копию. Проверьте файл и повторите попытку.');
+    } finally {
+      panel.inert = wasInert;
+      backupImportBtn.disabled = false;
+      backupImportBtn.focus({ preventScroll: true });
+    }
   });
 }

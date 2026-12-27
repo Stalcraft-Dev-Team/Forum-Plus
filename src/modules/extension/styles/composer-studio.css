@@ -257,7 +257,8 @@
 }
 
 /* Шаблоны сообщений: кнопка в панели редактора и всплывающая панель со списком. */
-.fp-composer-templates-btn {
+.fp-composer-templates-btn,
+.fp-7tv-trigger {
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -270,7 +271,8 @@
   font-weight: 600;
   cursor: pointer;
 }
-.fp-composer-templates-btn[aria-expanded="true"] {
+.fp-composer-templates-btn[aria-expanded="true"],
+.fp-7tv-trigger:is(:hover, [aria-expanded="true"]) {
   border-color: var(--exbo-qr-theme-accent, var(--primary-color, #40c6ff));
 }
 #forumplus-composer-templates {

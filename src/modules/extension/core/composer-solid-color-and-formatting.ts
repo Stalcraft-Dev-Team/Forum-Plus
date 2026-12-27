@@ -60,28 +60,32 @@ function getComposerMentionPatterns() {
   ];
 }
 
-function withProtectedComposerMentions(rawText, transformFn) {
+function withProtectedComposerTokens(rawText, transformFn, selectionStart, selectionEnd) {
   var text = String(rawText == null ? '' : rawText);
   if (!text || typeof transformFn !== 'function') return text;
+  var cursor = selectionStart == null ? 0 : selectionStart;
+  var end = selectionEnd == null ? text.length : selectionEnd;
+  // Метка без букв переживает смену регистра. Такую же метку из текста тоже сохраняем.
+  var tokenRx = new RegExp(getComposerMentionPatterns().concat(composerEmotePattern.source, '\uE000').join('|'), 'gu');
   var saved = [];
-  var mentionRx = new RegExp(getComposerMentionPatterns().join('|'), 'g');
-  var stashed = text.replace(mentionRx, function (match) {
-    var idx = saved.length;
-    saved.push(match);
-    return '\uE000FPMNT' + idx + '\uE001';
-  });
-  var result = transformFn(stashed);
-  if (!saved.length || typeof result !== 'string') return result;
-  return result.replace(/\uE000FPMNT(\d+)\uE001/g, function (_m, idxStr) {
-    var idx = Number(idxStr);
-    return idx >= 0 && idx < saved.length ? saved[idx] : _m;
-  });
+  var stashed = '';
+  for (var match of text.matchAll(tokenRx)) {
+    if (match.index >= end) break;
+    var tokenEnd = Math.min(end, match.index + match[0].length);
+    if (tokenEnd <= cursor) continue;
+    var tokenStart = Math.max(cursor, match.index);
+    stashed += text.slice(cursor, tokenStart) + '\uE000' + saved.length + '\uE001';
+    saved.push(text.slice(tokenStart, tokenEnd));
+    cursor = tokenEnd;
+  }
+  var result = transformFn(stashed + text.slice(cursor, end));
+  return result.replace(/\uE000(\d+)\uE001/g, function (_m, idx) { return saved[idx]; });
 }
 
 function stripComposerFormatting(rawText) {
   var text = String(rawText == null ? '' : rawText);
   if (!text) return '';
-  return withProtectedComposerMentions(text, function (safeText) {
+  return withProtectedComposerTokens(text, function (safeText) {
     var prev = '';
     var cur = safeText;
     for (var pass = 0; pass < 4 && cur !== prev; pass++) {

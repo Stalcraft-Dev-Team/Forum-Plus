@@ -17,7 +17,9 @@ Forum+ работает на форуме EXBO (forum.exbo.net). У расшир
 - копия вашего списка игнорирования с форума для модуля True Ignore;
 - кэши аватаров, кодов профилей и базы предметов.
 
-Эти данные никуда не отправляются. Если вы включите синхронизацию настроек, браузер перенесёт основные настройки и сохранённые темы между вашими устройствами через ваш аккаунт Google или Mozilla.
+Если вы включите синхронизацию, браузер сможет перенести основные настройки, личные заметки, списки VIP, стоп-слов и ключевых слов, градиент и сохранённые темы через ваш аккаунт Google или Mozilla. При восстановлении из файла включение синхронизации требует отдельного согласия. По умолчанию переключатель в окне восстановления выключен.
+
+Выбор 7TV, избранные смайлы и шаблоны сообщений остаются в текущем профиле браузера. Их можно перенести вручную через резервную копию. Forum+ хранит на устройстве служебную отметку последней успешной записи в хранилище синхронизации, чтобы при сбое защитить локальные изменения.
 
 ## Что уходит на сторонние сайты
 
@@ -26,6 +28,7 @@ Forum+ работает на форуме EXBO (forum.exbo.net). У расшир
 - **dpaste.org, bpa.st, paste.rs.** Когда вы смотрите профиль с коротким кодом Forum+, расширение скачивает этот код. Если фоновый процесс недоступен, тот же код может прочитать встроенная страница расширения без передачи файлов cookie.
 - **Сайты с изображениями.** Картинки по ссылкам загружаются с сайтов, где они лежат: ваш фон, баннеры и аватары из профилей других пользователей Forum+, картинки для PNG-снимка поста. Эти сайты видят ваш IP-адрес, как при обычном открытии картинки. Доступ к картинкам с любых сайтов не выдаётся при установке: Forum+ попросит его отдельным окном, только если картинка для вашего действия не загрузилась без него.
 - **Google Fonts.** Расширение обращается к нему, когда вы открываете каталог шрифтов или пользуетесь установленным из него шрифтом. Встроенные шрифты и шрифты системы к Google не обращаются.
+- **7TV.** Функция выключена по умолчанию. Если в резервной копии 7TV включён, а у вас выключен, включить его при восстановлении можно отдельным переключателем. Избранное можно восстановить без обращений к сервису. После включения «Смайлов 7TV» в разделе «Удобства форума» Forum+ загружает глобальный набор с api.7tv.app и кэширует его на 12 часов. В API отправляются поисковые запросы из каталога и неизвестные имена из отдельных кодов `:Имя:` в опубликованных сообщениях темы. Для предпросмотра черновиков Forum+ не ищет имена через API. Остальной текст постов и данные аккаунта форума остаются на устройстве. Имена и идентификаторы найденных смайлов сохраняются локально вместе с избранным. При выключении функции Forum+ прекращает обращения к 7TV и сохраняет избранное. 7TV получает IP-адрес и идентификаторы картинок, загружаемых с cdn.7tv.app. Адрес страницы форума в запросе картинки не передаётся. При создании PNG-снимка Forum+ может повторно загрузить картинки смайлов с cdn.7tv.app. Сам снимок создаётся на устройстве. Имена и ID избранных смайлов входят в JSON-файл при экспорте настроек.
 - **raw.githubusercontent.com.** Модуль анонимизации загружает оттуда публичную базу предметов STALCRAFT. Ваши данные туда не передаются.
 - **YouTube (youtube-nocookie.com).** Подключается, когда вы открываете видео во встроенном просмотрщике.
 
@@ -61,7 +64,9 @@ Forum+ works on the EXBO forum (forum.exbo.net). It has no server of its own. It
 - a copy of your forum ignore list;
 - caches.
 
-None of this leaves the device. If you turn on settings sync, your browser carries the main settings and saved themes between your devices through your Google or Mozilla account.
+If you enable sync, your browser can transfer your main settings, personal notes, VIP list, stop words, keywords, gradient and saved themes through your Google or Mozilla account. Enabling sync while restoring a backup requires separate consent. The switch in the restore dialog is off by default.
+
+Your choice to enable 7TV, favorite emotes and message templates stay in this browser profile. You can transfer them manually in a backup. Forum+ stores a local record of the last successful write to the browser’s sync storage to protect local edits when a write fails.
 
 **Sent to third parties:**
 
@@ -70,6 +75,7 @@ None of this leaves the device. If you turn on settings sync, your browser carri
 - **dpaste.org, bpa.st, paste.rs.** Short codes are read from these sites when you view a profile that uses one. If the background process is unavailable, a bundled extension page may read the same code without cookies.
 - **Image hosts.** Images you or other Forum+ users link to are loaded from the sites that host them. Access to images on any site is not granted at install: Forum+ asks for it in a separate window only when an image needed for your action could not be loaded without it.
 - **Google Fonts.** Contacted when you open the font catalog or use a font installed from it. Built-in and system fonts do not contact Google.
+- **7TV.** This feature is off by default. If a backup has 7TV enabled and your current settings do not, the restore dialog offers a separate switch that is off by default. You can restore favorites without contacting 7TV. Once you enable 7TV emotes in the forum features panel, Forum+ fetches the global emote set from api.7tv.app and caches it locally for 12 hours. The API receives picker search queries and uncached names from standalone `:Name:` codes in published discussion posts. Previewing a draft does not trigger API lookups for names. The rest of the post and forum account data stay on the device. Resolved names and IDs are cached locally. Turning the feature off stops requests to 7TV and keeps your local favorites. 7TV receives the IP address and IDs of images loaded from cdn.7tv.app. Image requests omit the forum page URL. When you create a PNG of a post, Forum+ may fetch its emote images again from cdn.7tv.app. The screenshot is generated on your device. Favorite emote names and IDs are included when you export a JSON backup.
 - **raw.githubusercontent.com.** The public STALCRAFT item database is loaded from there.
 - **YouTube (youtube-nocookie.com).** Contacted when you open a video in the viewer.
 

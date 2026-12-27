@@ -204,6 +204,11 @@ function extractReactionCountsFromPost(
   return { counts, userReaction };
 }
 
+export function normalizePreviewPostNumber(value: unknown): number | null {
+  const number = typeof value === 'string' && /^[1-9]\d*$/.test(value) ? Number(value) : value;
+  return typeof number === 'number' && Number.isSafeInteger(number) && number > 0 ? number : null;
+}
+
 export function extractFirstPostIdFromDiscussionJson(discJson: any): string {
   const disc = discJson?.data;
   if (!disc) return '';
@@ -257,6 +262,7 @@ export function parseFlarumDiscussionJsonApi(
     title: String(discAttrs.title || fallbackTitle || `Тема #${disc.id}`),
     url,
     firstPostId: firstPost?.id != null ? String(firstPost.id) : (firstPostIdRef || ''),
+    firstPostNumber: normalizePreviewPostNumber(postAttrs.number),
     authorName: String(authorAttrs.displayName || authorAttrs.username || 'Участник'),
     authorAvatar: sanitizePreviewUrl(authorAttrs.avatarUrl),
     authorColor: String(authorAttrs.color || '#38bdf8'),

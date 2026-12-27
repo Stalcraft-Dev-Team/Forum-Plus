@@ -2,6 +2,7 @@ import { DEFAULT_REACTIONS } from '../quick-reaction/catalog';
 import { callBridge } from '../quick-reaction/sandboxBridge';
 import {
   extractFirstPostIdFromDiscussionJson,
+  normalizePreviewPostNumber,
   parseFlarumDiscussionJsonApi,
   sanitizePostHtmlForPreview,
 } from './sanitize';
@@ -135,6 +136,7 @@ function readFromSandboxStore(discussionId: string, fallbackTitle: string, fallb
     title: typeof disc.title === 'function' ? String(disc.title()) : fallbackTitle,
     url: fallbackUrl || `/d/${discussionId}`,
     firstPostId: firstId,
+    firstPostNumber: normalizePreviewPostNumber(typeof firstPost?.number === 'function' ? firstPost.number() : firstPost?.attributes?.number),
     authorName: userObj && typeof userObj.username === 'function' ? String(userObj.username()) : 'Автор',
     authorAvatar: '',
     authorColor: '#38bdf8',

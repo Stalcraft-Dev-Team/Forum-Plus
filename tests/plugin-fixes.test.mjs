@@ -526,6 +526,42 @@ async function previewFixture() {
   return { ...env, rows, open, pending, mutations, counts: () => ({ clones, scans }) };
 }
 
+test('Открытая карточка следует за видимой областью при повороте, закрытие снимает отложенный пересчёт (#140)', () => {
+  const { scope, document, load, timers } = environment();
+  const viewport = Object.assign(new EventTarget(), { width: 414, height: 779, offsetLeft: 0, offsetTop: 0 });
+  scope.window.visualViewport = viewport;
+  const anchor = new ElementStub('button');
+  document.body.append(anchor);
+  anchor.getBoundingClientRect = () => ({ top: 740, left: 510, right: 555, width: 45 });
+  const controller = load('thread-preview/cardRenderer').createPreviewCardController({});
+  controller.showLoading(anchor, '777', 'Заголовок', '/d/777');
+  const card = document.getElementById('fp-thread-preview-card');
+  Object.defineProperties(card, {
+    offsetHeight: { get: () => Math.min(520, parseInt(card.style.maxHeight)) },
+    offsetWidth: { get: () => Math.min(440, parseInt(card.style.maxWidth)) }
+  });
+  const resize = (width, height, x, y) => {
+    Object.assign(viewport, { width, height, offsetLeft: x, offsetTop: y });
+    viewport.dispatchEvent(new Event('resize'));
+    scope.window.dispatchEvent(new Event('resize'));
+    assert.equal(timers.size, 1);
+    const [frame] = timers.values();
+    timers.clear();
+    frame();
+    const top = parseInt(card.style.top), left = parseInt(card.style.left);
+    assert.ok(left >= x && left + card.offsetWidth <= x + width);
+    assert.ok(top >= y && top + card.offsetHeight <= y + height);
+  };
+  resize(414, 779, 0, 0);
+  resize(868, 297, 0, 0);
+  resize(335, 400, 18, 30);
+  viewport.dispatchEvent(new Event('scroll'));
+  controller.destroy();
+  assert.equal(timers.size, 0);
+  scope.window.dispatchEvent(new Event('resize'));
+  assert.equal(timers.size, 0);
+});
+
 test('Успех и отказ снова разрешают реакции, ответ другой темы не меняет открытую карточку', async () => {
   const { document, open, pending } = await previewFixture();
   const pill = () => document.querySelector('.fp-tp-react-pill');
@@ -552,6 +588,39 @@ test('Успех и отказ снова разрешают реакции, о�
   await flush();
   assert.equal(pill().disabled, false);
   assert.deepEqual(pending.map(p => p.id), ['1', '1', '1', '2']);
+});
+
+test('Превью без firstPost передаёт просмотрщику реальный номер поста либо скрывает переход (#119)', () => {
+  const { scope, document, load } = environment();
+  scope.DOMParser = class { parseFromString() { return { body: {} }; } };
+  const { parseFlarumDiscussionJsonApi } = load('thread-preview/sanitize');
+  const controller = load('thread-preview/cardRenderer').createPreviewCardController({});
+  const anchor = new ElementStub('button');
+  document.body.append(anchor);
+  document.documentElement.classList.add('fp-media-lightbox-on');
+  let opened;
+  scope.window.__FPP_OPEN_LIGHTBOX__ = items => { opened = items[0]; };
+  const create = document.createElement;
+  document.createElement = tag => {
+    const node = create(tag);
+    Object.defineProperty(node, 'innerHTML', { set(html) {
+      this.replaceChildren();
+      if (html === 'image') this.appendChild(new ElementStub('button', 'fp-tp-img-wrap'));
+    } });
+    return node;
+  };
+  for (const [number, expected] of [[4, 4], ['12', 12], [undefined, null], [0, null], [1.5, null]]) {
+    const data = parseFlarumDiscussionJsonApi({
+      data: { id: '23', relationships: { posts: { data: [{ id: '315' }] } } },
+      included: [{ type: 'posts', id: '315', attributes: { number } }]
+    }, null, 'https://forum.exbo.net', 'Тема', '/d/23');
+    controller.showLoading(anchor, '23', 'Тема', '/d/23');
+    controller.showData({ ...data, bodyHtml: 'image', images: [{ src: 'test.png' }] }, { showImages: true });
+    opened = null;
+    document.querySelector('.fp-tp-img-wrap').click();
+    assert.deepEqual([opened.discussionId, opened.postId, opened.postNumber], ['23', '315', expected]);
+  }
+  controller.destroy();
 });
 
 test('Превью оставляет счётчики видимыми при canReact:false и учитывает смену прав после отправки', async () => {
@@ -653,6 +722,284 @@ test('Закрытие и смена панели Quick Reaction отменяю�
   api.renderSidePanelForPlugin('other', panels);
   assert.equal(timers.size, 0);
   assert.ok(body.querySelector('.other'));
+});
+
+test('Быстрые реакции не переписывают неизменные кнопки и отражают новое состояние поста (#126)', () => {
+  const { load, document } = environment();
+  let writes = 0;
+  class QrElement extends ElementStub {
+    dataset = {};
+    constructor(tag, cls) {
+      super(tag, cls);
+      this.classList.toggle = (name, value) => {
+        if (value !== this.classList.contains(name)) this.classList[value ? 'add' : 'remove'](name);
+      };
+    }
+    querySelectorAll(selector) { return super.querySelectorAll(selector.replace(':scope > ', '')); }
+    setAttribute(name, value) { writes++; super.setAttribute(name, value); }
+    insertBefore(node) { this.append(node); }
+  }
+  document.createElement = tag => new QrElement(tag);
+  const actions = new QrElement('ul');
+  actions.append(new QrElement('li', 'item-reply'));
+  const { renderPostActions } = load('quick-reaction/postRenderer');
+  const deps = {
+    settings: { enabled: true, activationMode: 'button', reactionId: '4', showQuickReplyButton: true, quickReplyText: 'ОК' },
+    inFlightPosts: new Set(), reactionMap: new Map(), postStatusMap: new Map(), openFavPostId: null,
+  };
+  const state = { exists: true, isComment: true };
+  const render = () => renderPostActions({ postId: '21', postEl: { querySelector: () => actions } }, state, deps);
+  render();
+  const label = actions.querySelector('.exbo-qr-btn__label');
+  const text = label.childNodes[0];
+  assert.equal(label.textContent, 'Быстро');
+  writes = 0;
+  render();
+  assert.equal(writes, 0);
+  assert.equal(label.childNodes[0], text);
+  state.userReaction = '4';
+  deps.settings.quickReplyText = 'Спасибо';
+  deps.postStatusMap.set('21', { kind: 'success', text: 'Готово' });
+  render();
+  assert.equal(label.textContent, 'Снять');
+  assert.equal(actions.querySelector('.exbo-qr-btn').getAttribute('aria-pressed'), 'true');
+  assert.equal(actions.querySelector('.exbo-qr-reply-btn').getAttribute('aria-label'), 'Быстрый ответ: Спасибо');
+  assert.equal(actions.querySelector('.exbo-qr-status').textContent, 'Готово');
+  deps.postStatusMap.clear();
+  render();
+  assert.equal(actions.querySelector('.exbo-qr-status').style.display, 'none');
+});
+
+async function sevenTvPostFixture(editing, options = {}) {
+  const { scope, document, timers } = environment();
+  const opened = [], requests = [];
+  let openPicker;
+  const item = new ElementStub('div', 'PostStream-item');
+  item.setAttribute('data-id', '321');
+  item.setAttribute('data-number', '44');
+  const comment = new ElementStub('article', editing ? 'CommentPost editing' : 'CommentPost');
+  const body = new ElementStub('div', 'Post-body');
+  document.body.append(item);
+  item.append(comment);
+  comment.append(body);
+  comment.matches = s => (s.includes('.CommentPost.editing') && comment.classList.contains('editing')) ||
+    ElementStub.prototype.matches.call(comment, s);
+  body.matches = s => s === '.PostStream-item[data-number] .CommentPost .Post-body' ||
+    ElementStub.prototype.matches.call(body, s);
+  const code = options.code ?? (editing ? ':Fresh:' : ':7tv~' + 'a'.repeat(24) + '~Cat:');
+  const text = { data: code, nodeValue: code, parentElement: body,
+    replaceWith(fragment) { body.append(fragment.span); } };
+  document.createElement = tag => Object.assign(new ElementStub(tag), { dataset: {} });
+  document.createDocumentFragment = () => ({ append(_, span) { if (span) this.span = span; } });
+  document.createTreeWalker = (root, _, filter) => {
+    let remaining = root === body && !body.children.length && filter.acceptNode(text) === 1;
+    return { currentNode: text, nextNode() { const hit = remaining; remaining = false; return hit; } };
+  };
+  scope.window.location = { pathname: '/d/32' };
+  Object.assign(scope, {
+    queueMicrotask, NodeFilter: { SHOW_TEXT: 4, FILTER_ACCEPT: 1, FILTER_REJECT: 2 },
+    isForumPlusActive: () => true, settings: { ui: { sevenTvEnabled: true } },
+    getExtensionStorage: () => null, safeStorageGet: async () => ({}),
+    Date: options.clock ?? Date,
+    createSevenTvPicker(load) { openPicker = load; return { mount() {}, destroy() {} }; },
+    openMediaLightboxHook: ([media]) => opened.push(media),
+    chrome: { runtime: { sendMessage: options.loadCatalog ?? (() => null), connect() {
+      return { postMessage: ({ name }) => requests.push(name), disconnect() {},
+        onMessage: { addListener() {} }, onDisconnect: { addListener() {} } };
+    } } },
+  });
+  for (const file of ['lightbox-media-collection', 'seven-tv-renderer', 'seven-tv']) {
+    const source = readFileSync(new URL('../content/' + file + '.ts', plugins), 'utf8');
+    vm.runInContext(transformSync(source, { loader: 'ts' }).code, scope);
+  }
+  scope.syncSevenTvState();
+  await flush();
+  const session = vm.runInContext('sevenTvSession', scope);
+  const changeClass = () => session.sync([{ type: 'attributes', attributeName: 'class', target: comment }]);
+  function frame() {
+    for (const [id, callback] of [...timers]) {
+      timers.delete(id);
+      callback();
+    }
+  }
+  return { scope, document, item, comment, body, opened, requests, timers, changeClass, frame, session, text, openPicker };
+}
+
+test('7TV учитывает запоздалый 429 каталога даже после окончания паузы (#163)', async () => {
+  for (const failures of [2, 3]) {
+    let now = 0, calls = 0;
+    const { frame, timers, requests, body, session } = await sevenTvPostFixture(false, {
+      code: ':Fresh:', clock: { now: () => now },
+      loadCatalog() {
+        if (++calls > failures) return { timestamp: now, emotes: { Fresh: 'a'.repeat(24) } };
+        const retryAt = now + 1000;
+        now += 1500; // Вкладка обработала ответ уже после Retry-After.
+        return { retryAt, rateLimited: true };
+      },
+    });
+    // Два повтора и обработка отложенных имён после успешной загрузки.
+    for (let i = 0; i < 3; i++) {
+      frame();
+      await flush();
+    }
+    assert.deepEqual(requests, [], 'точный поиск не подменяет глобальный набор');
+    assert.equal(calls, 3);
+    assert.equal(timers.size, 0);
+    assert.equal(!!body.querySelector('button'), failures === 2);
+    session.destroy();
+  }
+});
+
+test('7TV не повторяет загрузку из-за истёкшей паузы в кэше без нового 429 (#163)', async () => {
+  let calls = 0;
+  const { timers, requests, session } = await sevenTvPostFixture(false, {
+    code: ':Fresh:', clock: { now: () => 1500 },
+    loadCatalog() {
+      calls++;
+      return { timestamp: 0, retryAt: 1000, emotes: { Other: 'b'.repeat(24) } };
+    },
+  });
+  assert.equal(calls, 1);
+  assert.equal(timers.size, 0);
+  assert.deepEqual(requests, ['Fresh']);
+  session.destroy();
+});
+
+test('7TV после третьего 429 ждёт нового кода или открытия каталога даже при возврате на вкладку (#163)', async () => {
+  for (const picker of [false, true]) {
+    let now = 0;
+    const calls = [];
+    const { scope, document, session, text, timers, frame, requests, openPicker } = await sevenTvPostFixture(false, {
+      code: ':Fresh:', clock: { now: () => now },
+      loadCatalog() {
+        calls.push(now);
+        if (calls.length <= 3) return { retryAt: now + 1000, rateLimited: true };
+        return { timestamp: now, emotes: { Fresh: 'a'.repeat(24), Other: 'b'.repeat(24) } };
+      },
+    });
+    for (const tick of [1000, 2000]) {
+      now = tick;
+      frame();
+      await flush();
+    }
+    assert.deepEqual(calls, [0, 1000, 2000]);
+    assert.equal(timers.size, 0);
+    now = 2500;
+    const redraw = () => {
+      session.sync([{ type: 'characterData', target: text }]);
+      frame();
+    };
+    redraw();
+    assert.equal(timers.size, 0, 'повторный обход того же имени не запускает загрузку');
+    for (const hidden of [true, false]) {
+      document.hidden = hidden;
+      document.dispatchEvent(new Event('visibilitychange'));
+    }
+    assert.equal(timers.size, 0, 'возврат на вкладку сохраняет паузу');
+    scope.window.dispatchEvent(new Event('pagehide'));
+    scope.window.dispatchEvent(new Event('pageshow'));
+    assert.equal(timers.size, 0);
+    if (picker) await openPicker();
+    else {
+      text.data = text.nodeValue = ':Other:';
+      redraw();
+    }
+    assert.equal(timers.size, 1);
+    frame();
+    await flush();
+    assert.equal(calls.length, 3, 'до конца Retry-After запросов нет');
+    now = 3000;
+    frame();
+    await flush();
+    assert.deepEqual(calls, [0, 1000, 2000, 3000]);
+    assert.deepEqual(requests, []);
+    session.destroy();
+  }
+});
+
+test('7TV обновляет привязку смайла при смене одного data-id без замены текста (#149)', async () => {
+  const { scope, document, item, body, opened, session, frame } = await sevenTvPostFixture(false);
+  const button = body.querySelector('button');
+  const changeId = id => {
+    if (id) item.setAttribute('data-id', id);
+    else item.removeAttribute('data-id');
+    session.sync([{ type: 'attributes', attributeName: 'data-id', target: item }]);
+    frame();
+    button.click();
+  };
+  changeId('322');
+  assert.deepEqual(opened.map(m => m.postId), ['322']);
+  scope.window.location.pathname = '/d/99';
+  document.dispatchEvent(new Event('fpp-qr:route-change'));
+  changeId(null);
+  changeId('322');
+  assert.equal(opened.length, 1, 'прежняя лента ещё в DOM');
+  changeId('999');
+  assert.deepEqual(opened.map(m => m.postId), ['322', '999']);
+});
+
+test('7TV не открывает смайл старой ленты под адресом новой темы (#149)', async () => {
+  const { scope, document, item, comment, body, opened } = await sevenTvPostFixture(false);
+  const button = body.querySelector('button');
+  scope.window.location.pathname = '/d/32-slug/45';
+  document.dispatchEvent(new Event('fpp-qr:route-change'));
+  button.click();
+  assert.deepEqual(opened.map(m => [m.postId, m.postNumber]), [['321', 44]]);
+  item.setAttribute('data-id', '999');
+  button.click();
+  assert.equal(opened.length, 1);
+  item.setAttribute('data-id', '321');
+  scope.window.location.pathname = '/d/99';
+  button.click();
+  document.dispatchEvent(new Event('fpp-qr:route-change'));
+  button.click();
+  assert.equal(opened.length, 1);
+  comment.classList.add('editing');
+  button.click();
+  assert.equal(opened[1].sevenTvCaption, 'Cat · Предпросмотр');
+  assert.equal(opened[1].postNumber, undefined);
+  comment.classList.remove('editing');
+  item.setAttribute('data-id', '999');
+  document.dispatchEvent(new Event('visibilitychange'));
+  button.click();
+  assert.equal(opened[2].postId, '999');
+});
+
+test('7TV ищет короткий код один раз после снятия editing без замены текста (#119)', async () => {
+  const { comment, requests, timers, changeClass, frame } = await sevenTvPostFixture(true);
+  changeClass();
+  frame();
+  assert.deepEqual(requests, []);
+  comment.classList.remove('editing');
+  changeClass();
+  comment.classList.add('editing');
+  frame();
+  assert.deepEqual(requests, []);
+  comment.classList.remove('editing');
+  changeClass();
+  changeClass();
+  frame();
+  assert.deepEqual(requests, ['Fresh']);
+  changeClass();
+  assert.equal(timers.size, 0);
+});
+
+test('7TV отменяет поиск после редактирования при смене темы или отключении (#119)', async () => {
+  for (const disable of [false, true]) {
+    const { scope, document, comment, requests, timers, changeClass, frame } = await sevenTvPostFixture(true);
+    comment.classList.remove('editing');
+    changeClass();
+    assert.equal(timers.size, 1);
+    if (disable) {
+      scope.settings.ui.sevenTvEnabled = false;
+      scope.syncSevenTvState();
+    } else {
+      scope.window.location.pathname = '/d/99';
+      document.dispatchEvent(new Event('fpp-qr:route-change'));
+    }
+    frame();
+    assert.deepEqual(requests, []);
+  }
 });
 
 test('Хоткей действует только на сообщение под указателем', () => {

@@ -13,7 +13,7 @@ function escapePreviewHtml(str) {
 
 function sanitizePreviewHref(rawUrl) {
   var s = String(rawUrl || '').trim();
-  if (!/^https?:\/\/[^\s"'<>]+$/i.test(s)) {
+  if (!/^https?:\/\/[^\s"'<>]+$/i.test(s) || /&#FP(?:CODE|INLINE)/.test(s)) {
     return '';
   }
   return s;
@@ -30,6 +30,19 @@ function countComposerStats(rawText) {
   };
 }
 
+function renderPreviewColors(html) {
+  var colors = collectComposerColorBlocks(html);
+  if (!colors.size) return html;
+  var closing = new Set();
+  return html.replace(/\[(?:color=[^\]\r\n]+|\/color)\]/gi, function (tag, index) {
+    if (closing.has(index)) return '</span>';
+    var block = colors.get(index);
+    if (!block || !/^(?:#[0-9a-f]{3,6}|rgb\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}\s*\)|[a-z]{3,20})$/i.test(block.color)) return tag;
+    closing.add(block.close);
+    return '<span style="color:' + block.color + '">';
+  });
+}
+
 function renderComposerMarkupPreview(rawText) {
   var text = String(rawText || '');
   if (!text.trim()) {
@@ -42,36 +55,28 @@ function renderComposerMarkupPreview(rawText) {
   }
 
   var codeTokens = [];
-  var stashCode = function (codeContent, isBlock) {
-    var token = '@@FPCODE' + codeTokens.length + '@@';
-    codeTokens.push(
-      isBlock
-        ? '<pre class="fp-prev-code"><code>' + escapePreviewHtml(codeContent.replace(/^\n+|\n+$/g, '')) + '</code></pre>'
-        : '<code class="fp-prev-inline-code">' + escapePreviewHtml(codeContent) + '</code>'
-    );
-    return token;
-  };
-
-  var staged = text
-    .replace(/```([a-z0-9_-]*)\n?([\s\S]*?)```/gi, function (_m, _lang, inner) {
-      return stashCode(inner, true);
-    })
-    .replace(/~~~([a-z0-9_-]*)\n?([\s\S]*?)~~~/gi, function (_m, _lang, inner) {
-      return stashCode(inner, true);
-    })
-    .replace(/\[code\]([\s\S]*?)\[\/code\]/gi, function (_m, inner) {
-      return stashCode(inner, true);
-    })
-    .replace(/`([^`\n]+)`/g, function (_m, inner) {
-      return stashCode(inner, false);
+  // Метки ставим после экранирования, поэтому буквальная метка из сообщения
+  // не превратится в разметку. Для alt берём текст кода, для сообщения — тег.
+  var html = escapePreviewHtml(text).replace(composerCodePattern, function (_match, fence, tilde, bbcode, inline) {
+    var code = inline ?? (fence ?? tilde ?? bbcode).replace(/^\n+|\n+$/g, '');
+    codeTokens.push({
+      text: code,
+      html: inline != null
+        ? '<code class="fp-prev-inline-code">' + code + '</code>'
+        : '<pre class="fp-prev-code"><code>' + code + '</code></pre>'
     });
+    return '&#FPCODE' + (codeTokens.length - 1) + ';';
+  });
 
-  var html = escapePreviewHtml(staged);
+  // В уже экранированном тексте временно прячем служебные символы от Markdown и BBCode.
+  // Введённое вручную &#95; здесь имеет вид &amp;#95; и останется буквальным.
+  var protectPreviewChar = function (ch) { return '&#' + ch.charCodeAt(0) + ';'; };
+  var protectPreviewName = function (name) { return name.replace(/_/g, protectPreviewChar); };
 
   // Blockquotes & spoilers (BBCode + Markdown > quote)
   html = html.replace(/\[quote(?:=([^\]]+))?\]([\s\S]*?)\[\/quote\]/gi, function (_m, author, body) {
     var cleanAuthor = author ? author.trim().replace(/^(?:&quot;|&#39;|"|')+|(?:&quot;|&#39;|"|')+$/g, '').trim() : '';
-    var head = cleanAuthor ? '<div class="fp-prev-quote-author">' + cleanAuthor + '</div>' : '';
+    var head = cleanAuthor ? '<div class="fp-prev-quote-author">' + protectPreviewName(cleanAuthor) + '</div>' : '';
     return '<blockquote class="fp-prev-quote">' + head + body.trim() + '</blockquote>';
   });
   html = html.replace(/\[spoiler(?:=([^\]]+))?\]([\s\S]*?)\[\/spoiler\]/gi, function (_m, title, body) {
@@ -145,55 +150,106 @@ function renderComposerMarkupPreview(rawText) {
     return lead + '<ol class="fp-prev-list">' + items + '</ol>';
   });
 
-  // Images & links (https/http only)
-  html = html.replace(/!\[([^\]]*)\]\((https?:\/\/[^\s)]+)\)/gi, function (_m, alt, url) {
-    var safe = sanitizePreviewHref(url);
-    if (!safe) return alt;
-    return '<img class="fp-prev-img" src="' + safe + '" alt="' + alt + '" referrerpolicy="no-referrer">';
-  });
+  // Картинка — единый элемент внутри выделения. Не даём разметке менять
+  // её атрибуты и адреса ссылок. Пользовательский амперсанд уже экранирован.
+  var inlineTokens = [];
+  function stashPreviewInline(value) {
+    return '&#FPINLINE' + (inlineTokens.push(value) - 1) + ';';
+  }
+  function previewAttribute(value) {
+    return value.replace(/<[^>]*>/g, '').replace(/"/g, '&quot;')
+      .replace(/&#FPCODE(\d+);/g, function (_m, index) { return codeTokens[index].text; });
+  }
+  function previewTitle(value) {
+    return value ? ' title="' + previewAttribute(value) + '"' : '';
+  }
+  function previewImage(url, alt, title) {
+    return stashPreviewInline('<img class="fp-prev-img" src="' + url + '" alt="' + previewAttribute(alt) + '"' + previewTitle(title) + ' referrerpolicy="no-referrer">');
+  }
+  function previewLink(url, label, title) {
+    // Маркеры позволяют выделить и подпись, и целую фразу со ссылкой.
+    return stashPreviewInline('<a class="fp-prev-link" href="' + url + '"' + previewTitle(title) + ' target="_blank" rel="noopener noreferrer">') +
+      label + stashPreviewInline('</a>');
+  }
+  function markdownLinks(value, images) {
+    var links = scanComposerMarkdownLinks(value);
+    if (!links.size) return value;
+    var out = '';
+    var offset = 0;
+    for (var i = 0; i < value.length; i++) {
+      var link = links.get(i);
+      if (!link || link.image !== images) continue;
+      var url = value.slice(link.labelEnd + 2, link.urlEnd ?? link.end - 1).replace(/\\([\\()[\]])/g, '$1');
+      var safe = sanitizePreviewHref(url);
+      if (!safe) continue;
+      var label = value.slice(link.labelStart, link.labelEnd);
+      out += value.slice(offset, i);
+      if (images) {
+        out += previewImage(safe, label, link.title);
+      } else {
+        label = label.replace(/\\([\\[\]])/g, function (_m, ch) { return protectPreviewChar(ch); });
+        out += previewLink(safe, label, link.title);
+      }
+      offset = link.end;
+      i = offset - 1;
+    }
+    return out + value.slice(offset);
+  }
+  html = markdownLinks(html, true);
   html = html.replace(/\[img\](https?:\/\/[^\s\[]+)\[\/img\]/gi, function (_m, url) {
     var safe = sanitizePreviewHref(url);
     if (!safe) return '';
-    return '<img class="fp-prev-img" src="' + safe + '" alt="Изображение" referrerpolicy="no-referrer">';
+    return previewImage(safe, 'Изображение');
   });
   html = html.replace(/\[upl-image-preview\b([^\]]*)\]/gi, function (_m, attrs) {
-    var urlM = attrs.match(/\burl=(?:&quot;|&#39;|"|')?(https?:\/\/[^\s"'\]<>]+)(?:&quot;|&#39;|"|')?/i);
-    var rawUrl = urlM ? urlM[1].replace(/&amp;/g, '&') : '';
-    var safe = sanitizePreviewHref(rawUrl);
+    var values = {};
+    var attr = /(?:^|\s)(url|alt)=(?:&quot;([\s\S]*?)&quot;|&#39;([\s\S]*?)&#39;|([\s\S]*?)(?=\s+[\w-]+=|$))/gi;
+    var part;
+    while ((part = attr.exec(attrs))) values[part[1].toLowerCase()] = (part[2] ?? part[3] ?? part[4]).trim();
+    var safe = sanitizePreviewHref(values.url);
     if (!safe) return '';
-    var altM = attrs.match(/\balt=(?:&quot;|&#39;|"|')?([^"'\]]+)/i);
-    var altTxt = altM && altM[1] && altM[1] !== '{TEXT?}' ? altM[1].trim() : 'Изображение';
-    return '<img class="fp-prev-img" src="' + safe.replace(/&/g, '&amp;') + '" alt="' + altTxt + '" referrerpolicy="no-referrer">';
+    return previewImage(safe, values.alt && values.alt !== '{TEXT?}' ? values.alt : 'Изображение');
   });
-  html = html.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/gi, function (_m, label, url) {
-    var safe = sanitizePreviewHref(url);
-    if (!safe) return label;
-    return '<a class="fp-prev-link" href="' + safe + '" target="_blank" rel="noopener noreferrer">' + label + '</a>';
-  });
+  html = markdownLinks(html, false);
   html = html.replace(/\[url=(https?:\/\/[^\s\]]+)\]([\s\S]*?)\[\/url\]/gi, function (_m, url, label) {
     var safe = sanitizePreviewHref(url);
     if (!safe) return label;
-    return '<a class="fp-prev-link" href="' + safe + '" target="_blank" rel="noopener noreferrer">' + label + '</a>';
+    return previewLink(safe, label);
   });
   html = html.replace(/\[url\](https?:\/\/[^\s\[]+)\[\/url\]/gi, function (_m, url) {
     var safe = sanitizePreviewHref(url);
     if (!safe) return url;
-    return '<a class="fp-prev-link" href="' + safe + '" target="_blank" rel="noopener noreferrer">' + safe + '</a>';
+    return previewLink(safe, stashPreviewInline(safe));
   });
 
   // Inline BBCode + Markdown emphasis
+  // Внутри выделения встречаются и короткие имена (:cat_:), и коды каталога (:7tv~ID~имя:).
+  html = html.replace(composerEmotePattern, function (code) {
+    return code.replace(/[_~*^]/g, protectPreviewChar);
+  });
   html = html.replace(/(<[^>]+>)|([\^~])\(([^<>()\n]+)\)/g, function (match, tag, marker, value) {
     if (tag) return match;
     var element = marker === '^' ? 'sup' : 'sub';
     return '<' + element + '>' + value + '</' + element + '>';
   });
+  var previewMentionPattern = /(?:@(?:&amp;)?(?:&quot;(?:(?!&quot;)[^\n])+&quot;|"[^"\n]+"|[a-zA-Zа-яА-ЯёЁ0-9_.-]{1,64}#[pgu]?\d+|[a-zA-Zа-яА-ЯёЁ0-9_-]{2,32})(?:#[pgu]?\d+)?|#(?:&amp;)?(?:&quot;(?:(?!&quot;)[^\n])+&quot;|"[^"\n]+"|[a-zA-Zа-яА-ЯёЁ0-9_.-]{1,64})#[pgu]?\d+)/g;
+  // В простом @ник начало выделения уже запрещено после @. Оставляем закрывающий _ у _@ник_.
+  html = html.replace(previewMentionPattern, function (mention) {
+    return /[&#]/.test(mention) ? protectPreviewName(mention) : mention;
+  });
+  // Выделение может охватывать индекс целиком, но не пересекать границы прочих HTML-тегов.
+  var previewEmphasis = /<[^>]+>|https?:\/\/[^\s<>]+|(?<![\\@\p{L}\p{N}_])(_{1,3})(?![\s_])((?:[^\n<>_]|(?<=\S)_|<sub>[^<>\n]+<\/sub>|<sup>[^<>\n]+<\/sup>)+?)(?<![\\\s_])\1(?![\p{L}\p{N}_])/giu;
   html = html
+    .replace(previewEmphasis, function (match, marks, inner) {
+      if (!marks) return match;
+      if (marks.length >= 2) inner = '<strong>' + inner + '</strong>';
+      return marks.length === 2 ? inner : '<em>' + inner + '</em>';
+    })
     .replace(/\[center\]([\s\S]*?)\[\/center\]/gi, '<div class="fp-prev-center">$1</div>')
     .replace(/\[size=(\d{1,2})\]([\s\S]*?)\[\/size\]/gi, function (_m, sz, inner) {
       var clamped = clampNumber(sz, 10, 32, 14);
       return '<span style="font-size:' + clamped + 'px">' + inner + '</span>';
     })
-    .replace(/\[color=(#[0-9a-f]{3,6}|rgb\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}\s*\)|[a-z]{3,20})\]([\s\S]*?)\[\/color\]/gi, '<span style="color:$1">$2</span>')
     .replace(/\[sup\]([\s\S]*?)\[\/sup\]/gi, '<sup>$1</sup>')
     .replace(/\[sub\]([\s\S]*?)\[\/sub\]/gi, '<sub>$1</sub>')
     .replace(/\[b\]([\s\S]*?)\[\/b\]/gi, '<strong>$1</strong>')
@@ -201,11 +257,12 @@ function renderComposerMarkupPreview(rawText) {
     .replace(/\[u\]([\s\S]*?)\[\/u\]/gi, '<u>$1</u>')
     .replace(/\[s\]([\s\S]*?)\[\/s\]/gi, '<del>$1</del>')
     .replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>')
-    .replace(/__([^_\n]+)__/g, '<strong>$1</strong>')
     .replace(/(^|[\s(])\*([^*\n]+)\*(?=[\s).,!?:;]|$)/g, '$1<em>$2</em>')
-    .replace(/~~([^~\n]+)~~/g, '<del>$1</del>')
+    .replace(/~~([^~\n]+)~~/g, '<del>$1</del>');
+  html = renderPreviewColors(html)
+    .replace(/&#(42|91|92|93|94|95|126);/g, function (_m, code) { return String.fromCharCode(code); })
     .replace(
-      /(<[^>]+>)|((?<=^|[\s(>])(?:@(?:&amp;)?(?:&quot;(?:(?!&quot;)[^\n])+&quot;|"[^"\n]+"|[a-zA-Zа-яА-ЯёЁ0-9_.-]{1,64}#[pgu]?\d+|[a-zA-Zа-яА-ЯёЁ0-9_-]{2,32})(?:#[pgu]?\d+)?|#(?:&amp;)?(?:&quot;(?:(?!&quot;)[^\n])+&quot;|"[^"\n]+"|[a-zA-Zа-яА-ЯёЁ0-9_.-]{1,64})#[pgu]?\d+))/g,
+      new RegExp('(<[^>]+>)|(?<=^|[\\s(>])(' + previewMentionPattern.source + ')', 'g'),
       function (match, tag, mention) {
         if (tag) return match;
         return '<span class="fp-prev-mention">' + mention + '</span>';
@@ -221,11 +278,8 @@ function renderComposerMarkupPreview(rawText) {
     .replace(/<\/ul><br>/g, '</ul>')
     .replace(/<\/ol><br>/g, '</ol>');
 
-  for (var i = 0; i < codeTokens.length; i++) {
-    // split/join instead of replace: a string replacement would expand `$$`, `$&` and `$'` in code.
-    html = html.split('@@FPCODE' + i + '@@').join(codeTokens[i]);
-  }
-  return html;
+  html = html.replace(/&#FPINLINE(\d+);/g, function (_m, index) { return inlineTokens[index]; });
+  return html.replace(/&#FPCODE(\d+);/g, function (_m, index) { return codeTokens[index].html; });
 }
 
 function sanitizeGalleryImageUrl(rawUrl) {

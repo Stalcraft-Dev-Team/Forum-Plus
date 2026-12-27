@@ -3,6 +3,36 @@
 // Часть общей области видимости content-скрипта: имена из других файлов видны без import, порядок файлов задаёт bundles.json.
 
 var panelScrollEl = panel.querySelector('.fp-scroll');
+// При малой высоте оставляем закреплённой только шапку. Сохраняем тот же
+// контейнер прокрутки для наблюдателя значков и переходов по настройкам.
+var shortPanelViewport = window.matchMedia('(max-height: 500px)');
+var panelSearchBlock = panel.querySelector('.fp-settings-search');
+var panelFooterBlock = panel.querySelector('.fp-foot');
+function positionPanelSections() {
+  var compact = shortPanelViewport.matches;
+  if (compact === (panelSearchBlock.parentElement === panelScrollEl)) return;
+  var target = compact ? panelScrollEl : panel;
+  var before = compact ? panelScrollEl.firstChild : panelScrollEl;
+  var active = document.activeElement;
+  var editing = panelSearchBlock.contains(active) && active.matches('input[data-settings-search]');
+  if (typeof target.moveBefore === 'function') {
+    // В отличие от повторной вставки, перенос не прерывает ввод с клавиатуры.
+    target.moveBefore(panelSearchBlock, before);
+    target.moveBefore(panelFooterBlock, null);
+  } else {
+    var selection = editing && [active.selectionStart, active.selectionEnd, active.selectionDirection];
+    target.insertBefore(panelSearchBlock, before);
+    target.append(panelFooterBlock);
+    if (editing) {
+      active.focus({ preventScroll: true });
+      active.setSelectionRange(...selection);
+    }
+  }
+  if (compact && editing) panelScrollEl.scrollTop = 0;
+}
+positionPanelSections();
+shortPanelViewport.addEventListener('change', positionPanelSections);
+
 var visibleBadgeObserver = typeof IntersectionObserver === 'function' && panelScrollEl
   ? new IntersectionObserver(function (entries) {
       entries.forEach(function (entry) {

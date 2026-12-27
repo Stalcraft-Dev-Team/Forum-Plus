@@ -2,7 +2,16 @@
 // Просмотрщик медиа: миниатюры, показ картинки и видео, открытие и закрытие (`openMediaLightbox`).
 // Часть общей области видимости content-скрипта: имена из других файлов видны без import, порядок файлов задаёт bundles.json.
 
+// Догрузка страниц пересоздаёт объекты галереи, но сохраняет текущий показ файла.
+var mlbDownloadRequest = 0;
+var mlbEmoteController = null;
 function stopMlbActivePlayback() {
+  mlbDownloadRequest++;
+  if (mlbEmoteController) {
+    mlbEmoteController.abort();
+    mlbEmoteController = null;
+    mlbActiveMediaEl?.removeAttribute('src');
+  }
   if (mlbActiveMediaEl && mlbActiveMediaEl.tagName === 'VIDEO') {
     try {
       mlbActiveMediaEl.pause();
@@ -26,6 +35,7 @@ function updateMlbDimLabel(w, h) {
   }
 }
 
+var mlbThreadKey = '';
 var mlbStripSource = null;
 var mlbStripEntries = new Map();
 var mlbStripActive = null;
@@ -37,11 +47,11 @@ function createMlbThumb(item) {
   var thumbUrl = item.thumbSrc || (item.kind === 'image' ? item.src : '');
   if (thumbUrl) {
     var tImg = document.createElement('img');
-    tImg.src = thumbUrl;
     tImg.alt = '';
     tImg.loading = 'lazy';
     tImg.decoding = 'async';
     tImg.referrerPolicy = 'no-referrer';
+    tImg.src = thumbUrl;
     btn.appendChild(tImg);
   }
   if (item.kind === 'video' || item.kind === 'youtube' || item.kind === 'embed') {
@@ -109,6 +119,16 @@ function syncMlbNavigation() {
   if (mlbNextBtn) mlbNextBtn.hidden = mlbItems.length <= 1;
 }
 
+// Ошибка может прийти как от картинки, так и от скачивания до её загрузки.
+// Меняем адреса только у активного смайла, не затрагивая оригиналы галереи.
+function useMlbEmoteThumbnail(item) {
+  if (!item.sevenTvCaption || !item.thumbSrc || mlbItems[mlbIndex] !== item || !mlbActiveMediaEl) return false;
+  item.src = item.thumbSrc;
+  if (mlbActiveMediaEl.src !== item.src) mlbActiveMediaEl.src = item.src;
+  if (mlbOrigLink) mlbOrigLink.href = item.src;
+  return true;
+}
+
 function renderMlbItem() {
   if (!mlbItems.length || mlbIndex < 0 || mlbIndex >= mlbItems.length) return;
   var item = mlbItems[mlbIndex];
@@ -118,17 +138,21 @@ function renderMlbItem() {
   updateMlbDimLabel(0, 0);
   resetMlbTransform(false);
 
-  if (mlbAuthorEl) mlbAuthorEl.textContent = item.author ? ('@' + String(item.author).replace(/^@+/, '')) : '@author';
+  mediaLightbox.classList.toggle('fp-7tv-viewing', !!item.sevenTvCaption);
+  if (mlbAuthorEl) {
+    mlbAuthorEl.textContent = item.sevenTvCaption || (item.author ? '@' + String(item.author).replace(/^@+/, '') : '');
+    mlbAuthorEl.title = item.sevenTvCaption || '';
+  }
   var hasPost = Number(item.postNumber) > 0;
   if (mlbPostSepEl) mlbPostSepEl.hidden = !hasPost;
   if (mlbPostEl) {
     mlbPostEl.hidden = !hasPost;
-    mlbPostEl.textContent = '#' + item.postNumber;
+    mlbPostEl.textContent = hasPost ? '#' + item.postNumber : '';
   }
   syncMlbNavigation();
   if (mlbJumpBtn) {
     mlbJumpBtn.hidden = !hasPost;
-    if (hasPost) mlbJumpBtn.textContent = 'К посту #' + item.postNumber;
+    mlbJumpBtn.textContent = hasPost ? 'К посту #' + item.postNumber : '';
   }
   var origUrl = item.href || (/^https?:\/\//i.test(item.src) ? item.src : '');
   if (mlbOrigLink) {
@@ -181,6 +205,7 @@ function renderMlbItem() {
     img.decoding = 'async';
     img.referrerPolicy = 'no-referrer';
     img.draggable = false;
+    if (item.sevenTvCaption) mlbEmoteController = new AbortController();
     mlbActiveMediaEl = img;
     if (item.domEl && item.domEl.naturalWidth > 0) {
       mlbNaturalW = item.domEl.naturalWidth;
@@ -196,9 +221,8 @@ function renderMlbItem() {
       recomputeMlbMetrics();
     });
     img.addEventListener('error', function () {
-      if (item.thumbSrc && img.src !== item.thumbSrc) {
-        img.src = item.thumbSrc;
-      }
+      if (mlbActiveMediaEl !== img || !item.thumbSrc || img.src === item.thumbSrc) return;
+      if (!useMlbEmoteThumbnail(item)) img.src = item.thumbSrc;
     });
     img.src = item.src;
     if (mlbCanvasEl) mlbCanvasEl.appendChild(img);
@@ -208,8 +232,13 @@ function renderMlbItem() {
 }
 
 function openMediaLightbox(items, initialIdx) {
-  var list = Array.isArray(items) ? items.filter(function (it) { return it && it.src; }) : [];
+  if (!isForumPlusActive() || settings.ui.mediaLightboxEnabled === false) return;
+  var list = Array.isArray(items) ? items.filter(function (it) {
+    return it && it.src && (!it.sevenTvCaption || settings.ui.sevenTvEnabled);
+  }) : [];
   if (!list.length) return;
+  // Запоминаем страницу открытия. У картинки из превью может быть своя целевая тема.
+  mlbThreadKey = core.extractThreadKeyFromPath(window.location.pathname);
   mlbItems = list;
   mlbIndex = Math.max(0, Math.min(list.length - 1, Number(initialIdx) || 0));
   applyExtensionThemeAttrs();
@@ -221,6 +250,7 @@ function openMediaLightbox(items, initialIdx) {
 function closeMediaLightbox() {
   if (mediaLightbox.hidden) return;
   mediaLightbox.hidden = true;
+  mlbThreadKey = '';
   mlbPointers.clear();
   mlbDragOrigin = null;
   mlbPinchOrigin = null;
@@ -234,4 +264,7 @@ function closeMediaLightbox() {
 }
 
 openMediaLightboxHook = openMediaLightbox;
+closeSevenTvMediaHook = function () {
+  if (mlbItems[mlbIndex]?.sevenTvCaption) closeMediaLightbox();
+};
 window.__FPP_OPEN_LIGHTBOX__ = openMediaLightbox;

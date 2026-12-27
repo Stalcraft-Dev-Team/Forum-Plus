@@ -111,33 +111,35 @@ function buildComposerMarkdownTable(rows, cols, alignMode) {
   return lines.join('\n');
 }
 
-function fixComposerFieldLayout(fieldEl, feedbackBtn) {
-  if (!fieldEl || typeof core.convertKeyboardLayout !== 'function') return false;
+// Для защиты кодов на границах выделения нужен весь текст, но заменяем только выделение.
+function applyComposerRangeTransform(fieldEl, transformFn) {
+  if (!fieldEl || typeof transformFn !== 'function') return false;
   var val = String(fieldEl.value || '');
   if (!val) return false;
   var start = typeof fieldEl.selectionStart === 'number' ? fieldEl.selectionStart : 0;
   var end = typeof fieldEl.selectionEnd === 'number' ? fieldEl.selectionEnd : 0;
   var hasSelection = end > start;
   var targetSlice = hasSelection ? val.slice(start, end) : val;
-  var converted = core.convertKeyboardLayout(targetSlice, 'auto');
+  var converted = transformFn(val, hasSelection ? start : 0, hasSelection ? end : val.length);
   if (converted === targetSlice) return false;
 
-  var nextFull = hasSelection
-    ? (val.slice(0, start) + converted + val.slice(end))
-    : converted;
-  setNativeFieldValue(fieldEl, nextFull);
-
-  if (typeof fieldEl.setSelectionRange === 'function') {
-    try {
-      if (hasSelection) {
-        fieldEl.setSelectionRange(start, start + converted.length);
-      } else {
-        fieldEl.setSelectionRange(nextFull.length, nextFull.length);
-      }
-    } catch (_err) {
-      // ignore non-selectable inputs
-    }
+  fieldEl.focus({ preventScroll: true });
+  if (document.activeElement !== fieldEl) return false;
+  fieldEl.setSelectionRange(hasSelection ? start : 0, hasSelection ? end : val.length);
+  if (!document.execCommand('insertText', false, converted)) {
+    fieldEl.setSelectionRange(start, end);
+    return false;
   }
+  if (hasSelection) fieldEl.setSelectionRange(start, start + converted.length);
+  return true;
+}
+
+function fixComposerFieldLayout(fieldEl, feedbackBtn) {
+  if (typeof core.convertKeyboardLayout !== 'function') return false;
+  var changed = applyComposerRangeTransform(fieldEl, function (text, start, end) {
+    return core.convertKeyboardLayout(text, 'auto', start, end);
+  });
+  if (!changed) return false;
   markFeatureSeen('f-composer-layout');
   if (feedbackBtn) {
     var lbl = feedbackBtn.querySelector('[data-layout-lbl]');

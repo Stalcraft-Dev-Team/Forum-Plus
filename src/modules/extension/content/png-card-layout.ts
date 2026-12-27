@@ -10,6 +10,10 @@ function splitTextRunsIntoParagraphChunks(runsOrText) {
   for (var i = 0; i < runs.length; i++) {
     var seg = runs[i];
     if (!seg || !seg.text) continue;
+    if (seg.loadedImg) {
+      chunks[chunks.length - 1].push(seg);
+      continue;
+    }
     var parts = String(seg.text).split(/\n{2,}/);
     for (var p = 0; p < parts.length; p++) {
       if (p > 0) chunks.push([]);
@@ -183,7 +187,7 @@ function buildSingleColumnLayoutBlocks(mCtx, cleanBlocks, colW, fonts, isWide, u
       var authorRowH = hasAuthor ? (qLines.length ? 26 : 20) : 0;
       var qTextH = 0;
       for (var qi = 0; qi < qLines.length; qi++) {
-        qTextH += (!qLines[qi] || !qLines[qi].length) ? 11 : fonts.quoteLineHeight;
+        qTextH += getCanvasRichLineHeight(qLines[qi], fonts.quoteLineHeight, 11);
       }
       var qImageMetrics = [];
       var qImgsH = 0;
@@ -221,7 +225,7 @@ function buildSingleColumnLayoutBlocks(mCtx, cleanBlocks, colW, fonts, isWide, u
           var chunkLines = isWide ? tLines.slice(sliceStart, sliceStart + 16) : tLines;
           var tTextH = 0;
           for (var ti = 0; ti < chunkLines.length; ti++) {
-            tTextH += (!chunkLines[ti] || !chunkLines[ti].length) ? 13 : fonts.bodyLineHeight;
+            tTextH += getCanvasRichLineHeight(chunkLines[ti], fonts.bodyLineHeight, 13);
           }
           items.push({ type: 'text', lines: chunkLines, textH: tTextH, lineH: fonts.bodyLineHeight });
           if (!isWide) break;

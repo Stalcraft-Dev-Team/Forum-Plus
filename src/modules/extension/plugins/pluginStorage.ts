@@ -19,12 +19,14 @@ export const ENABLED_MODULES_KEY = 'fpp_enabled_modules';
 
 const CORE_PROTECTED_KEYS = new Set([
   'exboQrSettings',
+  'forumPlusCloudAck',
   'forumPlusThemePresets',
   'forumPlusThemeGradient',
   'forumPlusOnboardingPending',
   'forumPlusThreadsData',
   'forumPlusSeenBadges',
   'forumPlusComposerTemplates',
+  'fpp_7tv_favorites',
   'fpp_global_enabled',
   ENABLED_MODULES_KEY,
 ]);
