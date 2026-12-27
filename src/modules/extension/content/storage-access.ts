@@ -299,7 +299,7 @@ function safeStorageSet(values, areaName, settingsTimestamp, onError, options) {
   // Вкладка могла ещё не получить onChanged. Базой служит последний
   // подтверждённый снимок либо предыдущая правка из той же очереди.
   var queuedBase = localEdit && !options?.reset && !options?.importing && (pendingPanelBase || confirmedPanelBase);
-  var explicitEdit = options?.replaceTheme || options?.themeUi || options?.presetBase || options?.editList;
+  var explicitEdit = options?.replaceTheme || options?.activateCustomTheme || options?.themeUi || options?.presetBase || options?.editList;
   if (localEdit && (options?.noteKey || options?.reset || queuedBase || explicitEdit)) {
     // Пока сброс не подтверждён, пользователь ещё видит прежние настройки.
     pendingPanelBase = capturePanelBase(options?.reset ? settings : values[SETTINGS_KEY]);
@@ -424,6 +424,13 @@ async function persistStorageWrite(values, areaName, settingsTimestamp, onError,
                   next.customTheme = edited.customTheme;
                 } else if (payload[GRADIENT_KEY]) {
                   payload[GRADIENT_KEY] = mergeQueuedSettings(queuedBase.gradient, payload[GRADIENT_KEY], core.normalizeGradient(local[GRADIENT_KEY]));
+                }
+                // Выбор одного цвета и включение градиента активируют свою
+                // тему, но остальные цвета берём из свежей записи.
+                if (options?.activateCustomTheme) {
+                  next.forumTheme = 'custom';
+                  var colorKey = options.themeColorKey;
+                  if (colorKey && Object.hasOwn(edited.customTheme, colorKey)) next.customTheme[colorKey] = edited.customTheme[colorKey];
                 }
                 Object.keys(options?.themeUi || {}).forEach(function (key) { next.ui[key] = edited.ui[key]; });
                 // При нормализации верхний флаг имеет приоритет над полем темы.

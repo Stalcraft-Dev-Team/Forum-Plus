@@ -3,6 +3,12 @@
 // Часть общей области видимости content-скрипта: имена из других файлов видны без import, порядок файлов задаёт bundles.json.
 
 // Background image controls (URL, local file picker, clipboard paste)
+// Выбор и очистка картинки задают оба поля, даже если в этой вкладке
+// переключатель уже стоял в нужном положении до обновления из другой.
+function saveBackgroundSelection() {
+  saveStorage(null, { themeUi: { bgImageUrl: settings.ui.bgImageUrl, bgImageEnabled: settings.ui.bgImageEnabled } });
+}
+
 function applyImageBlobAsBackground(fileOrBlob, label) {
   if (!fileOrBlob) {
     return;
@@ -28,7 +34,7 @@ function applyImageBlobAsBackground(fileOrBlob, label) {
       settings = core.normalizeSettings(Object.assign({}, settings, { ui: nextUi }));
       syncForumThemeRoot();
       syncUiControls();
-      saveStorage();
+      saveBackgroundSelection();
       if (settings.ui.bgAutoPaletteEnabled) {
         extractPaletteFromImageUrl(clean, false);
       } else {
@@ -106,7 +112,8 @@ if (bgUrlInput) {
     settings = core.normalizeSettings(Object.assign({}, settings, { ui: nextUi }));
     syncForumThemeRoot();
     syncUiControls();
-    saveStorage();
+    if (clean || !raw) saveBackgroundSelection();
+    else saveStorage();
     if (!raw) {
       setStatus('Фоновая картинка очищена');
     } else if (clean) {
@@ -182,7 +189,7 @@ if (bgClearBtn) {
     settings = core.normalizeSettings(Object.assign({}, settings, { ui: nextUi }));
     syncForumThemeRoot();
     syncUiControls();
-    saveStorage();
+    saveBackgroundSelection();
     setStatus('Фоновая картинка удалена');
   });
 }

@@ -3081,6 +3081,84 @@ test('Применение темы до onChanged сохраняет свежи
   assert.equal(local.presets[0].name, 'Новая');
 });
 
+test('Выбор и очистка фона до onChanged сохраняют адрес вместе с переключателем (#174)', async t => {
+  const next = 'https://forum.exbo.net/new.png';
+  for (const action of ['ссылка', 'файл', 'очистка', 'пустой адрес']) await t.test(action, async () => {
+    const { ctx: a, b, local, deliver, second, cloud } = consentTabs();
+    const enable = action === 'ссылка' || action === 'файл';
+    Object.assign(local.settings.ui, { bgImageUrl: 'https://forum.exbo.net/old.png', bgImageEnabled: enable });
+    for (const tab of [a, b]) {
+      tab.settings = core.normalizeSettings(local.settings);
+      tab.confirmedPanelBase = tab.capturePanelBase(tab.settings);
+    }
+    a.settings.ui.bgImageEnabled = !enable;
+    a.settings.ui.cardRadius = 19;
+    assert.ok(await a.saveStorage());
+    const input = new EventTarget(), clear = new EventTarget();
+    const data = 'data:image/gif;base64,R0lGODlhAQABAIAAAAUEBA==';
+    b.FileReader = class { readAsDataURL() { this.result = data; this.onload(); } };
+    b.panel = Object.assign(new EventTarget(), {
+      querySelector: s => s === '[data-bg-url]' ? input : s === '[data-bg-clear]' ? clear : null
+    });
+    run(b, 'content/theme-panel/background-image-controls');
+    if (action === 'очистка') clear.dispatchEvent(new Event('click'));
+    else if (action === 'файл') b.applyImageBlobAsBackground({ type: 'image/gif', size: 20 });
+    else {
+      input.value = enable ? next : '';
+      input.dispatchEvent(new Event('input'));
+    }
+    assert.ok(await b.pendingLocalSettingsWrite);
+    deliver(0);
+    deliver(1);
+    await second.timers.at(-1)();
+    for (const state of [local, b, cloud[0]]) {
+      assert.equal(state.settings.ui.bgImageUrl, action === 'файл' ? data : enable ? next : '');
+      assert.equal(state.settings.ui.bgImageEnabled, enable);
+      assert.equal(state.settings.ui.cardRadius, 19);
+    }
+  });
+});
+
+test('Ручная окраска темы и включение градиента включают свою тему поверх свежих цветов (#174)', async t => {
+  for (const action of ['цвет', 'градиент']) await t.test(action, async () => {
+    const { ctx: a, b, local, deliver, second, cloud } = consentTabs();
+    local.settings.forumTheme = 'custom';
+    for (const tab of [a, b]) {
+      tab.settings = core.normalizeSettings(local.settings);
+      tab.gradient = core.normalizeGradient(local.gradient);
+      tab.confirmedPanelBase = tab.capturePanelBase(tab.settings);
+    }
+    a.settings.forumTheme = 'default';
+    a.settings.customTheme.bg = '#314159';
+    a.gradient.angle = 49;
+    assert.ok(await a.saveStorage());
+    const check = Object.assign(new EventTarget(), { checked: true });
+    b.panel.querySelector = s => s === '[data-gradient]' ? check : null;
+    b.fields = null;
+    b.getTheme = () => structuredClone(b.settings.customTheme);
+    b.syncLauncherAndPanelLayout = () => {};
+    const colors = read('content/theme-panel/color-and-preset-controls.ts');
+    vm.runInContext(colors.slice(0, colors.indexOf('function renderColorControls')), b);
+    if (action === 'цвет') b.updateColor('accent', '#123456', false);
+    else {
+      const picker = read('content/theme-panel/color-picker-popover.ts');
+      vm.runInContext(picker.slice(picker.indexOf('function onPanelControl(')), b);
+      check.dispatchEvent(new Event('change'));
+    }
+    assert.ok(await b.pendingLocalSettingsWrite);
+    deliver(0);
+    deliver(1);
+    await second.timers.at(-1)();
+    for (const state of [local, b, cloud[0]]) {
+      assert.equal(state.settings.forumTheme, 'custom');
+      assert.equal(state.settings.customTheme.bg, '#314159');
+      if (action === 'цвет') assert.equal(state.settings.customTheme.accent, '#123456');
+      assert.equal(state.gradient.enabled, action === 'градиент');
+      assert.equal(state.gradient.angle, 49);
+    }
+  });
+});
+
 test('JSON темы меняет подсветку поста только при явном выборе, в том числе до onChanged (#174)', async t => {
   for (const [initial, current, imported] of [
     [false, false, true], [true, true, false],

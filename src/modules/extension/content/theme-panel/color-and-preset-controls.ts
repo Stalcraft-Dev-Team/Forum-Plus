@@ -33,11 +33,11 @@ function syncGradientControls() {
   if (intVal) intVal.textContent = gradient.intensity + '%';
 }
 
-function applyGradient(shouldSave) {
+function applyGradient(shouldSave, options) {
   syncForumThemeRoot();
   syncGradientControls();
   if (shouldSave !== false) {
-    saveStorage();
+    saveStorage(null, options);
   }
 }
 
@@ -95,7 +95,7 @@ function updateColor(key, value, record) {
     }
   });
 
-  applyGradient(true);
+  applyGradient(true, { activateCustomTheme: true, themeColorKey: key });
   if (typeof syncOpenColorPopoverIfMatches === 'function') {
     syncOpenColorPopoverIfMatches(key, value);
   }
