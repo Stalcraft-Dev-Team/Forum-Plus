@@ -687,6 +687,36 @@ test('Завершение в другой вкладке, перезагруз�
   assert.ok(!reload.onboardingOverlay.open);
 });
 
+test('Первый запуск дожидается медленного форума и прекращает ожидание после выбора в соседней вкладке (#178)', () => {
+  for (const completed of [false, true]) {
+    const ctx = onboardingContext();
+    let ready = false, notify;
+    const timers = new Set();
+    ctx.window.setTimeout = fn => { timers.add(fn); return fn; };
+    ctx.window.clearTimeout = fn => timers.delete(fn);
+    ctx.document.querySelector = selector => selector === '.App-content' && ready;
+    ctx.MutationObserver = class {
+      constructor(callback) { notify = callback; }
+      observe() {}
+      disconnect() { notify = null; }
+    };
+    vm.runInContext(transformSync(read('content/seven-tv-intro.ts'), { loader: 'ts' }).code, ctx);
+    ctx.syncStarterSettingsChoiceHook('welcome-pending');
+    for (const fn of timers) fn(); // Срок ожидания обычной карточки обновления уже истёк.
+    assert.ok(!ctx.tourCard.open && !ctx.onboardingOverlay.open);
+    if (completed) {
+      ctx.syncStarterSettingsChoice('complete', true);
+      assert.equal(notify, null);
+    }
+    ready = true;
+    notify?.();
+    assert.equal(notify, null);
+    assert.equal(ctx.tourCard.open, !completed);
+    if (!completed) ctx.click('skip');
+    assert.equal(ctx.onboardingOverlay.open, !completed);
+  }
+});
+
 test('Открытая вручную инструкция до завершения восстановления не обходит первый выбор (#178)', () => {
   for (const url of ['https://forum.exbo.net/?forumplus-welcome=1', 'https://forum.exbo.net/']) {
     const ctx = onboardingContext(url);

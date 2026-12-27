@@ -46,6 +46,7 @@ var starterPresetPending = '';
 var starterSaveInProgress = null;
 var starterReselect = false;
 var starterStageChanged = false;
+var starterReadyController = null;
 var starterResetPending = false;
 var starterQolModules = {
   'exbo-quick-reaction': 'Quick Reactions (быстрый ответ выключен)',
@@ -88,6 +89,8 @@ function openStarterChoice(reselect) {
 }
 
 function syncStarterSettingsChoice(stage, external) {
+  starterReadyController?.abort();
+  starterReadyController = null;
   starterResetPending = stage === STARTER_RESET_PENDING;
   if (external || stage === STARTER_RESET_PENDING) {
     starterStageChanged = true;
@@ -104,9 +107,13 @@ function syncStarterSettingsChoice(stage, external) {
     return;
   }
   if (stage === 'welcome-pending') {
-    if (!external) whenForumAppReady(function () {
-      if (!starterStageChanged) openPendingOnboardingGuide();
-    });
+    if (!external) {
+      starterReadyController = new AbortController();
+      whenForumAppReady(function () {
+        starterReadyController = null;
+        if (!starterStageChanged) openPendingOnboardingGuide();
+      }, starterReadyController.signal);
+    }
     return;
   }
   if (external && stage !== true && stage !== STARTER_RESET_PENDING) return;
