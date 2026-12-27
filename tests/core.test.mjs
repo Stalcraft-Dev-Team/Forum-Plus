@@ -959,6 +959,35 @@ test('Вкладка 7TV при расхождении шкал с фоном ж
   }
 });
 
+test('Вкладка 7TV отличает небольшое расхождение часов от задержки доставки после долгого запроса (#177)', async () => {
+  for (const offset of [1500, -1500]) {
+    const start = Date.UTC(2026, 0, 1), clock = { now: start, mono: start };
+    const worker = sevenTvWorkerFixture(() => {
+      if (worker.calls.length > 1) return Response.json({ emotes: [{ name: 'Cat', id: 'a'.repeat(24) }] });
+      clock.now += 3000;
+      clock.mono += 3000;
+      return new Response(null, { status: 429, headers: { 'Retry-After': '10' } });
+    }, {}, clock);
+    const messages = [];
+    const tab = sevenTvTab(worker, ['Cat'], {
+      performance: { timeOrigin: start + offset, now: worker.performance.now },
+      async loadCatalog() {
+        messages.push(clock.mono - start);
+        const reply = await worker.globals();
+        if (messages.length === 1) {
+          clock.now += 2000;
+          clock.mono += 2000;
+        }
+        return reply;
+      },
+    });
+    await tab.drain();
+    assert.deepEqual(messages, [0, 13000]);
+    assert.ok(tab.rendered.some(([name]) => name === 'Cat'));
+    tab.session.destroy();
+  }
+});
+
 test('Вкладка 7TV получает 429 после перевода часов и повторяет запрос уже в новом worker (#177)', async () => {
   const start = Date.UTC(2026, 0, 1), data = {};
   const clock = { now: start, mono: start };

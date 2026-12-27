@@ -46,20 +46,23 @@ function collectSevenTvElements(root: Element, selector: string, matches: Set<El
 }
 
 function sevenTvMessageTime() {
-  return Number.isFinite(globalThis.performance?.timeOrigin)
-    ? Math.floor(performance.timeOrigin + performance.now()) : Date.now();
+  const wall = Date.now();
+  const mono = Number.isFinite(globalThis.performance?.timeOrigin)
+    ? Math.floor(performance.timeOrigin + performance.now()) : wall;
+  return { wall, mono };
 }
 
-function sevenTvWaitMs(result: { retryAt: number; retryAfterMs?: number; retryUntil?: number }, started: number) {
+function sevenTvWaitMs(result: { retryAt: number; retryAfterMs?: number; retryUntil?: number }, started: ReturnType<typeof sevenTvMessageTime>) {
   const now = sevenTvMessageTime();
   const remaining = result.retryAfterMs;
-  const left = Number.isSafeInteger(result.retryUntil) ? result.retryUntil - now : result.retryAt - Date.now();
+  const wallLeft = result.retryAt - now.wall;
+  const left = Number.isSafeInteger(result.retryUntil) ? result.retryUntil - now.mono : wallLeft;
   if (!Number.isSafeInteger(remaining)) return Math.max(0, left);
-  // Время доставки не может превышать весь запрос. Если шкалы вкладки и
-  // фона разошлись, проверяем системный срок тем же способом. При переводе
-  // обеих шкал остаётся только интервал, который сообщил фон.
-  const elapsed = Math.max(0, now - started);
-  for (const delay of [left, result.retryAt - Date.now()]) {
+  // Пока системные часы шли ровно, они общие для вкладки и фона. Разницу
+  // timeOrigin иначе можно принять за часть времени доставки долгого запроса.
+  const elapsed = Math.max(0, now.mono - started.mono);
+  const shifted = Math.abs(now.wall - started.wall - elapsed) > 1;
+  for (const delay of shifted ? [left, wallLeft] : [wallLeft, left]) {
     if (delay <= remaining && delay >= remaining - elapsed) return Math.max(0, delay);
   }
   return remaining;
