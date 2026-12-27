@@ -299,7 +299,7 @@ function safeStorageSet(values, areaName, settingsTimestamp, onError, options) {
   // Вкладка могла ещё не получить onChanged. Базой служит последний
   // подтверждённый снимок либо предыдущая правка из той же очереди.
   var queuedBase = localEdit && !options?.reset && !options?.importing && (pendingPanelBase || confirmedPanelBase);
-  var explicitEdit = options?.replaceTheme || options?.themeUi || options?.presetBase;
+  var explicitEdit = options?.replaceTheme || options?.themeUi || options?.presetBase || options?.editList;
   if (localEdit && (options?.noteKey || options?.reset || queuedBase || explicitEdit)) {
     // Пока сброс не подтверждён, пользователь ещё видит прежние настройки.
     pendingPanelBase = capturePanelBase(options?.reset ? settings : values[SETTINGS_KEY]);
@@ -412,7 +412,11 @@ async function persistStorageWrite(values, areaName, settingsTimestamp, onError,
             if (settingsTimestamp === undefined) {
               if (queuedBase) {
                 var edited = next;
-                next = payload[SETTINGS_KEY] = mergeQueuedSettings(queuedBase.settings, edited, normalizePanelSettings(current), options?.layoutOrderGroup);
+                var currentPanel = normalizePanelSettings(current);
+                next = payload[SETTINGS_KEY] = mergeQueuedSettings(queuedBase.settings, edited, currentPanel, options?.layoutOrderGroup);
+                // Кнопка меняет один элемент и связанные с ним поля. Повторяем
+                // то же действие на свежем списке, даже если локально он не изменился.
+                if (options?.editList) Object.assign(next.ui, options.editList(currentPanel.ui));
                 // Выбранная тема задаёт и те цвета, которые уже были в панели.
                 if (options?.replaceTheme) {
                   next.enabled = edited.enabled;
@@ -422,6 +426,8 @@ async function persistStorageWrite(values, areaName, settingsTimestamp, onError,
                   payload[GRADIENT_KEY] = mergeQueuedSettings(queuedBase.gradient, payload[GRADIENT_KEY], core.normalizeGradient(local[GRADIENT_KEY]));
                 }
                 Object.keys(options?.themeUi || {}).forEach(function (key) { next.ui[key] = edited.ui[key]; });
+                // При нормализации верхний флаг имеет приоритет над полем темы.
+                if (typeof options?.themeUi?.hoverHighlight === 'boolean') next.highlightHoveredPost = next.ui.hoverHighlight;
                 // Сброс касается всех разделов, даже если в этой вкладке они уже стандартные.
                 if (options?.resetLayout) next.ui.panelLayout = edited.ui.panelLayout;
                 if (options?.presetBase) {

@@ -357,6 +357,7 @@ onPanelClick('[data-import-json]', function () {
     forumTheme: 'custom',
     enabled: true,
     customTheme: b.customTheme,
+    highlightHoveredPost: nextUi.hoverHighlight,
     ui: nextUi
   }));
   gradient = core.normalizeGradient(b.gradient);

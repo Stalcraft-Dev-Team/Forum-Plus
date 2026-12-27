@@ -2300,6 +2300,37 @@ function consentTabs() {
   return { ...tabs, b, ui, deliver, choose };
 }
 
+test('Ожидание очереди при запуске и правке панели не откатывает новую тему соседней вкладки (#174)', async () => {
+  for (const startup of [true, false]) {
+    const { ctx: a, b, local, writes } = consentTabs();
+    Object.assign(local.settings.ui, { newYearMode: true, extensionTheme: 'newyear', cloudSyncEnabled: false });
+    for (const tab of [a, b]) {
+      tab.settings = core.normalizeSettings(local.settings);
+      tab.confirmedPanelBase = tab.capturePanelBase(tab.settings);
+    }
+    b.core = { ...core, getNewYearCountdown: () => ({ isHolidaySeason: false }) };
+    installCloudRestore(b, {});
+    const grant = delaySettingsLock(b);
+    let pending;
+    if (startup) {
+      pending = b.restoreStartupSettings(structuredClone(local), b.stopExpiredNewYearMode(b.settings.ui));
+    } else {
+      b.settings.ui.cardRadius = 19;
+      pending = b.saveStorage();
+    }
+    await flush();
+    a.settings.forumTheme = 'custom';
+    a.settings.customTheme.bg = '#341234';
+    assert.ok(await a.saveStorage());
+    grant();
+    await pending;
+    assert.equal(local.settings.forumTheme, 'custom');
+    assert.equal(local.settings.customTheme.bg, '#341234');
+    assert.equal(writes.length, startup ? 1 : 2);
+    if (!startup) assert.equal(local.settings.ui.cardRadius, 19);
+  }
+});
+
 test('Сброс из отставшей вкладки сохраняет свежие списки и оформление до выбора набора (#174, #178)', async () => {
   const { ctx: a, b, local, writes } = consentTabs();
   const reset = new EventTarget();
@@ -3009,6 +3040,40 @@ test('Применение темы до onChanged сохраняет свежи
   assert.equal(local.presets[0].name, 'Новая');
 });
 
+test('JSON темы меняет подсветку поста только при явном выборе, в том числе до onChanged (#174)', async t => {
+  for (const [initial, current, imported] of [
+    [false, false, true], [true, true, false],
+    [false, true, false], [true, false, true],
+    [false, true, undefined], [true, false, undefined]
+  ]) await t.test(`панель ${initial}, хранилище ${current}, файл ${imported}`, async () => {
+    const { ctx: a, b, local, deliver, second, cloud } = consentTabs();
+    local.settings.highlightHoveredPost = local.settings.ui.hoverHighlight = initial;
+    for (const tab of [a, b]) {
+      tab.settings = core.normalizeSettings(local.settings);
+      tab.confirmedPanelBase = tab.capturePanelBase(tab.settings);
+    }
+    a.settings.highlightHoveredPost = a.settings.ui.hoverHighlight = current;
+    a.settings.ui.compactFeedEnabled = true;
+    assert.ok(await a.saveStorage());
+    const theme = JSON.parse(core.exportThemeBundle({ ui: { hoverHighlight: imported } }, {}));
+    if (imported === undefined) delete theme.ui.hoverHighlight;
+    const button = new EventTarget(), box = { value: JSON.stringify(theme) };
+    b.panel.querySelector = s => s === '[data-import-json]' ? button : s === '[data-json-box]' ? box : null;
+    const source = read('content/theme-panel/panel-actions-and-backup.ts');
+    vm.runInContext(source.slice(0, source.indexOf('var backupExportBtn')), b);
+    button.dispatchEvent(new Event('click'));
+    assert.ok(await b.pendingLocalSettingsWrite);
+    deliver(0);
+    deliver(1);
+    await second.timers.at(-1)();
+    for (const state of [local, b, cloud[0]]) {
+      assert.equal(state.settings.highlightHoveredPost, imported ?? current);
+      assert.equal(state.settings.ui.hoverHighlight, imported ?? current);
+      assert.equal(state.settings.ui.compactFeedEnabled, true);
+    }
+  });
+});
+
 test('Применение шаблона в очереди заметки заменяет и совпадавшие со старой панелью значения (#174)', async () => {
   const { ctx: a, b, local, deliver, second, cloud } = consentTabs();
   const source = read('content/theme-panel/color-and-preset-controls.ts');
@@ -3091,6 +3156,94 @@ test('Одновременные правки двух панелей объед
     assert.deepEqual(Array.from(state.settings.ui.vipUsers), ['alice']);
     assert.equal(state.gradient.enabled, true);
   }
+});
+
+function appearanceListTabs(initial) {
+  const tabs = consentTabs();
+  Object.assign(tabs.local.settings.ui, initial);
+  for (const tab of [tabs.ctx, tabs.b]) {
+    tab.settings = core.normalizeSettings(tabs.local.settings);
+    tab.confirmedPanelBase = tab.capturePanelBase(tab.settings);
+    const buttons = new Map();
+    const grid = { appendChild(button) { buttons.set(button.id, button); } };
+    tab.panel.querySelector = s => s === '[data-ambient-effects]' ? grid : null;
+    tab.document = { querySelector: () => null, createElement: () => Object.assign(new EventTarget(), {
+      setAttribute(key, value) { if (key === 'data-ambient-effect') this.id = value; }, appendChild() {}
+    }) };
+    tab.effect = id => buttons.get(id).dispatchEvent(new Event('click'));
+    tab.fontCatalogModal = Object.assign(new EventTarget(), { hidden: true, querySelector: () => null });
+    tab.fontPreviewPopup = Object.assign(new EventTarget(), { hidden: true, querySelector: () => null });
+    tab.localFonts = new Map();
+    tab.loadStoredLocalFonts = tab.ensureCatalogFontLoaded = tab.unloadCatalogFont = tab.schedulePostEnhancements = () => {};
+    run(tab, 'content/theme-panel/font-picker', 'content/theme-panel/font-catalog-modal', 'content/theme-panel/new-year-and-theme-cards');
+    tab.showFontPreviewPopup = () => {};
+  }
+  return tabs;
+}
+
+test('Установка и удаление шрифта до onChanged учитывают актуальный каталог и активный шрифт (#174)', async t => {
+  const x = 'gf-rubik', y = 'gf-montserrat';
+  for (const [name, installed, active, first, second, expected, selected] of [
+    ['две установки', [], 'system', a => a.installCatalogFont(x), b => b.installCatalogFont(y), [x, y], y],
+    ['удаление после смены шрифта', [x], x, a => a.installCatalogFont(y), b => b.removeCatalogFont(x), [y], y],
+    ['удаление нового активного', [x, y], y, a => a.applySelectedFont(x), b => b.removeCatalogFont(x), [y], 'system'],
+    ['выбор после удаления', [x, y], y, a => a.removeCatalogFont(x), b => b.applySelectedFont(x), [y, x], x],
+    ['два удаления', [x, y], y, a => a.removeCatalogFont(x), b => b.removeCatalogFont(y), [], 'system']
+  ]) await t.test(name, async () => {
+    const { ctx: a, b, local, deliver, second: other, cloud } = appearanceListTabs({ installedCatalogFonts: installed, postFontFamily: active });
+    first(a);
+    assert.ok(await a.pendingLocalSettingsWrite);
+    second(b);
+    assert.ok(await b.pendingLocalSettingsWrite);
+    deliver(0);
+    deliver(1);
+    await other.timers.at(-1)();
+    for (const state of [local, b, cloud[0]]) {
+      assert.deepEqual(Array.from(state.settings.ui.installedCatalogFonts), expected);
+      assert.equal(state.settings.ui.postFontFamily, selected);
+    }
+  });
+});
+
+test('Открытый каталог и список шрифтов возвращаются к свежей записи после отказа хранилища (#174)', async () => {
+  const { ctx: a, b, area, local } = appearanceListTabs({});
+  const catalog = [], options = [];
+  b.fontCatalogModal.hidden = false;
+  b.renderFontCatalogCards = () => catalog.push(b.settings.ui.postFontFamily);
+  b.renderFontOptionsList = () => options.push(Array.from(b.settings.ui.installedCatalogFonts));
+  b.syncUiControls = b.syncFontPickerUi;
+  a.installCatalogFont('gf-rubik');
+  assert.ok(await a.pendingLocalSettingsWrite);
+  area.set = async () => { throw new Error('Quota exceeded'); };
+  b.installCatalogFont('gf-montserrat');
+  assert.equal(await b.pendingLocalSettingsWrite, false);
+  b.syncFontPickerUi();
+  assert.deepEqual(catalog, ['gf-montserrat', 'gf-rubik']);
+  assert.deepEqual(options, [['gf-montserrat'], ['gf-rubik']]);
+  assert.deepEqual(local.settings.ui.installedCatalogFonts, ['gf-rubik']);
+});
+
+test('Кнопки эффектов учитывают выбор другой вкладки, лимит и явное выключение до onChanged (#174)', async t => {
+  for (const [initial, first, second, expected] of [
+    [[], 'rain', 'stars', ['rain', 'stars']],
+    [[], 'rain', 'rain', ['rain']],
+    [['snow'], 'rain', 'stars', ['rain', 'stars']],
+    [['rain', 'snow'], 'rain', 'snow', []],
+    [['snow'], 'rain', 'snow', ['rain']],
+    [[], 'rain', 'none', []]
+  ]) await t.test(initial.join('+') + ' / ' + first + ' / ' + second, async () => {
+    const { ctx: a, b, local, deliver } = appearanceListTabs({ ambientEffects: initial });
+    a.effect(first);
+    assert.ok(await a.pendingLocalSettingsWrite);
+    b.effect(second);
+    assert.ok(await b.pendingLocalSettingsWrite);
+    deliver(0);
+    deliver(1);
+    for (const state of [local, b]) {
+      assert.deepEqual(Array.from(state.settings.ui.ambientEffects), expected);
+      assert.equal(state.settings.ui.ambientEffect, expected[0] || 'none');
+    }
+  });
 });
 
 test('Открытая раскладка подхватывает внешнюю правку без потери фокуса и прокрутки (#174)', () => {
