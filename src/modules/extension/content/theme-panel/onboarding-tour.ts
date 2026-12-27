@@ -259,6 +259,13 @@ function startOnboardingGuide(withIntro, mode, simulation = false) {
 }
 
 function openPendingOnboardingGuide() {
+  // Пока восстанавливались настройки, пользователь мог сам открыть обзор.
+  // Не накладываем второй диалог и не даём обойти первый выбор.
+  if (tourCard.open) closeOnboardingTour();
+  if (onboardingOverlay.open) {
+    starterReselect = false;
+    return;
+  }
   var url = new URL(window.location.href);
   // Flarum иногда убирает параметр до загрузки расширения.
   var original = window.performance?.getEntriesByType?.('navigation')[0]?.name;

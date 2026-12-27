@@ -11,6 +11,7 @@ var api = {
   DEFAULT_PANEL_LAYOUT: DEFAULT_PANEL_LAYOUT,
   DEFAULT_SETTINGS: DEFAULT_SETTINGS,
   disableForumEnhancements: disableForumEnhancements,
+  getEnhancementDefaults: getEnhancementDefaults,
   buildStarterForumSettings: buildStarterForumSettings,
   STARTER_QOL_FEATURES: STARTER_QOL_FEATURES,
   STARTER_VISUAL_FEATURES: STARTER_VISUAL_FEATURES,

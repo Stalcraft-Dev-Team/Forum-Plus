@@ -67,7 +67,7 @@ function openStarterChoice(reselect) {
 }
 
 function syncStarterSettingsChoice(stage, external) {
-  if (external) starterStageChanged = true;
+  if (external || stage === STARTER_RESET_PENDING) starterStageChanged = true;
   if (stage === 'complete' || stage === 'guide-pending') {
     if (tourCard.open && tourMode !== 'review' && tourMode !== 'simulation') closeOnboardingTour();
     if (onboardingOverlay.open) onboardingOverlay.close();
@@ -159,6 +159,7 @@ async function applyStarterSettings(preset, sevenTvOptIn) {
     }
     var result = response?.stage;
     if (!result) throw new Error('Starter settings write failed');
+    if (preset !== 'keep' || !starterReselect) starterStageChanged = true;
     syncStarterSettingsChoice(result);
     if (result === 'complete') launch.focus();
   } catch (_error) {
@@ -197,7 +198,9 @@ onboardingOverlay.addEventListener('close', function () {
   if (!onboardingOverlay.hidden && !onboardingOverlay.open) onboardingOverlay.showModal();
 });
 
-// При загрузке облачной копии другая вкладка уже могла завершить выбор.
+// Пока загружалась облачная копия, выбор могли завершить или сбросить
+// в любой вкладке. Старый снимок также не должен закрыть ручную смену.
 syncStarterSettingsChoiceHook = function (stage) {
+  if (stage === 'complete' && starterReselect && onboardingOverlay.open) return;
   if (!starterStageChanged) syncStarterSettingsChoice(stage);
 };

@@ -11,8 +11,12 @@ async function saveForumModuleSelection(values, stage, includesQol, reselect) {
   var payload = prepareStorageWritePayload(stage ? Object.assign({ [ONBOARDING_KEY]: stage }, values) : values, 'local');
   var writeMeta = payload[WRITE_META_KEY];
   delete payload[WRITE_META_KEY];
+  var ui = payload[SETTINGS_KEY]?.ui;
+  var enhancementKeys = ui && Object.keys(core.getEnhancementDefaults(ui));
+  if (stage && enhancementKeys) enhancementKeys.push('notificationCountMode');
   var result = await sendBgMessage({
     type: stage ? 'FP_SAVE_STARTER_SELECTION' : 'FP_UPDATE_MODULE_SELECTION',
+    enhancementKeys: enhancementKeys,
     values: values ? payload : null, stage: stage, includesQol: includesQol, reselect: reselect, writeMeta: writeMeta
   });
   // Вторая вкладка могла успеть первой. Предварительная метка проигравшего
@@ -25,11 +29,13 @@ async function saveForumModuleSelection(values, stage, includesQol, reselect) {
     return result;
   }
   if (payload[SETTINGS_KEY]) {
-    settingsStorageUpdatedAt = Math.max(settingsStorageUpdatedAt, getSettingsStorageTimestamp(payload[SETTINGS_KEY]));
-  }
-  if (typeof result?.cloudSyncEnabled === 'boolean' && values?.[SETTINGS_KEY]?.ui) {
-    values[SETTINGS_KEY].ui.cloudSyncEnabled = result.cloudSyncEnabled;
-    if (result.userNotes) values[SETTINGS_KEY].ui.userNotes = core.normalizeUserNotesMap(result.userNotes);
+    var timestamp = getSettingsStorageTimestamp(result) || getSettingsStorageTimestamp(payload[SETTINGS_KEY]);
+    // Предварительная метка следующей правки ещё не отменяет отправку.
+    // Таймер перед отправкой заново проверит запись и согласие под блокировкой.
+    if (result.cloudSyncEnabled && scheduleCloudSaveHook && (timestamp >= settingsStorageUpdatedAt || pendingLocalSettingsWrite)) {
+      scheduleCloudSaveHook({ storageUpdatedAt: timestamp, cloudWriteId: writeMeta.writeId, ui: { cloudSyncEnabled: true } });
+    }
+    settingsStorageUpdatedAt = Math.max(settingsStorageUpdatedAt, timestamp);
   }
   return result;
 }
@@ -47,17 +53,36 @@ async function applyForumSettingsSelection(nextSettings, nextGradient, moduleIds
     return persistSelection ? persistSelection(values) : (await saveForumModuleSelection(values))?.ok === true;
   });
   if (!saved) return false;
+  // Пока ждали ответ, другая вкладка могла изменить списки или отозвать 7TV.
+  // Берём подтверждённую копию без повторной записи настроек.
+  var local;
+  var extraKeys = [GRADIENT_KEY, PRESET_KEY, GLOBAL_ENABLED_KEY];
+  try {
+    local = await withLocalSettingsLock(getExtensionStorage('local'), function (_current, data) {
+      return data;
+    }, extraKeys);
+  } catch (_error) {
+    local = await recoverPanelSnapshot([SETTINGS_KEY].concat(extraKeys));
+  }
+  if (!local?.[SETTINGS_KEY]) {
+    applyStoredConsents(false, settings.ui.cloudSyncEnabled);
+    showStorageUnavailable();
+    return true;
+  }
   sevenTvConsentRevision++;
-  settings = nextSettings;
-  gradient = nextGradient;
+  settingsStorageUpdatedAt = getSettingsStorageTimestamp(local[SETTINGS_KEY]);
+  panelAppearanceUpdatedAt = settingsStorageUpdatedAt;
+  settings = core.normalizeSettings(local[SETTINGS_KEY]);
+  gradient = core.normalizeGradient(local[GRADIENT_KEY]);
+  presets = core.normalizePresetsArray(local[PRESET_KEY]);
+  refreshPresets();
   if (getComposerAutoGradState().enabled) saveComposerAutoGradState({ enabled: false });
   if (!settings.ui.showUserNotes) closeNotePopover();
-  setGlobalEnabled(true, false, false);
+  setGlobalEnabled(local[GLOBAL_ENABLED_KEY] !== false, false, false);
   syncUiControls();
   syncGradientControls();
   renderColorControls();
   renderModulesTab();
-  if (settings.ui.cloudSyncEnabled) saveStorage();
   return true;
 }
 
@@ -84,6 +109,7 @@ onPanelClick('[data-disable-enhancements-apply]', async function (event) {
       []
     );
     if (saved) showDisableEnhancementsConfirm(false);
+    if (extensionStorageUnavailable) return;
     setStatus(saved ? 'Функции и модули выключены. Включите нужные в панели Forum+.' : 'Не удалось сохранить настройки');
   } catch (_error) {
     setStatus('Не удалось сохранить настройки');

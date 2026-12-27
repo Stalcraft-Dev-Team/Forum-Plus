@@ -681,8 +681,41 @@ test('Завершение в другой вкладке, перезагруз�
   assert.equal(reload.tourCard.querySelector('[data-tour-presets]').hidden, false);
   reload.click('presets');
   assert.ok(reload.onboardingOverlay.open);
+  reload.syncStarterSettingsChoiceHook('complete');
+  assert.ok(reload.onboardingOverlay.open);
   await reload.applyStarterSettings('keep');
   assert.ok(!reload.onboardingOverlay.open);
+});
+
+test('Открытая вручную инструкция до завершения восстановления не обходит первый выбор (#178)', () => {
+  for (const url of ['https://forum.exbo.net/?forumplus-welcome=1', 'https://forum.exbo.net/']) {
+    const ctx = onboardingContext(url);
+    ctx.startOnboardingGuide();
+    ctx.syncStarterSettingsChoiceHook('welcome-pending');
+    if (ctx.tourCard.open) {
+      assert.equal(ctx.onboardingOverlay.open, false);
+      ctx.click('skip');
+    }
+    assert.ok(!ctx.tourCard.open && ctx.onboardingOverlay.open);
+    assert.equal(ctx.starterReselect, false);
+  }
+});
+
+test('Отложенный запуск не открывает наборы заново после их применения или сброса в этой вкладке (#178)', async () => {
+  const ctx = onboardingContext();
+  ctx.startOnboardingGuide();
+  ctx.click('jump');
+  ctx.click('next');
+  ctx.click('presets');
+  ctx.applyForumSettingsSelection = (settings, gradient, modules, commit) => commit({ settings, modules });
+  ctx.saveForumModuleSelection = async () => ({ applied: true, stage: 'complete' });
+  await ctx.applyStarterSettings('off');
+  ctx.syncStarterSettingsChoiceHook('welcome-pending');
+  assert.ok(!ctx.tourCard.open && !ctx.onboardingOverlay.open);
+  const reset = onboardingContext();
+  reset.syncStarterSettingsChoice('reset-pending');
+  reset.syncStarterSettingsChoiceHook('complete');
+  assert.equal(reset.onboardingOverlay.open, true);
 });
 
 test('Набор решает, какие модули работают. Подключение 7TV требует явного выбора (#178)', async () => {
@@ -729,6 +762,176 @@ test('Долгая запись выбора 7TV не допускает лож�
   await saving;
   assert.equal(writes, 1);
   assert.equal(ctx.onboardingOverlay.open, false);
+});
+
+function starterStorageContext() {
+  const { ctx, local, writes, cloud, timers } = backupImportContext();
+  const map = {
+    settings: 'exboQrSettings', gradient: 'forumPlusThemeGradient', global: 'fpp_global_enabled',
+    modules: 'fpp_enabled_modules', onboarding: 'forumPlusOnboardingPending', meta: 'forumPlusWriteMeta'
+  };
+  const reverse = Object.fromEntries(Object.entries(map).map(([k, v]) => [v, k]));
+  const remap = (obj, names) => Object.fromEntries(Object.entries(obj).map(([k, v]) => [names[k] ?? k, v]));
+  local.onboarding = 'complete';
+  local.settings.ui.cloudSyncEnabled = true;
+  ctx.settings = core.normalizeSettings(local.settings);
+  const deliver = listenForLocalWrites(ctx);
+  let handler;
+  const chrome = {
+    runtime: { id: 'test', onInstalled: { addListener() {} }, onMessage: { addListener(fn) { handler = fn; } } },
+    storage: { local: {
+      async get(keys) { return remap(await ctx.chrome.storage.local.get(keys.map(k => reverse[k] ?? k)), map); },
+      async set(values) { await ctx.chrome.storage.local.set(remap(values, reverse)); }
+    } }
+  };
+  vm.runInNewContext(read('../../background.js'), { chrome });
+  Object.assign(ctx, {
+    getComposerAutoGradState: () => ({}), closeNotePopover() {}, renderModulesTab() {}, setGlobalEnabled() {},
+    sendBgMessage: msg => new Promise(resolve => handler(
+      { ...msg, values: structuredClone(remap(msg.values, map)) },
+      { id: 'test', url: 'https://forum.exbo.net/' }, resolve
+    ))
+  });
+  ctx.window.__FPP_PLUGIN_SYSTEM__ = { STORAGE_KEY: 'modules', setModuleSelection: (_, persist) => persist({}) };
+  vm.runInContext(read('content/theme-panel/panel-actions-and-backup.ts').split('var disableEnhancementsButton')[0], ctx);
+  const apply = () => ctx.applyForumSettingsSelection(
+    core.buildStarterForumSettings(ctx.settings, 'qol-visual', true),
+    { ...ctx.gradient, enabled: false }, [], async values =>
+      (await ctx.saveForumModuleSelection(values, 'complete', true, true)).applied
+  );
+  return { ctx, local, writes, cloud, timers, deliver, apply };
+}
+
+test('Смена набора не перезаписывает данные соседней вкладки и не создаёт вторую ревизию (#178)', async () => {
+  const { ctx, local, writes, cloud, timers, apply } = starterStorageContext();
+  const newer = Date.now() + 10000;
+  local.settings.storageUpdatedAt = newer;
+  local.settings.ui.vipUsers = ['Alice'];
+  local.settings.ui.feedStopWords = ['Beta'];
+  local.settings.customTheme = { bg: '#654321' };
+  local.gradient = { enabled: true, angle: 91 };
+  local.presets = [{ name: 'Свежая тема', theme: { bg: '#123456' } }];
+  assert.ok(await apply());
+  await flush();
+  assert.equal(writes.length, 1);
+  assert.ok(local.settings.storageUpdatedAt > newer);
+  assert.equal(ctx.settingsStorageUpdatedAt, local.settings.storageUpdatedAt);
+  for (const send of timers.filter(Boolean)) await send();
+  assert.equal(cloud.length, 1);
+  assert.equal(local.cloudAck, local.settings.cloudWriteId);
+  for (const state of [local, ctx, cloud[0]]) {
+    assert.equal(state.settings.ui.vipUsers[0], 'Alice');
+    assert.equal(state.settings.ui.feedStopWords[0], 'Beta');
+    assert.equal(state.settings.customTheme.bg, '#654321');
+    assert.equal(state.settings.ui.liveDiscussionEnabled, true);
+    assert.equal(state.gradient.enabled, false);
+    assert.equal(state.gradient.angle, 91);
+    assert.equal(state.presets[0].name, 'Свежая тема');
+  }
+  assert.equal(ctx.settings.ui.sevenTvEnabled, true);
+  assert.ok(!('sevenTvEnabled' in cloud[0].settings.ui));
+});
+
+test('Разрыв порта после сохранения набора не заменяет свежие списки устаревшей копией (#178)', async () => {
+  const { ctx, local, apply } = starterStorageContext();
+  ctx.document = { querySelector: () => null };
+  local.settings.ui.vipUsers = ['Alice'];
+  local.gradient = { enabled: true, angle: 91 };
+  const connect = ctx.chrome.runtime.connect;
+  ctx.chrome.runtime.connect = () => { throw new Error('Port closed'); };
+  assert.ok(await apply());
+  ctx.chrome.runtime.connect = connect;
+  assert.equal(ctx.settings.ui.vipUsers[0], 'Alice');
+  assert.equal(ctx.gradient.angle, 91);
+  ctx.settings.ui.cardRadius = 19;
+  assert.ok(await ctx.saveStorage());
+  assert.equal(local.settings.ui.vipUsers[0], 'Alice');
+  assert.equal(local.gradient.angle, 91);
+});
+
+test('Недоступная после записи копия не запускает 7TV по неподтверждённым данным панели (#178)', async () => {
+  const { ctx, local, apply, writes } = starterStorageContext();
+  const status = {};
+  ctx.document = { querySelector: () => status };
+  const send = ctx.sendBgMessage;
+  ctx.sendBgMessage = async msg => {
+    const result = await send(msg);
+    ctx.chrome.storage.local.get = async () => { throw new Error('Storage unavailable'); };
+    return result;
+  };
+  assert.ok(await apply());
+  assert.equal(writes.length, 1);
+  assert.equal(local.settings.ui.sevenTvEnabled, true);
+  assert.equal(ctx.settings.ui.sevenTvEnabled, false);
+  assert.equal(ctx.extensionStorageUnavailable, true);
+  assert.match(status.textContent, /Обновите страницу/);
+});
+
+test('Отказ правки до ответа фона не отменяет синхронизацию сохранённого набора (#176, #178)', async () => {
+  const { ctx, local, timers, cloud, apply } = starterStorageContext();
+  ctx.document = { querySelector: () => null };
+  const send = ctx.sendBgMessage;
+  const grants = [];
+  ctx.chrome.runtime.connect = options => ({
+    ...sevenTvWritePort(options),
+    onMessage: { addListener(fn) { grants.push(fn); } }
+  });
+  let edit;
+  ctx.sendBgMessage = async msg => {
+    const result = await send(msg);
+    ctx.settingsStorageUpdatedAt = local.settings.storageUpdatedAt;
+    ctx.settings.ui.cardRadius = 19;
+    edit = ctx.saveStorage();
+    return result;
+  };
+  const applying = apply();
+  await flush();
+  grants.shift()(false);
+  assert.equal(await edit, false);
+  ctx.chrome.runtime.connect = sevenTvWritePort;
+  grants.shift()?.(true);
+  assert.ok(await applying);
+  for (const send of timers.filter(Boolean)) await send();
+  assert.equal(cloud.length, 1);
+  assert.equal(cloud[0].settings.ui.liveDiscussionEnabled, true);
+  assert.notEqual(cloud[0].settings.ui.cardRadius, 19);
+});
+
+test('Событие своей записи во время чтения набора не отменяет обновление панели (#178)', async () => {
+  const { ctx, local, deliver, apply } = starterStorageContext();
+  const storage = ctx.chrome.storage.local;
+  const get = storage.get;
+  const before = structuredClone(local.settings);
+  let delivered = false;
+  storage.get = async keys => {
+    const snapshot = await get(keys);
+    if (!delivered && local.meta) {
+      delivered = true;
+      deliver({ settings: local.settings, meta: local.meta }, before);
+    }
+    return snapshot;
+  };
+  assert.ok(await apply());
+  assert.ok(delivered);
+  assert.equal(ctx.settings.ui.liveDiscussionEnabled, true);
+  assert.equal(ctx.settings.ui.sevenTvEnabled, true);
+  assert.equal(ctx.settings.ui.hideRegionBadges, true);
+});
+
+test('Поздний ответ о применении набора не отменяет отзыв 7TV другой вкладкой (#178)', async () => {
+  const { ctx, local, deliver, apply } = starterStorageContext();
+  local.settings.ui.cloudSyncEnabled = false;
+  const send = ctx.sendBgMessage;
+  ctx.sendBgMessage = async msg => {
+    const result = await send(msg);
+    const before = structuredClone(local.settings);
+    delete local.settings.ui.sevenTvEnabled;
+    deliver({ settings: local.settings }, before);
+    return result;
+  };
+  assert.ok(await apply());
+  assert.ok(ctx.settings.ui.liveDiscussionEnabled);
+  assert.equal(ctx.settings.ui.sevenTvEnabled, false);
 });
 
 function galleryContext() {

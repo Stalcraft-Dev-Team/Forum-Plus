@@ -329,18 +329,20 @@ function normalizeSettings(raw) {
   };
 }
 
-function disableForumEnhancements(raw) {
-  var current = normalizeSettings(raw);
-  var ui = current.ui;
-  // Keep the panel, sync opt-in and saved options for currently inactive effects.
+// Набор меняет только эти поля. Списки, параметры панели и сохранённые
+// значения эффектов берём из текущей записи под блокировкой в фоне.
+function getEnhancementDefaults(ui) {
+  var defaults = { postFontFamily: 'system', cardBlur: 0, ambientEffect: 'none', ambientEffects: [] };
   var retainedSwitches = new Set(['launcherVisible', 'cloudSyncEnabled', 'newYearSnow', 'newYearGarland', 'newYearGlow', 'newYearAutoStopJan11']);
   Object.keys(ui).forEach(function (key) {
-    if (typeof ui[key] === 'boolean' && !retainedSwitches.has(key)) ui[key] = false;
+    if (typeof ui[key] === 'boolean' && !retainedSwitches.has(key)) defaults[key] = false;
   });
-  ui.postFontFamily = 'system';
-  ui.cardBlur = 0;
-  ui.ambientEffect = 'none';
-  ui.ambientEffects = [];
+  return defaults;
+}
+
+function disableForumEnhancements(raw) {
+  var current = normalizeSettings(raw);
+  Object.assign(current.ui, getEnhancementDefaults(current.ui));
   current.enabled = true;
   current.forumTheme = 'default';
   current.highlightHoveredPost = false;

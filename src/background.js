@@ -23,7 +23,7 @@ function handleModuleSelection(msg, sender, sendResponse) {
   moduleSelectionQueue = moduleSelectionQueue.then(async function () {
     var qrKey = 'fpp_mod_exbo-quick-reaction_settings';
     var keys = patch ? [ENABLED_MODULES_KEY] : [];
-    if (patch && msg.values.exboQrSettings) keys.push('exboQrSettings');
+    if (patch && msg.values.exboQrSettings) keys.push('exboQrSettings', 'forumPlusThemeGradient');
     if (starter) keys.push(ONBOARDING_KEY);
     if (starter && msg.includesQol) keys.push(qrKey);
     var local = await chrome.storage.local.get(keys);
@@ -46,7 +46,23 @@ function handleModuleSelection(msg, sender, sendResponse) {
       // Стартовый набор и «Отключить функции» сохраняют выбор синхронизации
       // из той же очереди, даже если другая вкладка ещё не получила onChanged.
       if (values.exboQrSettings?.ui) {
-        var cloudEnabled = local.exboQrSettings?.ui?.cloudSyncEnabled === true;
+        var current = local.exboQrSettings;
+        var next = values.exboQrSettings;
+        // Пока вкладка ждала очередь, другая могла изменить списки, тему
+        // или градиент. Применяем лишь те поля, которыми управляет набор.
+        if (current?.ui && Array.isArray(msg.enhancementKeys)) {
+          var selected = Object.fromEntries(msg.enhancementKeys.filter(key => Object.hasOwn(next.ui, key))
+            .map(key => [key, next.ui[key]]));
+          next.ui = { ...current.ui, ...selected };
+          if (current.customTheme) next.customTheme = current.customTheme;
+        }
+        if (values.forumPlusThemeGradient && local.forumPlusThemeGradient) {
+          values.forumPlusThemeGradient = { ...local.forumPlusThemeGradient, enabled: false };
+        }
+        if (Number.isSafeInteger(current?.storageUpdatedAt) && current.storageUpdatedAt >= next.storageUpdatedAt) {
+          next.storageUpdatedAt = current.storageUpdatedAt + 1;
+        }
+        var cloudEnabled = current?.ui?.cloudSyncEnabled === true;
         values.exboQrSettings.ui.cloudSyncEnabled = cloudEnabled;
         if (local.exboQrSettings) values.exboQrSettings.ui.userNotes = local.exboQrSettings.ui?.userNotes || {};
         if (!cloudEnabled) delete values.exboQrSettings.cloudWriteId;
@@ -59,6 +75,7 @@ function handleModuleSelection(msg, sender, sendResponse) {
     await chrome.storage.local.set(values);
     var result = starter ? { stage: msg.stage, applied: true } : { ok: true };
     if (values.exboQrSettings?.ui) {
+      result.storageUpdatedAt = values.exboQrSettings.storageUpdatedAt;
       result.cloudSyncEnabled = values.exboQrSettings.ui.cloudSyncEnabled;
       result.userNotes = values.exboQrSettings.ui.userNotes;
     }
