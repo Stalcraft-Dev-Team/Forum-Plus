@@ -5,8 +5,11 @@
 // Background image controls (URL, local file picker, clipboard paste)
 // Выбор и очистка картинки задают оба поля, даже если в этой вкладке
 // переключатель уже стоял в нужном положении до обновления из другой.
-function saveBackgroundSelection() {
-  saveStorage(null, { themeUi: { bgImageUrl: settings.ui.bgImageUrl, bgImageEnabled: settings.ui.bgImageEnabled } });
+function saveBackgroundSelection(checkAppearance) {
+  return saveStorage(null, {
+    themeUi: { bgImageUrl: settings.ui.bgImageUrl, bgImageEnabled: settings.ui.bgImageEnabled },
+    checkAppearance: checkAppearance
+  });
 }
 
 // При выборе другого фона предыдущий файл может ещё читаться или сжиматься.
@@ -43,12 +46,16 @@ function applyImageBlobAsBackground(fileOrBlob, label) {
       settings = core.normalizeSettings(Object.assign({}, settings, { ui: nextUi }));
       syncForumThemeRoot();
       syncUiControls();
-      saveBackgroundSelection();
-      if (settings.ui.bgAutoPaletteEnabled) {
-        extractPaletteFromImageUrl(clean, false);
-      } else {
-        setStatus(label || 'Фоновая картинка установлена');
-      }
+      saveBackgroundSelection(function (stored) {
+        return stored.ui.bgImageUrl === previousUrl;
+      }).then(function (saved) {
+        if (!saved || revision !== bgFileRevision || settings.ui.bgImageUrl !== clean) return;
+        if (settings.ui.bgAutoPaletteEnabled) {
+          extractPaletteFromImageUrl(clean, false);
+        } else {
+          setStatus(label || 'Фоновая картинка установлена');
+        }
+      });
     };
 
     if (isGif || rawDataUrl.length <= 1200000) {

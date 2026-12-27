@@ -3217,6 +3217,69 @@ test('Применение темы до onChanged сохраняет свежи
   assert.equal(local.presets[0].name, 'Новая');
 });
 
+test('Запоздалый файл не затирает новый фон из другой вкладки до onChanged (#174)', async () => {
+  const { ctx: a, b, local, writes } = consentTabs();
+  let reader;
+  b.FileReader = class { readAsDataURL() { reader = this; } };
+  run(b, 'content/theme-panel/background-image-controls');
+  b.applyImageBlobAsBackground({ type: 'image/gif' });
+  const url = 'https://forum.exbo.net/newer.png';
+  a.settings.ui.bgImageUrl = url;
+  a.settings.ui.bgImageEnabled = true;
+  assert.ok(await a.saveStorage());
+  reader.result = 'data:image/gif;base64,R0lGODlhAQABAIAAAAUEBA==';
+  reader.onload();
+  await flush();
+  assert.equal(local.settings.ui.bgImageUrl, url);
+  assert.equal(b.settings.ui.bgImageUrl, url);
+  assert.equal(writes.length, 1);
+});
+
+test('Запоздалый подбор палитры сохраняет свежий фон и ручные цвета (#174)', async t => {
+  for (const mode of ['ручной цвет', 'новый фон до события', 'градиент до события', 'очистка', 'другая настройка']) await t.test(mode, async () => {
+    const { ctx: a, b, local, writes } = consentTabs();
+    const url = 'https://forum.exbo.net/old.png';
+    for (const item of [a, b, local]) Object.assign(item.settings.ui, {
+      bgImageUrl: url, bgImageEnabled: true, bgAutoPaletteEnabled: true
+    });
+    for (const tab of [a, b]) tab.confirmedPanelBase = tab.capturePanelBase(tab.settings);
+    const gate = Promise.withResolvers();
+    run(b, 'content/theme-panel/background-palette-extraction');
+    b.samplePixelsViaBackground = () => gate.promise;
+    let requests = 0;
+    b.window.fetch = async () => { requests++; return { ok: false }; };
+    b.samplePixelsFromImageSource = async () => { requests++; return null; };
+    b.requestExternalImageAccess = () => { requests++; };
+    b.extractPaletteFromImageUrl(url, mode === 'очистка');
+    const changed = mode === 'ручной цвет' || mode === 'очистка' ? b : a;
+    if (mode === 'ручной цвет') {
+      changed.settings.forumTheme = 'custom';
+      changed.settings.customTheme.bg = '#341234';
+    } else if (mode === 'новый фон до события') {
+      changed.settings.ui.bgImageUrl = 'https://forum.exbo.net/new.png';
+    } else if (mode === 'градиент до события') {
+      changed.gradient = core.normalizeGradient({ enabled: true, angle: 113 });
+    } else if (mode === 'очистка') {
+      changed.settings.ui.bgImageUrl = '';
+    } else changed.settings.ui.cardRadius = 21;
+    assert.ok(await changed.saveStorage());
+    const expected = structuredClone(local);
+    gate.resolve(mode === 'очистка' ? null : { pixels: [80, 60, 140, 255, 195, 120, 25, 255] });
+    await flush();
+    await flush();
+    assert.equal(requests, 0);
+    if (mode === 'другая настройка') {
+      assert.equal(local.settings.ui.cardRadius, 21);
+      assert.equal(local.settings.forumTheme, 'custom');
+      assert.equal(writes.length, 2);
+    } else {
+      assert.equal(writes.length, 1);
+      assert.deepEqual(local, expected);
+      assert.equal(b.previousAutoPalette, null);
+    }
+  });
+});
+
 test('Запоздалое чтение файла фона не отменяет более свежий выбор (#174)', async t => {
   for (const action of ['ссылка', 'очистка', 'другой файл', 'очистка при сжатии', 'другая вкладка']) await t.test(action, async () => {
     const { ctx: a, b, local, writes, deliver } = consentTabs();

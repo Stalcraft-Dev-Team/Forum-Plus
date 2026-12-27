@@ -413,6 +413,11 @@ async function persistStorageWrite(values, areaName, settingsTimestamp, onError,
               if (queuedBase) {
                 var edited = next;
                 var currentPanel = normalizePanelSettings(current);
+                // Пока читали картинку, другая вкладка могла сменить фон или
+                // цвета. Проверяем исходные значения под блокировкой до set.
+                if (options?.checkAppearance && !options.checkAppearance(currentPanel, local[GRADIENT_KEY])) {
+                  throw new Error('Settings changed');
+                }
                 next = payload[SETTINGS_KEY] = mergeQueuedSettings(queuedBase.settings, edited, currentPanel, options?.layoutOrderGroup);
                 // Кнопка меняет один элемент и связанные с ним поля. Повторяем
                 // то же действие на свежем списке, даже если локально он не изменился.
