@@ -670,9 +670,20 @@ function restoreSevenTvPause(entry, now) {
   sevenTvRetryUntil = 0;
   if (!Number.isSafeInteger(entry?.retryAt)) return;
   if (Number.isSafeInteger(entry.retryUntil) && Number.isSafeInteger(entry.retryAfterMs) && entry.retryAfterMs > 0) {
+    var left = entry.retryUntil - now;
+    var wallNow = Date.now();
+    var wallLeft = entry.retryAt - wallNow;
+    // После полного перезапуска timeOrigin снова близок к системным часам.
+    // Если прежде шкалы расходились, а по старой шкале срок уже истёк или
+    // пауза ещё не началась, проверяем остаток по системным часам.
+    var skewTolerance = 1000;
+    if (Math.abs(entry.retryUntil - entry.retryAt) > skewTolerance && Math.abs(now - wallNow) <= skewTolerance &&
+        (left > entry.retryAfterMs || left <= 0) && wallLeft <= entry.retryAfterMs) {
+      left = wallLeft;
+    }
     // Если после перезапуска браузера сбросились обе шкалы, время простоя
     // неизвестно. Один раз ждём сохранённый остаток и записываем новый срок.
-    sevenTvRetryUntil = Math.min(entry.retryUntil, now + entry.retryAfterMs);
+    sevenTvRetryUntil = now + Math.min(left, entry.retryAfterMs);
     if (sevenTvRetryUntil === entry.retryUntil) return;
   } else {
     // У старой версии был только срок по системным часам.

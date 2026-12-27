@@ -720,6 +720,29 @@ test('7TV после перевода часов не сбрасывает ли�
   assert.equal(worker.calls.length, 9);
 });
 
+test('7TV после перезапуска браузера учитывает перевод часов до сохранения паузы (#177)', async () => {
+  const start = Date.UTC(2026, 0, 1);
+  for (const shift of [3600000, -3600000]) {
+    for (const elapsed of [4000, 12000]) {
+      const data = {}, clock = { now: start + shift, mono: start };
+      const initial = sevenTvWorkerFixture(() => new Response(null, { status: 429, headers: { 'Retry-After': '10' } }), data, clock);
+      assert.equal((await initial.search('Cat')).retryAfterMs, 10000);
+      // После полного перезапуска timeOrigin заново привязан к системной дате.
+      clock.now += elapsed;
+      clock.mono = clock.now + 50; // Округление браузера не требует точного совпадения.
+      const restored = sevenTvWorkerFixture(() => sevenTvPage(), data, clock);
+      if (elapsed < 10000) {
+        assert.equal((await restored.lookup('Other')).retryAfterMs, 6000);
+        assert.equal(restored.calls.length, 0);
+        clock.now += 6000;
+        clock.mono += 6000;
+      }
+      assert.equal((await restored.search('Cat')).hasMore, false);
+      assert.equal(restored.calls.length, 1);
+    }
+  }
+});
+
 test('7TV после сброса обеих шкал заново отсчитывает не больше исходной паузы один раз (#177)', async () => {
   const data = {};
   const clock = { now: Date.UTC(2026, 0, 1) };
@@ -752,7 +775,7 @@ function sevenTvTab(worker, names, options = {}) {
   let observe, timer = null;
   const ctx = {
     document, isForumPlusActive: () => true, getExtensionStorage: () => null, safeStorageGet: async () => options.storage ?? {},
-    Date: { now: () => worker.clock.now }, performance: worker.performance,
+    Date: { now: () => worker.clock.now }, performance: options.performance ?? worker.performance,
     settings: { ui: { sevenTvEnabled: true } }, queueMicrotask,
     window: Object.assign(new EventTarget(), {
       location: { pathname: '/d/1' },
@@ -817,6 +840,41 @@ test('Вкладка 7TV сохраняет приоритет каталога 
     assert.ok(tab.rendered.some(([name, id]) => name === 'Cat' && id === globalId));
     assert.ok(!tab.rendered.some(([, id]) => id === otherId));
     tab.session.destroy();
+  }
+});
+
+test('Вкладка 7TV при расхождении шкал с фоном ждёт остаток паузы без цикла мгновенных повторов (#177)', async () => {
+  for (const [offset, shift] of [[3600000, 0], [-3600000, 0], [3600000, -3600000]]) {
+    for (const catalog of [true, false]) {
+      const start = Date.UTC(2026, 0, 1), clock = { now: start, mono: start };
+      const id = 'a'.repeat(24);
+      const worker = sevenTvWorkerFixture(({ global, query }) => {
+        if (worker.calls.length === 1) return new Response(null, { status: 429, headers: { 'Retry-After': '10' } });
+        return global ? Response.json({ emotes: [{ name: 'Cat', id }] }) : sevenTvPage([{ defaultName: query, id }]);
+      }, {}, clock);
+      let messages = 0;
+      const tab = sevenTvTab(worker, ['Cat'], {
+        performance: { timeOrigin: start + offset, now: worker.performance.now },
+        loadCatalog: catalog ? async () => {
+          messages++;
+          const result = await worker.globals();
+          if (messages === 1) {
+            // Если обе шкалы разошлись, ждём переданный фоном интервал.
+            clock.now += shift || 2500;
+            if (!shift) clock.mono += 2500;
+          }
+          return result;
+        } : undefined,
+      });
+      await new Promise(setImmediate);
+      tab.observe(true);
+      await tab.drain();
+      assert.equal(clock.mono - start, 10000);
+      assert.equal(messages, catalog ? 2 : 0);
+      assert.equal(worker.calls.length, 2);
+      assert.ok(tab.rendered.some(([name]) => name === 'Cat'));
+      tab.session.destroy();
+    }
   }
 });
 

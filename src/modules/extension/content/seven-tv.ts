@@ -45,13 +45,24 @@ function collectSevenTvElements(root: Element, selector: string, matches: Set<El
   root.querySelectorAll(selector).forEach((element) => matches.add(element));
 }
 
-// Учитываем время доставки сообщения по общей монотонной шкале. Перевод
-// системных часов в пути не должен ни отменять, ни растягивать паузу.
-function sevenTvWaitMs(result: { retryAt: number; retryAfterMs?: number; retryUntil?: number }) {
-  const left = Number.isSafeInteger(result.retryUntil) && Number.isFinite(globalThis.performance?.timeOrigin)
-    ? Math.max(0, result.retryUntil - Math.floor(performance.timeOrigin + performance.now()))
-    : Math.max(0, result.retryAt - Date.now());
-  return Number.isSafeInteger(result.retryAfterMs) ? Math.min(left, result.retryAfterMs) : left;
+function sevenTvMessageTime() {
+  return Number.isFinite(globalThis.performance?.timeOrigin)
+    ? Math.floor(performance.timeOrigin + performance.now()) : Date.now();
+}
+
+function sevenTvWaitMs(result: { retryAt: number; retryAfterMs?: number; retryUntil?: number }, started: number) {
+  const now = sevenTvMessageTime();
+  const remaining = result.retryAfterMs;
+  const left = Number.isSafeInteger(result.retryUntil) ? result.retryUntil - now : result.retryAt - Date.now();
+  if (!Number.isSafeInteger(remaining)) return Math.max(0, left);
+  // Время доставки не может превышать весь запрос. Если шкалы вкладки и
+  // фона разошлись, проверяем системный срок тем же способом. При переводе
+  // обеих шкал остаётся только интервал, который сообщил фон.
+  const elapsed = Math.max(0, now - started);
+  for (const delay of [left, result.retryAt - Date.now()]) {
+    if (delay <= remaining && delay >= remaining - elapsed) return Math.max(0, delay);
+  }
+  return remaining;
 }
 
 function startSevenTv() {
@@ -181,6 +192,7 @@ function startSevenTv() {
       return;
     }
     const waiting = new Set([body]);
+    const started = sevenTvMessageTime();
     let port: chrome.runtime.Port;
     function finish(id: unknown) {
       if (stopped || pending.get(name)?.waiting !== waiting) return;
@@ -191,7 +203,7 @@ function startSevenTv() {
         renderPreviews();
       }
       const paused = id && typeof id === 'object' && 'retryAt' in id && Number.isSafeInteger(id.retryAt);
-      if (paused) pauseUntil = Math.max(pauseUntil, lookupNow() + sevenTvWaitMs(id));
+      if (paused) pauseUntil = Math.max(pauseUntil, lookupNow() + sevenTvWaitMs(id, started));
       if (getId(name)) {
         retryAt.delete(name);
         waiting.forEach(renderPost);
@@ -405,12 +417,13 @@ function startSevenTv() {
 
   async function loadCatalog() {
     try {
+      const started = sevenTvMessageTime();
       const data = await chrome.runtime.sendMessage({ type: 'FP_GET_7TV_GLOBAL_EMOTES' });
       if (stopped) return;
       // Фон возвращает retryUntil, только если запрос отклонили или отложили.
       // Даже если ответ пришёл после паузы, каталог ещё нужно загрузить.
       // Сам по себе истёкший retryAt из старого кэша повтор не запускает.
-      const delay = Number.isSafeInteger(data?.retryAt) ? sevenTvWaitMs(data) : 0;
+      const delay = Number.isSafeInteger(data?.retryAt) ? sevenTvWaitMs(data, started) : 0;
       if (data?.rateLimited === true || Number.isSafeInteger(data?.retryUntil) || delay > 0) {
         if (data.rateLimited) catalogFailures++;
         catalogRetry = data.rateLimited && catalogFailures >= 3 ? 'paused' : 'waiting';
