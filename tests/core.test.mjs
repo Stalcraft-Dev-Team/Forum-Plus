@@ -2003,6 +2003,12 @@ test('Первое подтверждение побеждает в гонке �
   assert.equal(local.fpp_enabled_modules['true-ignore'], true);
   assert.equal(local.exboQrSettings.ui.userNotes.bob, 'Заметка');
   assert.equal(local.exboQrSettings.ui.cloudSyncEnabled, true);
+  local.forumPlusOnboardingPending = 'reset-pending';
+  const delayed = await choose('off', true);
+  assert.equal(delayed.applied, false);
+  assert.equal(delayed.stage, 'reset-pending');
+  assert.equal(local.exboQrSettings.ui.sevenTvEnabled, true);
+  assert.equal((await choose('off')).applied, true);
 });
 
 test('disabling forum enhancements preserves saved data and allows individual opt-in', () => {

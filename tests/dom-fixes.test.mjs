@@ -742,6 +742,65 @@ test('Набор решает, какие модули работают. Под�
   }
 });
 
+test('При постоянном отказе записи можно оставить настройки только до перезагрузки (#178)', async () => {
+  const ctx = onboardingContext('https://forum.exbo.net/');
+  ctx.syncStarterSettingsChoiceHook('welcome-pending');
+  let attempts = 0;
+  ctx.saveForumModuleSelection = async () => { attempts++; return null; };
+  await ctx.applyStarterSettings('keep');
+  const fallback = ctx.starterSettingsCard.querySelector('[data-starter-local]');
+  assert.equal(fallback.hidden, false);
+  assert.equal(fallback.disabled, false);
+  fallback.dispatchEvent(new Event('click'));
+  ctx.onboardingOverlay.dispatchEvent(new Event('close'));
+  ctx.syncStarterSettingsChoiceHook('welcome-pending');
+  assert.equal(ctx.onboardingOverlay.open, false);
+  assert.equal(attempts, 1);
+  const next = onboardingContext('https://forum.exbo.net/');
+  next.syncStarterSettingsChoiceHook('welcome-pending');
+  assert.equal(next.onboardingOverlay.open, true);
+  assert.equal(next.starterSettingsCard.querySelector('[data-starter-local]').hidden, true);
+  ctx.syncStarterSettingsChoice('reset-pending');
+  await ctx.applyStarterSettings('keep');
+  fallback.dispatchEvent(new Event('click'));
+  ctx.openStarterChoice(true);
+  ctx.applyForumSettingsSelection = (settings, gradient, modules, commit) => commit({ settings, modules });
+  let reselect;
+  ctx.saveForumModuleSelection = async (...args) => {
+    reselect = args[3];
+    return { stage: reselect ? 'reset-pending' : 'complete', applied: !reselect };
+  };
+  await ctx.applyStarterSettings('qol');
+  assert.equal(reselect, false);
+  assert.equal(ctx.onboardingOverlay.open, false);
+});
+
+test('Сброс в другой вкладке отменяет ожидающий выбор и защищает новый диалог от позднего ответа (#178)', async () => {
+  for (const beforeSend of [true, false]) {
+    const ctx = onboardingContext();
+    const gate = Promise.withResolvers();
+    let writes = 0;
+    ctx.applyForumSettingsSelection = async (settings, gradient, modules, commit) => {
+      if (beforeSend) await gate.promise;
+      const saved = await commit({ settings, modules });
+      if (!beforeSend) await gate.promise;
+      return saved;
+    };
+    ctx.saveForumModuleSelection = async () => { writes++; return { stage: 'complete', applied: true }; };
+    ctx.openStarterChoice(true);
+    const old = ctx.applyStarterSettings('qol-visual', true);
+    await flush();
+    ctx.syncStarterSettingsChoice('reset-pending', true);
+    assert.ok(!ctx.starterSaveInProgress);
+    gate.resolve();
+    await old;
+    assert.equal(writes, beforeSend ? 0 : 1);
+    assert.ok(ctx.onboardingOverlay.open && !ctx.starterChoiceScreen.hidden && ctx.starterError.hidden);
+    await ctx.applyStarterSettings('keep');
+    assert.equal(ctx.onboardingOverlay.open, false);
+  }
+});
+
 test('Долгая запись выбора 7TV не допускает ложного отказа и повторной смены набора (#178)', async () => {
   const ctx = onboardingContext();
   const reply = Promise.withResolvers();
@@ -758,9 +817,20 @@ test('Долгая запись выбора 7TV не допускает лож�
   await flush();
   await ctx.applyStarterSettings('keep');
   assert.ok(ctx.starterSaveInProgress && ctx.onboardingOverlay.open && ctx.starterError.hidden);
+  const fallback = ctx.starterSettingsCard.querySelector('[data-starter-local]');
+  assert.equal(fallback.hidden, false);
+  fallback.dispatchEvent(new Event('click'));
+  assert.equal(ctx.onboardingOverlay.open, false);
+  await ctx.applyStarterSettings('off');
+  ctx.openStarterChoice(true);
+  assert.equal(ctx.starterWait.hidden, false);
   reply.resolve({ stage: 'complete', applied: true });
   await saving;
   assert.equal(writes, 1);
+  assert.equal(ctx.onboardingOverlay.open, true);
+  assert.equal(ctx.starterWait.hidden, true);
+  assert.equal(fallback.hidden, true);
+  await ctx.applyStarterSettings('keep');
   assert.equal(ctx.onboardingOverlay.open, false);
 });
 

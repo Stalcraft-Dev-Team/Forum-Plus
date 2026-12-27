@@ -31,34 +31,55 @@ starterSettingsCard.innerHTML = [
   '    <button type="button" data-starter-with-seven-tv hidden>Применить с 7TV</button>',
   '  </div>',
   '</div>',
-  '<p data-starter-error role="alert" hidden></p>'
+  '<p data-starter-error role="alert" hidden></p>',
+  '<p data-starter-wait role="status" hidden>Браузер ещё не подтвердил запись. Если продолжите, выбор может примениться позже.</p>',
+  '<button type="button" data-starter-local hidden></button>'
 ].join('\n');
 onboardingOverlay.prepend(starterSettingsCard);
 
 var starterChoiceScreen = starterSettingsCard.querySelector('[data-starter-choice]');
 var starterConfirmScreen = starterSettingsCard.querySelector('[data-starter-confirm]');
 var starterError = starterSettingsCard.querySelector('[data-starter-error]');
+var starterWait = starterSettingsCard.querySelector('[data-starter-wait]');
+var starterFallback = starterSettingsCard.querySelector('[data-starter-local]');
 var starterPresetPending = '';
-var starterSaveInProgress = false;
+var starterSaveInProgress = null;
 var starterReselect = false;
 var starterStageChanged = false;
+var starterResetPending = false;
 var starterQolModules = {
   'exbo-quick-reaction': 'Quick Reactions (быстрый ответ выключен)',
   'thread-preview': 'Превью тем и реакции',
   'true-ignore': 'True Ignore'
 };
 
+function setStarterSaving(request) {
+  starterSaveInProgress = request;
+  starterSettingsCard.querySelectorAll('button').forEach(function (b) { b.disabled = Boolean(request); });
+}
+
+function showStarterFallback(waiting) {
+  starterWait.hidden = !waiting;
+  starterFallback.textContent = waiting ? 'Продолжить в этой вкладке' : 'Оставить мои настройки до перезагрузки';
+  starterFallback.disabled = false;
+  starterFallback.hidden = false;
+  starterFallback.scrollIntoView({ block: 'nearest' });
+}
+
 function showStarterChoiceScreen(focusPreset) {
   starterSettingsCard.scrollTop = 0;
   starterChoiceScreen.hidden = false;
   starterConfirmScreen.hidden = true;
   starterError.hidden = true;
+  starterWait.hidden = true;
+  starterFallback.hidden = true;
+  if (starterSaveInProgress) showStarterFallback(true);
   var buttons = Array.from(starterChoiceScreen.querySelectorAll('button:not([hidden])'));
   (buttons.find(function (b) { return b.dataset.starterPreset === focusPreset; }) || buttons[0])?.focus();
 }
 
 function openStarterChoice(reselect) {
-  starterReselect = reselect;
+  starterReselect = reselect && !starterResetPending;
   starterSettingsCard.hidden = false;
   onboardingOverlay.setAttribute('aria-label', 'Стартовые настройки Forum+');
   onboardingOverlay.hidden = false;
@@ -67,7 +88,13 @@ function openStarterChoice(reselect) {
 }
 
 function syncStarterSettingsChoice(stage, external) {
-  if (external || stage === STARTER_RESET_PENDING) starterStageChanged = true;
+  starterResetPending = stage === STARTER_RESET_PENDING;
+  if (external || stage === STARTER_RESET_PENDING) {
+    starterStageChanged = true;
+    // Уведомление о сбросе или выборе в соседней вкладке заменяет
+    // прежний диалог. Его старая очередь не должна управлять новым.
+    setStarterSaving(null);
+  }
   if (stage === 'complete' || stage === 'guide-pending') {
     if (tourCard.open && tourMode !== 'review' && tourMode !== 'simulation') closeOnboardingTour();
     if (onboardingOverlay.open) onboardingOverlay.close();
@@ -117,28 +144,32 @@ function showStarterSettingsConfirmation(preset, label) {
   starterChoiceScreen.hidden = true;
   starterConfirmScreen.hidden = false;
   starterError.hidden = true;
+  starterFallback.hidden = true;
+  starterWait.hidden = true;
   starterSettingsCard.scrollTop = 0;
   title.focus();
 }
 
 async function applyStarterSettings(preset, sevenTvOptIn) {
   if (starterSaveInProgress) return;
-  starterSaveInProgress = true;
+  var request = { submitted: preset === 'keep', dismissed: false };
+  setStarterSaving(request);
   starterError.hidden = true;
-  starterSettingsCard.querySelectorAll('button').forEach(function (b) { b.disabled = true; });
-  var expired = false;
+  starterFallback.hidden = true;
+  starterWait.hidden = true;
   var timer;
   var timeout = new Promise(function (resolve) {
     timer = window.setTimeout(function () {
-      expired = true;
-      resolve(null);
+      if (starterSaveInProgress !== request) return;
+      // После отправки нельзя объявлять отказ или разрешать повторную запись.
+      if (request.submitted) showStarterFallback(true);
+      else resolve(null);
     }, 8000);
   });
   try {
     var nextStage = 'complete';
     var response;
     if (preset === 'keep') {
-      window.clearTimeout(timer);
       response = starterReselect ? { stage: nextStage } : await saveForumModuleSelection(null, nextStage, false);
     } else {
       var includesQol = preset === 'qol' || preset === 'qol-visual';
@@ -147,15 +178,21 @@ async function applyStarterSettings(preset, sevenTvOptIn) {
         Object.assign({}, gradient, { enabled: false }),
         includesQol ? Object.keys(starterQolModules) : [],
         async function (values) {
-          if (expired) return false;
-          // Отменить можно только ожидание очереди. После отправки фон может
-          // применить набор даже спустя 8 секунд, поэтому дожидаемся ответа.
-          window.clearTimeout(timer);
+          if (starterSaveInProgress !== request) return false;
+          request.submitted = true;
           response = await saveForumModuleSelection(values, nextStage, includesQol, starterReselect);
           return Boolean(response?.applied);
         }
       );
       await Promise.race([selection, timeout]);
+    }
+    if (starterSaveInProgress !== request) return;
+    if (request.dismissed) {
+      if (response?.stage === 'complete') {
+        starterResetPending = false;
+        starterReselect = true;
+      }
+      return;
     }
     var result = response?.stage;
     if (!result) throw new Error('Starter settings write failed');
@@ -163,15 +200,32 @@ async function applyStarterSettings(preset, sevenTvOptIn) {
     syncStarterSettingsChoice(result);
     if (result === 'complete') launch.focus();
   } catch (_error) {
+    if (starterSaveInProgress !== request || request.dismissed) return;
     starterError.textContent = 'Не удалось сохранить выбор. Попробуйте ещё раз.';
     starterError.hidden = false;
-    starterError.scrollIntoView({ block: 'nearest' });
+    showStarterFallback(false);
   } finally {
     window.clearTimeout(timer);
-    starterSaveInProgress = false;
-    starterSettingsCard.querySelectorAll('button').forEach(function (b) { b.disabled = false; });
+    if (starterSaveInProgress === request) {
+      setStarterSaving(null);
+      if (request.dismissed) {
+        starterWait.hidden = true;
+        starterFallback.hidden = true;
+      }
+    }
   }
 }
+
+starterFallback.addEventListener('click', function () {
+  if (starterFallback.hidden) return;
+  if (starterSaveInProgress) starterSaveInProgress.dismissed = true;
+  // Выбор в текущей вкладке не меняет отметку первого запуска на диске.
+  starterStageChanged = true;
+  onboardingOverlay.hidden = true;
+  starterSettingsCard.hidden = true;
+  onboardingOverlay.close();
+  launch.focus();
+});
 
 starterChoiceScreen.querySelectorAll('[data-starter-preset]').forEach(function (button) {
   button.addEventListener('click', function () {
