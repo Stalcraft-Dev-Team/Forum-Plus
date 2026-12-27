@@ -146,6 +146,70 @@ test('Курсив со звёздочками работает вплотную
   assert.equal(render('~~H~(2)O~~'), '<del>H<sub>2</sub>O</del>');
 });
 
+test('Окрашивание сохраняет три подчёркивания жирного курсива в спойлере (#175)', () => {
+  for (const [left, right] of [['||', '||'], ['>!', '!<'], ['[spoiler]', '[/spoiler]'], ['', '']]) {
+    const text = left + '___слово___' + right;
+    for (const format of [solid, gradient]) {
+      assert.equal(format(text), left + '___' + format('слово') + '___' + right);
+      assert.equal(render(format(text)), render(text).replace('слово', render(format('слово'))));
+    }
+    const start = text.indexOf('___') + 1;
+    assert.equal(core.buildComposerGradientBbcode(text, stops, undefined, start, start + 8), '__' + gradient('слово') + '_');
+  }
+});
+
+test('Градиент сохраняет границы курсива внутри жирного и зачёркнутого текста (#175)', () => {
+  for (const [outer, tag] of [['**', 'strong'], ['__', 'strong'], ['~~', 'del']]) {
+    for (const inner of outer === '**' ? ['_'] : outer === '__' ? ['*'] : ['_', '*']) {
+      const source = outer + inner + 'текст' + inner + outer;
+      for (const format of [s => s, solid, gradient]) {
+        const marked = '<' + tag + '><em>' + render(format('текст')) + '</em></' + tag + '>';
+        assert.equal(render(format(source)), marked);
+        assert.equal(render(format('||' + source + '||')), render('||X||').replace('>X<', '>' + marked + '<'));
+      }
+    }
+  }
+});
+
+test('Предпросмотр не переносит индекс и выделение через границу цвета или другого тега (#175)', () => {
+  for (const [left, right] of [['~(', ')'], ['^(', ')'], ['_', '_'], ['**', '**'], ['~~', '~~']]) {
+    const text = '[color=red]' + left + 'до[/color] [color=blue]после' + right + '[/color]';
+    assert.equal(render(text), '<span style="color:red">' + left + 'до</span> <span style="color:blue">после' + right + '</span>');
+  }
+  assert.equal(render('~~*раз~~ два*'), '~~<em>раз~~ два</em>');
+  assert.equal(render('**[color=red]текст[/color]**'), '<strong><span style="color:red">текст</span></strong>');
+  assert.equal(render('x^([color=red]2[/color])'), 'x<sup><span style="color:red">2</span></sup>');
+});
+
+test('Курсив и индекс не соединяют два блока BBCode, при окраске маркеры остаются вне цвета (#175)', () => {
+  for (const [open, close] of [['b', 'b'], ['s', 's'], ['u', 'u'], ['size=20', 'size'], ['sub', 'sub']]) {
+    const wrap = text => '[' + open + ']' + text + '[/' + close + ']';
+    const block = render(wrap('X'));
+    for (const mark of ['*', '_']) {
+      for (const format of [s => s, solid, gradient]) {
+        assert.equal(render(format(wrap(mark + 'АБ' + mark))),
+          block.replace('>X<', '><em>' + render(format('АБ')) + '</em><'));
+      }
+    }
+    for (const [left, right] of [['_', '_'], ['^(', ')'], ['~(', ')'], ['*', '*']]) {
+      const a = wrap(left + 'раз'), b = wrap('два' + right);
+      assert.equal(render(a + ' ' + b), render(a) + ' ' + render(b));
+    }
+  }
+});
+
+test('Скобки в подписи ссылки не закрывают внешний индекс и не мешают индексу внутри ссылки (#175)', () => {
+  for (const label of ['карта (день)', 'здесь)', '*H~(2)O*']) {
+    for (const link of ['[' + label + '](<https://ex.bo/map)1>)', '[url=https://ex.bo]' + label + '[/url]']) {
+      for (const format of [s => s, solid, gradient]) {
+        const expected = render(format('H~(2)O')).replace('<sub>2</sub>', '<sub>' + render(link) + '</sub>');
+        assert.equal(render(format('H~(' + link + ')O')), expected);
+      }
+    }
+  }
+  assert.match(render('[*H~(2)O*](https://ex.bo)'), /<em>H<sub>2<\/sub>O<\/em>/);
+});
+
 test('Окрашивание индекса не разрывает ссылку, вложение, упоминание или код на внутренней скобке (#175)', () => {
   for (const token of ['[url=https://x/ab)c]z[/url]', '[img]https://x/ab)c[/img]',
     '[upl-image-preview url=https://ex.bo/img)1.png alt=test]', '[code]a)b[/code]',
@@ -183,6 +247,24 @@ test('Индекс с обычным URL и незавершённый инде�
   }
 });
 
+test('Скобка внутри ссылки или кода не оставляет текст незавершённого индекса без цвета (#175)', () => {
+  for (const token of ['[карта](https://ex.bo)', '[код](<https://ex.bo/a)1>)', '`а)б`', '@"тест)"#p123']) {
+    for (const marker of ['^', '~']) {
+      const text = 'x' + marker + '(до ' + token + ' после';
+      for (const format of [solid, gradient]) {
+        assert.equal(format(text), format(text.replace(marker, '+')).replace('+', marker));
+      }
+      const start = text.indexOf('до');
+      assert.equal(core.buildComposerGradientBbcode(text, stops, undefined, start, start + 2), gradient('до'));
+      assert.equal(core.buildComposerGradientBbcode(text + ')', stops, undefined, start, start + 2), 'до');
+    }
+  }
+  const text = 'x^(до [карта](https://ex.bo) после';
+  const start = text.indexOf('карта');
+  assert.equal(core.buildComposerGradientBbcode(text, stops, undefined, start, start + 5), gradient('карта'));
+  assert.equal(core.buildComposerGradientBbcode(text + ')', stops, undefined, start, start + 5), 'карта');
+});
+
 test('Автоцвет не отделяет курсив от границ спойлеров Markdown и BBCode (#175)', () => {
   for (const spoiler of ['||:Kappa:||', '>!:Kappa:!<', '[spoiler]:Kappa:[/spoiler]', '[spoiler=Мир]:Kappa:[/spoiler]']) {
     for (const mark of ['*', '_']) {
@@ -193,6 +275,18 @@ test('Автоцвет не отделяет курсив от границ сп
       }
     }
   }
+});
+
+test('Градиент продолжает цветовой сегмент после ссылки и меняет оттенок на следующем шаге (#175)', () => {
+  const link = '[карта](https://ex.bo)';
+  const text = Array(12).fill('абвгд' + link + '12345').join('\n');
+  const expected = Array.from({ length: 12 }, (_, i) => {
+    const channel = Math.round(255 * i / 11).toString(16).padStart(2, '0');
+    const tag = '[color=#' + channel.repeat(3) + ']';
+    return tag + 'абвгд[/color]' + link + tag + '12345[/color]';
+  }).join('\n');
+  assert.equal(gradient(text), expected);
+  assert.equal(core.buildComposerGradientBbcode(text, stops), expected);
 });
 
 test('Непарные подчёркивания перед индексами и спойлерами сохраняют все 12000 символов (#175)', () => {

@@ -260,22 +260,25 @@ function renderComposerMarkupPreview(rawText) {
   html = html.replace(previewMentionPattern, function (mention) {
     return /[&#]/.test(mention) ? protectPreviewName(mention).replace(/[()]/g, protectPreviewChar) : mention;
   });
-  html = html.replace(/(<[^>]+>)|(\^|(?<!~)~)\(([^<>()\n]+)\)/g, function (match, tag, marker, value) {
-    if (tag) return match;
-    var element = marker === '^' ? 'sup' : 'sub';
-    return '<' + element + '>' + value + '</' + element + '>';
-  });
-  // Парные маркеры ссылки могут быть целиком внутри выделения или вокруг него.
-  // Не соединяем курсив из двух разных подписей после восстановления тегов.
-  function containsWholePreviewLinks(inner) {
-    var depth = 0;
-    for (var marker of inner.matchAll(/&#FPINLINE(\d+);/g)) {
-      var token = inlineTokens[marker[1]];
-      if (token.startsWith('<a ')) depth++;
-      if (token === '</a>') depth--;
-      if (depth < 0) return false;
+  // Выделение может охватывать ссылку, цвет или другое выделение целиком.
+  // Когда в пару попал только край тега, оставляем маркеры обычным текстом.
+  function isWholePreviewFragment(inner) {
+    if (!/[<\[]|&#FPINLINE/.test(inner)) return true;
+    var stack = [];
+    // На разных этапах здесь встречаются исходный BBCode и уже созданные HTML-теги.
+    for (var marker of inner.matchAll(/&#FPINLINE(\d+);|<(\/?)([a-z]+)\b[^>]*>|\[(\/?)(color|[bius]|su[bp]|size|center)(?:=[^\]\r\n]+)?\]/gi)) {
+      if (marker[1]) {
+        var token = inlineTokens[marker[1]];
+        if (token.startsWith('<a ')) stack.push('a');
+        if (token === '</a>' && stack.pop() !== 'a') return false;
+      } else {
+        var name = marker[3] || '[' + marker[5].toLowerCase();
+        if (name === 'hr' || name === 'br' || name === 'img') continue;
+        if (!marker[2] && !marker[4]) stack.push(name);
+        else if (stack.pop() !== name) return false;
+      }
     }
-    return depth === 0;
+    return stack.length === 0;
   }
   function renderPreviewEmphasis(value) {
     if (!value.includes('_')) return value;
@@ -299,7 +302,7 @@ function renderComposerMarkupPreview(rawText) {
       }
       start.lastIndex = pair.lastIndex;
       var inner = match[2];
-      if (!containsWholePreviewLinks(inner)) continue;
+      if (!isWholePreviewFragment(inner)) continue;
       if (width >= 2) inner = '<strong>' + inner + '</strong>';
       result += value.slice(offset, mark.index) + (width === 2 ? inner : '<em>' + inner + '</em>');
       offset = start.lastIndex;
@@ -321,36 +324,42 @@ function renderComposerMarkupPreview(rawText) {
       .replace(/\[u\]([\s\S]*?)\[\/u\]/gi, '<u>$1</u>')
       .replace(/\[s\]([\s\S]*?)\[\/s\]/gi, '<del>$1</del>')
       .replace(/\*\*([^*\n]+)\*\*/g, function (match, inner) {
-        return containsWholePreviewLinks(inner) ? '<strong>' + inner + '</strong>' : match;
+        return isWholePreviewFragment(inner) ? '<strong>' + inner + '</strong>' : match;
       })
-      .replace(/(^|[\s(]|<div>|<em>|&#FP(?:INLINE|GROUP)\d+;)\*([^*\n]+)\*(?=[\s).,!?:;]|$|<\/div>$|<\/em>|&#FP(?:INLINE|GROUP)\d+;)/g, function (match, lead, inner) {
-        // Курсив может охватить спойлер целиком, но не пересекать его границу.
-        var depth = 0;
-        for (var tag of inner.matchAll(/<\/?(?:div|em)\b[^>]*>/g)) {
-          depth += tag[0][1] === '/' ? -1 : 1;
-          if (depth < 0) return match;
-        }
-        return depth || !containsWholePreviewLinks(inner) ? match : lead + '<em>' + inner + '</em>';
+      .replace(/(^|[\s(>]|~~|&#FP(?:INLINE|GROUP)\d+;)\*([^*\n]+)\*(?=[\s).,!?:;<]|$|~~|&#FP(?:INLINE|GROUP)\d+;)/g, function (match, lead, inner) {
+        return isWholePreviewFragment(inner) ? lead + '<em>' + inner + '</em>' : match;
       })
       .replace(/~~([^~\n]+)~~/g, function (match, inner) {
-        return containsWholePreviewLinks(inner) ? '<del>' + inner + '</del>' : match;
+        return isWholePreviewFragment(inner) ? '<del>' + inner + '</del>' : match;
       });
   }
   // Спойлеры, индексы и подписи ссылок разбираем изнутри наружу.
   // Незакрытый маркер в соседней подписи не должен забирать начало пары.
   var previewGroups = [];
-  function renderPreviewGroup(value) {
+  function renderPreviewGroupContent(value) {
     if (/[_*~\[]/.test(value)) value = renderPreviewInlineMarkup(value);
     return value.replace(/&#FPGROUP(\d+);/g, function (_m, index) {
       return previewGroups[index];
     });
   }
+  function renderPreviewGroup(value) {
+    // У подписи уже своя группа. Скобка в её тексте не закроет внешний индекс.
+    if (value.includes('^(') || value.includes('~(')) {
+      value = value.replace(/(<[^>]+>)|(\^|(?<!~)~)\(([^<>()\n]+)\)/g, function (match, tag, marker, inner) {
+        if (tag || !isWholePreviewFragment(inner)) return match;
+        var element = marker === '^' ? 'sup' : 'sub';
+        var index = previewGroups.push('<' + element + '>' + renderPreviewGroupContent(inner) + '</' + element + '>') - 1;
+        return '&#FPGROUP' + index + ';';
+      });
+    }
+    return renderPreviewGroupContent(value);
+  }
   var previewGroupStack = [];
   var previewGroup = '', previewGroupOffset = 0;
-  for (var previewGroupTag of html.matchAll(/<details class="fp-prev-spoiler" open>|<\/details>|<\/?su[bp]>|&#FPINLINE(\d+);/g)) {
+  for (var previewGroupTag of html.matchAll(/<details class="fp-prev-spoiler" open>|<\/details>|&#FPINLINE(\d+);/g)) {
     var tag = previewGroupTag[0];
     var element = previewGroupTag[1] == null ? tag : inlineTokens[previewGroupTag[1]];
-    var kind = /^<\/?(details|su[bp]|a)\b/.exec(element)?.[1];
+    var kind = /^<\/?(details|a)\b/.exec(element)?.[1];
     if (!kind) continue;
     previewGroup += html.slice(previewGroupOffset, previewGroupTag.index);
     if (element[1] !== '/') {
