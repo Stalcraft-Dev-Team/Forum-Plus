@@ -805,6 +805,47 @@ test('При постоянном отказе записи можно оста�
   assert.equal(ctx.onboardingOverlay.open, false);
 });
 
+test('После временного отказа первый выбор можно подтвердить из повторного обзора без перезагрузки (#178)', async () => {
+  for (const stage of ['welcome-pending', true, 'reset-pending']) {
+    const ctx = onboardingContext('https://forum.exbo.net/');
+    ctx.syncStarterSettingsChoiceHook(stage);
+    let writes = 0;
+    ctx.saveForumModuleSelection = async () => ++writes === 1 ? null : { stage: 'complete', applied: true };
+    await ctx.applyStarterSettings('keep');
+    ctx.starterFallback.dispatchEvent(new Event('click'));
+    ctx.startOnboardingGuide();
+    ctx.click('jump');
+    ctx.click('next');
+    ctx.click('presets');
+    await ctx.applyStarterSettings('keep');
+    assert.equal(writes, 2, String(stage));
+    assert.equal(ctx.onboardingOverlay.open, false);
+    ctx.openStarterChoice(true);
+    await ctx.applyStarterSettings('keep');
+    assert.equal(writes, 2, 'после подтверждения повторная инструкция ничего не записывает');
+  }
+});
+
+test('Завершение обзора старой версии не отменяет сброс из соседней вкладки (#178)', async () => {
+  for (const stage of ['guide-pending', 'reset-pending', 'complete']) {
+    const ctx = onboardingContext();
+    const local = { stage };
+    ctx.getExtensionStorage = () => ({});
+    ctx.showStorageUnavailable = () => assert.fail('локальное хранилище доступно');
+    ctx.withLocalSettingsLock = async (_storage, write, keys) => {
+      assert.ok(keys.includes('stage'));
+      return write(null, local);
+    };
+    let writes = 0;
+    ctx.safeStorageSet = async values => { writes++; Object.assign(local, values); return true; };
+    ctx.syncStarterSettingsChoice('guide-pending');
+    ctx.click('skip');
+    await flush();
+    assert.equal(writes, stage === 'guide-pending' ? 1 : 0);
+    assert.equal(local.stage, stage === 'reset-pending' ? stage : 'complete');
+  }
+});
+
 test('Сброс в другой вкладке отменяет ожидающий выбор и защищает новый диалог от позднего ответа (#178)', async () => {
   for (const beforeSend of [true, false]) {
     const ctx = onboardingContext();

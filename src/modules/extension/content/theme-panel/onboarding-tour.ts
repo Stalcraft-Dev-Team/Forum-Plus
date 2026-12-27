@@ -295,8 +295,14 @@ function finishOnboarding() {
     openStarterChoice(false);
     return;
   }
-  // Старый сценарий показывал обучение уже после сохранённого набора.
-  if (tourMode === 'guide-pending') void safeStorageSet({ [ONBOARDING_KEY]: 'complete' }, 'local');
+  // В старой версии набор уже сохранён. Пока открыт обзор, соседняя
+  // вкладка могла сбросить настройки и запросить обязательный выбор.
+  if (tourMode === 'guide-pending') {
+    withLocalSettingsLock(getExtensionStorage('local'), function (_current, local) {
+      if (local[ONBOARDING_KEY] !== 'guide-pending') return;
+      return safeStorageSet({ [ONBOARDING_KEY]: 'complete' }, 'local');
+    }, [ONBOARDING_KEY]).catch(showStorageUnavailable);
+  }
   launch?.focus({ preventScroll: true });
 }
 

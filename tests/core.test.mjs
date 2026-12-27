@@ -2201,6 +2201,12 @@ test('Первое подтверждение побеждает в гонке �
   assert.equal(delayed.stage, 'reset-pending');
   assert.equal(local.exboQrSettings.ui.sevenTvEnabled, true);
   assert.equal((await choose('off')).applied, true);
+  // В старой версии набор уже применён. Если завершение обзора не записалось,
+  // ручная смена набора должна остаться доступной, запоздалый первый выбор — нет.
+  local.forumPlusOnboardingPending = 'guide-pending';
+  assert.equal((await choose('qol-visual')).applied, false);
+  assert.equal((await choose('qol-visual', true)).applied, true);
+  assert.equal(local.forumPlusOnboardingPending, 'complete');
 });
 
 test('disabling forum enhancements preserves saved data and allows individual opt-in', () => {

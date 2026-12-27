@@ -47,7 +47,7 @@ var starterSaveInProgress = null;
 var starterReselect = false;
 var starterStageChanged = false;
 var starterReadyController = null;
-var starterResetPending = false;
+var starterChoiceRequired = false;
 var starterQolModules = {
   'exbo-quick-reaction': 'Quick Reactions (быстрый ответ выключен)',
   'thread-preview': 'Превью тем и реакции',
@@ -80,7 +80,10 @@ function showStarterChoiceScreen(focusPreset) {
 }
 
 function openStarterChoice(reselect) {
-  starterReselect = reselect && !starterResetPending;
+  // После временного выхода без записи даже ручной повтор должен
+  // завершить первый выбор или сброс, в том числе кнопкой «Оставить».
+  if (!reselect) starterChoiceRequired = true;
+  starterReselect = reselect && !starterChoiceRequired;
   starterSettingsCard.hidden = false;
   onboardingOverlay.setAttribute('aria-label', 'Стартовые настройки Forum+');
   onboardingOverlay.hidden = false;
@@ -91,7 +94,7 @@ function openStarterChoice(reselect) {
 function syncStarterSettingsChoice(stage, external) {
   starterReadyController?.abort();
   starterReadyController = null;
-  starterResetPending = stage === STARTER_RESET_PENDING;
+  starterChoiceRequired = stage !== 'complete' && stage !== 'guide-pending';
   if (external || stage === STARTER_RESET_PENDING) {
     starterStageChanged = true;
     // Уведомление о сбросе или выборе в соседней вкладке заменяет
@@ -196,7 +199,7 @@ async function applyStarterSettings(preset, sevenTvOptIn) {
     if (starterSaveInProgress !== request) return;
     if (request.dismissed) {
       if (response?.stage === 'complete') {
-        starterResetPending = false;
+        starterChoiceRequired = false;
         starterReselect = true;
       }
       return;
