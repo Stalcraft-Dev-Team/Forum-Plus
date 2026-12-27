@@ -88,7 +88,8 @@ async function restoreCloudSettings(allowFreshRestore, onStartup) {
       if (!saved || settingsStorageUpdatedAt !== timestamp) return false;
       settings = next;
       if (restored[GRADIENT_KEY]) gradient = restored[GRADIENT_KEY];
-      if (restored[PRESET_KEY]) presets = restored[PRESET_KEY];
+      if (restored[PRESET_KEY]) replacePanelPresets(restored[PRESET_KEY]);
+      confirmedPanelBase = capturePanelBase(settings);
       syncForumThemeRoot();
       if (typeof syncPanelUiAfterSyncHook === 'function') syncPanelUiAfterSyncHook();
       applyPostEnhancements(true);
@@ -109,6 +110,7 @@ safeStorageGet([SETTINGS_KEY, GRADIENT_KEY, PRESET_KEY, ONBOARDING_KEY, THREADS_
   settings.enabled = true;
   gradient = core.normalizeGradient(localData && localData[GRADIENT_KEY]);
   presets = core.normalizePresetsArray(localData && localData[PRESET_KEY]);
+  confirmedPanelBase = capturePanelBase(settings);
   bootSettingsLoaded = true;
   userProfileCache = typeof core.pruneUserProfileCacheMap === 'function'
     ? core.pruneUserProfileCacheMap(localData && localData[USER_PROFILE_CACHE_KEY], Date.now())

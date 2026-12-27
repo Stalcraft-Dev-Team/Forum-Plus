@@ -99,13 +99,13 @@ function setStatus(msg) {
   }
 }
 
-function saveStorage(noteKey) {
+function saveStorage(noteKey, options) {
   var payload = { [SETTINGS_KEY]: settings };
   if (!noteKey) {
-    payload[GRADIENT_KEY] = gradient;
-    payload[PRESET_KEY] = presets.slice(0, 5);
+    if (!options?.keepGradient) payload[GRADIENT_KEY] = gradient;
+    if (options?.presetBase) payload[PRESET_KEY] = presets.slice(0, 5);
   }
-  return savePanelStorage(payload, undefined, { noteKey: noteKey });
+  return savePanelStorage(payload, options?.onError, Object.assign({ noteKey: noteKey }, options));
 }
 
 function savePanelStorage(payload, onError, options) {

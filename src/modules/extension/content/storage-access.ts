@@ -4,6 +4,7 @@
 
 var pendingLocalSettingsWrite = null;
 var pendingPanelBase = null;
+var confirmedPanelBase = null;
 var panelAppearanceUpdatedAt = 0;
 var pendingSevenTvChoice = null;
 var sevenTvConsentRevision = 0;
@@ -87,8 +88,7 @@ function applyStoredConsents(sevenTvEnabled, cloudSyncEnabled) {
   if (typeof syncPanelUiAfterSyncHook === 'function') syncPanelUiAfterSyncHook();
 }
 
-// До подтверждения заметки панель может показывать старое оформление.
-// Переносим на свежую копию только поля, изменённые после начала записи.
+// Переносим на свежую копию только изменённые в этой вкладке поля.
 function mergeQueuedSettings(before, edited, current) {
   var merged = Object.assign({}, current);
   Object.keys(edited).forEach(function (key) {
@@ -102,23 +102,90 @@ function mergeQueuedSettings(before, edited, current) {
   return merged;
 }
 
+// Локальная картинка может занимать несколько мегабайт. Первую или новую
+// картинку проверяет ядро. Уже проверенную строку сравниваем отдельно,
+// чтобы при каждом движении ползунка не сканировать её и не копировать в JSON.
+function withoutPanelBackground(source) {
+  return Object.assign({}, source, { ui: Object.assign({}, source.ui, { bgImageUrl: '' }) });
+}
+
+function normalizePanelSettings(source) {
+  var image = source?.ui?.bgImageUrl;
+  if (!image || image !== confirmedPanelBase?.settings.ui.bgImageUrl) return core.normalizeSettings(source);
+  var normalized = core.normalizeSettings(withoutPanelBackground(source));
+  normalized.ui.bgImageUrl = image;
+  return normalized;
+}
+
+function capturePanelBase(source) {
+  return {
+    settings: normalizePanelSettings(source),
+    gradient: core.normalizeGradient(gradient)
+  };
+}
+
+// После сдвига слотов одинаковые шаблоны невозможно однозначно различить.
+function findPanelPresetSlot(before, fresh, index) {
+  if (!before[index]) return -1;
+  var oldKeys = before.map(safeJsonSignature);
+  var key = oldKeys[index];
+  if (oldKeys.indexOf(key) !== oldKeys.lastIndexOf(key)) return -1;
+  var newKeys = fresh.map(safeJsonSignature);
+  var found = newKeys.indexOf(key);
+  return found === newKeys.lastIndexOf(key) ? found : -1;
+}
+
+// Слот нельзя определять только по номеру: соседняя вкладка могла удалить
+// или заменить шаблон. Добавление продолжаем с конца актуального списка.
+function mergeQueuedPresets(before, edited, current, index) {
+  var fresh = core.normalizePresetsArray(current);
+  if (safeJsonSignature(fresh) === safeJsonSignature(before)) return edited;
+  if (index === before.length && fresh.length < 5) {
+    fresh.push(edited[index]);
+  } else if (findPanelPresetSlot(before, fresh, index) === index) {
+    if (edited.length < before.length) fresh.splice(index, 1);
+    else fresh[index] = edited[index];
+  } else {
+    throw new Error('Presets changed');
+  }
+  return fresh;
+}
+
+// После удаления в другой вкладке тот же номер может указывать на чужую
+// тему. Если прежний шаблон больше нельзя определить, снимаем выделение.
+function replacePanelPresets(savedPresets) {
+  if (selectedPreset >= 0) {
+    var before = core.normalizePresetsArray(presets);
+    if (safeJsonSignature(before) !== safeJsonSignature(savedPresets)) {
+      selectedPreset = findPanelPresetSlot(before, savedPresets, selectedPreset);
+    }
+  }
+  presets = savedPresets;
+}
+
 // Событие предыдущей ревизии панель пропустит. Берём оформление из той же
 // копии, на которой сохранили заметку или следующую за ней правку.
 function applyStoredPanelSettings(stored, local) {
   panelAppearanceUpdatedAt = getSettingsStorageTimestamp(stored);
-  var merged = core.normalizeSettings(stored);
+  var merged = normalizePanelSettings(stored);
   merged.enabled = true;
   var savedGradient = core.normalizeGradient(local[GRADIENT_KEY]);
   var savedPresets = core.normalizePresetsArray(local[PRESET_KEY]);
-  var unchanged = safeJsonSignature(merged) === safeJsonSignature(settings) &&
+  // Снимок для следующей правки не должен изменяться вместе с полями панели.
+  confirmedPanelBase = { settings: normalizePanelSettings(merged), gradient: core.normalizeGradient(savedGradient) };
+  var unchanged = merged.ui.bgImageUrl === settings.ui.bgImageUrl &&
+      safeJsonSignature(withoutPanelBackground(merged)) === safeJsonSignature(withoutPanelBackground(settings)) &&
       safeJsonSignature(savedGradient) === safeJsonSignature(gradient) &&
       safeJsonSignature(savedPresets) === safeJsonSignature(presets);
   // Даже совпавшие данные теперь подтверждены хранилищем. При отказе
-  // saveUserNote не должен откатить их к устаревшей копии из панели.
+  // записи заметки или шаблона нельзя откатывать их к старой копии.
   settings = merged;
-  if (unchanged) return;
+  if (unchanged) {
+    presets = savedPresets;
+    return;
+  }
   gradient = savedGradient;
-  presets = savedPresets;
+  replacePanelPresets(savedPresets);
   syncForumThemeRoot();
   if (typeof syncPanelUiAfterSyncHook === 'function') syncPanelUiAfterSyncHook();
   applyPostEnhancements(true);
@@ -191,21 +258,23 @@ async function withLocalSettingsLock(storage, write, extraKeys) {
 
 function safeStorageSet(values, areaName, settingsTimestamp, onError, options) {
   var localEdit = areaName !== 'sync' && values[SETTINGS_KEY] && settingsTimestamp === undefined;
-  var queuedBase = localEdit && !options?.reset && !options?.importing && pendingPanelBase;
-  if (localEdit && (options?.noteKey || options?.reset || queuedBase)) {
-    pendingPanelBase = {
-      // Пока сброс не подтверждён, пользователь ещё видит прежние настройки.
-      settings: core.normalizeSettings(options?.reset ? settings : values[SETTINGS_KEY]),
-      gradient: core.normalizeGradient(gradient),
-      presets: safeJsonSignature(presets)
-    };
+  // Вкладка могла ещё не получить onChanged. Базой служит последний
+  // подтверждённый снимок либо предыдущая правка из той же очереди.
+  var queuedBase = localEdit && !options?.reset && !options?.importing && (pendingPanelBase || confirmedPanelBase);
+  var explicitEdit = options?.replaceTheme || options?.themeUi || options?.presetBase;
+  if (localEdit && (options?.noteKey || options?.reset || queuedBase || explicitEdit)) {
+    // Пока сброс не подтверждён, пользователь ещё видит прежние настройки.
+    pendingPanelBase = capturePanelBase(options?.reset ? settings : values[SETTINGS_KEY]);
+    // У темы есть явный список полей. Даже без очереди заметки остальные
+    // параметры и список шаблонов берём из хранилища под блокировкой.
+    if (explicitEdit && !queuedBase) queuedBase = pendingPanelBase;
     if (queuedBase && !options?.noteKey && typeof options?.cloudChoice !== 'boolean') {
       values = Object.assign({}, values, { [SETTINGS_KEY]: pendingPanelBase.settings });
       if (values[GRADIENT_KEY]) {
-        if (safeJsonSignature(pendingPanelBase.gradient) === safeJsonSignature(queuedBase.gradient)) delete values[GRADIENT_KEY];
+        if (!options?.replaceTheme && safeJsonSignature(pendingPanelBase.gradient) === safeJsonSignature(queuedBase.gradient)) delete values[GRADIENT_KEY];
         else values[GRADIENT_KEY] = pendingPanelBase.gradient;
       }
-      if (pendingPanelBase.presets === queuedBase.presets) delete values[PRESET_KEY];
+      if (options?.presetBase) values[PRESET_KEY] = core.normalizePresetsArray(values[PRESET_KEY]);
     }
   }
   var saving = persistStorageWrite(values, areaName, settingsTimestamp, onError, options, queuedBase);
@@ -308,9 +377,19 @@ async function persistStorageWrite(values, areaName, settingsTimestamp, onError,
             // заметки. Обычная настройка никогда не заменяет их своим снимком.
             if (settingsTimestamp === undefined) {
               if (queuedBase) {
-                next = payload[SETTINGS_KEY] = mergeQueuedSettings(queuedBase.settings, next, current || core.normalizeSettings(null));
-                if (payload[GRADIENT_KEY]) {
+                var edited = next;
+                next = payload[SETTINGS_KEY] = mergeQueuedSettings(queuedBase.settings, edited, normalizePanelSettings(current));
+                // Выбранная тема задаёт и те цвета, которые уже были в панели.
+                if (options?.replaceTheme) {
+                  next.enabled = edited.enabled;
+                  next.forumTheme = edited.forumTheme;
+                  next.customTheme = edited.customTheme;
+                } else if (payload[GRADIENT_KEY]) {
                   payload[GRADIENT_KEY] = mergeQueuedSettings(queuedBase.gradient, payload[GRADIENT_KEY], core.normalizeGradient(local[GRADIENT_KEY]));
+                }
+                Object.keys(options?.themeUi || {}).forEach(function (key) { next.ui[key] = edited.ui[key]; });
+                if (options?.presetBase) {
+                  payload[PRESET_KEY] = mergeQueuedPresets(options.presetBase, payload[PRESET_KEY], local[PRESET_KEY], options.presetIndex);
                 }
               }
               confirmedNotes = core.normalizeUserNotesMap(current?.ui?.userNotes);
@@ -335,10 +414,10 @@ async function persistStorageWrite(values, areaName, settingsTimestamp, onError,
           // записи. Сохраняем ревизию только самой новой локальной правки.
           if (settingsTimestamp === undefined) settingsStorageUpdatedAt = next.storageUpdatedAt;
           pending.json = safeJsonSignature(next);
-          if (queuedBase && payload[GRADIENT_KEY]) {
-            var pendingGradient = pendingSelfWriteByKey['local:' + GRADIENT_KEY];
-            if (pendingGradient?.writeId === pending.writeId) pendingGradient.json = safeJsonSignature(payload[GRADIENT_KEY]);
-          }
+          if (queuedBase) [GRADIENT_KEY, PRESET_KEY].forEach(function (key) {
+            var entry = pendingSelfWriteByKey['local:' + key];
+            if (entry?.writeId === pending.writeId) entry.json = safeJsonSignature(payload[key]);
+          });
         }
         return storage.set(payload);
       }, extraKeys);

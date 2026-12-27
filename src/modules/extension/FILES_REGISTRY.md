@@ -49,7 +49,7 @@
 - `content/shared-state-and-hooks.ts` — Общее изменяемое состояние content-скрипта, хуки между файлами (`sync*Hook`) и `isForumPlusActive`.
 - `content/storage-self-write-tracking.ts` — Подпись данных и метки собственных записей в `chrome.storage` (`markSelfStorageWrite`, `isSelfStorageWrite`).
 - `content/theme-style-props.ts` — Список CSS-свойств темы, которые Forum+ ставит на `<html>` (`THEME_STYLE_PROPS`).
-- `content/storage-access.ts` — Доступ к `chrome.storage`, проверка квоты синхронизации и отслеживание локальной записи (`safeStorageGet`, `safeStorageSet`).
+- `content/storage-access.ts` — Доступ к `chrome.storage`, проверка квоты синхронизации, объединение правок вкладок и проверка конфликтов шаблонов тем (`safeStorageGet`, `safeStorageSet`, `mergeQueuedSettings`, `mergeQueuedPresets`).
 - `content/post-hover-highlight.ts` — Подсветка поста под курсором (`updateHoveredPostHighlight`).
 - `content/sandbox-detection.ts` — Определение локальной песочницы и её canvas (`detectSandboxEnv`).
 - `content/background-layer-and-fonts.ts` — Слой фоновой картинки и подгрузка шрифтов каталога (`syncBackgroundLayer`, `syncInstalledCatalogFonts`).

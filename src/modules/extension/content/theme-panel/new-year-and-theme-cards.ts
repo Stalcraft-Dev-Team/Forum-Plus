@@ -52,7 +52,7 @@ function renderExtensionThemeCards() {
       settings = core.normalizeSettings(Object.assign({}, settings, { ui: nextUi }));
       syncForumThemeRoot();
       syncUiControls();
-      saveStorage();
+      saveStorage(null, { themeUi: { extensionTheme: t.id } });
       setStatus('Тема расширения «' + t.name + '» включена');
     });
 
@@ -105,6 +105,7 @@ function syncCountdownTimerState() {
 }
 
 function toggleNewYearMode(enable, silentAutoStop) {
+  var replaceTheme = enable || Boolean(preNewYearSnapshot);
   if (enable) {
     preNewYearSnapshot = {
       forumTheme: settings.forumTheme,
@@ -149,7 +150,7 @@ function toggleNewYearMode(enable, silentAutoStop) {
   syncUiControls();
   syncGradientControls();
   renderColorControls();
-  saveStorage();
+  saveStorage(null, { replaceTheme: replaceTheme, themeUi: { newYearMode: enable, extensionTheme: settings.ui.extensionTheme } });
   if (silentAutoStop) {
     setStatus('Новогодний режим автоматически выключен (11 января)');
   } else {

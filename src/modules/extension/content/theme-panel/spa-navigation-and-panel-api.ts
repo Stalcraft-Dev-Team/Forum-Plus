@@ -94,7 +94,8 @@ try {
       // более новую ревизию. Откат её метки отменил бы таймер отправки в sync.
       // Во время записи своя метка ещё предварительная. Другие ключи независимы.
       var incomingSettingsTimestamp = settingChange && getSettingsStorageTimestamp(storedSettings);
-      if (incomingSettingsTimestamp > 0 && !pendingLocalSettingsWrite && incomingSettingsTimestamp < settingsStorageUpdatedAt) {
+      if (incomingSettingsTimestamp > 0 &&
+          incomingSettingsTimestamp < (pendingLocalSettingsWrite ? panelAppearanceUpdatedAt : settingsStorageUpdatedAt)) {
         settingChange = null;
       }
       var sevenTvWasEnabled = settingChange && settings.ui.sevenTvEnabled === true;
@@ -149,10 +150,11 @@ try {
         dirty = true;
       }
       if (!staleAppearance && changes[PRESET_KEY] && !isSelfStorageWrite(area, PRESET_KEY, changes)) {
-        presets = core.normalizePresetsArray(changes[PRESET_KEY].newValue);
+        replacePanelPresets(core.normalizePresetsArray(changes[PRESET_KEY].newValue));
         refreshPresets();
       }
       if (dirty) {
+        if (!pendingPanelBase) confirmedPanelBase = capturePanelBase(settings);
         syncForumThemeRoot();
         syncUiControls();
         syncGradientControls();

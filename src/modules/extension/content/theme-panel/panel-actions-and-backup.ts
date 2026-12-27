@@ -76,7 +76,8 @@ async function applyForumSettingsSelection(nextSettings, nextGradient, moduleIds
   panelAppearanceUpdatedAt = settingsStorageUpdatedAt;
   settings = core.normalizeSettings(local[SETTINGS_KEY]);
   gradient = core.normalizeGradient(local[GRADIENT_KEY]);
-  presets = core.normalizePresetsArray(local[PRESET_KEY]);
+  replacePanelPresets(core.normalizePresetsArray(local[PRESET_KEY]));
+  confirmedPanelBase = capturePanelBase(settings);
   refreshPresets();
   if (getComposerAutoGradState().enabled) saveComposerAutoGradState({ enabled: false });
   if (!settings.ui.showUserNotes) closeNotePopover();
@@ -151,7 +152,7 @@ onPanelClick('[data-reset]', function () {
   syncForumThemeRoot();
   syncLauncherAndPanelLayout();
   syncGradientControls();
-  saveStorage();
+  saveStorage(null, { replaceTheme: true });
   renderColorControls();
   setStatus('Стандартная тема восстановлена');
 });
@@ -170,9 +171,40 @@ onPanelClick('[data-undo]', function () {
   syncForumThemeRoot();
   syncLauncherAndPanelLayout();
   renderColorControls();
-  applyGradient(true);
+  applyGradient(false);
+  saveStorage(null, { replaceTheme: true, keepGradient: true });
   setStatus('Последнее изменение отменено');
 });
+
+async function savePresetChange(index, item, message, input) {
+  var presetBase = core.normalizePresetsArray(presets);
+  var previousIndex = selectedPreset;
+  var name = input?.value;
+  if (input) input.value = '';
+  presets = presets.slice();
+  if (item) presets[index] = item;
+  else presets.splice(index, 1);
+  selectedPreset = item ? index : -1;
+  refreshPresets();
+  var editedPresets = presets;
+  var saved = await saveStorage(null, {
+    presetBase: presetBase, presetIndex: index,
+    onError: function (error) {
+      // Если даже перечитать хранилище не удалось, отменяем только свою
+      // предварительную правку. Более новый список не трогаем.
+      if (presets === editedPresets) {
+        presets = presetBase;
+        selectedPreset = previousIndex;
+        refreshPresets();
+      }
+      if (input && !input.value) input.value = name;
+      setStatus(error?.message === 'Presets changed'
+        ? 'Список шаблонов изменился в другой вкладке. Проверьте его и повторите действие.'
+        : 'Не удалось сохранить изменения шаблонов.');
+    }
+  });
+  if (saved) setStatus(message);
+}
 
 onPanelClick('[data-save]', function () {
   var nameInput = panel.querySelector('[data-template-name]');
@@ -192,31 +224,18 @@ onPanelClick('[data-save]', function () {
       compactHeader: settings.ui.compactHeader
     }
   };
-  if (presets.length >= 5) {
-    if (selectedPreset < 0 || !presets[selectedPreset]) {
-      setStatus('Все 5 слотов заняты. Выберите шаблон для замены.');
-      return;
-    }
-    presets[selectedPreset] = item;
-  } else {
-    presets.push(item);
-    selectedPreset = presets.length - 1;
+  if (presets.length >= 5 && !presets[selectedPreset]) {
+    setStatus('Все 5 слотов заняты. Выберите шаблон для замены.');
+    return;
   }
-  if (nameInput) nameInput.value = '';
-  saveStorage();
-  refreshPresets();
-  setStatus('Шаблон сохранён');
+  savePresetChange(presets.length < 5 ? presets.length : selectedPreset, item, 'Шаблон сохранён', nameInput);
 });
 
 onPanelClick('[data-delete]', function () {
   if (selectedPreset < 0 || !presets[selectedPreset]) {
     return;
   }
-  presets.splice(selectedPreset, 1);
-  selectedPreset = -1;
-  saveStorage();
-  refreshPresets();
-  setStatus('Шаблон удалён');
+  savePresetChange(selectedPreset, null, 'Шаблон удалён');
 });
 
 onPanelClick('[data-rename]', function () {
@@ -229,11 +248,8 @@ onPanelClick('[data-rename]', function () {
     setStatus('Введите новое название в поле выше');
     return;
   }
-  presets[selectedPreset].name = name.slice(0, 32);
-  if (input) input.value = '';
-  saveStorage();
-  refreshPresets();
-  setStatus('Название изменено');
+  var renamed = Object.assign({}, presets[selectedPreset], { name: name.slice(0, 32) });
+  savePresetChange(selectedPreset, renamed, 'Название изменено', input);
 });
 
 // #40 Short Theme Share Code (FP1:...)
@@ -279,7 +295,7 @@ if (importCodeBtn) {
     syncUiControls();
     syncGradientControls();
     applyPostEnhancements(true);
-    saveStorage();
+    saveStorage(null, { replaceTheme: true, themeUi: b.ui });
     renderColorControls();
     setStatus('Тема применена по короткому коду');
   });
@@ -326,7 +342,7 @@ onPanelClick('[data-import-json]', function () {
   syncUiControls();
   syncGradientControls();
   applyPostEnhancements(true);
-  saveStorage();
+  saveStorage(null, { replaceTheme: true, themeUi: b.ui });
   renderColorControls();
   setStatus('Тема импортирована из JSON');
 });
@@ -505,6 +521,7 @@ async function restoreFullBackup(backup, raw, before, keys) {
     if (backup.hasTemplates) composerTemplates = backup.templates;
   }
   selectedPreset = -1;
+  confirmedPanelBase = capturePanelBase(settings);
   if (typeof refreshComposerTemplatesUiHook === 'function') refreshComposerTemplatesUiHook();
   syncForumThemeRoot();
   syncUiControls();

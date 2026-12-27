@@ -233,7 +233,7 @@ if (randomThemeBtn) {
   syncForumThemeRoot();
   syncLauncherAndPanelLayout();
   syncGradientControls();
-  saveStorage();
+  saveStorage(null, { replaceTheme: true });
   renderColorControls();
   setStatus('Случайная тема создана');
   });

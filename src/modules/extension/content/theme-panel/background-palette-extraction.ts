@@ -19,7 +19,7 @@ function applyBackgroundPalette(palette) {
   syncUiControls();
   syncGradientControls();
   renderColorControls();
-  saveStorage();
+  saveStorage(null, { replaceTheme: true });
 }
 
 if (bgUndoPaletteBtn) {

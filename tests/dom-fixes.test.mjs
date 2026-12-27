@@ -2147,6 +2147,7 @@ function cloudSyncTabs() {
   // В обеих вкладках старый снимок до доставки storage.onChanged.
   ctx.settings = core.normalizeSettings(local.settings);
   second.ctx.settings = core.normalizeSettings(local.settings);
+  for (const tab of [ctx, second.ctx]) tab.confirmedPanelBase = tab.capturePanelBase(tab.settings);
   const input = Object.assign(new EventTarget(), { dataset: { uiToggle: 'cloudSyncEnabled' }, checked: true });
   ctx.panel.querySelectorAll = sel => sel === '[data-ui-toggle]' ? [input] : [];
   run(ctx, 'content/theme-panel/panel-ui-settings-controls');
@@ -2199,6 +2200,12 @@ test('Конкурирующий выбор и отказ хранилища н�
   }
 });
 
+// Для сценариев, где другая вкладка записывает оформление и список одной
+// операцией, как при восстановлении копии. Обычный saveStorage список не пишет.
+function writeAppearanceSnapshot(tab) {
+  return tab.savePanelStorage({ settings: tab.settings, gradient: tab.gradient, presets: tab.presets.slice() });
+}
+
 function consentTabs() {
   const tabs = cloudSyncTabs();
   const { ctx: a, second: { ctx: b }, writes, local } = tabs;
@@ -2248,7 +2255,7 @@ test('Сброс из отставшей вкладки сохраняет св�
   a.settings.forumTheme = 'custom';
   a.presets = core.normalizePresetsArray([{ name: 'Свежая' }]);
   a.gradient = core.normalizeGradient({ enabled: true, angle: 73 });
-  assert.ok(await a.saveStorage());
+  assert.ok(await writeAppearanceSnapshot(a));
   const note = b.saveUserNote('bob', 'Первая');
   const grant = delaySettingsLock(b);
   reset.dispatchEvent(new Event('click'));
@@ -2487,7 +2494,7 @@ test('Отказ заметки сохраняет оформление, зам�
   a.settings.ui.compactFeedEnabled = true;
   a.gradient = core.normalizeGradient({ enabled: true, color: '#123456' });
   a.presets = core.normalizePresetsArray([{ name: 'Свежая' }]);
-  assert.ok(await a.saveStorage());
+  assert.ok(await writeAppearanceSnapshot(a));
   a.settings.ui.userNotes.bob = 'Соседняя';
   assert.ok(await a.saveStorage('bob'));
   await toggle(false);
@@ -2513,7 +2520,7 @@ test('Отказ отдельной правки после заметки не 
   b.settings.ui.compactFeedEnabled = true;
   b.gradient.enabled = true;
   b.presets = [];
-  assert.equal(await b.saveStorage(), false);
+  assert.equal(await writeAppearanceSnapshot(b), false);
   area.beforeWrite = null;
   b.settings.ui.cardRadius = 19;
   assert.ok(await b.saveStorage());
@@ -2548,7 +2555,7 @@ test('Заметка и оформление из разных вкладок с
           a.settings.customTheme.bg = '#345678';
           a.gradient = gradient;
           a.presets = presets;
-          assert.equal(await a.saveStorage(), true);
+          assert.equal(await writeAppearanceSnapshot(a), true);
         };
         const note = () => b.saveUserNote('bob', text);
         for (const save of noteFirst ? [note, appearance] : [appearance, note]) await save();
@@ -2600,7 +2607,7 @@ test('Сразу после заметки другая правка в той �
   a.settings.ui.compactFeedEnabled = true;
   a.gradient = core.normalizeGradient({ enabled: true, color: '#123456' });
   a.presets = core.normalizePresetsArray([{ name: 'Свежая' }]);
-  assert.equal(await a.saveStorage(), true);
+  assert.equal(await writeAppearanceSnapshot(a), true);
   await toggle(false);
   await choose(false);
   const before = structuredClone(local);
@@ -2650,7 +2657,7 @@ test('Отключение облака в очереди заметки сох�
   const { ctx: a, b, local, timers, second, cloud } = consentTabs();
   a.gradient = core.normalizeGradient({ enabled: true, color: '#123456' });
   a.presets = core.normalizePresetsArray([{ name: 'Свежая' }]);
-  assert.ok(await a.saveStorage());
+  assert.ok(await writeAppearanceSnapshot(a));
   const note = b.saveUserNote('bob', 'Первая');
   const release = delaySettingsLock(b);
   const choice = b.saveCloudSyncChoice({ checked: false });
@@ -2725,7 +2732,7 @@ test('Правка во время сохранения заметки учит�
       a.settings.customTheme.bg = '#345678';
       a.gradient = core.normalizeGradient({ enabled: true, color: '#123456' });
       a.presets = core.normalizePresetsArray([{ name: 'Свежая' }]);
-      assert.equal(await a.saveStorage(), true);
+      assert.equal(await writeAppearanceSnapshot(a), true);
       const before = structuredClone(local);
       const gate = Promise.withResolvers();
       area.beforeWrite = () => gate.promise;
@@ -2796,13 +2803,13 @@ test('После заметки старое событие не возвращ�
   const { ctx: a, b, local, deliver } = consentTabs();
   a.gradient = core.normalizeGradient({ enabled: true, color: '#123456' });
   a.presets = core.normalizePresetsArray([{ name: 'Свежая' }]);
-  assert.equal(await a.saveStorage(), true);
+  assert.equal(await writeAppearanceSnapshot(a), true);
   await b.saveUserNote('bob', 'Первая');
   assert.equal(b.gradient.enabled, true);
   assert.equal(b.presets.length, 1);
   b.gradient.enabled = false;
   b.presets = [];
-  assert.equal(await b.saveStorage(), true);
+  assert.equal(await writeAppearanceSnapshot(b), true);
   for (const i of [0, 1, 2]) deliver(i);
   assert.equal(b.gradient.enabled, false);
   assert.equal(b.presets.length, 0);
@@ -2814,6 +2821,251 @@ test('После заметки старое событие не возвращ�
   listener({ gradient: { enabled: true }, presets: [{ name: 'Отдельная запись' }] });
   assert.equal(b.gradient.enabled, true);
   assert.equal(b.presets[0].name, 'Отдельная запись');
+});
+
+test('Во время следующей правки старое событие не отменяет ввод, отзыв 7TV с той же меткой действует сразу (#173, #174)', async () => {
+  const { ctx: a, b, local, deliver, choose, ui, writes } = consentTabs();
+  a.settings.ui.cardRadius = 7;
+  assert.ok(await a.saveStorage());
+  await b.saveUserNote('bob', 'Первая');
+  await choose(false);
+  assert.equal(writes[2].settings.storageUpdatedAt, writes[1].settings.storageUpdatedAt);
+  const release = delaySettingsLock(b);
+  b.settings.ui.cardRadius = 19;
+  const editing = b.saveStorage();
+  for (const i of [0, 1, 2]) deliver(i);
+  assert.equal(ui.seven, false);
+  assert.equal(b.settings.ui.cardRadius, 19);
+  release();
+  assert.ok(await editing);
+  deliver(3);
+  b.settings.ui.cardBlur = 4;
+  assert.ok(await b.saveStorage());
+  assert.equal(local.settings.ui.cardRadius, 19);
+  assert.equal(local.settings.ui.sevenTvEnabled, false);
+  assert.equal(local.settings.ui.userNotes.bob, 'Первая');
+});
+
+test('Применение темы до onChanged сохраняет свежие шаблоны и настройки другой вкладки без очереди заметки (#174)', async () => {
+  const { ctx: a, b, local, deliver, writes } = consentTabs();
+  const source = read('content/theme-panel/color-and-preset-controls.ts');
+  vm.runInContext(source.slice(source.indexOf('function applyPreset(')), b);
+  b.presets = core.normalizePresetsArray([{ name: 'Исходная', theme: { bg: '#123456' } }]);
+  a.presets = core.normalizePresetsArray([{ name: 'Новая' }]);
+  a.settings.ui.compactFeedEnabled = true;
+  assert.ok(await writeAppearanceSnapshot(a));
+  b.applyPreset(b.presets[0]);
+  assert.ok(await b.pendingLocalSettingsWrite);
+  assert.ok(!Object.hasOwn(writes[1], 'presets'));
+  deliver(0);
+  deliver(1);
+  assert.equal(b.presets[0].name, 'Новая');
+  assert.equal(b.selectedPreset, -1);
+  b.settings.ui.cardBlur = 4;
+  assert.ok(await b.saveStorage());
+  assert.equal(local.settings.customTheme.bg, '#123456');
+  assert.equal(local.settings.ui.compactFeedEnabled, true);
+  assert.equal(local.presets[0].name, 'Новая');
+});
+
+test('Применение шаблона в очереди заметки заменяет и совпадавшие со старой панелью значения (#174)', async () => {
+  const { ctx: a, b, local, deliver, second, cloud } = consentTabs();
+  const source = read('content/theme-panel/color-and-preset-controls.ts');
+  vm.runInContext(source.slice(source.indexOf('function applyPreset(')), b);
+  b.gradient = core.normalizeGradient(null);
+  b.settings.forumTheme = 'custom';
+  b.presets = core.normalizePresetsArray([{ name: 'Моя', ui: { cardRadius: b.settings.ui.cardRadius } }]);
+  const preset = b.presets[0];
+  a.presets = core.normalizePresetsArray([preset, { name: 'Соседняя' }]);
+  a.settings.customTheme.bg = '#ab1200';
+  a.settings.ui.compactFeedEnabled = true;
+  a.settings.ui.cardRadius = 19;
+  a.gradient = core.normalizeGradient({ enabled: true, color: '#123456', angle: 102 });
+  assert.ok(await writeAppearanceSnapshot(a));
+  const note = b.saveUserNote('bob', 'Первая');
+  const release = delaySettingsLock(b);
+  b.applyPreset(preset);
+  const applying = b.pendingLocalSettingsWrite;
+  await note;
+  release();
+  assert.ok(await applying);
+  for (const i of [0, 1, 2]) deliver(i);
+  await second.timers.at(-1)();
+  for (const state of [b, local, cloud[0]]) {
+    assert.equal(state.settings.forumTheme, 'custom');
+    assert.equal(state.settings.customTheme.bg, preset.theme.bg);
+    assert.equal(state.settings.ui.cardRadius, preset.ui.cardRadius);
+    assert.equal(state.settings.ui.compactFeedEnabled, true);
+    assert.equal(state.settings.ui.userNotes.bob, 'Первая');
+    assert.deepEqual(structuredClone(state.gradient), structuredClone(preset.gradient));
+    assert.equal(state.presets[1].name, 'Соседняя');
+  }
+});
+
+test('Снимок панели переиспользует проверенный фон и проверяет каждую новую картинку (#174)', async () => {
+  const { b, local, cloud, second } = consentTabs();
+  const prefix = 'data:image/png;base64,';
+  const image = prefix + 'A'.repeat(120000);
+  b.settings.ui.bgImageUrl = image;
+  b.settings.ui.bgImageEnabled = true;
+  assert.ok(await b.saveStorage());
+  b.settings.ui.cardRadius = 19;
+  assert.ok(await b.saveStorage());
+  assert.equal(local.settings.ui.bgImageUrl, image);
+  assert.equal(b.settings.ui.bgImageUrl, image);
+  await second.timers.at(-1)();
+  assert.equal(cloud[0].settings.ui.bgImageUrl, '');
+  assert.equal(cloud[0].settings.ui.bgImageEnabled, false);
+  assert.equal(b.normalizePanelSettings({ ui: { bgImageUrl: image + '!' } }).ui.bgImageUrl, '');
+  b.settings.ui.bgImageUrl = prefix + 'BBBB';
+  assert.ok(await b.saveStorage());
+  assert.equal(local.settings.ui.bgImageUrl, prefix + 'BBBB');
+  b.settings.ui.bgImageUrl = '';
+  assert.ok(await b.saveStorage());
+  assert.equal(local.settings.ui.bgImageUrl, '');
+});
+
+test('Одновременные правки двух панелей объединяются и переживают следующую запись (#174)', async () => {
+  const { ctx: a, b, local, deliver, second, cloud } = consentTabs();
+  a.settings.customTheme.bg = '#543210';
+  a.settings.ui.compactFeedEnabled = true;
+  a.settings.ui.vipUsers = ['alice'];
+  a.gradient = core.normalizeGradient({ enabled: true, angle: 150 });
+  assert.ok(await a.saveStorage());
+  const grant = delaySettingsLock(b);
+  b.settings.ui.cardRadius = 19;
+  const writing = b.saveStorage();
+  deliver(0);
+  grant();
+  assert.ok(await writing);
+  deliver(1);
+  b.settings.ui.cardBlur = 4;
+  assert.ok(await b.saveStorage());
+  await second.timers.at(-1)();
+  for (const state of [local, b, cloud[0]]) {
+    assert.equal(state.settings.ui.cardRadius, 19);
+    assert.equal(state.settings.ui.cardBlur, 4);
+    assert.equal(state.settings.customTheme.bg, '#543210');
+    assert.equal(state.settings.ui.compactFeedEnabled, true);
+    assert.deepEqual(Array.from(state.settings.ui.vipUsers), ['alice']);
+    assert.equal(state.gradient.enabled, true);
+  }
+});
+
+test('Обычная правка до onChanged не отменяет добавление шаблона в другой вкладке (#174)', async () => {
+  const { ctx: a, b, local, deliver, writes } = consentTabs();
+  a.presets = core.normalizePresetsArray(local.presets);
+  b.presets = core.normalizePresetsArray(local.presets);
+  const src = read('content/theme-panel/panel-actions-and-backup.ts');
+  vm.runInContext(src.slice(0, src.indexOf('// #40 Short Theme')), a);
+  await a.savePresetChange(1, { name: 'Зелёная' }, 'Готово');
+  b.settings.ui.cardRadius = 19;
+  assert.ok(await b.saveStorage());
+  assert.equal(local.presets[1]?.name, 'Зелёная');
+  assert.ok(!Object.hasOwn(writes[1], 'presets'));
+  deliver(0);
+  deliver(1);
+  assert.equal(b.presets[1]?.name, 'Зелёная');
+  assert.equal(b.settings.ui.cardRadius, 19);
+});
+
+test('Отказ чтения при удалении шаблона не переносит удаление на следующую правку (#174)', async () => {
+  const { b, area, local, writes } = consentTabs();
+  const src = read('content/theme-panel/panel-actions-and-backup.ts');
+  vm.runInContext(src.slice(0, src.indexOf('// #40 Short Theme')), b);
+  b.presets = core.normalizePresetsArray(local.presets);
+  const get = area.get;
+  area.get = async () => { throw new Error('Storage unavailable'); };
+  await b.savePresetChange(0, null, 'Удалён');
+  assert.equal(writes.length, 0);
+  assert.equal(b.presets[0]?.name, 'Прежняя тема');
+  area.get = get;
+  b.settings.ui.cardRadius = 19;
+  assert.ok(await b.saveStorage());
+  assert.equal(local.presets[0]?.name, 'Прежняя тема');
+});
+
+test('Одинаковое удаление в двух вкладках не возвращает шаблон в панель после конфликта (#174)', async () => {
+  const { b, local, writes, second } = consentTabs();
+  const src = read('content/theme-panel/panel-actions-and-backup.ts');
+  vm.runInContext(src.slice(0, src.indexOf('// #40 Short Theme')), b);
+  b.presets = core.normalizePresetsArray([{ name: 'Та же тема' }]);
+  b.gradient = core.normalizeGradient(local.gradient);
+  local.presets = [];
+  await b.savePresetChange(0, null, 'Удалён');
+  assert.equal(writes.length, 0);
+  assert.equal(b.presets.length, 0);
+  assert.match(second.status.at(-1), /изменился в другой вкладке/);
+});
+
+test('После удаления в соседней вкладке выделение не переходит к чужому шаблону по номеру слота (#174)', async () => {
+  const { ctx: a, b, local, deliver, writes } = consentTabs();
+  const button = new EventTarget();
+  b.panel.querySelector = s => s === '[data-delete]' ? button : null;
+  const src = read('content/theme-panel/panel-actions-and-backup.ts');
+  vm.runInContext(src.slice(0, src.indexOf('// #40 Short Theme')), b);
+  b.presets = core.normalizePresetsArray(['А', 'Б', 'В'].map(name => ({ name })));
+  b.selectedPreset = 1;
+  a.presets = b.presets.slice(1);
+  assert.ok(await writeAppearanceSnapshot(a));
+  deliver(0);
+  assert.equal(b.presets[b.selectedPreset]?.name, 'Б');
+  a.presets = a.presets.slice(1);
+  assert.ok(await writeAppearanceSnapshot(a));
+  deliver(1);
+  assert.equal(b.selectedPreset, -1);
+  button.dispatchEvent(new Event('click'));
+  await flush();
+  assert.equal(writes.length, 2);
+  assert.equal(local.presets[0].name, 'В');
+});
+
+test('Правка шаблонов в очереди заметки сохраняет чужие слоты и отклоняет конфликт (#174)', async t => {
+  const full = ['А', 'Б', 'В', 'Г', 'Д'];
+  for (const [action, current, expected, before = ['А']] of [
+    ['save', ['А', 'Б'], ['А', 'Б', 'Моя']],
+    ['rename', ['А', 'Б'], ['Моя', 'Б']],
+    ['delete', ['А', 'Б'], ['Б']],
+    ['rename', ['Б'], null],
+    ['delete', ['Б'], null],
+    ['delete', ['А', 'В'], null, ['А', 'А', 'В']],
+    ['delete', ['А', 'А', 'В'], null, ['А', 'В']],
+    ['save', full, null],
+    ['save', ['А', 'Б', 'В', 'Г', 'Е'], ['Моя', 'Б', 'В', 'Г', 'Е'], full],
+    ['save', ['Е', 'Б', 'В', 'Г', 'Д'], null, full]
+  ]) await t.test(action + ' / ' + current.join(' '), async () => {
+    const { ctx: a, b, local, second, cloud, writes, deliver } = consentTabs();
+    const button = new EventTarget(), input = { value: 'Моя' };
+    b.panel.querySelector = s => s === '[data-' + action + ']' ? button : s === '[data-template-name]' ? input : null;
+    b.getTheme = () => b.settings.customTheme;
+    const src = read('content/theme-panel/panel-actions-and-backup.ts');
+    vm.runInContext(src.slice(0, src.indexOf('// #40 Short Theme')), b);
+    b.presets = core.normalizePresetsArray(before.map(name => ({ name })));
+    a.presets = core.normalizePresetsArray(current.map(name => ({ name })));
+    a.settings.ui.compactFeedEnabled = true;
+    assert.ok(await writeAppearanceSnapshot(a));
+    const note = b.saveUserNote('bob', 'Первая');
+    const release = delaySettingsLock(b);
+    button.dispatchEvent(new Event('click'));
+    const editing = b.pendingLocalSettingsWrite;
+    await note;
+    release();
+    assert.equal(await editing, Boolean(expected));
+    for (let i = 0; i < writes.length; i++) deliver(i);
+    if (expected) {
+      if (action !== 'delete') assert.equal(b.presets[b.selectedPreset].name, 'Моя');
+    } else {
+      assert.equal(writes.length, 2);
+      assert.match(second.status.at(-1), /изменился в другой вкладке/);
+      assert.equal(input.value, 'Моя');
+    }
+    await second.timers.at(-1)();
+    for (const state of [b, local, cloud[0]]) {
+      assert.deepEqual(Array.from(state.presets, p => p.name), expected || current);
+      assert.equal(state.settings.ui.compactFeedEnabled, true);
+      assert.equal(state.settings.ui.userNotes.bob, 'Первая');
+    }
+  });
 });
 
 test('Во время записи заметки изменение угла сохраняет цвет и включение градиента другой вкладки (#174)', async () => {

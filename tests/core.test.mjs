@@ -227,7 +227,7 @@ test('open forum tabs keep a local settings edit when cloud sync is behind', asy
       window: { history: {}, addEventListener() {} },
       settings: core.normalizeSettings(local[settingsKey]),
       settingsStorageUpdatedAt: local[settingsKey]?.storageUpdatedAt ?? 0,
-      gradient: core.normalizeGradient(null), presets: [], saveTimer: null,
+      gradient: core.normalizeGradient(null), presets: [], selectedPreset: -1, saveTimer: null,
       clone: structuredClone,
       clearTimeout(index) { delete timers[index]; },
       setTimeout(run) { return timers.push(run) - 1; },
@@ -236,6 +236,7 @@ test('open forum tabs keep a local settings edit when cloud sync is behind', asy
     });
     tab.syncForumThemeRoot = () => { root.compactFeedEnabled = tab.settings.ui.compactFeedEnabled; };
     vm.runInContext(scripts, tab);
+    tab.confirmedPanelBase = tab.capturePanelBase(tab.settings);
     return { tab, root };
   }
 

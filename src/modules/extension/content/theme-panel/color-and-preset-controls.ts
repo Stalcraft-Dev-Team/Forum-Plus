@@ -217,7 +217,7 @@ function renderBuiltins() {
       syncForumThemeRoot();
       syncLauncherAndPanelLayout();
       syncGradientControls();
-      saveStorage();
+      saveStorage(null, { replaceTheme: true });
       renderColorControls();
       setStatus('Тема «' + p.name + '» применена');
     });
@@ -244,7 +244,7 @@ function applyPreset(p) {
   syncUiControls();
   syncGradientControls();
   applyPostEnhancements();
-  saveStorage();
+  saveStorage(null, { replaceTheme: true, themeUi: p.ui });
   renderColorControls();
   setStatus('Шаблон «' + (p.name || 'Без названия') + '» применён');
 }
