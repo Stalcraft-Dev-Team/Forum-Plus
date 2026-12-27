@@ -66,23 +66,13 @@ function renderComposerMarkupPreview(rawText) {
   // не открывали спойлер. Подпись по-прежнему может содержать разметку.
   var previewTargets = new Map();
   if (html.includes('](')) {
-    var beforeTarget = '';
-    var targetOffset = 0;
-    // У картинки в подписи адрес идёт раньше адреса ссылки. Если же [a](…)
-    // встретилось внутри самого URL, защищаем весь внешний адрес целиком.
-    var orderedTargets = Array.from(scanComposerMarkdownLinks(html, true).values());
-    orderedTargets.sort(function (a, b) { return a.labelEnd - b.labelEnd; });
-    for (var target of orderedTargets) {
-      var targetStart = target.labelEnd + 2;
-      if (targetStart < targetOffset) continue;
+    html = replaceComposerMarkdownTargets(html, scanComposerMarkdownLinks(html, true), function (target, targetStart) {
       var targetUrl = target.angleUrl ?? html.slice(targetStart, target.urlEnd ?? target.end - 1);
-      if (target.angleUrl == null && (/&[lg]t;/.test(targetUrl) || !sanitizePreviewHref(targetUrl))) continue;
+      if (target.angleUrl == null && (/&[lg]t;/.test(targetUrl) || !sanitizePreviewHref(targetUrl))) return null;
       var marker = '&#FPTARGET' + previewTargets.size + ';';
-      beforeTarget += html.slice(targetOffset, targetStart) + marker;
-      targetOffset = target.end - 1;
-      previewTargets.set(marker, { url: targetUrl, title: target.title, source: html.slice(targetStart, targetOffset) });
-    }
-    html = beforeTarget + html.slice(targetOffset);
+      previewTargets.set(marker, { url: targetUrl, title: target.title, source: html.slice(targetStart, target.end - 1) });
+      return marker;
+    });
   }
   html = html.replace(composerCodePattern, function (_match, fence, tilde, bbcode, inline) {
     var code = inline ?? (fence ?? tilde ?? bbcode).replace(/^\n+|\n+$/g, '');
@@ -271,7 +261,7 @@ function renderComposerMarkupPreview(rawText) {
     '|#(?:&amp;)?(?:' + quotedPreviewName + '|[a-zA-Zа-яА-ЯёЁ0-9_.-]{1,64})#[pgu]?\\d+)', 'g');
   // В простом @ник начало выделения уже запрещено после @. Оставляем закрывающий _ у _@ник_.
   html = html.replace(previewMentionPattern, function (mention) {
-    return /[&#]/.test(mention) ? protectPreviewName(mention).replace(/[()]/g, protectPreviewChar) : mention;
+    return /[&#]/.test(mention) ? mention.replace(/[_*()]/g, protectPreviewChar) : mention;
   });
   // Выделение может охватывать ссылку, цвет или другое выделение целиком.
   // Когда в пару попал только край тега, оставляем маркеры обычным текстом.

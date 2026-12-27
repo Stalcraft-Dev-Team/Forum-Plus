@@ -13,6 +13,35 @@ const solid = text => core.applyAutoSolidColorToComposerText(text, stops[0]);
 const gradient = text => core.applyAutoGradientToComposerText(text, stops);
 const render = core.renderComposerMarkupPreview;
 
+test('Звёздочки в имени не перехватывают курсив вокруг упоминания (#175)', () => {
+  for (const prefix of ['@', '@&', '#', '#&']) {
+    const mention = prefix + '"*(Игрок)*"#4';
+    const preview = '<span class="fp-prev-mention">' + mention.replace('&', '&amp;').replaceAll('"', '&quot;') + '</span>';
+    for (const format of [s => s, solid, gradient]) {
+      assert.equal(render(format(mention)), preview);
+      assert.equal(render(format('x^(*' + mention + '*)')), render(format('x')) + '<sup><em>' + preview + '</em></sup>');
+    }
+  }
+});
+
+test('Маркеры в коде, адресе и подсказке ссылки не закрывают спойлер внутри индекса (#175)', () => {
+  for (const spoiler of ['||[карта](https://ex.bo/?x=a||b||c)||', '||[карта](<https://ex.bo/map)1> "День | Ночь") а)б||',
+    '||`а||б` в)г||', '>!`а!<б` в)г!<', '[spoiler]`[/spoiler]` а)б[/spoiler]']) {
+    for (const [marker, tag] of [['^', 'sup'], ['~', 'sub']]) {
+      const body = 'до ' + spoiler + ' после';
+      const index = marker + '(' + body + ')';
+      const text = 'x' + index;
+      assert.equal(render(text), 'x<' + tag + '>' + render(body) + '</' + tag + '>');
+      for (const format of [solid, gradient]) {
+        assert.equal(format(text), format('x') + index);
+        const draft = text.slice(0, -1);
+        assert.equal(format(draft), format(draft.replace(marker, '+')).replace('+', marker));
+      }
+      assert.equal(core.buildComposerGradientBbcode(text, stops, undefined, 3, 5), 'до');
+    }
+  }
+});
+
 test('Курсив сразу после упоминания или имени файла сохраняется при окраске (#175)', () => {
   for (const raw of ['_@user_*Б*', '_@user_1_*Б*', '*файл_1*_Б_', '**документ_123**_Б_', '~~файл_1~~_Б_', '_А__*Б*_']) {
     for (const text of [raw, '||' + raw + '||', '[ссылка](https://ex.bo)' + raw]) {

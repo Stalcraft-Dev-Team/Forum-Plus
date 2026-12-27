@@ -167,6 +167,23 @@ function scanComposerMarkdownLinks(text, escapedPreview) {
   return links;
 }
 
+// Адрес картинки в подписи идёт раньше адреса ссылки. Внутри самого адреса
+// фрагмент [а](…) отдельно не заменяем. Подпись остаётся доступной разбору.
+function replaceComposerMarkdownTargets(text, links, replace) {
+  if (!links.size) return text;
+  var ordered = Array.from(links.values()).sort(function (a, b) { return a.labelEnd - b.labelEnd; });
+  var before = '', offset = 0;
+  for (var target of ordered) {
+    var start = target.labelEnd + 2;
+    if (start < offset) continue;
+    var replacement = replace(target, start);
+    if (replacement == null) continue;
+    before += text.slice(offset, start) + replacement;
+    offset = target.end - 1;
+  }
+  return before + text.slice(offset);
+}
+
 // Ручной градиент внутри уже окрашенного текста создаёт вложенные пары тегов.
 function collectComposerColorBlocks(text) {
   var blocks = new Map();
@@ -264,6 +281,7 @@ function splitComposerGradientParts(rawText, selectionStart, selectionEnd, forGr
   var mentionMarks = /\p{M}+/uy;
   // У незакрытого спойлера не сканируем остаток строки заново за каждым открытием.
   var indexSpoiler = /\|\|[^|\r\n]+\|\||>!(?:(?!>!)[^\r\n])*?!<|\[spoiler(?:=[^\]\r\n]+)?\](?:(?!\[spoiler[=\]])[^\r\n])*?\[\/spoiler\]/iy;
+  var indexSpoilerText;
   // После адреса без пробела может начинаться ||спойлер||. Ищем пару до первой
   // следующей «|» или переноса строки. В запросе и фрагменте сохраняем «||» как часть URL.
   var urlTail = /(?:(?!\|\|[^|\r\n]+\|\|)[^\s<>\[\]?#])*(?:[?#][^\s<>\[\]]*)?/y;
@@ -386,8 +404,18 @@ function splitComposerGradientParts(rawText, selectionStart, selectionEnd, forGr
         // Скобки внутри спойлера принадлежат ему. Токены продолжаем собирать
         // на случай, если у внешнего индекса не окажется закрывающей скобки.
         if (!insideSpoiler) {
-          indexSpoiler.lastIndex = match.index;
-          indexBody = indexSpoiler.test(text) ? indexSpoiler.lastIndex : tokenEnd;
+          indexBody = tokenEnd;
+          if (keepText === '||' || keepText === '>!' || /^\[spoiler[=\]]/i.test(keepText)) {
+            // Скрываем адреса, подсказки и код, как в предпросмотре. Пробелы
+            // сохраняют смещения в textarea. Одного прохода хватит всем индексам.
+            if (indexSpoilerText == null) {
+              indexSpoilerText = replaceComposerMarkdownTargets(text, links, function (target, start) {
+                return ' '.repeat(target.end - 1 - start);
+              }).replace(composerCodePattern, function (code) { return code.replace(/[^\r\n]/g, ' '); });
+            }
+            indexSpoiler.lastIndex = match.index;
+            if (indexSpoiler.test(indexSpoilerText)) indexBody = indexSpoiler.lastIndex;
+          }
         }
       }
     } else {
