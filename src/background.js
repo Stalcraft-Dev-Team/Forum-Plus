@@ -723,8 +723,10 @@ async function fetchSevenTv(url, options, signal, automatic = false) {
   var header = response.headers?.get('Retry-After')?.trim() || '';
   now = sevenTvNow();
   var serverDate = Date.parse(response.headers?.get('Date'));
+  // Без Date сверяем HTTP-дату со шкалой браузера: системные часы
+  // могли перевести, пока шёл запрос.
   var delay = /^\d+$/.test(header) ? Number(header) * 1000
-    : Date.parse(header) - (Number.isFinite(serverDate) ? serverDate : Date.now());
+    : Date.parse(header) - (Number.isFinite(serverDate) ? serverDate : now);
   if (!Number.isSafeInteger(now + delay) || delay < 0) delay = 60000;
   // Одновременные отказы относятся к одной паузе. Удлиняем только следующую,
   // при этом Retry-After сервиса всегда задаёт нижнюю границу ожидания.

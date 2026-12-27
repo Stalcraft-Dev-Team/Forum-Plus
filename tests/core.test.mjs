@@ -657,9 +657,29 @@ for (const absolute of [false, true]) {
   }
 }
 
+test('7TV учитывает перевод часов во время запроса с HTTP-датой Retry-After без Date (#177)', async () => {
+  const start = Date.UTC(2026, 0, 1);
+  for (const shift of [-3600000, 3600000]) {
+    const clock = { now: start, mono: start };
+    const worker = sevenTvWorkerFixture(() => {
+      clock.now += shift + 2000;
+      clock.mono += 2000;
+      return new Response(null, { status: 429, headers: {
+        'Retry-After': new Date(start + 90000).toUTCString(),
+      } });
+    }, {}, clock);
+    const result = await worker.search('Cat');
+    assert.equal(result.retryAfterMs, 88000);
+    assert.equal(result.retryAt, clock.now + 88000);
+    assert.equal((await worker.globals()).retryUntil, start + 90000);
+    assert.equal(worker.calls.length, 1);
+  }
+});
+
 test('7TV использует время сервера для HTTP-даты и сохраняет длинную паузу после перезапуска (#177)', async () => {
   const start = Date.UTC(2026, 0, 1), data = {};
-  const clock = { now: start + 3600000, mono: start };
+  // Обе локальные шкалы отличаются от Date сервера.
+  const clock = { now: start + 3600000, mono: start - 300000 };
   const worker = sevenTvWorkerFixture(() => new Response(null, { status: 429, headers: {
     Date: new Date(start).toUTCString(), 'Retry-After': new Date(start + 900000).toUTCString(),
   } }), data, clock);
