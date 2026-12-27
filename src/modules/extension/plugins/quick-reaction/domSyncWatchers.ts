@@ -98,11 +98,6 @@ export function attachQrScrollSafetyNet(
   return () => { if (timer) window.clearTimeout(timer); window.removeEventListener('scroll', onScroll); };
 }
 
-export function withQrSettingsLock<T>(storage: PluginStorageApi, key: string, write: () => Promise<T>): Promise<T> {
-  // The lib types report Promise<Promise<T>>; at runtime request() resolves with the callback's result.
-  return navigator.locks?.request ? (navigator.locks.request(storage.prefix + key, write) as unknown as Promise<T>) : write();
-}
-
 export function hasSavedQrFavorites(settings: unknown): boolean {
   return Boolean(settings && typeof settings === 'object' && 'favoriteReactionIds' in settings && Array.isArray(settings.favoriteReactionIds));
 }
@@ -111,17 +106,12 @@ export async function initializeRandomQrFavorites(
   catalog: Array<{ id?: string; enabled?: boolean }>,
   baseSettings: QrSettings,
   storage: PluginStorageApi,
-  settingsKey: string,
   isDestroyed: () => boolean,
 ): Promise<boolean> {
   const candidates = normalizeFavoriteIds(catalog.filter((item) => item?.enabled !== false).map((item) => item?.id));
   if (!candidates.length) return false;
-  let initialized = false;
-  await withQrSettingsLock(storage, settingsKey, async () => {
-    const latest = await storage.get(settingsKey);
-    if (isDestroyed()) return;
-    const savedSettings = latest[settingsKey];
-    if (hasSavedQrFavorites(savedSettings)) { initialized = true; return; }
+  const saved = await storage.updateSettings(savedSettings => {
+    if (isDestroyed() || hasSavedQrFavorites(savedSettings)) return;
     const defaultIndex = candidates.indexOf(DEFAULT_REACTION_ID);
     const favoriteReactionIds = defaultIndex >= 0 ? candidates.splice(defaultIndex, 1) : [];
     while (candidates.length > 0 && favoriteReactionIds.length < 4) {
@@ -129,9 +119,9 @@ export async function initializeRandomQrFavorites(
       favoriteReactionIds.push(candidates.splice(index, 1)[0]);
     }
     const settings = savedSettings && typeof savedSettings === 'object' ? normalizeSettings(savedSettings) : baseSettings;
-    if (await storage.set({ [settingsKey]: { ...settings, favoriteReactionIds } })) initialized = true;
+    return { ...settings, favoriteReactionIds };
   });
-  return initialized;
+  return saved && !isDestroyed();
 }
 
 export interface QrStorageSyncState {

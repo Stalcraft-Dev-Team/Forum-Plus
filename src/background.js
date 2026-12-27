@@ -57,6 +57,10 @@ function handleModuleSelection(msg, sender, sendResponse) {
           next.ui = { ...current.ui, ...selected };
           if (current.customTheme) next.customTheme = current.customTheme;
         }
+        // Отзыв из другой вкладки мог ещё не дойти до окна выбора набора.
+        if (starter && msg.retainSevenTv && current?.ui?.sevenTvEnabled !== true) {
+          next.ui.sevenTvEnabled = false;
+        }
         if (values.forumPlusThemeGradient && local.forumPlusThemeGradient) {
           values.forumPlusThemeGradient = { ...local.forumPlusThemeGradient, enabled: false };
         }

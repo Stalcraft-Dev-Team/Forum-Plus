@@ -1,7 +1,7 @@
 import type { PluginStorageApi } from './types';
 
 declare const chrome: {
-  runtime?: { id?: string };
+  runtime?: typeof globalThis.chrome.runtime;
   storage?: {
     local?: {
       get: (keys: string | string[]) => Promise<Record<string, unknown>>;
@@ -137,6 +137,36 @@ export function createPluginStorage(pluginId: string): PluginStorageApi {
         if (!CORE_PROTECTED_KEYS.has(fullKey)) payload[fullKey] = v;
       }
       return Object.keys(payload).length > 0 ? rawLocalSet(payload) : true;
+    },
+    async updateSettings(edit) {
+      // Тот же порт, что у настроек панели. Пока он открыт, фон не применит
+      // набор между чтением и записью, в том числе в Firefox без Web Locks.
+      const key = prefix + 'settings';
+      if (CORE_PROTECTED_KEYS.has(key) || !getChromeLocal()) return false;
+      let port: chrome.runtime.Port | undefined;
+      let disconnected = false;
+      try {
+        port = chrome.runtime.connect({ name: 'FP_EDIT_SETTINGS' });
+        const ready = await new Promise<boolean>(resolve => {
+          port.onMessage.addListener(value => resolve(value === true));
+          port.onDisconnect.addListener(() => {
+            disconnected = true;
+            void chrome.runtime.lastError;
+            resolve(false);
+          });
+        });
+        if (!ready || disconnected) return false;
+        const stored = await rawLocalGet([key], null);
+        if (!stored || disconnected) return false;
+        const next = edit(stored[key]);
+        return next === undefined || await rawLocalSet({ [key]: next });
+      } catch {
+        return false;
+      } finally {
+        if (!disconnected) {
+          try { port?.disconnect(); } catch { /* Контекст расширения закрыт. */ }
+        }
+      }
     },
     async remove(keys) {
       const list = (Array.isArray(keys) ? keys : [keys]).filter((k) => typeof k === 'string' && k.length > 0);

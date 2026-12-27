@@ -4,6 +4,8 @@ export interface PluginStorageApi {
   readonly prefix: string;
   get: (keys: string | string[]) => Promise<Record<string, unknown>>;
   set: (items: Record<string, unknown>) => Promise<boolean>;
+  /** Меняет settings модуля в очереди стартовых наборов. undefined пропускает запись. */
+  updateSettings: (edit: (current: unknown) => object | undefined) => Promise<boolean>;
   remove: (keys: string | string[]) => Promise<boolean>;
   readLegacy: (keys: string | string[]) => Promise<Record<string, unknown>>;
 }

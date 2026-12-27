@@ -184,10 +184,10 @@ async function applyStarterSettings(preset, sevenTvOptIn) {
         core.buildStarterForumSettings(settings, preset, sevenTvOptIn),
         Object.assign({}, gradient, { enabled: false }),
         includesQol ? Object.keys(starterQolModules) : [],
-        async function (values) {
+        async function (values, retainSevenTv) {
           if (starterSaveInProgress !== request) return false;
           request.submitted = true;
-          response = await saveForumModuleSelection(values, nextStage, includesQol, starterReselect);
+          response = await saveForumModuleSelection(values, nextStage, includesQol, starterReselect, retainSevenTv);
           return Boolean(response?.applied);
         }
       );

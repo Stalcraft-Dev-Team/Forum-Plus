@@ -896,8 +896,8 @@ function starterStorageContext() {
   vm.runInContext(read('content/theme-panel/panel-actions-and-backup.ts').split('var disableEnhancementsButton')[0], ctx);
   const apply = () => ctx.applyForumSettingsSelection(
     core.buildStarterForumSettings(ctx.settings, 'qol-visual', true),
-    { ...ctx.gradient, enabled: false }, [], async values =>
-      (await ctx.saveForumModuleSelection(values, 'complete', true, true)).applied
+    { ...ctx.gradient, enabled: false }, [], async (values, retainSevenTv) =>
+      (await ctx.saveForumModuleSelection(values, 'complete', true, true, retainSevenTv)).applied
   );
   return { ctx, local, writes, cloud, timers, deliver, apply };
 }
@@ -1047,6 +1047,38 @@ test('Событие своей записи во время чтения наб
   assert.equal(ctx.settings.ui.liveDiscussionEnabled, true);
   assert.equal(ctx.settings.ui.sevenTvEnabled, true);
   assert.equal(ctx.settings.ui.hideRegionBadges, true);
+});
+
+test('Отзыв 7TV во время ожидания набора действует и до доставки onChanged (#178)', async () => {
+  for (const notify of [false, true]) {
+    const { ctx: a, local, deliver, apply } = starterStorageContext();
+    const { ctx: b } = backupImportContext();
+    local.settings.ui.sevenTvEnabled = true;
+    a.settings = core.normalizeSettings(local.settings);
+    b.settings = core.normalizeSettings(local.settings);
+    b.chrome.storage.local = a.chrome.storage.local;
+    b.panel.querySelectorAll = () => [];
+    run(b, 'content/theme-panel/panel-ui-settings-controls');
+    const gate = Promise.withResolvers();
+    const api = a.window.__FPP_PLUGIN_SYSTEM__;
+    const save = api.setModuleSelection;
+    api.setModuleSelection = async (...args) => { await gate.promise; return save(...args); };
+    const selection = apply();
+    await flush();
+    const before = structuredClone(local.settings);
+    await b.saveSevenTvChoice({ checked: false });
+    assert.notEqual(local.settings.ui.sevenTvEnabled, true);
+    if (notify) deliver({ settings: local.settings }, before);
+    gate.resolve();
+    assert.ok(await selection);
+    assert.equal(local.settings.ui.hideRegionBadges, true);
+    assert.notEqual(local.settings.ui.sevenTvEnabled, true);
+    assert.equal(a.settings.ui.sevenTvEnabled, false);
+    // Новое явное подключение после отзыва по-прежнему работает.
+    assert.ok(await apply());
+    assert.equal(local.settings.ui.sevenTvEnabled, true);
+    assert.equal(a.settings.ui.sevenTvEnabled, true);
+  }
 });
 
 test('Поздний ответ о применении набора не отменяет отзыв 7TV другой вкладкой (#178)', async () => {

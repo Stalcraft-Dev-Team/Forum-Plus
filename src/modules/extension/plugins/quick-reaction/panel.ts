@@ -25,9 +25,11 @@ export interface QrPanelState {
   snowmanMisses: number;
 }
 
+type QrPanelEdit = Partial<Omit<QrSettings, 'favoriteReactionIds'>> | { favorite: { id: string; selected: boolean } };
+
 export interface QrPanelCallbacks {
   getState: () => QrPanelState;
-  saveSettings: (partial: Partial<QrSettings>) => Promise<void>;
+  saveSettings: (partial: QrPanelEdit) => Promise<void>;
   resetCounters: () => Promise<void>;
   markWhatsNewSeen: () => void;
 }
@@ -37,6 +39,7 @@ type SubView = 'main' | 'chances' | 'whats-new';
 export function createQrPanelRenderer(callbacks: QrPanelCallbacks): {
   render: (container: HTMLElement) => void;
   cleanup: () => void;
+  showSaveError: () => void;
   isRecordingHotkey: () => boolean;
   requestFavoritesFocus: () => void;
 } {
@@ -190,7 +193,7 @@ export function createQrPanelRenderer(callbacks: QrPanelCallbacks): {
       main.appendChild(notice);
     }
 
-    const save = (partial: Partial<QrSettings>, msg = 'Сохранено') => {
+    const save = (partial: QrPanelEdit, msg = 'Сохранено') => {
       statusMessage = msg;
       void callbacks.saveSettings(partial);
     };
@@ -257,13 +260,7 @@ export function createQrPanelRenderer(callbacks: QrPanelCallbacks): {
       searchQuery,
       onSearchChange: (q) => { searchQuery = q; },
       onSelectReaction: (idStr) => save({ reactionId: idStr }),
-      onToggleFavorite: (idStr) => {
-        const list = (settings.favoriteReactionIds || []).slice();
-        const idx = list.indexOf(idStr);
-        if (idx !== -1) list.splice(idx, 1);
-        else list.push(idStr);
-        save({ favoriteReactionIds: list });
-      },
+      onToggleFavorite: (id) => save({ favorite: { id, selected: !settings.favoriteReactionIds.includes(id) } }),
     });
     main.appendChild(gridCard);
 
@@ -295,6 +292,7 @@ export function createQrPanelRenderer(callbacks: QrPanelCallbacks): {
 
   return {
     render, cleanup,
+    showSaveError: () => { statusMessage = 'Не удалось сохранить настройки. Повторите попытку.'; },
     isRecordingHotkey: () => recordingHotkey,
     requestFavoritesFocus: () => { activeSubView = 'main'; focusFavorites = true; },
   };

@@ -7,7 +7,7 @@ function onPanelClick(sel, fn) {
   if (el) el.addEventListener('click', fn);
 }
 
-async function saveForumModuleSelection(values, stage, includesQol, reselect) {
+async function saveForumModuleSelection(values, stage, includesQol, reselect, retainSevenTv) {
   var cloudRevision = cloudSaveRevision;
   var payload = prepareStorageWritePayload(stage ? Object.assign({ [ONBOARDING_KEY]: stage }, values) : values, 'local');
   var writeMeta = payload[WRITE_META_KEY];
@@ -17,7 +17,7 @@ async function saveForumModuleSelection(values, stage, includesQol, reselect) {
   if (stage && enhancementKeys) enhancementKeys.push('notificationCountMode');
   var result = await sendBgMessage({
     type: stage ? 'FP_SAVE_STARTER_SELECTION' : 'FP_UPDATE_MODULE_SELECTION',
-    enhancementKeys: enhancementKeys,
+    enhancementKeys: enhancementKeys, retainSevenTv: retainSevenTv,
     values: values ? payload : null, stage: stage, includesQol: includesQol, reselect: reselect, writeMeta: writeMeta
   });
   // Вторая вкладка могла успеть первой. Предварительная метка проигравшего
@@ -45,6 +45,9 @@ async function saveForumModuleSelection(values, stage, includesQol, reselect) {
 async function applyForumSettingsSelection(nextSettings, nextGradient, moduleIds, persistSelection) {
   var pluginApi = window.__FPP_PLUGIN_SYSTEM__;
   if (!pluginApi || typeof pluginApi.setModuleSelection !== 'function') return false;
+  // Запоминаем состояние до ожидания очереди модулей. Сохранение уже
+  // действующего согласия не должно отменять его более поздний отзыв.
+  var retainSevenTv = nextSettings.ui.sevenTvEnabled && settings.ui.sevenTvEnabled;
   var saved = await pluginApi.setModuleSelection(moduleIds, async function (modulePatch) {
     var values = {
       [SETTINGS_KEY]: nextSettings,
@@ -52,7 +55,7 @@ async function applyForumSettingsSelection(nextSettings, nextGradient, moduleIds
       [GLOBAL_ENABLED_KEY]: true,
       [pluginApi.STORAGE_KEY]: modulePatch
     };
-    return persistSelection ? persistSelection(values) : (await saveForumModuleSelection(values))?.ok === true;
+    return persistSelection ? persistSelection(values, retainSevenTv) : (await saveForumModuleSelection(values))?.ok === true;
   });
   if (!saved) return false;
   // Пока ждали ответ, другая вкладка могла изменить списки или отозвать 7TV.

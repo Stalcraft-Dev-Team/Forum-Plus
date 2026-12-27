@@ -92,9 +92,22 @@ function environment() {
 
 // Один настоящий обработчик background.js для всех вкладок, без браузера и сети.
 function moduleRuntime(storage) {
-  let handler;
+  let handler, onConnect;
   const runtime = {
     id: 'test',
+    onConnect: { addListener(fn) { onConnect = fn; } },
+    connect({ name }) {
+      const listeners = new Set();
+      const port = {
+        name, sender: { id: 'test', url: 'https://forum.exbo.net/' },
+        onDisconnect: { addListener(fn) { listeners.add(fn); } },
+        onMessage: { addListener(fn) { port.receive = fn; } },
+        postMessage(value) { port.receive(value); },
+        disconnect() { listeners.forEach(fn => fn()); listeners.clear(); },
+      };
+      onConnect(port);
+      return port;
+    },
     onInstalled: { addListener() {} },
     onMessage: { addListener(fn) { handler = fn; } },
     sendMessage(msg, done) {
@@ -711,6 +724,171 @@ test('Анонимизация маскирует превью сразу, бе�
   assert.equal(mention.textContent, meta.querySelector('span:last-child').textContent);
   assert.ok(meta.querySelector('.fp-za-avatar-wrap'));
   engine.destroy();
+});
+
+function qrSelectionContext() {
+  const { scope, load, cache } = environment();
+  const key = 'fpp_mod_exbo-quick-reaction_settings';
+  const data = { forumPlusOnboardingPending: 'complete' }, writes = [];
+  let changed;
+  const storage = {
+    local: {
+      async get(keys) {
+        const snapshot = structuredClone(Object.fromEntries(keys.map(k => [k, data[k]])));
+        await storage.afterRead?.(keys);
+        return snapshot;
+      },
+      async set(values) {
+        if (storage.failWrite) throw new Error('disk full');
+        writes.push(structuredClone(values));
+        Object.assign(data, structuredClone(values));
+        if (key in values) changed?.({ [key]: { newValue: data[key] } }, 'local');
+      },
+    },
+    onChanged: { addListener(fn) { changed = fn; }, removeListener() { changed = null; } },
+  };
+  const runtime = moduleRuntime(storage);
+  scope.chrome = { runtime, storage };
+  const api = load('pluginStorage').createPluginStorage('exbo-quick-reaction');
+  const select = (reselect = true) => new Promise(resolve => runtime.sendMessage({
+    type: 'FP_SAVE_STARTER_SELECTION', stage: 'complete', includesQol: true, reselect,
+    values: { fpp_enabled_modules: { 'exbo-quick-reaction': true } },
+  }, resolve));
+  const initialize = () => load('quick-reaction/domSyncWatchers').initializeRandomQrFavorites(
+    [{ id: '35' }], load('quick-reaction/coreLogic').DEFAULT_SETTINGS, api, () => false
+  );
+  return { api, load, cache, storage, key, data, writes, runtime, select, initialize };
+}
+
+test('Быстрый ответ остаётся выключенным при одновременной инициализации избранного и выборе QoL (#178)', async () => {
+  for (const qrFirst of [true, false]) {
+    const { storage, key, data, writes, select, initialize } = qrSelectionContext();
+    const gate = Promise.withResolvers();
+    storage.afterRead = () => gate.promise;
+    const first = qrFirst ? initialize() : select();
+    await flush();
+    storage.afterRead = null;
+    const second = qrFirst ? select() : initialize();
+    await flush();
+    assert.equal(writes.length, 0, 'второй запрос ждёт первый');
+    gate.resolve();
+    const [qr, preset] = qrFirst ? [await first, await second] : [await second, await first];
+    assert.ok(qr && preset.applied);
+    assert.equal(data[key].showQuickReplyButton, false);
+    assert.deepEqual(data[key].favoriteReactionIds, ['35']);
+    data[key].favoriteReactionIds = [];
+    assert.ok(await initialize());
+    assert.equal(writes.length, 2, 'явно очищенное избранное не заполняется заново');
+  }
+});
+
+test('Отказ чтения, записи или разрыв порта Quick Reaction не стирают настройки и освобождают очередь (#178)', async () => {
+  for (const failure of ['read', 'write', 'disconnect']) {
+    const { storage, key, data, writes, select, initialize, runtime } = qrSelectionContext();
+    data[key] = { quickReplyText: 'Свой текст', hotkey: 'Alt+KeyR' };
+    const connect = runtime.connect;
+    let active;
+    runtime.connect = options => (active = connect(options));
+    storage.afterRead = () => {
+      if (failure === 'read') throw new Error('read failed');
+      if (failure === 'disconnect') active.disconnect();
+    };
+    storage.failWrite = failure === 'write';
+    assert.equal(await initialize(), false);
+    assert.equal(writes.length, 0);
+    storage.afterRead = null;
+    storage.failWrite = false;
+    assert.ok((await select()).applied);
+    assert.ok(await initialize());
+    assert.equal(data[key].quickReplyText, 'Свой текст');
+    assert.equal(data[key].hotkey, 'Alt+KeyR');
+    assert.equal(data[key].showQuickReplyButton, false);
+  }
+});
+
+test('При запуске Quick Reaction запоздалое чтение не отменяет набор без избранного, а ошибка не меняет тумблер (#178)', async () => {
+  const { api, storage, load, cache, select, data, key, writes } = qrSelectionContext();
+  let panel, errors = 0;
+  cache.set('quick-reaction/panel', { createQrPanelRenderer(callbacks) {
+    panel = callbacks;
+    return { cleanup() {}, showSaveError() { errors++; } };
+  } });
+  const gate = Promise.withResolvers();
+  api.readLegacy = () => gate.promise;
+  const plugin = load('quick-reaction/index').quickReactionPlugin;
+  plugin.init({ storage: api, registerPanel() {}, registerStyle() {}, onCleanup() {}, observeDom: () => () => {}, refreshPanel() {} });
+  await flush();
+  assert.ok((await select()).applied);
+  gate.resolve({});
+  await flush();
+  assert.equal(panel.getState().settings.showQuickReplyButton, false);
+  storage.failWrite = true;
+  await panel.saveSettings({ showQuickReplyButton: true });
+  assert.equal(errors, 1);
+  assert.equal(panel.getState().settings.showQuickReplyButton, false);
+  storage.failWrite = false;
+  await panel.saveSettings({ hotkey: 'KeyR' });
+  assert.equal(data[key].hotkey, 'KeyR');
+  assert.equal(data[key].showQuickReplyButton, false);
+  const pending = Promise.withResolvers();
+  storage.afterRead = () => pending.promise;
+  const edit = panel.saveSettings({ showQuickReplyButton: true });
+  await flush();
+  plugin.destroy();
+  data.forumPlusOnboardingPending = 'reset-pending';
+  const count = writes.length;
+  const reset = select(false);
+  pending.resolve();
+  await edit;
+  assert.ok((await reset).applied);
+  assert.equal(writes.length, count + 1, 'закрытый модуль не должен писать в очередь сброса');
+  assert.equal(data[key].hotkey, 'KeyR');
+  assert.equal(data[key].showQuickReplyButton, false);
+});
+
+test('Быстрые клики по звёздам Quick Reaction сохраняют каждую правку и выбор соседней вкладки (#178)', async () => {
+  const { api, storage, load, data, key, initialize } = qrSelectionContext();
+  const [first, second, other] = load('quick-reaction/catalog').DEFAULT_REACTIONS.map(item => item.id);
+  data[key] = { favoriteReactionIds: [] };
+  const plugin = load('quick-reaction/index').quickReactionPlugin;
+  const body = new ElementStub();
+  let panel;
+  plugin.init({
+    storage: api, registerPanel(value) { panel = value; }, registerStyle() {}, onCleanup() {},
+    observeDom: () => () => {}, refreshPanel() {},
+  });
+  try {
+    await flush();
+    panel.render(body);
+    const stars = body.querySelectorAll('.qr-reaction-star');
+    const gate = Promise.withResolvers();
+    storage.afterRead = () => gate.promise;
+    stars[0].click();
+    await flush();
+    stars[1].click();
+    gate.resolve();
+    await flush();
+    assert.deepEqual(data[key].favoriteReactionIds, [first, second]);
+
+    panel.render(body);
+    // В соседней вкладке первую реакцию уже сняли и добавили другую до onChanged.
+    data[key].favoriteReactionIds = [second, other];
+    data[key].showQuickReplyButton = false;
+    const selected = body.querySelectorAll('.qr-reaction-star');
+    selected[0].click();
+    selected[1].click();
+    await flush();
+    assert.deepEqual(data[key].favoriteReactionIds, [other]);
+    assert.equal(data[key].showQuickReplyButton, false);
+
+    panel.render(body);
+    body.querySelector('.qr-reaction-star').click();
+    await flush();
+    await initialize();
+    assert.deepEqual(data[key].favoriteReactionIds, []);
+  } finally {
+    plugin.destroy();
+  }
 });
 
 test('Закрытие и смена панели Quick Reaction отменяют запись хоткея и таймер сброса', () => {

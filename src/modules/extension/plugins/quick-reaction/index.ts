@@ -24,7 +24,6 @@ import {
   persistQrSnowmanTrigger,
   shouldSyncQrFromMutations,
   syncQrStateOnSettingsChange,
-  withQrSettingsLock,
 } from './domSyncWatchers';
 import { ROUTE_EVENT } from './sandboxBridge';
 import { sanitizeReactionStats } from './snowmanLogic';
@@ -122,7 +121,7 @@ export const quickReactionPlugin: ForumPlusPlugin = {
       if (!settingsLoaded || favoritesInitialized || favoritesPending || destroyed) return;
       favoritesPending = true;
       try {
-        if (await initializeRandomQrFavorites(catalog, settings, ctx.storage, KEY_SETTINGS, () => destroyed)) {
+        if (await initializeRandomQrFavorites(catalog, settings, ctx.storage, () => destroyed)) {
           favoritesInitialized = true;
         }
       } catch {
@@ -177,13 +176,31 @@ export const quickReactionPlugin: ForumPlusPlugin = {
     const panelRenderer = createQrPanelRenderer({
       getState: () => ({ settings, reactions, counter, dailyCounter, reactionStats, snowmanMisses }),
       saveSettings: async (partial) => {
-        await withQrSettingsLock(ctx.storage, KEY_SETTINGS, async () => {
-          const latest = await ctx.storage.get(KEY_SETTINGS);
+        let next: QrSettings | undefined;
+        const saved = await ctx.storage.updateSettings(current => {
           if (destroyed) return;
-          settings = normalizeSettings({ ...((latest[KEY_SETTINGS] as typeof settings | undefined) ?? settings), ...partial });
-          if (await ctx.storage.set({ [KEY_SETTINGS]: settings })) favoritesInitialized = true;
+          const base = current && typeof current === 'object' ? current : settings;
+          if ('favorite' in partial) {
+            // За время ожидания очереди могли изменить другие звёзды или уже применить этот выбор.
+            next = normalizeSettings(base);
+            const { id, selected } = partial.favorite;
+            const ids = next.favoriteReactionIds;
+            const index = ids.indexOf(id);
+            if (selected && index === -1) ids.push(id);
+            if (!selected && index !== -1) ids.splice(index, 1);
+          } else {
+            next = normalizeSettings({ ...base, ...partial });
+          }
+          return next;
         });
         if (destroyed) return;
+        if (!saved || !next) {
+          panelRenderer.showSaveError();
+          ctx.refreshPanel();
+          return;
+        }
+        settings = next;
+        settingsLoaded = favoritesInitialized = true;
         syncQrStateOnSettingsChange(settings, controller);
         ctx.refreshPanel();
       },
@@ -239,6 +256,7 @@ export const quickReactionPlugin: ForumPlusPlugin = {
         { settings: KEY_SETTINGS, counter: KEY_COUNTER, daily: KEY_DAILY, stats: KEY_STATS, misses: KEY_MISSES, catalog: KEY_CATALOG },
         {
           applySettings: (saved) => {
+            settingsLoaded = true;
             favoritesInitialized = hasSavedQrFavorites(saved);
             settings = normalizeSettings(saved);
             syncQrStateOnSettingsChange(settings, controller);
@@ -259,7 +277,8 @@ export const quickReactionPlugin: ForumPlusPlugin = {
         'exboQrCounter', 'exboQrDailyCounter', 'exboQrReactionStats', 'exboQrCatalog', 'exboQrSnowmanMisses',
       ]);
       if (destroyed) return;
-      if (!favoritesInitialized) {
+      // Пока читали старые счётчики, мог прийти набор без избранного.
+      if (!settingsLoaded) {
         settings = normalizeSettings(stored[KEY_SETTINGS]);
         favoritesInitialized = hasSavedQrFavorites(stored[KEY_SETTINGS]);
       }
