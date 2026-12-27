@@ -279,8 +279,8 @@ function renderComposerMarkupPreview(rawText) {
   }
   function renderPreviewEmphasis(value) {
     if (!value.includes('_')) return value;
-    var start = /<[^>]+>|https?:\/\/[^\s<>]+|(?<![\\@\p{L}\p{N}_])(_{1,3})(?![\s_])/giu;
-    var pair = /(_{1,3})(?![\s_])((?:[^\n<>_]|(?<=\S)_|<sub>[^<>\n]+<\/sub>|<sup>[^<>\n]+<\/sup>)+?)(?<![\\\s_])\1(?![\p{L}\p{N}_])/iyu;
+    var start = /<[^>]+>|https?:\/\/(?:(?!&#FPGROUP)[^\s<>])+|(?<![\\@\p{L}\p{N}_])(_{1,3})(?![\s_])/giu;
+    var pair = /(_{1,3})(?![\s_])((?:[^\n<>_]|(?<=\S)_)+?)(?<![\\\s_])\1(?![\p{L}\p{N}_])/iyu;
     var plain = /(?:[^\n<>_]|(?<=\S)_)+/yu;
     var checked = [0, 0, 0, 0];
     var result = '', offset = 0, mark;
@@ -320,7 +320,9 @@ function renderComposerMarkupPreview(rawText) {
       .replace(/\[i\]([\s\S]*?)\[\/i\]/gi, '<em>$1</em>')
       .replace(/\[u\]([\s\S]*?)\[\/u\]/gi, '<u>$1</u>')
       .replace(/\[s\]([\s\S]*?)\[\/s\]/gi, '<del>$1</del>')
-      .replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>')
+      .replace(/\*\*([^*\n]+)\*\*/g, function (match, inner) {
+        return containsWholePreviewLinks(inner) ? '<strong>' + inner + '</strong>' : match;
+      })
       .replace(/(^|[\s(]|<div>|<em>|&#FPINLINE\d+;)\*([^*\n]+)\*(?=[\s).,!?:;]|$|<\/div><\/details>|<\/em>|&#FPINLINE\d+;)/g, function (match, lead, inner) {
         // Курсив может охватить спойлер целиком, но не пересекать его границу.
         var depth = 0;
@@ -330,16 +332,37 @@ function renderComposerMarkupPreview(rawText) {
         }
         return depth || !containsWholePreviewLinks(inner) ? match : lead + '<em>' + inner + '</em>';
       })
-      .replace(/~~([^~\n]+)~~/g, '<del>$1</del>');
+      .replace(/~~([^~\n]+)~~/g, function (match, inner) {
+        return containsWholePreviewLinks(inner) ? '<del>' + inner + '</del>' : match;
+      });
   }
-  var previewSpoilers = [];
-  html = html.replace(/<details class="fp-prev-spoiler" open>.*?<\/details>/g, function (block) {
-    if (/[_*~\[]/.test(block)) block = renderPreviewInlineMarkup(block);
-    return '&#FPSPOILER' + (previewSpoilers.push(block) - 1) + ';';
-  });
-  html = renderPreviewInlineMarkup(html).replace(/&#FPSPOILER(\d+);/g, function (_m, index) {
-    return previewSpoilers[index];
-  });
+  // Спойлеры и индексы разбираем изнутри наружу. Во внешнем тексте каждая
+  // пара тегов заменена одной меткой, через которую проходят и pair, и plain.
+  var previewGroups = [];
+  function renderPreviewGroup(value) {
+    if (/[_*~\[]/.test(value)) value = renderPreviewInlineMarkup(value);
+    return value.replace(/&#FPGROUP(\d+);/g, function (_m, index) {
+      return previewGroups[index];
+    });
+  }
+  var previewGroupStack = [];
+  var previewGroup = '', previewGroupOffset = 0;
+  for (var previewGroupTag of html.matchAll(/<details class="fp-prev-spoiler" open>|<\/details>|<\/?su[bp]>/g)) {
+    previewGroup += html.slice(previewGroupOffset, previewGroupTag.index);
+    var tag = previewGroupTag[0];
+    if (tag[1] !== '/') {
+      previewGroupStack.push(previewGroup);
+      previewGroup = tag;
+    } else if (previewGroupStack.length) {
+      var index = previewGroups.push(renderPreviewGroup(previewGroup + tag)) - 1;
+      previewGroup = previewGroupStack.pop() + '&#FPGROUP' + index + ';';
+    } else {
+      // Пока идёт ввод, один край спойлера может попасть в alt картинки.
+      previewGroup += tag;
+    }
+    previewGroupOffset = previewGroupTag.index + tag.length;
+  }
+  html = renderPreviewGroup(previewGroupStack.join('') + previewGroup + html.slice(previewGroupOffset));
   html = renderPreviewColors(html)
     .replace(/&#(42|91|92|93|94|95|126);/g, function (_m, code) { return String.fromCharCode(code); })
     .replace(

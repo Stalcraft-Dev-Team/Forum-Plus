@@ -92,6 +92,45 @@ test('Курсив вокруг спойлера и в подписи ссылк
   }
 });
 
+test('Выделение охватывает вложенный спойлер целиком, в том числе в многострочном блоке (#175)', () => {
+  const wrap = body => '<details class="fp-prev-spoiler" open><summary>Спойлер</summary><div>' + body + '</div></details>';
+  const bold = '<strong>А ' + wrap('Б') + ' В</strong>';
+  assert.equal(render('[spoiler][b]А ||Б|| В[/b][/spoiler]'), wrap(bold));
+  assert.equal(render('||**А >!Б!< В**||'), wrap(bold));
+  assert.equal(render('[spoiler]Верх\n[b]А ||Б|| В[/b]\nНиз[/spoiler]'), wrap('Верх<br>' + bold + '<br>Низ'));
+  for (const mark of ['_', '*']) {
+    const body = mark + 'А ||Б|| В' + mark;
+    assert.equal(render('[spoiler]' + body + '[/spoiler]'), wrap('<em>А ' + wrap('Б') + ' В</em>'));
+    assert.equal(render('[spoiler]' + mark + 'А ||Б' + mark + '||[/spoiler]'), wrap(mark + 'А ' + wrap('Б' + mark)));
+  }
+  assert.equal(render('https://x||Я||_слово_'), 'https://x' + wrap('Я') + '<em>слово</em>');
+  assert.equal(render('&#FPGROUP0; ||Б||'), '&amp;#FPGROUP0; ' + wrap('Б'));
+  for (const draft of ['![||А](https://x) Б||', '||А ![Б||](https://x)']) {
+    assert.match(render('до ' + draft + ' после'), /^до (?!undefined).* после$/);
+  }
+});
+
+test('Жирное начертание и зачёркивание не пересекают края двух разных ссылок (#175)', () => {
+  const pair = '[А](https://ex.bo/a) [Б](https://ex.bo/b)';
+  const links = render(pair);
+  const spoiler = render('||' + pair + '||');
+  for (const [mark, tag] of [['**', 'strong'], ['__', 'strong'], ['~~', 'del']]) {
+    const split = '[' + mark + 'А](https://ex.bo/a) [Б' + mark + '](https://ex.bo/b)';
+    const format = value => '<' + tag + '>' + value + '</' + tag + '>';
+    assert.equal(render('||' + split + '||'), spoiler.replace('>А<', '>' + mark + 'А<').replace('>Б<', '>Б' + mark + '<'));
+    assert.equal(render(mark + pair + mark), format(links));
+    assert.equal(render('[' + mark + 'А' + mark + '](https://ex.bo/a) [Б](https://ex.bo/b)'),
+      links.replace('>А<', '>' + format('А') + '<'));
+  }
+});
+
+test('Непарные подчёркивания перед индексами и спойлерами сохраняют все 12000 символов (#175)', () => {
+  const text = '_x^(2)'.repeat(1000) + '||А||'.repeat(1200);
+  assert.equal(text.length, 12000);
+  assert.equal(render(text), '_x<sup>2</sup>'.repeat(1000) + render('||А||').repeat(1200));
+  assert.equal(render('_а^(2)! H~(__2__)O _да_'), '_а<sup>2</sup>! H<sub><strong>2</strong></sub>O <em>да</em>');
+});
+
 test('Незакрытые маркеры не поглощают соседние спойлеры и следующую строку (#175)', () => {
   const piece = '_а||Я||';
   const preview = render('_да_ ' + piece.repeat(1700) + '\n__после__');
