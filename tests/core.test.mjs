@@ -744,6 +744,32 @@ test('7TV после перезапуска браузера учитывает 
   }
 });
 
+test('7TV не сокращает паузу, когда после перезапуска оба срока выглядят действующими (#177)', async () => {
+  const start = Date.UTC(2026, 0, 1);
+  for (const fullRestart of [true, false]) {
+    const data = {}, clock = { now: start + (fullRestart ? 4000 : -4000), mono: start };
+    const initial = sevenTvWorkerFixture(() => new Response(null, { status: 429, headers: { 'Retry-After': '10' } }), data, clock);
+    await initial.search('Cat');
+    // В первом случае перезапущен браузер через 4 секунды. Во втором
+    // часы вернули к исходной шкале и перезапустили только worker.
+    clock.mono = clock.now = start + (fullRestart ? 8000 : 4000);
+    const restored = sevenTvWorkerFixture(() => sevenTvPage(), data, clock);
+    for (const reply of await Promise.all([restored.search('Cat'), restored.globals(), restored.lookup('Other')])) {
+      assert.equal(reply.retryAfterMs, 6000);
+    }
+    assert.equal(restored.calls.length, 0);
+    clock.now += 5999;
+    clock.mono += 5999;
+    const again = sevenTvWorkerFixture(() => sevenTvPage(), data, clock);
+    assert.equal((await again.search('Cat')).retryAfterMs, 1);
+    assert.equal(again.calls.length, 0);
+    clock.now++;
+    clock.mono++;
+    assert.equal((await again.search('Cat')).hasMore, false);
+    assert.equal(again.calls.length, 1);
+  }
+});
+
 test('7TV после сброса обеих шкал заново отсчитывает не больше исходной паузы один раз (#177)', async () => {
   const data = {};
   const clock = { now: Date.UTC(2026, 0, 1) };

@@ -674,11 +674,11 @@ function restoreSevenTvPause(entry, now) {
     var wallNow = Date.now();
     var wallLeft = entry.retryAt - wallNow;
     // После полного перезапуска timeOrigin снова близок к системным часам.
-    // Если прежде шкалы расходились, а по старой шкале срок уже истёк или
-    // пауза ещё не началась, проверяем остаток по системным часам.
+    // Возврат часов при перезапуске одного worker выглядит так же. Если
+    // оба срока возможны, берём больший остаток, чтобы не повторить запрос раньше.
     var skewTolerance = 1000;
     if (Math.abs(entry.retryUntil - entry.retryAt) > skewTolerance && Math.abs(now - wallNow) <= skewTolerance &&
-        (left > entry.retryAfterMs || left <= 0) && wallLeft <= entry.retryAfterMs) {
+        (left > entry.retryAfterMs || wallLeft > left) && wallLeft <= entry.retryAfterMs) {
       left = wallLeft;
     }
     // Если после перезапуска браузера сбросились обе шкалы, время простоя
