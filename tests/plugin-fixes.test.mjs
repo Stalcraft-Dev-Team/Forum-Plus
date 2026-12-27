@@ -150,6 +150,35 @@ test('Сбой чтения списка модулей не отменяет н
   });
 });
 
+test('Отказ раннего переключения модуля учитывает результат загрузки списка (#178)', async t => {
+  const cases = [['оба чтения отклонены', null], ['выключен', false], ['включён', true]];
+  for (const [title, enabled] of cases) await t.test(title, async () => {
+    const { scope, load, cache } = environment();
+    const read = Promise.withResolvers(), write = Promise.withResolvers();
+    let starts = 0;
+    const registry = [{ id: 'a', enabledByDefault: true, init() { starts++; } }];
+    cache.set('registry', { PLUGIN_REGISTRY: registry, getPluginById: () => registry[0] });
+    scope.chrome = {
+      runtime: { id: 'test', sendMessage(_message, done) { write.promise.then(() => done(null)); } },
+      storage: { local: { async get() {
+        await read.promise;
+        if (enabled === null) throw Error('Read failed');
+        return { fpp_enabled_modules: { a: enabled } };
+      } } },
+    };
+    const loader = load('pluginLoader').pluginLoader;
+    const init = loader.initAll();
+    const toggle = loader.setModuleEnabled('a', false);
+    await flush();
+    read.resolve();
+    await init;
+    write.resolve();
+    assert.equal((await toggle).ok, false);
+    assert.equal(starts, enabled ? 1 : 0);
+    assert.equal(loader.getSnapshots()[0].enabled, enabled ?? false);
+  });
+});
+
 test('Глобальная пауза сохраняет выбор, учитывает другую вкладку и не запускает отложенный init', async () => {
   const { scope, load, cache } = environment();
   const live = new Set();
@@ -915,6 +944,34 @@ test('При запуске Quick Reaction запоздалое чтение н�
   assert.equal(writes.length, count + 1, 'закрытый модуль не должен писать в очередь сброса');
   assert.equal(data[key].hotkey, 'KeyR');
   assert.equal(data[key].showQuickReplyButton, false);
+});
+
+test('Позднее подтверждение записи Quick Reaction после разрыва порта не отменяет новый набор QoL (#178)', async () => {
+  const { storage, runtime, body, data, key, getState, plugin, select } = openQrSettingsForTest();
+  const gate = Promise.withResolvers();
+  try {
+    await flush();
+    const connect = runtime.connect;
+    let port;
+    runtime.connect = options => (port = connect(options));
+    const set = storage.local.set;
+    storage.local.set = async values => {
+      await set(values);
+      if (values[key]?.enabled === false) await gate.promise;
+    };
+    body.querySelector('.qr-power-btn').click();
+    await flush();
+    assert.equal(data[key].enabled, false);
+    // Сама запись дошла до браузера, но воркер отпустил очередь раньше ответа set.
+    port.disconnect();
+    assert.ok((await select()).applied);
+    assert.equal(getState().settings.showQuickReplyButton, false);
+    gate.resolve();
+    await flush();
+    assert.equal(getState().settings.showQuickReplyButton, data[key].showQuickReplyButton);
+    assert.equal(getState().settings.enabled, true);
+    assert.equal(body.querySelector('.qr-power-btn').getAttribute('aria-pressed'), 'true');
+  } finally { gate.resolve(); plugin.destroy(); }
 });
 
 test('Быстрые клики по звёздам Quick Reaction сохраняют каждую правку и выбор соседней вкладки (#178)', async () => {

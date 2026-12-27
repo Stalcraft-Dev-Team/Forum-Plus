@@ -241,12 +241,14 @@ export const pluginLoader: PluginLoaderApi = {
       const plugin = getPluginById(pluginId);
       if (!plugin || plugin.status === 'soon') return { ok: false };
 
-      const previous = enabledStateMap[pluginId] ?? plugin.enabledByDefault;
+      const previous = enabledStateMap[pluginId];
       const started = !enabled || !globallyEnabled || startPlugin(plugin);
       enabledStateMap[pluginId] = enabled && started;
       const cleanlyStopped = enabled || !activePlugins.has(plugin.id) || stopPlugin(plugin);
       if (!await persistPluginEnabledState(pluginId, enabledStateMap[pluginId])) {
-        enabledStateMap[pluginId] = previous;
+        // Переключатель доступен ещё до завершения initAll. Не запускаем модуль
+        // по умолчанию, если за это время получили запрет или чтение не удалось.
+        enabledStateMap[pluginId] = deferredEnabledState.get(pluginId) ?? previous ?? false;
         syncPluginRuntime();
         statusHandler('Не удалось сохранить выбор модуля «' + plugin.name + '»');
         return { ok: false, needsReload: false };

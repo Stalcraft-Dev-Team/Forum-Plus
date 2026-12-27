@@ -76,6 +76,7 @@ export const quickReactionPlugin: ForumPlusPlugin = {
     const setMisses = (value: number) => { counterRevision.misses++; snowmanMisses = value; };
     let catalogSynced = false;
     let settingsLoaded = false;
+    let settingsRevision = 0;
     let favoritesInitialized = false;
     let favoritesPending = false;
     let counterWriteQueue: Promise<void> = Promise.resolve();
@@ -198,8 +199,10 @@ export const quickReactionPlugin: ForumPlusPlugin = {
       getState: () => ({ settings, reactions, counter, dailyCounter, reactionStats, snowmanMisses }),
       saveSettings: async (partial, onResult) => {
         let next: QrSettings | undefined;
+        let revision: number | undefined;
         const saved = await ctx.storage.updateSettings(current => {
           if (destroyed) return;
+          revision = settingsRevision;
           // До первого чтения enabled: false лишь временно блокирует обработчики.
           const base = current && typeof current === 'object' ? current : settingsLoaded ? settings : DEFAULT_SETTINGS;
           if ('favorite' in partial) {
@@ -221,10 +224,14 @@ export const quickReactionPlugin: ForumPlusPlugin = {
           ctx.refreshPanel();
           return;
         }
-        settings = next;
-        settingsLoaded = favoritesInitialized = true;
+        // Если порт закрылся после записи, другой набор мог прийти до ответа set.
+        if (revision === settingsRevision) {
+          settingsRevision++;
+          settings = next;
+          settingsLoaded = favoritesInitialized = true;
+          syncQrStateOnSettingsChange(settings, controller);
+        }
         onResult?.(true);
-        syncQrStateOnSettingsChange(settings, controller);
         ctx.refreshPanel();
       },
       resetCounters: async () => {
@@ -285,6 +292,7 @@ export const quickReactionPlugin: ForumPlusPlugin = {
         { settings: KEY_SETTINGS, counter: KEY_COUNTER, daily: KEY_DAILY, stats: KEY_STATS, misses: KEY_MISSES, catalog: KEY_CATALOG },
         {
           applySettings: (saved) => {
+            settingsRevision++;
             settingsLoaded = true;
             favoritesInitialized = hasSavedQrFavorites(saved);
             settings = normalizeSettings(saved);
