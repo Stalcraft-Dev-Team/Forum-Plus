@@ -193,3 +193,5 @@
 
 - `core/profile-music-url.ts` — проверка ссылок в core и background.
 - `content/theme-panel/profile-music.ts` — проигрыватель, управление и очистка на переходах SPA.
+
+- `content/theme-panel/profile-music-bar.ts` — шкала частот, перемотка и громкость в шапке профиля.

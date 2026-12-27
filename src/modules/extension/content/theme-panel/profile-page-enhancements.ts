@@ -134,6 +134,7 @@ function syncSingleProfileCard(ctx, forceReapply) {
 
 function syncProfilePageEnhancements(forceReapply) {
   var musicCard = null;
+  var popoverUser = '';
   var prevRestoring = isRestoringProfileCardStyles;
   isRestoringProfileCardStyles = true;
   try {
@@ -158,6 +159,9 @@ function syncProfilePageEnhancements(forceReapply) {
         syncSingleProfileCard(ctx, forceReapply);
         if (ctx.isProfilePage && !ctx.isPopover && ctx.username.toLowerCase() === profileMusicUser()) {
           musicCard = cardEl;
+        } else if (ctx.isPopover && isOpenMusicPopover(cardEl)) {
+          musicCard = cardEl;
+          popoverUser = ctx.username.toLowerCase();
         }
       } else {
         cardEl.querySelector('.fp-profile-note-btn')?.remove();
@@ -171,7 +175,7 @@ function syncProfilePageEnhancements(forceReapply) {
       discardObserverRecordsHook();
     }
     isRestoringProfileCardStyles = prevRestoring;
-    syncProfileMusic(musicCard);
+    syncProfileMusic(musicCard, popoverUser);
   }
 }
 

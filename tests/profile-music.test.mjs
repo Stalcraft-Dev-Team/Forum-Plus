@@ -27,18 +27,21 @@ test('SoundCloud caches client and stream, prefers MP3 and falls back to HLS', a
     if (url.endsWith('.js')) return new Response('client_id:"01234567890123456789012345678901"');
     assert.match(url, /client_id=01234567890123456789012345678901/);
     if (url.includes('/resolve?')) {
-      const formats = url.includes('second') ? ['hls'] : ['hls', 'progressive'];
-      return Response.json({ kind: 'track', title: 'Track', media: { transcodings: formats.map(protocol => ({
-        format: { protocol, mime_type: 'audio/mpeg' }, url: api + protocol
+      const formats = url.includes('second') ? ['hls', 'hls'] : ['hls', 'progressive'];
+      return Response.json({ kind: 'track', title: 'Track', media: { transcodings: formats.map((protocol, index) => ({
+        format: { protocol, mime_type: protocol === 'hls' ? 'audio/mp4; codecs="mp4a.40.2"' : 'audio/mpeg' },
+        url: api + (protocol === 'hls' ? 'hls' + index : protocol)
       })) } });
     }
+    if (url.includes('/hls0')) return Response.json({ url: 'https://media-streaming.soundcloud.cloud.evil.test/a' });
+    if (url.includes('/hls1')) return Response.json({ url: 'https://playback.media-streaming.soundcloud.cloud/a' });
     return Response.json({ url: 'https://test.sndcdn.com/' + new URL(url).pathname.slice(7) });
   });
   const first = 'https://on.soundcloud.com/test123';
   assert.equal((await resolve(first)).url, 'https://test.sndcdn.com/progressive');
   assert.equal((await resolve(first)).hls, false);
   assert.equal((await resolve('https://soundcloud.com/user/second')).hls, true);
-  assert.equal(calls.length, 7);
+  assert.equal(calls.length, 8);
   assert.equal(new URL(calls[3]).searchParams.get('url'), 'https://soundcloud.com/user/first');
 });
 
@@ -46,6 +49,7 @@ test('YouTube selects direct audio only and fails safely for inaccessible tracks
   const url = 'https://test.googlevideo.com/audio';
   const resolve = resolver(async (_, opts) => {
     const id = JSON.parse(opts.body).videoId;
+    if (id === 'loginprompt') return Response.json({ playabilityStatus: { status: 'LOGIN_REQUIRED' } });
     return Response.json({
       playabilityStatus: { status: 'OK' }, videoDetails: { title: 'Test' },
       streamingData: { adaptiveFormats: [
@@ -57,4 +61,5 @@ test('YouTube selects direct audio only and fails safely for inaccessible tracks
   });
   assert.equal((await resolve('https://youtu.be/abcdefghijk')).url, url);
   await assert.rejects(resolve('https://youtu.be/12345678901'), /format/);
+  await assert.rejects(resolve('https://youtu.be/loginprompt'), /login/);
 });

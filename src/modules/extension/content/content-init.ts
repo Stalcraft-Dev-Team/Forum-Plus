@@ -224,6 +224,11 @@ safeStorageGet([SETTINGS_KEY, GRADIENT_KEY, PRESET_KEY, ONBOARDING_KEY, THREADS_
           continue;
         }
         if (skipProfileGuards || !isForumPlusActive()) continue;
+        // Flarum показывает и скрывает мини-профиль переключением класса in.
+        if (mut.attributeName === 'class' && attrEl.classList.contains('UserCard') &&
+            attrEl.matches('.PostUser .UserCard, .PostUser-card.UserCard')) {
+          needsProfileSync = true;
+        }
         var isTrackedTarget = attrEl.classList.contains('UserCard') ||
           (attrEl.matches && attrEl.matches('.fp-profile-banner img'));
         if (!isTrackedTarget) continue;
@@ -290,6 +295,9 @@ safeStorageGet([SETTINGS_KEY, GRADIENT_KEY, PRESET_KEY, ONBOARDING_KEY, THREADS_
           continue;
         }
         if (isFpExtensionNode(rNode)) continue;
+        if (rNode.matches?.('.UserCard--popover, .PostUser-card') || rNode.querySelector?.('.fp-music-mini')) {
+          needsProfileSync = true;
+        }
         if (!needsPostSync && (rNode.matches?.('.PostStream, .DiscussionHero') ||
             rNode.querySelector?.('.PostStream, .DiscussionHero'))) needsPostSync = true;
         if (inProfileBox) {

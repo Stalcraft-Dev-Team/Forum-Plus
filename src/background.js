@@ -992,7 +992,11 @@ chrome.runtime.onMessage.addListener(function (msg, sender, sendResponse) {
     if (sender.id !== chrome.runtime.id || !sender.url?.startsWith(FORUM_HOME_URL)) return false;
     const link = normalizeProfileMusicUrl(msg.url);
     if (!link) return false;
-    resolveProfileMusic(link).then(sendResponse, () => sendResponse({ error: 'unavailable' }));
+    resolveProfileMusic(link).then(sendResponse, error => {
+      const known = ['login', 'unavailable', 'format', 'share', 'track', 'client'];
+      const code = error.name === 'TimeoutError' ? 'timeout' : error.message;
+      sendResponse({ error: known.includes(code) || code === 'timeout' ? code : 'network' });
+    });
     return true;
   }
   if (msg.type === 'FP_SAVE_STARTER_SELECTION' || msg.type === 'FP_UPDATE_MODULE_SELECTION') {
@@ -1103,21 +1107,18 @@ async function resolveSoundCloud(link, signal, refresh = false) {
     endpoint.searchParams.set('url', link);
     const track = await api(endpoint);
     if (track.kind !== 'track' || track.policy === 'BLOCK') throw new Error('track');
-    const formats = track.media?.transcodings || [];
-    const mp3 = f => f.format?.mime_type === 'audio/mpeg';
+    const formats = (track.media?.transcodings || []).filter(f => !f.snipped && f.url && f.format);
     const choices = [
-      formats.find(f => f.format?.protocol === 'progressive' && mp3(f)),
-      formats.find(f => f.format?.protocol === 'hls' && mp3(f)),
-      formats.find(f => f.format?.protocol === 'hls' && /^audio\/(mp4|aac)/.test(f.format.mime_type))
+      ...formats.filter(f => f.format.protocol === 'progressive' && f.format.mime_type === 'audio/mpeg'),
+      ...formats.filter(f => f.format.protocol === 'hls' && /^audio\/(mp4|aac|mpeg|mpegurl)\b/i.test(f.format.mime_type))
     ];
     for (const format of choices) {
-      if (!format || format.snipped) continue;
       const media = new URL(format.url);
       if (media.origin !== endpoint.origin || !media.pathname.startsWith('/media/')) continue;
       if (track.track_authorization) media.searchParams.set('track_authorization', track.track_authorization);
       try {
         const { url } = await api(media);
-        if (allowedMusicStream(url, 'sndcdn.com')) {
+        if (allowedMusicStream(url, 'sndcdn.com') || allowedMusicStream(url, 'media-streaming.soundcloud.cloud')) {
           return { url, title: track.title, hls: format.format.protocol === 'hls' };
         }
       } catch (error) {
@@ -1139,6 +1140,7 @@ async function resolveYouTube(link, signal) {
     body: JSON.stringify({ context: { client }, videoId })
   });
   const result = await response.json();
+  if (result.playabilityStatus?.status === 'LOGIN_REQUIRED') throw new Error('login');
   if (result.playabilityStatus?.status !== 'OK') throw new Error('unavailable');
   const audio = (result.streamingData?.adaptiveFormats || [])
     .filter(f => /^audio\/(mp4|webm)\b/.test(f.mimeType) && allowedMusicStream(f.url, 'googlevideo.com'))

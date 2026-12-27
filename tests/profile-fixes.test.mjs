@@ -107,6 +107,7 @@ test('Скрытие плашки и управления обратимо и д
   assert.match(css, /html\.fp-hide-profile-bio-chip \.UserBio \.fp-profile-bio-chip\s*\{\s*display: none !important;/);
   assert.match(css, /html\.fp-hide-profile-controls \.UserHero \.UserCard-controls \.item-controls\s*\{\s*display: none !important;/);
   assert.match(css, /html\.fp-hide-profile-controls \.UserHero \.UserCard-controls > \.Dropdown-toggle,/);
+  assert.ok(css.includes('html.fp-hide-profile-controls :is(.UserCard--popover, .PostUser-card, .PostUser .UserCard) .UserCard-controls,'));
   assert.doesNotMatch(css, /fp-hide-profile-controls \.UserHero \.UserCard-controls\s*[{,]/);
 });
 

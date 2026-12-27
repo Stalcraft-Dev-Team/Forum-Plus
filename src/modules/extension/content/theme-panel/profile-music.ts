@@ -18,7 +18,24 @@ function profileMusicUser() {
   catch (_) { return ''; }
 }
 
+function isOpenMusicPopover(card) {
+  return /^\/d\//.test(location.pathname) && card.isConnected &&
+    card.matches('.PostUser .UserCard.in, .PostUser-card.UserCard.in') && !card.hidden;
+}
+
+function isMusicTargetActive(player) {
+  if (!player.popover) return player.user === profileMusicUser();
+  return isOpenMusicPopover(player.popover) &&
+    location.pathname.split('/')[2] === player.thread;
+}
+
 function releaseProfileAudio(player) {
+  clearTimeout(player.hoverDelay);
+  player.visibility?.disconnect();
+  cancelAnimationFrame(player.frame);
+  player.resize?.disconnect();
+  if (player.audio) player.audio.ondurationchange = null;
+  player.analyser = player.spectrum = null;
   clearTimeout(player.clipTimer);
   clearTimeout(player.pauseTimer);
   if (player.audio) {
@@ -39,13 +56,13 @@ function stopProfileMusic() {
   var previous = profileMusic;
   profileMusic = null;
   if (!previous) return;
-  previous.button.remove();
+  previous.bar.remove();
   releaseProfileAudio(previous);
 }
 
 function checkProfileMusicRoute() {
   if (profileMusicPreview && profileMusicPreview.path !== location.pathname) stopMusicPreview();
-  if (profileMusic && profileMusic.user !== profileMusicUser()) stopProfileMusic();
+  if (profileMusic && !isMusicTargetActive(profileMusic)) stopProfileMusic();
 }
 
 window.navigation?.addEventListener('currententrychange', checkProfileMusicRoute);
@@ -67,6 +84,7 @@ function setProfileMusicGain(player, value, duration) {
 }
 
 function updateProfileMusicVolume() {
+  if (profileMusic) syncProfileBarLevel(profileMusic);
   [profileMusic, profileMusicPreview].forEach(function (player) {
     if (!player || !player.playing || player.volume === settings.ui.profileMusicVolume) return;
     player.volume = settings.ui.profileMusicVolume;
@@ -82,36 +100,80 @@ function showProfileMusicButton(player, playing) {
     musicPreviewStatus.textContent = player.title;
     return;
   }
-  player.button.textContent = (playing ? 'Ⅱ Пауза · ' : '▶ Включить трек · ') + player.title;
-  player.button.title = player.button.textContent;
-  player.button.hidden = false;
+  var action = playing ? 'Пауза' : 'Включить трек';
+  player.button.classList.toggle('is-playing', playing);
+  player.button.textContent = player.blocked ? action + ' · ' + player.title : player.title;
+  player.button.title = action + ' · ' + player.title;
+  player.button.setAttribute('aria-label', player.button.title);
+  player.bar.hidden = false;
+  refreshProfileMusicBar(player);
 }
 
-function failProfileMusic(player) {
+function failProfileMusic(player, reason) {
   if (!isCurrentMusicPlayer(player) || player.failed) return;
+  var service = player.url.startsWith('https://youtu.be/') ? 'YouTube' : 'SoundCloud';
+  var messages = {
+    login: 'YouTube требует входа. Прямой поток недоступен.',
+    format: service + ' не предоставил поддерживаемый аудиопоток.',
+    track: 'SoundCloud не разрешил воспроизведение этой записи.',
+    share: 'Не удалось раскрыть короткую ссылку. Вставьте полный адрес трека.',
+    client: 'Не удалось подключиться к SoundCloud.',
+    network: 'Не удалось получить данные от ' + service + '.',
+    timeout: service + ' не ответил вовремя.',
+    clip: 'Начало отрезка выходит за пределы записи.',
+    hls: 'Не удалось загрузить HLS-поток ' + service + '.',
+    media: 'Браузер не смог воспроизвести аудиопоток ' + service + '.'
+  };
+  var message = messages[reason] || 'Запись недоступна на ' + service + '.';
   if (player === profileMusicPreview) {
     stopMusicPreview();
-    musicPreviewStatus.textContent = 'Трек недоступен. Проверьте ссылку и границы отрезка.';
+    musicPreviewStatus.textContent = message + ' ';
+    var link = document.createElement('a');
+    link.href = player.url;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    link.textContent = 'Открыть в ' + service;
+    musicPreviewStatus.appendChild(link);
     return;
   }
   player.failed = true;
   player.playing = false;
   releaseProfileAudio(player);
-  player.button.textContent = 'Трек недоступен';
-  player.button.title = 'Попробовать снова';
-  player.button.hidden = false;
+  player.button.classList.remove('is-playing');
+  player.button.removeAttribute('aria-label');
+  player.button.textContent = reason === 'login' ? 'YouTube требует входа' : 'Трек недоступен';
+  player.button.title = message + ' Нажмите для повтора.';
+  player.bar.classList.add('is-failed');
+  player.bar.hidden = false;
 }
 
+// Повторяем только заблокированный автозапуск. Ручная пауза сохраняется.
+function retryBlockedProfileMusic(event) {
+  var player = profileMusic;
+  if (!event.isTrusted || !player?.blocked || player.failed || profileMusicPreview ||
+      player.bar.contains(event.target) || !isMusicTargetActive(player)) return;
+  if (event.target.closest?.('input, textarea, select, [contenteditable], [role="dialog"], a[href]')) return;
+  startProfileAudio(player);
+}
+
+document.addEventListener('click', retryBlockedProfileMusic, true);
+
 async function startProfileAudio(player) {
+  player.blocked = false;
   clearTimeout(player.pauseTimer);
   var attempt = ++player.attempt;
   try {
     // Оба вызова должны попасть в тот же пользовательский жест. resume иногда остаётся pending.
-    player.context.resume().catch(function () {});
+    var resumed = player.context.resume().catch(function () {});
     await player.audio.play();
+    if (player.context && player.context.state !== 'running') {
+      // play() может завершиться раньше, чем Web Audio перейдёт в running.
+      await Promise.race([resumed, new Promise(function (done) { setTimeout(done, 600); })]);
+    }
     if (!isCurrentMusicPlayer(player) || player.failed || attempt !== player.attempt) return;
     if (player.context.state !== 'running') {
       player.audio.pause();
+      player.blocked = true;
       showProfileMusicButton(player, false);
       return;
     }
@@ -120,8 +182,10 @@ async function startProfileAudio(player) {
     showProfileMusicButton(player, true);
   } catch (error) {
     if (!isCurrentMusicPlayer(player) || player.failed || attempt !== player.attempt) return;
-    if (error.name === 'NotAllowedError') showProfileMusicButton(player, false);
-    else failProfileMusic(player);
+    if (error.name === 'NotAllowedError') {
+      player.blocked = true;
+      showProfileMusicButton(player, false);
+    } else failProfileMusic(player, 'media');
   }
 }
 
@@ -129,7 +193,7 @@ function configureProfileClip(player, audio) {
   audio.loop = !player.end;
   if (!player.end) return;
   audio.onloadedmetadata = function () {
-    if (player.start >= audio.duration) return failProfileMusic(player);
+    if (player.start >= audio.duration) return failProfileMusic(player, 'clip');
     audio.currentTime = player.start;
   };
   // timeupdate страхует таймер в неактивных вкладках, ended — отрезок до конца записи.
@@ -151,24 +215,33 @@ async function loadProfileMusic(player) {
   try {
     var stream = await chrome.runtime.sendMessage({ type: 'FP_RESOLVE_PROFILE_MUSIC', url: player.url });
     if (!isCurrentMusicPlayer(player)) return;
-    if (player === profileMusic && profileMusicUser() !== player.user) return stopProfileMusic();
-    if (!stream?.url) return failProfileMusic(player);
+    if (player === profileMusic && !isMusicTargetActive(player)) return stopProfileMusic();
+    if (!stream?.url) return failProfileMusic(player, stream?.error);
     player.title = stream.title;
     var audio = player.audio = new Audio();
     audio.crossOrigin = 'anonymous';
     configureProfileClip(player, audio);
-    audio.onerror = function () { failProfileMusic(player); };
+    audio.onerror = function () { failProfileMusic(player, 'media'); };
     var context = player.context = player.context || new AudioContext();
     var limiter = context.createDynamicsCompressor();
     limiter.threshold.value = -14;
     limiter.ratio.value = 12;
     var gain = player.gain = context.createGain();
     gain.gain.value = 0;
-    context.createMediaElementSource(audio).connect(limiter).connect(gain).connect(context.destination);
+    context.createMediaElementSource(audio).connect(limiter);
+    if (player.bar) {
+      player.analyser = context.createAnalyser();
+      player.analyser.fftSize = 512;
+      player.analyser.smoothingTimeConstant = 0.72;
+      player.spectrum = new Uint8Array(player.analyser.frequencyBinCount);
+      limiter.connect(player.analyser).connect(gain);
+      audio.ondurationchange = function () { if (!player.bar.hidden) paintProfileMusic(player); };
+    } else limiter.connect(gain);
+    gain.connect(context.destination);
     if (stream.hls && !audio.canPlayType('application/vnd.apple.mpegurl')) {
-      if (!Hls.isSupported()) return failProfileMusic(player);
+      if (!Hls.isSupported()) return failProfileMusic(player, 'hls');
       var hls = player.hls = new Hls({ enableWorker: false, startPosition: player.start });
-      hls.on(Hls.Events.ERROR, function (_, data) { if (data.fatal) failProfileMusic(player); });
+      hls.on(Hls.Events.ERROR, function (_, data) { if (data.fatal) failProfileMusic(player, 'hls'); });
       hls.attachMedia(audio);
       hls.loadSource(stream.url);
     } else {
@@ -185,28 +258,25 @@ function toggleProfileAudio(player) {
   player.pauseTimer = setTimeout(function () { player.audio?.pause(); }, 90);
 }
 
-function syncProfileMusic(card) {
+function syncProfileMusic(card, popoverUser) {
   if (profileMusicPreview && !isForumPlusActive()) stopMusicPreview();
-  var user = profileMusicUser();
+  var user = popoverUser || profileMusicUser();
+  var popover = popoverUser ? card : null;
   var url = user && isProfileThemesActive() && settings.ui.profileMusicEnabled && card?._fpAppliedProfile?.musicUrl;
   if (!url) return stopProfileMusic();
-  var host = card.querySelector('.UserCard-profile') || card;
   var start = card._fpAppliedProfile.musicStart || 0;
   var end = card._fpAppliedProfile.musicEnd || 0;
-  if (profileMusic && profileMusic.user === user && profileMusic.url === url &&
+  if (profileMusic && profileMusic.popover === popover && profileMusic.user === user && profileMusic.url === url &&
       profileMusic.start === start && profileMusic.end === end) {
-    if (profileMusic.button.parentElement !== host) host.appendChild(profileMusic.button);
+    if (profileMusic.bar.parentElement !== card) card.appendChild(profileMusic.bar);
     updateProfileMusicVolume();
     return;
   }
   stopProfileMusic();
-  var button = document.createElement('button');
-  button.type = 'button';
-  button.className = 'Button Button--small fp-profile-music';
-  button.hidden = true;
-  host.appendChild(button);
-  var player = profileMusic = { button: button, user: user, url: url, start: start, end: end, attempt: 0 };
-  button.addEventListener('click', function (event) {
+  var player = profileMusic = { user: user, url: url, start: start, end: end, attempt: 0 };
+  player.popover = popover;
+  mountProfileMusicBar(player, card);
+  player.button.addEventListener('click', function (event) {
     event.stopPropagation();
     event.preventDefault();
     if (profileMusic !== player) return;
@@ -215,5 +285,17 @@ function syncProfileMusic(card) {
       syncProfilePageEnhancements(false);
     } else toggleProfileAudio(player);
   });
-  loadProfileMusic(player);
+  if (!popover) return loadProfileMusic(player);
+
+  player.thread = location.pathname.split('/')[2];
+  player.bar.classList.add('fp-music-mini');
+  player.visibility = new IntersectionObserver(function (entries) {
+    if (profileMusic === player && !entries[entries.length - 1].isIntersecting) stopProfileMusic();
+  });
+  player.visibility.observe(popover);
+  player.hoverDelay = setTimeout(function () {
+    if (player !== profileMusic) return;
+    if (!isMusicTargetActive(player) || !popover.getClientRects().length) return stopProfileMusic();
+    loadProfileMusic(player);
+  }, 450);
 }
