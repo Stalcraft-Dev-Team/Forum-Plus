@@ -94,8 +94,8 @@ var composerEmotePattern = /:7tv~[A-Za-z0-9]{24,26}~[A-Za-z0-9%-]{1,1200}:|(?<=(
 var composerCodePattern = /\x60{3}(?:[a-z0-9_-]*\r?\n)?([\s\S]*?)\x60{3}|~~~(?:[a-z0-9_-]*\r?\n)?([\s\S]*?)~~~|\[code\]([\s\S]*?)\[\/code\]|\x60([^\x60\n]+)\x60/gi;
 
 // Один проход для редактора и предпросмотра. В подписи допустимы вложенные
-// скобки и BBCode, в адресе — парные круглые скобки, но не перенос строки.
-function scanComposerMarkdownLinks(text) {
+// скобки и BBCode. Внутри <адреса> круглые скобки не нужно уравновешивать.
+function scanComposerMarkdownLinks(text, escapedPreview) {
   var links = new Map();
   if (text.indexOf('](') < 0) return links;
   var labels = [];
@@ -104,6 +104,9 @@ function scanComposerMarkdownLinks(text) {
   var code = codes.next().value;
   // В предпросмотре кавычки уже экранированы. Скобка в заголовке не завершает URL.
   var title = /[ \t]+(["']|&quot;|&#39;)((?:\\.|(?!\1)[^\\\r\n])*)\1[ \t]*\)/y;
+  var angleUrl = escapedPreview
+    ? /[ \t]*&lt;((?:(?!&[lg]t;)[^<>\r\n])*)&gt;([ \t]*\))?/y
+    : /[ \t]*<([^<>\r\n]*)>([ \t]*\))?/y;
   for (var i = 0; i < text.length; i++) {
     while (code && code.index < i) code = codes.next().value;
     if (code && code.index === i) {
@@ -120,6 +123,20 @@ function scanComposerMarkdownLinks(text) {
       var label = labels.pop();
       if (label && text[i + 1] === '(') {
         label.labelEnd = i;
+        angleUrl.lastIndex = i + 2;
+        var angled = angleUrl.exec(text);
+        if (angled) {
+          title.lastIndex = angleUrl.lastIndex;
+          var angleCaption = !angled[2] && title.exec(text);
+          if (angled[2] || angleCaption) {
+            label.angleUrl = angled[1];
+            if (angleCaption) label.title = angleCaption[2];
+            label.end = angleCaption ? title.lastIndex : angleUrl.lastIndex;
+            links.set(label.start, label);
+            i = label.end - 1;
+            continue;
+          }
+        }
         targets.push(label);
         i++;
       }
@@ -202,7 +219,7 @@ function splitComposerGradientParts(rawText, selectionStart, selectionEnd, inLin
     composerEmotePattern.source,
     '\\\\[\\\\`*_{}\\[\\]()#+\\-.!>|~]',
     '\\*\\*\\*|\\*\\*|__|~~',
-    '(?<=^|[\\s(\\["\'«>])[*_](?=\\S)|(?<=\\S)[*_](?=$|[\\s).,!?:;\\]"\'»<])',
+    '(?<=^|[\\s(\\["\'«>]|\\|\\||>!)[*_](?=\\S)|(?<=\\S)[*_](?=$|[\\s).,!?:;\\]"\'»<]|\\|\\|)',
     '\\|'
   ]).join('|'), partial ? 'dgmiu' : 'gmiu');
 

@@ -172,15 +172,15 @@ function renderComposerMarkupPreview(rawText) {
       label + stashPreviewInline('</a>');
   }
   function markdownLinks(value, images) {
-    var links = scanComposerMarkdownLinks(value);
+    var links = scanComposerMarkdownLinks(value, true);
     if (!links.size) return value;
     var out = '';
     var offset = 0;
     for (var i = 0; i < value.length; i++) {
       var link = links.get(i);
       if (!link || link.image !== images) continue;
-      var url = value.slice(link.labelEnd + 2, link.urlEnd ?? link.end - 1).replace(/\\([\\()[\]])/g, '$1');
-      var safe = sanitizePreviewHref(url);
+      var url = link.angleUrl ?? value.slice(link.labelEnd + 2, link.urlEnd ?? link.end - 1);
+      var safe = sanitizePreviewHref(url.replace(/\\([\\()[\]])/g, '$1'));
       if (!safe) continue;
       var label = value.slice(link.labelStart, link.labelEnd);
       out += value.slice(offset, i);
