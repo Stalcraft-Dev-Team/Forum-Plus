@@ -204,17 +204,17 @@ export async function persistQrSnowmanTrigger(
   storage: PluginStorageApi,
   missesKey: string,
   fallbackMisses: number,
-): Promise<number> {
-  const latest = await storage.get([missesKey]);
-  const baseMisses = typeof latest[missesKey] === 'number' && Number.isFinite(latest[missesKey])
-    ? Math.floor(latest[missesKey])
-    : fallbackMisses;
-  if (rollSnowmanEvent(baseMisses)) {
-    await storage.set({ [missesKey]: 0 });
-    launchSnowmanFireworks();
-    return 0;
-  }
-  const nextMisses = baseMisses + 1;
-  await storage.set({ [missesKey]: nextMisses });
+  isDestroyed: () => boolean = () => false,
+): Promise<number | null> {
+  let nextMisses: number | null = null;
+  const saved = await storage.update([missesKey], latest => {
+    if (isDestroyed()) return;
+    const value = latest[missesKey];
+    const misses = typeof value === 'number' && Number.isFinite(value) && value >= 0 ? Math.floor(value) : fallbackMisses;
+    nextMisses = rollSnowmanEvent(misses) ? 0 : misses + 1;
+    return { [missesKey]: nextMisses };
+  });
+  if (!saved || isDestroyed()) return null;
+  if (nextMisses === 0) launchSnowmanFireworks();
   return nextMisses;
 }

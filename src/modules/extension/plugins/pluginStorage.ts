@@ -195,12 +195,14 @@ export function createPluginStorage(pluginId: string): PluginStorageApi {
         return false;
       }
     },
-    async readLegacy(keys) {
+    async readLegacy(keys, options) {
       const safeKeys = (Array.isArray(keys) ? keys : [keys]).filter(
         (k) => typeof k === 'string' && k.length > 0 && !CORE_PROTECTED_KEYS.has(k)
       );
       if (!safeKeys.length) return {};
-      const out = await rawLocalGet(safeKeys);
+      const saved = await rawLocalGet(safeKeys, null);
+      if (!saved && options?.requireLocal) throw new Error('Не удалось прочитать прежние данные модуля.');
+      const out = saved ?? {};
       for (const k of safeKeys) {
         if (out[k] === undefined) {
           try {

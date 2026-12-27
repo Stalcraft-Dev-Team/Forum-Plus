@@ -1027,6 +1027,113 @@ function openQrSettingsForTest(initialCounter, legacy) {
   return { ...ctx, plugin, body, panel };
 }
 
+test('Строгая проверка старых счётчиков не меняет чтение localStorage другими модулями (#178)', async () => {
+  const { scope, load } = environment();
+  scope.chrome = { runtime: { id: 'test' }, storage: { local: { async get() { throw Error('Read failed'); } } } };
+  scope.window.localStorage = { getItem: () => '42' };
+  const { createPluginStorage } = load('pluginStorage');
+  const qr = createPluginStorage('exbo-quick-reaction');
+  await assert.rejects(qr.readLegacy('exboQrCounter', { requireLocal: true }));
+  const ignore = createPluginStorage('true-ignore');
+  assert.equal((await ignore.readLegacy('legacyKey')).legacyKey, 42);
+});
+
+test('Быстрый выбор QoL не обнуляет прежнюю статистику при первой реакции до конца загрузки (#178)', async () => {
+  const gate = Promise.withResolvers();
+  const { api, data, getState, increment, load, plugin, select } = openQrSettingsForTest(undefined, gate);
+  const date = load('quick-reaction/coreLogic').getLocalDateKey();
+  try {
+    await flush();
+    assert.ok((await select()).applied);
+    assert.equal(getState().settings.enabled, true);
+    const first = increment('35');
+    await flush();
+    gate.resolve({ exboQrCounter: 15, exboQrDailyCounter: { date, count: 4 }, exboQrReactionStats: { 35: 9, 36: 6 } });
+    await first;
+    await flush();
+    assert.equal(data[api.prefix + 'counter'], 16);
+    assert.equal(data[api.prefix + 'dailyCounter'].count, 5);
+    assert.deepEqual(data[api.prefix + 'reactionStats'], { 35: 10, 36: 6 });
+    assert.equal(getState().counter, 16);
+  } finally { gate.resolve({}); plugin.destroy(); }
+});
+
+test('Отказ чтения прежней статистики Quick Reaction не превращает первую реакцию в сброс (#178)', async () => {
+  const { api, data, getState, increment, storage, timers, plugin, select } = openQrSettingsForTest();
+  data.exboQrCounter = 15;
+  storage.afterRead = keys => {
+    if (keys.includes('exboQrCounter')) throw Error('Read failed');
+  };
+  try {
+    await flush();
+    assert.equal(getState().settings.quickReplyText, 'Сохранённый ответ', 'отказ чтения старых счётчиков не скрывает новые настройки');
+    assert.ok((await select()).applied);
+    await increment('35');
+    assert.equal(data[api.prefix + 'counter'], undefined);
+    storage.afterRead = null;
+    const [id, retry] = timers.entries().next().value;
+    timers.delete(id);
+    retry();
+    await flush();
+    await increment('35');
+    assert.equal(data[api.prefix + 'counter'], 16);
+    assert.equal(getState().counter, 16);
+  } finally { plugin.destroy(); }
+});
+
+test('Отказ чтения старых промахов не блокирует уже перенесённые счётчики Quick Reaction (#178)', async () => {
+  const { api, data, getState, increment, storage, plugin, load } = openQrSettingsForTest(7);
+  const date = load('quick-reaction/coreLogic').getLocalDateKey();
+  storage.afterRead = keys => {
+    if (keys.includes('exboQrSnowmanMisses')) throw Error('Read failed');
+  };
+  try {
+    storage.deliver({ [api.prefix + 'dailyCounter']: { date, count: 2 }, [api.prefix + 'reactionStats']: { 35: 7 } });
+    await flush();
+    await increment('35');
+    assert.equal(getState().counter, 8);
+    assert.equal(data[api.prefix + 'dailyCounter'].count, 3);
+    assert.deepEqual(data[api.prefix + 'reactionStats'], { 35: 8 });
+  } finally { plugin.destroy(); }
+});
+
+test('Запоздалая загрузка Quick Reaction не заменяет свежий каталог и число промахов из другой вкладки (#178)', async () => {
+  const gate = Promise.withResolvers();
+  const { api, storage, getState, plugin } = openQrSettingsForTest(undefined, gate);
+  try {
+    await flush();
+    storage.deliver({ [api.prefix + 'catalog']: [{ id: '36' }], [api.prefix + 'snowmanMisses']: 5 });
+    gate.resolve({ exboQrCatalog: [{ id: '35' }], exboQrSnowmanMisses: 4 });
+    await flush();
+    assert.deepEqual([getState().reactions[0].id, getState().snowmanMisses], ['36', 5]);
+  } finally { gate.resolve({}); plugin.destroy(); }
+});
+
+test('Промахи снеговика Quick Reaction не теряются между вкладками и при отказе чтения (#178)', async () => {
+  const { api, data, load, storage, cache } = qrSelectionContext();
+  const key = api.prefix + 'snowmanMisses';
+  const other = load('pluginStorage').createPluginStorage('exbo-quick-reaction');
+  let win = false, fireworks = 0;
+  cache.set('quick-reaction/snowmanLogic', { rollSnowmanEvent: () => win });
+  cache.set('quick-reaction/fireworks', { launchSnowmanFireworks() { fireworks++; } });
+  const { persistQrSnowmanTrigger } = load('quick-reaction/domSyncWatchers');
+  const trigger = tab => persistQrSnowmanTrigger(tab, 'snowmanMisses', 1);
+  data[key] = 4;
+  await Promise.all([trigger(api), trigger(other)]);
+  assert.equal(data[key], 6);
+  storage.afterRead = () => { throw Error('Read failed'); };
+  await trigger(api);
+  assert.equal(data[key], 6);
+  storage.afterRead = null;
+  win = true;
+  storage.failWrite = true;
+  assert.equal(await trigger(api), null);
+  assert.deepEqual([data[key], fireworks], [6, 0]);
+  storage.failWrite = false;
+  assert.equal(await trigger(other), 0);
+  assert.deepEqual([data[key], fireworks], [0, 1]);
+});
+
 test('Счётчик Quick Reaction сбрасывается только после успешной записи (#178)', async () => {
   const { storage, body, plugin, data, api, getState } = openQrSettingsForTest(15);
   const key = api.prefix + 'counter';

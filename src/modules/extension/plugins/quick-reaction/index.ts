@@ -61,7 +61,9 @@ export const quickReactionPlugin: ForumPlusPlugin = {
     let reactionStats: Record<string, number> = {};
     // Уведомления о каждом ключе могут прийти до ответа get/set, в том числе
     // из другой вкладки. Поздний ответ обновляет только ещё не изменённые поля.
-    const counterRevision = { total: 0, daily: 0, stats: 0 };
+    const counterRevision = { total: 0, daily: 0, stats: 0, misses: 0 };
+    const hasCounters = () => counterRevision.total > 0 && counterRevision.daily > 0 && counterRevision.stats > 0;
+    let pendingLoad: Promise<void>;
     const setCounter = (value: number) => { counterRevision.total++; counter = value; };
     const setDaily = (value: DailyCounter) => { counterRevision.daily++; dailyCounter = value; };
     const setStats = (value: Record<string, number>) => { counterRevision.stats++; reactionStats = value; };
@@ -71,6 +73,7 @@ export const quickReactionPlugin: ForumPlusPlugin = {
       if (before.stats === counterRevision.stats) setStats(stats);
     };
     let snowmanMisses = 0;
+    const setMisses = (value: number) => { counterRevision.misses++; snowmanMisses = value; };
     let catalogSynced = false;
     let settingsLoaded = false;
     let favoritesInitialized = false;
@@ -161,7 +164,10 @@ export const quickReactionPlugin: ForumPlusPlugin = {
         void initializeFavorites(nextCatalog);
       },
       onCounterIncrement: (reactionId) => enqueueCounterOp(async () => {
-        if (destroyed) return;
+        // Выбор набора может включить модуль до загрузки прежней статистики.
+        // Ждём её до захвата общего порта, чтобы не записать единицу вместо суммы.
+        if (!hasCounters()) await pendingLoad;
+        if (destroyed || !hasCounters()) return;
         const before = { ...counterRevision };
         const next = await persistQrCounterIncrement(
           ctx.storage,
@@ -175,8 +181,12 @@ export const quickReactionPlugin: ForumPlusPlugin = {
         ctx.refreshPanel();
       }),
       onSnowmanTrigger: () => enqueueCounterOp(async () => {
-        if (destroyed) return;
-        snowmanMisses = await persistQrSnowmanTrigger(ctx.storage, KEY_MISSES, snowmanMisses);
+        if (!counterRevision.misses) await pendingLoad;
+        if (destroyed || !counterRevision.misses) return;
+        const before = counterRevision.misses;
+        const next = await persistQrSnowmanTrigger(ctx.storage, KEY_MISSES, snowmanMisses, () => destroyed);
+        if (destroyed || next === null) return;
+        if (before === counterRevision.misses) setMisses(next);
         ctx.refreshPanel();
       }),
     });
@@ -280,8 +290,7 @@ export const quickReactionPlugin: ForumPlusPlugin = {
             settings = normalizeSettings(saved);
             syncQrStateOnSettingsChange(settings, controller);
           },
-          setCounter, setDaily, setStats,
-          setMisses: (v) => { snowmanMisses = v; },
+          setCounter, setDaily, setStats, setMisses,
           setCatalog: (list) => { reactions = list; seedCatalogMap(reactions); },
           refreshPanel: () => ctx.refreshPanel(),
         },
@@ -291,42 +300,54 @@ export const quickReactionPlugin: ForumPlusPlugin = {
     const retryDelays = [250, 800, 1800, 3500];
     const loadStoredState = async (attempt = 0) => {
       const before = { ...counterRevision };
+      const initialCatalog = reactions;
       const stored = await ctx.storage.getOrNull([KEY_SETTINGS, KEY_COUNTER, KEY_DAILY, KEY_STATS, KEY_CATALOG, KEY_MISSES]);
       if (destroyed) return;
+      const legacy = stored && await ctx.storage.readLegacy([
+        'exboQrCounter', 'exboQrDailyCounter', 'exboQrReactionStats', 'exboQrCatalog', 'exboQrSnowmanMisses',
+      ], { requireLocal: [KEY_COUNTER, KEY_DAILY, KEY_STATS, KEY_MISSES].some(key => stored[key] == null) }).catch(() => null);
+      if (destroyed) return;
+      if ((!stored || !legacy) && attempt < retryDelays.length) {
+        scheduleBootTimer(() => { pendingLoad = loadStoredState(attempt + 1); }, retryDelays[attempt]);
+      }
+      // Ошибка чтения не означает первую установку. Не включаем быстрый ответ по умолчанию.
       if (!stored) {
-        // Ошибка чтения не означает первую установку. Не включаем быстрый ответ по умолчанию.
-        if (attempt < retryDelays.length) {
-          scheduleBootTimer(() => { void loadStoredState(attempt + 1); }, retryDelays[attempt]);
-        } else if (!settingsLoaded) {
+        if (attempt === retryDelays.length && (!settingsLoaded || !hasCounters())) {
           ctx.notify('Не удалось загрузить настройки Quick Reaction. Обновите страницу форума.');
         }
         return;
       }
-      const legacy = await ctx.storage.readLegacy([
-        'exboQrCounter', 'exboQrDailyCounter', 'exboQrReactionStats', 'exboQrCatalog', 'exboQrSnowmanMisses',
-      ]);
-      if (destroyed) return;
       // Пока читали старые счётчики, мог прийти набор без избранного.
       if (!settingsLoaded) {
         settings = normalizeSettings(stored[KEY_SETTINGS]);
         favoritesInitialized = hasSavedQrFavorites(stored[KEY_SETTINGS]);
       }
       settingsLoaded = true;
-      const rawCount = stored[KEY_COUNTER] ?? legacy.exboQrCounter;
-      applyCounterSnapshot(before,
-        typeof rawCount === 'number' && Number.isFinite(rawCount) && rawCount >= 0 ? Math.floor(rawCount) : 0,
-        normalizeDailyCounter(stored[KEY_DAILY] ?? legacy.exboQrDailyCounter),
-        sanitizeReactionStats(stored[KEY_STATS] ?? legacy.exboQrReactionStats));
-      const rawMisses = stored[KEY_MISSES] ?? legacy.exboQrSnowmanMisses;
-      snowmanMisses = typeof rawMisses === 'number' && Number.isFinite(rawMisses) && rawMisses > 0 ? Math.floor(rawMisses) : 0;
-      const savedCat = stored[KEY_CATALOG] ?? legacy.exboQrCatalog;
-      if (Array.isArray(savedCat) && savedCat.length > 0) {
+      // При отказе чтения старых данных используем уже перенесённые поля.
+      // Отсутствующие остаются неизвестными, пока не удастся проверить старые ключи.
+      const rawCount = stored[KEY_COUNTER] ?? legacy?.exboQrCounter;
+      const rawDaily = stored[KEY_DAILY] ?? legacy?.exboQrDailyCounter;
+      const rawStats = stored[KEY_STATS] ?? legacy?.exboQrReactionStats;
+      if (before.total === counterRevision.total && (legacy || rawCount != null)) {
+        setCounter(typeof rawCount === 'number' && Number.isFinite(rawCount) && rawCount >= 0 ? Math.floor(rawCount) : 0);
+      }
+      if (before.daily === counterRevision.daily && (legacy || rawDaily != null)) setDaily(normalizeDailyCounter(rawDaily));
+      if (before.stats === counterRevision.stats && (legacy || rawStats != null)) setStats(sanitizeReactionStats(rawStats));
+      const rawMisses = stored[KEY_MISSES] ?? legacy?.exboQrSnowmanMisses;
+      if (before.misses === counterRevision.misses && (legacy || rawMisses != null)) {
+        setMisses(typeof rawMisses === 'number' && Number.isFinite(rawMisses) && rawMisses > 0 ? Math.floor(rawMisses) : 0);
+      }
+      if (!legacy && attempt === retryDelays.length && (!hasCounters() || !counterRevision.misses)) {
+        ctx.notify('Не удалось загрузить статистику Quick Reaction. Обновите страницу форума.');
+      }
+      const savedCat = stored[KEY_CATALOG] ?? legacy?.exboQrCatalog;
+      if (reactions === initialCatalog && Array.isArray(savedCat) && savedCat.length > 0) {
         reactions = savedCat as ReactionCatalogItem[];
         seedCatalogMap(reactions);
       }
       if (settings.enabled) {
         controller.scheduleSync();
-        retryDelays.forEach((ms) => {
+        if (legacy) retryDelays.forEach((ms) => {
           scheduleBootTimer(() => {
             if (!destroyed && settings.enabled && (!controller.isAppReadyOnce() || !favoritesInitialized)) controller.scheduleSync();
           }, ms);
@@ -334,7 +355,7 @@ export const quickReactionPlugin: ForumPlusPlugin = {
       }
       ctx.refreshPanel();
     };
-    void loadStoredState();
+    pendingLoad = loadStoredState();
   },
 
   destroy() {
