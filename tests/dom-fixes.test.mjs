@@ -3134,6 +3134,49 @@ test('Применение темы до onChanged сохраняет свежи
   assert.equal(local.presets[0].name, 'Новая');
 });
 
+test('Запоздалое чтение файла фона не отменяет более свежий выбор (#174)', async t => {
+  for (const action of ['ссылка', 'очистка', 'другой файл', 'очистка при сжатии', 'другая вкладка']) await t.test(action, async () => {
+    const { ctx: a, b, local, writes, deliver } = consentTabs();
+    const input = new EventTarget(), clear = new EventTarget(), readers = [];
+    let image;
+    const newer = 'data:image/gif;base64,R0lGODlhAQABAIAAAAUEBA==';
+    const old = 'data:image/gif;base64,R0lGODlhAQABAIAAAP///w==';
+    b.FileReader = class { readAsDataURL() { readers.push(this); } };
+    b.Image = class { constructor() { image = this; } };
+    b.panel = Object.assign(new EventTarget(), {
+      querySelector: s => s === '[data-bg-url]' ? input : s === '[data-bg-clear]' ? clear : null
+    });
+    run(b, 'content/theme-panel/background-image-controls');
+    const compress = action === 'очистка при сжатии';
+    b.applyImageBlobAsBackground({ type: compress ? 'image/png' : 'image/gif' });
+    readers[0].result = compress ? 'data:image/png;base64,' + 'A'.repeat(1200000) : old;
+    if (compress) readers[0].onload();
+    let expected = '';
+    if (action === 'другой файл') {
+      b.applyImageBlobAsBackground({ type: 'image/gif' });
+      readers[1].result = expected = newer;
+      readers[1].onload();
+    } else if (action === 'ссылка') {
+      input.value = expected = 'https://forum.exbo.net/new.png';
+      input.dispatchEvent(new Event('input'));
+    } else if (action === 'другая вкладка') {
+      expected = a.settings.ui.bgImageUrl = 'https://forum.exbo.net/other.png';
+      a.settings.ui.bgImageEnabled = true;
+      assert.ok(await a.saveStorage());
+      deliver(0);
+    } else clear.dispatchEvent(new Event('click'));
+    if (action !== 'другая вкладка') assert.ok(await b.pendingLocalSettingsWrite);
+    if (compress) image.onerror();
+    else readers[0].onload();
+    await flush();
+    for (const tab of [b, local]) {
+      assert.ok(tab.settings.ui.bgImageUrl === expected, action);
+      assert.equal(tab.settings.ui.bgImageEnabled, Boolean(expected));
+    }
+    assert.equal(writes.length, 1);
+  });
+});
+
 test('Выбор и очистка фона до onChanged сохраняют адрес вместе с переключателем (#174)', async t => {
   const next = 'https://forum.exbo.net/new.png';
   for (const action of ['ссылка', 'файл', 'очистка', 'пустой адрес']) await t.test(action, async () => {

@@ -9,19 +9,28 @@ function saveBackgroundSelection() {
   saveStorage(null, { themeUi: { bgImageUrl: settings.ui.bgImageUrl, bgImageEnabled: settings.ui.bgImageEnabled } });
 }
 
+// При выборе другого фона предыдущий файл может ещё читаться или сжиматься.
+var bgFileRevision = 0;
 function applyImageBlobAsBackground(fileOrBlob, label) {
   if (!fileOrBlob) {
     return;
   }
+  var revision = ++bgFileRevision;
+  var previousUrl = settings.ui.bgImageUrl;
+  function isCurrentFile() {
+    return revision === bgFileRevision && settings.ui.bgImageUrl === previousUrl;
+  }
   var isGif = fileOrBlob.type === 'image/gif';
   var reader = new FileReader();
   reader.onload = function () {
+    if (!isCurrentFile()) return;
     var rawDataUrl = String(reader.result || '');
     if (!rawDataUrl) {
       setStatus('Не удалось прочитать картинку');
       return;
     }
     var finalize = function (finalUrl) {
+      if (!isCurrentFile()) return;
       var clean = core.normalizeBackgroundUrl(finalUrl);
       if (!clean) {
         setStatus('Изображение слишком большое — выберите файл меньше 4 МБ');
@@ -50,6 +59,7 @@ function applyImageBlobAsBackground(fileOrBlob, label) {
     // Compress large local images smoothly onto a canvas to keep forum rendering fast
     var tempImg = new Image();
     tempImg.onload = function () {
+      if (!isCurrentFile()) return;
       var maxDim = 1920;
       var w = tempImg.naturalWidth || 1280;
       var h = tempImg.naturalHeight || 720;
@@ -73,6 +83,7 @@ function applyImageBlobAsBackground(fileOrBlob, label) {
     tempImg.src = rawDataUrl;
   };
   reader.onerror = function () {
+    if (!isCurrentFile()) return;
     setStatus('Не удалось загрузить файл изображения');
   };
   reader.readAsDataURL(fileOrBlob);
@@ -100,6 +111,7 @@ if (bgUrlInput) {
     if (raw === '[Локальная картинка установлена]') {
       return;
     }
+    bgFileRevision++;
     var candidate = raw;
     if (candidate && !/^(?:https?|data|javascript|file):/i.test(candidate) && /^[\w.-]+\.[a-z]{2,}\/.+$/i.test(candidate)) {
       candidate = 'https://' + candidate;
@@ -185,6 +197,7 @@ if (bgPickBtn && bgFileInput) {
 
 if (bgClearBtn) {
   bgClearBtn.addEventListener('click', function () {
+    bgFileRevision++;
     var nextUi = Object.assign({}, settings.ui, { bgImageUrl: '', bgImageEnabled: false });
     settings = core.normalizeSettings(Object.assign({}, settings, { ui: nextUi }));
     syncForumThemeRoot();
