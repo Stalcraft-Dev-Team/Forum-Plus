@@ -798,6 +798,22 @@ test('7TV не сокращает паузу, когда после переза
   }
 });
 
+test('Округление времени после перезапуска не снимает паузу 7TV в последние миллисекунды (#177)', async () => {
+  const start = Date.UTC(2026, 0, 1);
+  const data = {}, clock = { now: start, mono: start };
+  const initial = sevenTvWorkerFixture(() => new Response(null, { status: 429, headers: { 'Retry-After': '60' } }), data, clock);
+  await initial.search('Cat');
+  clock.now += 59960;
+  clock.mono = clock.now + 50;
+  const restored = sevenTvWorkerFixture(() => sevenTvPage(), data, clock);
+  assert.equal((await restored.search('Cat')).retryAfterMs, 40);
+  assert.equal(restored.calls.length, 0);
+  clock.mono += 40;
+  clock.now += 40;
+  assert.equal((await restored.search('Cat')).hasMore, false);
+  assert.equal(restored.calls.length, 1);
+});
+
 test('7TV сохраняет остаток паузы при выравнивании часов менее чем на секунду (#177)', async () => {
   const start = Date.UTC(2026, 0, 1);
   for (const [initialShift, wallShift, monoShift] of [
@@ -849,6 +865,54 @@ test('7TV запоминает уточнённый срок паузы до п�
       assert.equal((await restarted.search('Cat')).hasMore, false);
       assert.equal(restarted.calls.length, 1);
     }
+  }
+});
+
+test('Открытие свежего каталога 7TV уточняет срок паузы после поиска без сетевого запроса (#177)', async () => {
+  const key = 'fpp_mod_seven-tv_globalEmotes', start = Date.UTC(2026, 0, 1);
+  const id = 'a'.repeat(24);
+  for (const shift of [3600000, -3600000]) {
+    for (const restartWorker of [false, true]) {
+      const clock = { now: start, mono: start };
+      const data = { [key]: { timestamp: start - 7200000, emotes: { Cat: id } } };
+      const first = sevenTvWorkerFixture(() => new Response(null,
+        { status: 429, headers: { 'Retry-After': '60' } }), data, clock);
+      assert.equal((await first.search('Busy')).retryAfterMs, 60000);
+      clock.now += shift + 10000;
+      clock.mono += 10000;
+      const active = restartWorker ? sevenTvWorkerFixture(() => sevenTvPage(), data, clock) : first;
+      const catalog = await active.globals();
+      assert.equal(catalog.emotes.Cat, id);
+      assert.equal(catalog.retryAt, undefined);
+      assert.equal(catalog.retryUntil, undefined);
+      const saved = data[key];
+      await active.globals();
+      assert.equal(data[key], saved, 'при прежнем сдвиге не записываем набор повторно');
+      assert.equal(active.calls.length, restartWorker ? 0 : 1);
+      clock.now += 10000;
+      clock.mono = clock.now;
+      const restarted = sevenTvWorkerFixture(() => sevenTvPage(), data, clock);
+      assert.equal((await restarted.search('Try')).retryAfterMs, 40000);
+      assert.equal(restarted.calls.length, 0);
+      clock.now += 40000;
+      clock.mono += 40000;
+      assert.equal((await restarted.search('Try')).hasMore, false);
+      assert.equal(restarted.calls.length, 1);
+    }
+  }
+});
+
+test('При выключенном 7TV или Forum+ чтение свежего каталога не обновляет паузу (#177)', async () => {
+  const key = 'fpp_mod_seven-tv_globalEmotes', start = Date.UTC(2026, 0, 1);
+  for (const disabled of [{ fpp_global_enabled: false }, { exboQrSettings: { ui: {} } }]) {
+    const clock = { now: start + 3600000, mono: start };
+    const entry = { timestamp: start, emotes: { Cat: 'a'.repeat(24) },
+      retryAt: start + 60000, retryUntil: start + 60000, retryAfterMs: 60000 };
+    const data = { ...disabled, [key]: entry };
+    const worker = sevenTvWorkerFixture(() => sevenTvPage(), data, clock);
+    await worker.globals();
+    assert.equal(data[key], entry);
+    assert.equal(worker.calls.length, 0);
   }
 });
 
