@@ -7,14 +7,26 @@ function onPanelClick(sel, fn) {
   if (el) el.addEventListener('click', fn);
 }
 
-async function saveForumModuleSelection(values, stage, includesQol) {
+async function saveForumModuleSelection(values, stage, includesQol, reselect) {
   var payload = prepareStorageWritePayload(stage ? Object.assign({ [ONBOARDING_KEY]: stage }, values) : values, 'local');
   var writeMeta = payload[WRITE_META_KEY];
   delete payload[WRITE_META_KEY];
   var result = await sendBgMessage({
     type: stage ? 'FP_SAVE_STARTER_SELECTION' : 'FP_UPDATE_MODULE_SELECTION',
-    values: values ? payload : null, stage: stage, includesQol: includesQol, writeMeta: writeMeta
+    values: values ? payload : null, stage: stage, includesQol: includesQol, reselect: reselect, writeMeta: writeMeta
   });
+  // Вторая вкладка могла успеть первой. Предварительная метка проигравшего
+  // набора не должна блокировать событие о действительном выборе.
+  if (!(stage ? result?.applied : result?.ok)) {
+    writeMeta?.keys.forEach(function (key) {
+      var index = 'local:' + key;
+      if (pendingSelfWriteByKey[index]?.writeId === writeMeta.writeId) delete pendingSelfWriteByKey[index];
+    });
+    return result;
+  }
+  if (payload[SETTINGS_KEY]) {
+    settingsStorageUpdatedAt = Math.max(settingsStorageUpdatedAt, getSettingsStorageTimestamp(payload[SETTINGS_KEY]));
+  }
   if (typeof result?.cloudSyncEnabled === 'boolean' && values?.[SETTINGS_KEY]?.ui) {
     values[SETTINGS_KEY].ui.cloudSyncEnabled = result.cloudSyncEnabled;
     if (result.userNotes) values[SETTINGS_KEY].ui.userNotes = core.normalizeUserNotesMap(result.userNotes);
@@ -26,7 +38,6 @@ async function applyForumSettingsSelection(nextSettings, nextGradient, moduleIds
   var pluginApi = window.__FPP_PLUGIN_SYSTEM__;
   if (!pluginApi || typeof pluginApi.setModuleSelection !== 'function') return false;
   var saved = await pluginApi.setModuleSelection(moduleIds, async function (modulePatch) {
-    clearTimeout(saveTimer);
     var values = {
       [SETTINGS_KEY]: nextSettings,
       [GRADIENT_KEY]: nextGradient,

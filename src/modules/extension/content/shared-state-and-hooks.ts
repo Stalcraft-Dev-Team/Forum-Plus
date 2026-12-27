@@ -28,7 +28,6 @@ var postEnhancementsActiveBefore = false;
 var isSandboxEnv = null;
 var suppressOutsideCloseUntil = 0;
 var startOnboardingGuideHook = null;
-var finishOnboardingHook = null;
 var syncStarterSettingsChoiceHook = null;
 var nySnowCanvas = null;
 var nySnowCtx = null;

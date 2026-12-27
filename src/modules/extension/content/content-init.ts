@@ -395,7 +395,8 @@ safeStorageGet([SETTINGS_KEY, GRADIENT_KEY, PRESET_KEY, ONBOARDING_KEY, THREADS_
 
   syncForumThemeRoot();
   mountThemeEditor();
-  var startedOnboardingSimulation = __FP_TEST_BUILD__ && startOnboardingSimulation();
+  // Настоящая установка и в тестовой сборке должна закончиться выбором набора.
+  var startedOnboardingSimulation = __FP_TEST_BUILD__ && localData?.[ONBOARDING_KEY] !== 'welcome-pending' && startOnboardingSimulation();
   if (__FP_TEST_BUILD__) {
     window.addEventListener('hashchange', function (event) {
       startOnboardingSimulation(event.newURL);
@@ -438,18 +439,18 @@ safeStorageGet([SETTINGS_KEY, GRADIENT_KEY, PRESET_KEY, ONBOARDING_KEY, THREADS_
     showStorageUnavailable();
   }
 
-  function showStarterSettings(restoredSettings) {
+  function showStarterSettings() {
     if (startedOnboardingSimulation) return;
     if (localData && typeof syncStarterSettingsChoiceHook === 'function') {
-      syncStarterSettingsChoiceHook(localData[ONBOARDING_KEY], hasLocal || restoredSettings === true);
+      syncStarterSettingsChoiceHook(localData[ONBOARDING_KEY]);
     }
   }
 
   // Restore an opted-in profile when it is newer or this browser has no local settings.
   if (localData && (expired || settings.ui.cloudSyncEnabled || !hasLocal)) {
-    restoreStartupSettings(localData, expired).then(showStarterSettings, function () { showStarterSettings(false); });
+    restoreStartupSettings(localData, expired).then(showStarterSettings, showStarterSettings);
   } else {
-    showStarterSettings(false);
+    showStarterSettings();
   }
 }).catch(function (error) {
   if (bootSettingsLoaded) {

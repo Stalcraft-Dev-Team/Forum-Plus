@@ -487,7 +487,7 @@ panel.innerHTML = [
   '    </div>',
   '    <div class="qr-section">',
   '      <div class="qr-section-title"><span>Инструкция для новичков</span></div>',
-  '      <p class="fp-catalog-note">Пошагово покажем, где включать темы и фон, что реально полезно в постах и как настроить кнопки расширения под себя.</p>',
+  '      <p class="fp-catalog-note">Обзор покажет возможности Forum+. На последнем шаге можно сменить стартовый набор или оставить текущие настройки.</p>',
   '      <button type="button" class="qr-primary fp-catalog-open-btn" data-restart-onboarding>Открыть инструкцию заново</button>',
   '    </div>',
   '    <div class="qr-section">',

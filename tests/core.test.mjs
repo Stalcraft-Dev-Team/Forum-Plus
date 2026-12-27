@@ -1955,6 +1955,36 @@ test('starter selection can retry a failed write and competing tabs apply only o
   assert.equal(stored.exboQrSettings.ui.postBookmarksEnabled, false);
 });
 
+test('Первое подтверждение побеждает в гонке вкладок, а ручная смена набора возможна позже (#178)', async () => {
+  const local = {
+    forumPlusOnboardingPending: 'welcome-pending',
+    exboQrSettings: core.normalizeSettings({ ui: { cloudSyncEnabled: true, userNotes: { bob: 'Заметка' } } })
+  };
+  let handler;
+  const chrome = {
+    runtime: { id: 'forum-plus', onInstalled: { addListener() {} }, onMessage: { addListener(fn) { handler = fn; } } },
+    storage: { local: { get: async () => structuredClone(local), set: async patch => Object.assign(local, patch) } }
+  };
+  vm.runInNewContext(fs.readFileSync(path.resolve(__dirname, '../src/background.js'), 'utf8'), { chrome });
+  const choose = (preset, reselect = false) => new Promise(resolve => handler({
+    type: 'FP_SAVE_STARTER_SELECTION', stage: 'complete', reselect, includesQol: preset !== 'off',
+    values: {
+      exboQrSettings: core.buildStarterForumSettings({}, preset, true),
+      fpp_enabled_modules: { 'true-ignore': preset !== 'off' }
+    }
+  }, { id: 'forum-plus', url: 'https://forum.exbo.net/' }, resolve));
+  const results = await Promise.all([choose('off'), choose('qol-visual')]);
+  assert.deepEqual(results.map(r => r.applied), [true, false]);
+  assert.equal(local.forumPlusOnboardingPending, 'complete');
+  assert.equal(local.exboQrSettings.ui.sevenTvEnabled, false);
+  assert.equal(local.fpp_enabled_modules['true-ignore'], false);
+  assert.equal((await choose('qol-visual', true)).applied, true);
+  assert.equal(local.exboQrSettings.ui.sevenTvEnabled, true);
+  assert.equal(local.fpp_enabled_modules['true-ignore'], true);
+  assert.equal(local.exboQrSettings.ui.userNotes.bob, 'Заметка');
+  assert.equal(local.exboQrSettings.ui.cloudSyncEnabled, true);
+});
+
 test('disabling forum enhancements preserves saved data and allows individual opt-in', () => {
   const existing = core.normalizeSettings({
     forumTheme: 'custom',
@@ -2000,6 +2030,24 @@ test('starter settings enable exactly the features shown in each preset', () => 
   assert.equal(visual.highlightHoveredPost, true);
   assert.equal(qol.highlightHoveredPost, false);
   assert.equal(qol.forumTheme, 'default');
+  for (const { ui } of [qol, visual]) {
+    assert.ok(ui.forumSearchEnabled && ui.liveDiscussionEnabled && ui.sidebarCollapseEnabled && ui.composerTemplatesEnabled);
+    assert.equal(ui.hideProfileControls, false);
+    assert.equal(ui.hideProfileBioChip, false);
+    assert.equal(ui.sevenTvEnabled, false);
+  }
+  assert.equal(visual.ui.notificationCountMode, 'forum-plus');
+  assert.equal(visual.ui.hideRegionBadges, true);
+  for (const { ui } of [off, qol]) {
+    assert.equal(ui.notificationCountMode, 'standard');
+    assert.equal(ui.hideRegionBadges, false);
+  }
+  for (const preset of ['qol-visual', 'qol', 'off']) {
+    const enabled = core.buildStarterForumSettings(saved, preset, true);
+    assert.equal(enabled.ui.sevenTvEnabled, preset === 'qol-visual');
+    assert.equal(core.buildStarterForumSettings(enabled, preset, false).ui.sevenTvEnabled, false);
+    assert.equal(enabled.ui.cloudSyncEnabled, false);
+  }
 });
 
 test('normalizeSettings applies 8-color defaults and clamps extended UI config cleanly', () => {

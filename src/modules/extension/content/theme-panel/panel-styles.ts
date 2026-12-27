@@ -381,23 +381,7 @@ style.textContent = [
   '#exbo-qr-theme-panel [hidden]{display:none!important;}',
   '#exbo-qr-theme-panel .fp-forum-discussion-link{color:var(--fp-ext-accent);font-weight:650;text-decoration:underline;text-underline-offset:2px;}',
 
-  /* Starter settings dialog */
-  '#forumplus-onboarding-overlay{position:fixed;inset:0;z-index:2147483010;display:flex;align-items:center;justify-content:center;padding:18px;background:rgba(7,9,16,0.78);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);font:13px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI","Inter",system-ui,sans-serif;animation:fp-tab-in .32s cubic-bezier(.16,1,.3,1);}',
-  '#forumplus-onboarding-overlay[hidden],#forumplus-tour-card[hidden],#forumplus-font-catalog-modal[hidden]{display:none!important;}',
-  '#forumplus-onboarding-overlay .fp-starter-card[hidden],#forumplus-onboarding-overlay .fp-starter-card [hidden]{display:none!important;}',
-  '#forumplus-onboarding-overlay .fp-starter-card{width:min(490px,100%);max-height:calc(100dvh - 36px);overflow:auto;}',
-  '#forumplus-onboarding-overlay .fp-starter-choices{display:grid;gap:8px;margin-top:16px;}',
-  '#forumplus-onboarding-overlay .fp-starter-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;margin-top:16px;}',
-  '#forumplus-onboarding-overlay .fp-starter-card button{color:inherit;background:#262947;border:1px solid #474d75;border-radius:10px;padding:10px 12px;font:inherit;cursor:pointer;}',
-  '#forumplus-onboarding-overlay .fp-starter-choices button{text-align:left;}',
-  '#forumplus-onboarding-overlay .fp-starter-card button:focus-visible{outline:2px solid #9db8ff;outline-offset:2px;}',
-  '#forumplus-onboarding-overlay .fp-starter-card button:disabled{opacity:.6;cursor:default;}',
-  '#forumplus-onboarding-overlay .fp-starter-card [data-starter-error]{color:#fecaca;}',
-  '#forumplus-onboarding-overlay *{box-sizing:border-box;}',
-  '#forumplus-onboarding-overlay .fp-ob-card{width:min(700px,100%);border-radius:22px;padding:24px;background:rgba(18,20,33,0.97);border:1.5px solid rgba(56,189,248,0.34);box-shadow:0 28px 84px rgba(0,0,0,0.74),0 0 42px rgba(99,102,241,0.2),inset 0 1px 0 rgba(255,255,255,0.16);color:#f4f0fa;}',
-
-  /* Иллюстрированное обучение */
-  '#forumplus-onboarding-overlay h2{margin:0;font-size:18.5px;font-weight:750;color:#fff;}',
+  '#forumplus-font-catalog-modal[hidden]{display:none!important;}',
   '/* Custom Font Picker & Live Font Preview Popup */',
   '#exbo-qr-theme-panel .fp-font-trigger{width:100%;display:flex;align-items:center;gap:9px;padding:7px 9px;border-radius:10px;border:1px solid var(--fp-ext-border);background:var(--fp-ext-input);color:var(--fp-ext-text);text-align:left;cursor:pointer;transition:border-color .22s ease,background .22s ease;}',
   '#exbo-qr-theme-panel .fp-font-trigger:hover{border-color:var(--fp-ext-accent);background:var(--fp-ext-btn-hover);}',

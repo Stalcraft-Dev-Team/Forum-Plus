@@ -32,21 +32,26 @@ let unsubscribeStorageListener: (() => void) | null = null;
 
 // Локальные очереди должны завершиться до захвата общей для вкладок блокировки.
 async function withModuleWriteLock(write: () => Promise<boolean>): Promise<boolean> {
-  let entered = false;
+  // В Firefox Web Locks может завершиться раньше Promise из изолированного
+  // мира. Результат берём у самой записи. Очередь фона общая для всех вкладок.
+  let pending: Promise<boolean> | undefined;
   const run = () => {
-    entered = true;
-    return write();
+    pending = write().catch(() => false);
+    return pending;
   };
   try {
     if (typeof navigator !== 'undefined' && navigator.locks?.request) {
       if (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) {
-        return await navigator.locks.request(ENABLED_MODULES_KEY, { signal: AbortSignal.timeout(6000) }, run);
+        await navigator.locks.request(ENABLED_MODULES_KEY, { signal: AbortSignal.timeout(6000) }, run);
+      } else {
+        await navigator.locks.request(ENABLED_MODULES_KEY, run);
       }
-      return await navigator.locks.request(ENABLED_MODULES_KEY, run);
+      return pending ?? false;
     }
   } catch (error) {
     // При сбое самой записи или таймауте не повторяем её вне блокировки.
-    if (entered || ['TimeoutError', 'AbortError'].includes((error as Error)?.name)) return false;
+    if (pending) return pending;
+    if (['TimeoutError', 'AbortError'].includes((error as Error)?.name)) return false;
   }
   // Без Web Locks запись всё равно проходит через общую очередь background.
   try { return await write(); } catch { return false; }

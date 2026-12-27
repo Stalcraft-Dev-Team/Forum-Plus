@@ -145,8 +145,8 @@
 - `content/theme-panel/modules-tab.ts` — Карточки модулей в тематических разделах и в настройках (`renderModulesTab`).
 - `content/theme-panel/panel-actions-and-backup.ts` — Сохранение, переименование и удаление тем, код темы, экспорт и импорт JSON.
 - `content/theme-panel/panel-initial-render.ts` — Первичная отрисовка панели и закрытие по клику вне панели.
-- `content/theme-panel/onboarding-tour.ts` — Интерактивный онбординг (`startOnboardingGuide`, `finishOnboarding`).
-- `content/theme-panel/starter-settings-choice.ts` — Диалог первого выбора функций и модулей (`syncStarterSettingsChoice`).
+- `content/theme-panel/onboarding-tour.ts` — Обзор функций при первом запуске и по запросу из панели (`startOnboardingGuide`, `finishOnboarding`).
+- `content/theme-panel/starter-settings-choice.ts` — Выбор и подтверждение стартового набора, предложение 7TV и возобновление незаконченного выбора (`syncStarterSettingsChoice`).
 - `content/theme-panel/spa-navigation-and-panel-api.ts` — Переходы по SPA, сообщения расширения и доступ к панели (`window.__FORUM_PLUS_TOGGLE_PANEL`).
 
 ## Page Bridge (`page-bridge/`)

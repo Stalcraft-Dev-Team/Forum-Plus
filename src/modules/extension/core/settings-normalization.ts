@@ -352,6 +352,8 @@ var STARTER_QOL_FEATURES = {
   mediaLightboxEnabled: 'Просмотр медиа как в мессенджере',
   inlineBadgesEnabled: 'Значки за ником',
   safeLinksEnabled: 'Проверка замаскированных ссылок',
+  forumSearchEnabled: 'Фильтры поиска Forum+',
+  liveDiscussionEnabled: 'Автообновление открытой темы на видимой вкладке',
   threadSnoozeEnabled: 'Временное скрытие тем',
   postBookmarksEnabled: 'Закладки на любые сообщения',
   threadHistoryEnabled: 'История посещённых тем',
@@ -360,6 +362,7 @@ var STARTER_QOL_FEATURES = {
 };
 
 var STARTER_VISUAL_FEATURES = {
+  hideRegionBadges: 'Скрытие значков региона',
   composerPreviewEnabled: 'Боковая студия редактора и предпросмотр',
   dimReadThreadsEnabled: 'Приглушать прочитанные темы',
   hotThreadIndicatorEnabled: 'Огонёк «Горячей темы»',
@@ -370,11 +373,17 @@ var STARTER_VISUAL_FEATURES = {
   showDevBadges: 'Значки «forum+ dev»'
 };
 
-function buildStarterForumSettings(raw, preset) {
+function buildStarterForumSettings(raw, preset, sevenTvOptIn) {
   var current = disableForumEnhancements(raw);
-  var enabled = preset === 'qol-visual' ? Object.assign({}, STARTER_QOL_FEATURES, STARTER_VISUAL_FEATURES)
-    : preset === 'qol' ? STARTER_QOL_FEATURES : {};
-  Object.keys(enabled).forEach(function (feature) { current.ui[feature] = true; });
+  var visual = preset === 'qol-visual';
+  if (preset === 'qol' || visual) {
+    Object.keys(STARTER_QOL_FEATURES).forEach(function (key) { current.ui[key] = true; });
+  }
+  if (visual) {
+    Object.keys(STARTER_VISUAL_FEATURES).forEach(function (key) { current.ui[key] = true; });
+  }
+  current.ui.notificationCountMode = visual ? 'forum-plus' : 'standard';
+  current.ui.sevenTvEnabled = visual && sevenTvOptIn === true;
   current.highlightHoveredPost = current.ui.hoverHighlight;
   return current;
 }

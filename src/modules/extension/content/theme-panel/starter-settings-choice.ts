@@ -8,23 +8,27 @@ starterSettingsCard.dataset.starterSettings = '';
 starterSettingsCard.hidden = true;
 starterSettingsCard.innerHTML = [
   '<div data-starter-choice>',
-  '  <h2>Выберите, с чего начать</h2>',
+  '  <h2>Выберите стартовый набор</h2>',
+  '  <p>Выберите набор, чтобы посмотреть его состав. Позже любую функцию можно изменить в панели F+.</p>',
   '  <div class="fp-starter-choices">',
-  '    <button type="button" data-starter-preset="keep" hidden>Оставить как есть</button>',
-  '    <button type="button" data-starter-preset="qol">Только QoL</button>',
-  '    <button type="button" data-starter-preset="qol-visual">QoL и визуальные правки</button>',
-  '    <button type="button" data-starter-preset="off">Всё выключено</button>',
-  '    <button type="button" data-starter-skip>Пропустить</button>',
+  '    <button type="button" data-starter-preset="qol"><strong>Только QoL</strong><small>Поиск, автообновление тем, закладки, шаблоны и другие удобства.</small></button>',
+  '    <button type="button" data-starter-preset="qol-visual"><strong>QoL и визуальные правки</strong><small>Все удобства, подсветка, анимации и счётчик Forum+. Смайлы 7TV по выбору.</small></button>',
+  '    <button type="button" data-starter-preset="off"><strong>Всё выключено</strong><small>Стандартное оформление форума без дополнительных функций и модулей.</small></button>',
+  '    <button type="button" data-starter-preset="keep">Оставить мои настройки</button>',
   '  </div>',
   '</div>',
   '<div data-starter-confirm hidden>',
   '  <h2 data-starter-confirm-title tabindex="-1"></h2>',
-  '  <p>Эти функции и модули будут включены. Forum+ выключит остальные улучшения и вернёт стандартное оформление форума.</p>',
+  '  <p data-starter-summary></p>',
   '  <ul data-starter-feature-list></ul>',
+  '  <div data-starter-seven-tv hidden>',
+  '    <strong>Подключить смайлы 7TV?</strong>',
+  '    <p>7TV добавит каталог в редактор и покажет смайлы в постах. Сервис получит поисковые запросы из каталога и неизвестные имена смайлов из опубликованных сообщений в области просмотра и рядом с ней. Имена из черновиков не отправляются.</p>',
+  '  </div>',
   '  <div class="fp-starter-actions">',
   '    <button type="button" data-starter-back>Назад</button>',
-  '    <button type="button" data-starter-skip>Пропустить</button>',
   '    <button type="button" data-starter-apply>Применить набор</button>',
+  '    <button type="button" data-starter-with-seven-tv hidden>Применить с 7TV</button>',
   '  </div>',
   '</div>',
   '<p data-starter-error role="alert" hidden></p>'
@@ -36,7 +40,8 @@ var starterConfirmScreen = starterSettingsCard.querySelector('[data-starter-conf
 var starterError = starterSettingsCard.querySelector('[data-starter-error]');
 var starterPresetPending = '';
 var starterSaveInProgress = false;
-var starterGuidePending = false;
+var starterReselect = false;
+var starterStageChanged = false;
 var starterQolModules = {
   'exbo-quick-reaction': 'Quick Reactions (быстрый ответ выключен)',
   'thread-preview': 'Превью тем и реакции',
@@ -44,6 +49,7 @@ var starterQolModules = {
 };
 
 function showStarterChoiceScreen(focusPreset) {
+  starterSettingsCard.scrollTop = 0;
   starterChoiceScreen.hidden = false;
   starterConfirmScreen.hidden = true;
   starterError.hidden = true;
@@ -51,26 +57,34 @@ function showStarterChoiceScreen(focusPreset) {
   (buttons.find(function (b) { return b.dataset.starterPreset === focusPreset; }) || buttons[0])?.focus();
 }
 
-function syncStarterSettingsChoice(stage, hasExistingSettings, external) {
-  if (stage === 'welcome-pending') {
-    if (!external) openPendingOnboardingGuide();
-    return;
-  }
-  if (stage === 'complete' || stage === 'guide-pending') {
-    if (!starterSettingsCard.hidden) {
-      starterSettingsCard.hidden = true;
-      onboardingOverlay.hidden = true;
-    }
-    if (stage === 'guide-pending' && !external) startOnboardingGuide();
-    return;
-  }
-  if (external && stage !== true && stage !== STARTER_RESET_PENDING) return;
-  starterGuidePending = stage === true;
-  starterChoiceScreen.querySelector('[data-starter-preset="keep"]').hidden = starterGuidePending && !hasExistingSettings;
+function openStarterChoice(reselect) {
+  starterReselect = reselect;
   starterSettingsCard.hidden = false;
   onboardingOverlay.setAttribute('aria-label', 'Стартовые настройки Forum+');
   onboardingOverlay.hidden = false;
+  if (!onboardingOverlay.open) onboardingOverlay.showModal();
   showStarterChoiceScreen();
+}
+
+function syncStarterSettingsChoice(stage, external) {
+  if (external) starterStageChanged = true;
+  if (stage === 'complete' || stage === 'guide-pending') {
+    if (tourCard.open && tourMode !== 'review' && tourMode !== 'simulation') closeOnboardingTour();
+    if (onboardingOverlay.open) onboardingOverlay.close();
+    starterSettingsCard.hidden = true;
+    onboardingOverlay.hidden = true;
+    if (stage === 'guide-pending' && !external) startOnboardingGuide(false, stage);
+    return;
+  }
+  if (stage === 'welcome-pending') {
+    if (!external) whenForumAppReady(function () {
+      if (!starterStageChanged) openPendingOnboardingGuide();
+    });
+    return;
+  }
+  if (external && stage !== true && stage !== STARTER_RESET_PENDING) return;
+  if (tourCard.open) closeOnboardingTour();
+  openStarterChoice(false);
 }
 
 function handleStarterSettingsEscape() {
@@ -83,8 +97,17 @@ function showStarterSettingsConfirmation(preset, label) {
   starterPresetPending = preset;
   var title = starterConfirmScreen.querySelector('[data-starter-confirm-title]');
   var list = starterConfirmScreen.querySelector('[data-starter-feature-list]');
-  var labels = Object.values(starterQolModules).concat(Object.values(core.STARTER_QOL_FEATURES));
-  if (preset === 'qol-visual') labels = labels.concat(Object.values(core.STARTER_VISUAL_FEATURES));
+  var visual = preset === 'qol-visual';
+  var disabled = preset === 'off';
+  var labels = disabled ? [] : Object.values(starterQolModules).concat(Object.values(core.STARTER_QOL_FEATURES));
+  if (visual) labels = labels.concat(Object.values(core.STARTER_VISUAL_FEATURES), 'Счётчик уведомлений Forum+');
+  list.hidden = disabled;
+  starterConfirmScreen.querySelector('[data-starter-summary]').textContent = disabled
+    ? 'Forum+ отключит улучшения и модули, включая 7TV, и вернёт стандартное оформление. Панель, сохранённые данные и выбор синхронизации останутся.'
+    : 'Forum+ вернёт стандартную тему, включит функции из списка и отключит остальные улучшения. Выбор синхронизации сохранится.';
+  starterConfirmScreen.querySelector('[data-starter-seven-tv]').hidden = !visual;
+  starterConfirmScreen.querySelector('[data-starter-with-seven-tv]').hidden = !visual;
+  starterConfirmScreen.querySelector('[data-starter-apply]').textContent = visual ? 'Применить без 7TV' : 'Применить набор';
   list.replaceChildren(...labels.map(function (item) {
     var entry = document.createElement('li');
     entry.textContent = item;
@@ -94,41 +117,41 @@ function showStarterSettingsConfirmation(preset, label) {
   starterChoiceScreen.hidden = true;
   starterConfirmScreen.hidden = false;
   starterError.hidden = true;
+  starterSettingsCard.scrollTop = 0;
   title.focus();
 }
 
-async function saveStarterSelection(stage, values, includesQol, signal) {
-  if (signal.aborted) return null;
-  return saveForumModuleSelection(values, stage, includesQol);
-}
-
-async function applyStarterSettings(preset) {
+async function applyStarterSettings(preset, sevenTvOptIn) {
   if (starterSaveInProgress) return;
   starterSaveInProgress = true;
   starterError.hidden = true;
   starterSettingsCard.querySelectorAll('button').forEach(function (b) { b.disabled = true; });
-  var attempt = new AbortController();
+  var expired = false;
   var timer;
   var timeout = new Promise(function (resolve) {
     timer = window.setTimeout(function () {
-      attempt.abort();
+      expired = true;
       resolve(null);
     }, 8000);
   });
   try {
-    var nextStage = starterGuidePending ? 'guide-pending' : 'complete';
+    var nextStage = 'complete';
     var response;
     if (preset === 'keep') {
-      response = await Promise.race([saveStarterSelection(nextStage, null, false, attempt.signal), timeout]);
+      window.clearTimeout(timer);
+      response = starterReselect ? { stage: nextStage } : await saveForumModuleSelection(null, nextStage, false);
     } else {
       var includesQol = preset === 'qol' || preset === 'qol-visual';
       var selection = applyForumSettingsSelection(
-        core.buildStarterForumSettings(settings, preset),
+        core.buildStarterForumSettings(settings, preset, sevenTvOptIn),
         Object.assign({}, gradient, { enabled: false }),
         includesQol ? Object.keys(starterQolModules) : [],
         async function (values) {
-          if (attempt.signal.aborted) return false;
-          response = await Promise.race([saveStarterSelection(nextStage, values, includesQol, attempt.signal), timeout]);
+          if (expired) return false;
+          // Отменить можно только ожидание очереди. После отправки фон может
+          // применить набор даже спустя 8 секунд, поэтому дожидаемся ответа.
+          window.clearTimeout(timer);
+          response = await saveForumModuleSelection(values, nextStage, includesQol, starterReselect);
           return Boolean(response?.applied);
         }
       );
@@ -136,11 +159,12 @@ async function applyStarterSettings(preset) {
     }
     var result = response?.stage;
     if (!result) throw new Error('Starter settings write failed');
-    syncStarterSettingsChoice(result, false);
+    syncStarterSettingsChoice(result);
     if (result === 'complete') launch.focus();
   } catch (_error) {
-    starterError.textContent = 'Не удалось сохранить выбор. Попробуйте ещё раз или пропустите этот шаг.';
+    starterError.textContent = 'Не удалось сохранить выбор. Попробуйте ещё раз.';
     starterError.hidden = false;
+    starterError.scrollIntoView({ block: 'nearest' });
   } finally {
     window.clearTimeout(timer);
     starterSaveInProgress = false;
@@ -151,30 +175,29 @@ async function applyStarterSettings(preset) {
 starterChoiceScreen.querySelectorAll('[data-starter-preset]').forEach(function (button) {
   button.addEventListener('click', function () {
     var preset = button.dataset.starterPreset;
-    if (preset === 'qol' || preset === 'qol-visual') showStarterSettingsConfirmation(preset, button.textContent);
-    else void applyStarterSettings(preset);
-  });
-});
-starterSettingsCard.querySelectorAll('[data-starter-skip]').forEach(function (button) {
-  button.addEventListener('click', function () {
-    if (starterSaveInProgress) return;
-    starterSettingsCard.hidden = true;
-    finishOnboarding();
+    if (preset === 'keep') void applyStarterSettings(preset);
+    else showStarterSettingsConfirmation(preset, button.querySelector('strong').textContent);
   });
 });
 onRootClick(starterConfirmScreen, '[data-starter-back]', function () { showStarterChoiceScreen(starterPresetPending); });
-onRootClick(starterConfirmScreen, '[data-starter-apply]', function () { void applyStarterSettings(starterPresetPending); });
+onRootClick(starterConfirmScreen, '[data-starter-apply]', function () { void applyStarterSettings(starterPresetPending, false); });
+onRootClick(starterConfirmScreen, '[data-starter-with-seven-tv]', function () { void applyStarterSettings(starterPresetPending, true); });
 
+// Повторный Escape в Firefox может послать cancel без возможности отмены.
 onboardingOverlay.addEventListener('keydown', function (event) {
-  if (event.key !== 'Tab' || starterSettingsCard.hidden) return;
-  var activeScreen = starterChoiceScreen.hidden ? starterConfirmScreen : starterChoiceScreen;
-  var buttons = activeScreen.querySelectorAll('button:not([hidden]):not(:disabled)');
-  var first = buttons[0];
-  var last = buttons[buttons.length - 1];
-  if (!first || (!event.shiftKey && document.activeElement === last) || (event.shiftKey && (document.activeElement === first || document.activeElement.matches('h2')))) {
-    event.preventDefault();
-    (event.shiftKey ? last : first)?.focus();
-  }
+  if (event.key !== 'Escape') return;
+  event.preventDefault();
+  handleStarterSettingsEscape();
+});
+onboardingOverlay.addEventListener('cancel', function (event) {
+  event.preventDefault();
+  handleStarterSettingsEscape();
+});
+onboardingOverlay.addEventListener('close', function () {
+  if (!onboardingOverlay.hidden && !onboardingOverlay.open) onboardingOverlay.showModal();
 });
 
-syncStarterSettingsChoiceHook = syncStarterSettingsChoice;
+// При загрузке облачной копии другая вкладка уже могла завершить выбор.
+syncStarterSettingsChoiceHook = function (stage) {
+  if (!starterStageChanged) syncStarterSettingsChoice(stage);
+};

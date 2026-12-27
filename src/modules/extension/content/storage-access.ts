@@ -144,7 +144,6 @@ function prepareStorageWritePayload(values, areaName, settingsTimestamp) {
   if (payload[SETTINGS_KEY]) {
     var timestamp = settingsTimestamp ?? Math.max(Date.now(), settingsStorageUpdatedAt + 1);
     payload[SETTINGS_KEY] = Object.assign({}, payload[SETTINGS_KEY], { storageUpdatedAt: timestamp });
-    if (areaName !== 'sync') settingsStorageUpdatedAt = timestamp;
   }
   var writeMeta = markSelfStorageWrite(payload, areaName, settingsTimestamp);
   if (writeMeta) payload[WRITE_META_KEY] = writeMeta;
@@ -220,6 +219,7 @@ async function persistStorageWrite(values, areaName, settingsTimestamp, onError,
   var noteText = noteKey && values[SETTINGS_KEY]?.ui?.userNotes?.[noteKey];
   var confirmedNotes, noteSnapshot;
   var payload = prepareStorageWritePayload(values, areaName, settingsTimestamp);
+  if (areaName !== 'sync' && payload[SETTINGS_KEY]) settingsStorageUpdatedAt = payload[SETTINGS_KEY].storageUpdatedAt;
   try {
     if (areaName === 'sync' && isCloudPayloadTooLarge(payload, storage)) throw new Error('QUOTA_BYTES_PER_ITEM');
     if (areaName !== 'sync' && payload[SETTINGS_KEY]) {

@@ -574,12 +574,23 @@ test('Поиск настроек сохраняет фокус и выделе�
   }
 });
 
-test('«К настройкам» пропускает демонстрацию 7TV, «Далее» её показывает (#119)', () => {
+function onboardingContext(url = 'https://forum.exbo.net/?forumplus-welcome=1') {
   class Element extends EventTarget {
     style = { setProperty() {} };
+    classList = { toggle() {} };
+    dataset = {};
     nodes = new Map();
+    open = false;
+    showModal() { this.open = true; }
+    close() { this.open = false; }
+    focus() {}
+    scrollIntoView() {}
     setAttribute() {}
+    removeAttribute() {}
+    toggleAttribute() {}
+    replaceChildren(...children) { this.children = children; }
     append() {}
+    prepend() {}
     appendChild() {}
     querySelectorAll() { return []; }
     querySelector(selector) {
@@ -588,21 +599,136 @@ test('«К настройкам» пропускает демонстрацию 
     }
   }
   const ctx = vm.createContext({
-    window: { matchMedia: () => new EventTarget() }, panel: new Element(), buildFPlusLogoSvg: () => '',
+    window: {
+      matchMedia: () => Object.assign(new EventTarget(), { matches: true }),
+      location: { href: url }, history: { replaceState() {} }, setTimeout, clearTimeout
+    },
+    URL, core, AbortController, settings: core.normalizeSettings({}), gradient: {}, launch: new Element(),
+    STARTER_RESET_PENDING: 'reset-pending', ONBOARDING_KEY: 'stage', whenForumAppReady: show => show(),
+    panel: new Element(), buildFPlusLogoSvg: () => '',
     document: { documentElement: new Element(), body: new Element(), createElement: () => new Element(),
       createElementNS: () => new Element() }
   });
-  run(ctx, 'content/theme-panel/onboarding-tour');
+  run(ctx, 'content/theme-panel/onboarding-tour', 'content/theme-panel/starter-settings-choice');
+  ctx.click = action => ctx.tourCard.querySelector('[data-tour-' + action + ']').dispatchEvent(new Event('click'));
+  return ctx;
+}
+
+test('«К модулям» пропускает демонстрацию 7TV, «Далее» её показывает (#119)', () => {
+  const ctx = onboardingContext();
   assert.equal(new Set(ctx.tourIcons).size, ctx.tourSteps.length);
   const demo = ctx.tourSteps.findIndex(step => step.id === 'seven-tv');
-  const click = action => ctx.tourCard.querySelector('[data-tour-' + action + ']').dispatchEvent(new Event('click'));
-  ctx.renderTourStep = index => { ctx.tourStepIndex = index; };
+  const click = ctx.click;
   ctx.tourStepIndex = demo - 1;
   click('next');
   assert.equal(ctx.tourStepIndex, demo);
   ctx.tourStepIndex = 0;
   click('jump');
-  assert.equal(ctx.tourSteps[ctx.tourStepIndex].module.id, 'true-ignore');
+  assert.equal(ctx.tourSteps[ctx.tourStepIndex].id, 'true-ignore');
+});
+
+test('Первый запуск заканчивается выбором набора после обзора, пропуска и Escape (#178)', async () => {
+  for (const exit of ['next', 'skip', 'cancel']) {
+    const ctx = onboardingContext();
+    const writes = [];
+    ctx.saveForumModuleSelection = async (...args) => {
+      writes.push(args);
+      return writes.length === 1 ? null : { stage: 'complete', applied: true };
+    };
+    ctx.syncStarterSettingsChoice('welcome-pending');
+    assert.ok(ctx.tourCard.open);
+    assert.doesNotMatch(ctx.tourCard.innerHTML, /data-tour-settings|type="checkbox"/);
+    if (exit === 'next') {
+      for (const _ of ctx.tourSteps) ctx.click('next');
+    } else if (exit === 'cancel') ctx.tourCard.dispatchEvent(new Event('cancel'));
+    else ctx.click('skip');
+    assert.equal(ctx.tourCard.open, false);
+    assert.ok(ctx.onboardingOverlay.open && !ctx.starterChoiceScreen.hidden);
+    assert.doesNotMatch(ctx.starterSettingsCard.innerHTML, /data-starter-skip/);
+    assert.match(ctx.starterSettingsCard.innerHTML, /Оставить мои настройки/);
+    ctx.showStarterSettingsConfirmation('qol-visual', 'QoL');
+    ctx.onboardingOverlay.dispatchEvent(new Event('cancel'));
+    assert.ok(ctx.starterConfirmScreen.hidden);
+    ctx.onboardingOverlay.close();
+    ctx.onboardingOverlay.dispatchEvent(new Event('close'));
+    assert.ok(ctx.onboardingOverlay.open);
+    assert.equal(writes.length, 0);
+    await ctx.applyStarterSettings('keep');
+    assert.ok(!ctx.starterError.hidden && ctx.onboardingOverlay.open);
+    await ctx.applyStarterSettings('keep');
+    assert.deepEqual(writes, [[null, 'complete', false], [null, 'complete', false]]);
+    assert.equal(ctx.onboardingOverlay.open, false);
+  }
+});
+
+test('Завершение в другой вкладке, перезагрузка и повторный обзор не меняют выбранные настройки (#178)', async () => {
+  const ctx = onboardingContext();
+  ctx.syncStarterSettingsChoice('welcome-pending');
+  ctx.syncStarterSettingsChoice('complete', true);
+  assert.ok(!ctx.tourCard.open && !ctx.onboardingOverlay.open);
+  ctx.syncStarterSettingsChoiceHook('welcome-pending');
+  assert.equal(ctx.tourCard.open, false);
+  const reload = onboardingContext('https://forum.exbo.net/');
+  reload.syncStarterSettingsChoice('welcome-pending');
+  assert.ok(reload.onboardingOverlay.open);
+  reload.syncStarterSettingsChoice('complete');
+  reload.startOnboardingGuide();
+  reload.click('skip');
+  assert.ok(!reload.tourCard.open && !reload.onboardingOverlay.open);
+  reload.startOnboardingGuide();
+  reload.click('jump');
+  reload.click('next');
+  assert.equal(reload.tourCard.querySelector('[data-tour-presets]').hidden, false);
+  reload.click('presets');
+  assert.ok(reload.onboardingOverlay.open);
+  await reload.applyStarterSettings('keep');
+  assert.ok(!reload.onboardingOverlay.open);
+});
+
+test('Набор решает, какие модули работают. Подключение 7TV требует явного выбора (#178)', async () => {
+  for (const [preset, optIn] of [['off', false], ['qol', false], ['qol-visual', false], ['qol-visual', true]]) {
+    const ctx = onboardingContext();
+    let saved;
+    ctx.applyForumSettingsSelection = (settings, gradient, modules, commit) => commit({ settings, modules });
+    ctx.saveForumModuleSelection = async (values, stage) => {
+      saved = values;
+      return { applied: true, stage };
+    };
+    ctx.syncStarterSettingsChoice('reset-pending');
+    ctx.showStarterSettingsConfirmation(preset, preset);
+    const screen = ctx.starterConfirmScreen;
+    assert.equal(screen.querySelector('[data-starter-seven-tv]').hidden, preset !== 'qol-visual');
+    assert.equal(screen.querySelector('[data-starter-with-seven-tv]').hidden, preset !== 'qol-visual');
+    assert.equal(saved, undefined);
+    screen.querySelector(optIn ? '[data-starter-with-seven-tv]' : '[data-starter-apply]').dispatchEvent(new Event('click'));
+    await flush();
+    assert.deepEqual([...saved.modules], preset === 'off' ? [] : ['exbo-quick-reaction', 'thread-preview', 'true-ignore']);
+    assert.equal(saved.settings.ui.sevenTvEnabled, optIn);
+    assert.equal(saved.settings.ui.liveDiscussionEnabled, preset !== 'off');
+    assert.equal(ctx.onboardingOverlay.open, false);
+  }
+});
+
+test('Долгая запись выбора 7TV не допускает ложного отказа и повторной смены набора (#178)', async () => {
+  const ctx = onboardingContext();
+  const reply = Promise.withResolvers();
+  const timers = new Set();
+  ctx.window.setTimeout = fn => { timers.add(fn); return fn; };
+  ctx.window.clearTimeout = fn => timers.delete(fn);
+  ctx.applyForumSettingsSelection = (settings, gradient, modules, commit) => commit({ settings, modules });
+  let writes = 0;
+  ctx.saveForumModuleSelection = () => { writes++; return reply.promise; };
+  ctx.openStarterChoice(true);
+  ctx.showStarterSettingsConfirmation('qol-visual', 'QoL');
+  const saving = ctx.applyStarterSettings('qol-visual', true);
+  for (const timeout of [...timers]) timeout();
+  await flush();
+  await ctx.applyStarterSettings('keep');
+  assert.ok(ctx.starterSaveInProgress && ctx.onboardingOverlay.open && ctx.starterError.hidden);
+  reply.resolve({ stage: 'complete', applied: true });
+  await saving;
+  assert.equal(writes, 1);
+  assert.equal(ctx.onboardingOverlay.open, false);
 });
 
 function galleryContext() {
@@ -1742,6 +1868,32 @@ function listenForLocalWrites(ctx) {
   return (write, oldValue) => onChanged(Object.fromEntries(Object.entries(write).map(([key, newValue]) =>
     [key, { oldValue: key === 'settings' ? oldValue : undefined, newValue: structuredClone(newValue) }])), 'local');
 }
+
+test('Конкурирующий выбор и отказ хранилища не блокируют подтверждённый другой вкладкой набор (#178)', async () => {
+  for (const result of [null, { stage: 'complete', applied: false }]) {
+    const { ctx: b, local } = backupImportContext();
+    b.settings = core.normalizeSettings(local.settings);
+    b.TAB_WRITE_TOKEN = 'b';
+    b.syncStarterSettingsChoice = () => {};
+    const listener = listenForLocalWrites(b);
+    const code = read('content/theme-panel/panel-actions-and-backup.ts');
+    vm.runInContext(code.slice(code.indexOf('async function saveForumModuleSelection'), code.indexOf('async function applyForumSettingsSelection')), b);
+    b.sendBgMessage = async () => result;
+    const old = local.settings;
+    const a = {
+      settings: { ...core.buildStarterForumSettings({}, 'qol'), storageUpdatedAt: Date.now() - 1 },
+      meta: { tabId: 'a', writeId: 'a:1', keys: ['settings', 'onboarding'] }, onboarding: 'complete'
+    };
+    Object.assign(local, structuredClone(a));
+    await b.saveForumModuleSelection({ settings: core.buildStarterForumSettings({}, 'off') }, 'complete', false, false);
+    listener(a, old);
+    assert.equal(b.settings.ui.liveDiscussionEnabled, true);
+    assert.equal(b.settingsStorageUpdatedAt, local.settings.storageUpdatedAt);
+    b.settings.ui.cardRadius = 19;
+    await b.saveStorage();
+    assert.equal(local.settings.ui.liveDiscussionEnabled, true);
+  }
+});
 
 function consentTabs() {
   const tabs = cloudSyncTabs();

@@ -30,7 +30,8 @@ function handleModuleSelection(msg, sender, sendResponse) {
     var values = {};
     if (starter) {
       var stage = local[ONBOARDING_KEY];
-      if (stage === 'complete' || stage === 'guide-pending') {
+      // Повторная инструкция меняет набор только после явного подтверждения.
+      if ((stage === 'complete' && !msg.reselect) || stage === 'guide-pending') {
         return { stage: stage, applied: false };
       }
       values[ONBOARDING_KEY] = msg.stage;

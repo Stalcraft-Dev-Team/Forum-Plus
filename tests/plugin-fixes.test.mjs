@@ -199,6 +199,10 @@ async function moduleSelectionTabs(useLocks = true, otherTabLocks = useLocks) {
         if (state.lockTimeout) return Promise.reject(new DOMException('Lock timeout', 'TimeoutError'));
         const next = (locks.get(name) ?? Promise.resolve()).then(run ?? options);
         locks.set(name, next.catch(() => {}));
+        if (state.earlyLockResult) {
+          // Firefox может закрыть Web Lock, не дожидаясь Promise из content script.
+          return Promise.resolve(undefined);
+        }
         return next;
       },
     } };
@@ -217,6 +221,25 @@ async function moduleSelectionTabs(useLocks = true, otherTabLocks = useLocks) {
   }, response => resolve(response?.ok === true)));
   return { first: await tab(useLocks), second: await tab(otherTabLocks), persist, state, runtime };
 }
+
+test('Стартовый набор ждёт ответ записи при раннем завершении Web Locks в Firefox (#178)', async () => {
+  const { first, state, persist } = await moduleSelectionTabs();
+  state.earlyLockResult = true;
+  const release = Promise.withResolvers();
+  state.beforeWrite = () => release.promise;
+  let result = 'pending';
+  const saved = first.loader.setModuleSelection(['a'], persist).then(ok => { result = ok; });
+  await flush();
+  assert.equal(state.writes, 1);
+  assert.equal(result, 'pending');
+  release.resolve();
+  await saved;
+  assert.equal(result, true);
+  assert.deepEqual(first.enabled(), [true, false]);
+  state.writeError = true;
+  assert.equal(await first.loader.setModuleSelection([], persist), false);
+  assert.equal(state.writes, 2);
+});
 
 test('Две вкладки сохраняют разные модули одновременно и не теряют неизвестные ключи', async () => {
   for (const useLocks of [true, false]) {

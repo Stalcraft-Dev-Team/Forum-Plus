@@ -196,7 +196,7 @@ if (resetUiBtn) {
       applyPostEnhancements();
       setStatus('Вид и функции сброшены к стандарту');
       closePanel();
-      syncStarterSettingsChoice(STARTER_RESET_PENDING, true);
+      syncStarterSettingsChoice(STARTER_RESET_PENDING);
     } finally {
       resetUiBtn.disabled = false;
     }
