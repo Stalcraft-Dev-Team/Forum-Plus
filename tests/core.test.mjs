@@ -791,6 +791,39 @@ test('7TV сохраняет остаток паузы при выравнива
   }
 });
 
+test('7TV запоминает уточнённый срок паузы до полного перезапуска браузера (#177)', async () => {
+  for (const shift of [3600000, -3600000]) {
+    for (const restartWorker of [false, true]) {
+      const start = Date.UTC(2026, 0, 1);
+      const clock = { now: start, mono: start }, data = {};
+      const first = sevenTvWorkerFixture(() => new Response(null,
+        { status: 429, headers: { 'Retry-After': '10' } }), data, clock);
+      await first.search('Busy');
+      clock.now += 8000 + shift;
+      clock.mono += 8000;
+      const active = restartWorker ? sevenTvWorkerFixture(() => sevenTvPage(), data, clock) : first;
+      const key = 'fpp_mod_seven-tv_globalEmotes';
+      for (const response of await Promise.all([active.lookup('Other'), active.search('Cat'), active.globals()])) {
+        assert.equal(response.retryAfterMs, 2000);
+      }
+      const saved = data[key];
+      clock.now += 500;
+      clock.mono += 500;
+      assert.equal((await active.search('Cat')).retryAfterMs, 1500);
+      assert.equal(data[key], saved, 'без нового сдвига не нужно переписывать кэш');
+      clock.now += 500;
+      clock.mono = clock.now;
+      const restarted = sevenTvWorkerFixture(() => sevenTvPage(), data, clock);
+      assert.equal((await restarted.search('Cat')).retryAfterMs, 1000);
+      assert.equal(restarted.calls.length, 0);
+      clock.now += 1000;
+      clock.mono += 1000;
+      assert.equal((await restarted.search('Cat')).hasMore, false);
+      assert.equal(restarted.calls.length, 1);
+    }
+  }
+});
+
 test('7TV после сброса обеих шкал заново отсчитывает не больше исходной паузы один раз (#177)', async () => {
   const data = {};
   const clock = { now: Date.UTC(2026, 0, 1) };

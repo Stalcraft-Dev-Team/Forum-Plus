@@ -700,11 +700,19 @@ function restoreSevenTvPause(entry, now) {
   if (sevenTvRetryUntil > now) return saveSevenTvGlobalCache();
 }
 
+// До перезапуска браузера ещё можно перенести точный остаток на новые
+// системные часы. Не переписываем кэш из-за округления таймеров браузером.
+function sevenTvPauseNeedsUpdate(entry, pause) {
+  return entry?.retryUntil === pause.retryUntil && pause.retryAfterMs > 0 &&
+    Math.abs(entry.retryAt - pause.retryAt) > 100;
+}
+
 // Ответ глобального набора и 429 из другой вкладки могут прийти одновременно.
-function saveSevenTvGlobalCache(result) {
+function saveSevenTvGlobalCache(result, refreshPause) {
   sevenTvCacheWrite = sevenTvCacheWrite.then(async function () {
     var entry = result || { ...(await chrome.storage.local.get(sevenTvCacheKey))[sevenTvCacheKey] };
     var pause = sevenTvRetryInfo(sevenTvRetryUntil);
+    if (refreshPause && !sevenTvPauseNeedsUpdate(entry, pause)) return;
     if (pause.retryAfterMs) {
       entry = { ...entry, ...pause };
     } else {
@@ -736,7 +744,13 @@ async function fetchSevenTv(url, options, signal, automatic = false) {
       now = sevenTvNow();
     }
   }
-  if (sevenTvRetryUntil > now) return sevenTvRetryInfo(sevenTvRetryUntil);
+  if (sevenTvRetryUntil > now) {
+    var pause = sevenTvRetryInfo(sevenTvRetryUntil);
+    if (!sevenTvPauseNeedsUpdate(stored[sevenTvCacheKey], pause)) return pause;
+    await saveSevenTvGlobalCache(null, true);
+    signal.throwIfAborted();
+    return sevenTvRetryInfo(sevenTvRetryUntil);
+  }
   if (sevenTvRetryUntil) {
     sevenTvRetryUntil = 0;
     saveSevenTvGlobalCache();
