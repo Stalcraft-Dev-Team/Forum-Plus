@@ -35,7 +35,7 @@ function releaseProfileAudio(player) {
   cancelAnimationFrame(player.frame);
   player.resize?.disconnect();
   if (player.audio) player.audio.ondurationchange = null;
-  player.analyser = player.spectrum = null;
+  player.analyser = player.spectrum = player.waveform = null;
   clearTimeout(player.clipTimer);
   clearTimeout(player.pauseTimer);
   if (player.audio) {
@@ -234,6 +234,7 @@ async function loadProfileMusic(player) {
       player.analyser.fftSize = 512;
       player.analyser.smoothingTimeConstant = 0.72;
       player.spectrum = new Uint8Array(player.analyser.frequencyBinCount);
+      player.waveform = new Float32Array(player.analyser.fftSize);
       limiter.connect(player.analyser).connect(gain);
       audio.ondurationchange = function () { if (!player.bar.hidden) paintProfileMusic(player); };
     } else limiter.connect(gain);

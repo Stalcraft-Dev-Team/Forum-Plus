@@ -13,8 +13,7 @@ function syncUiClassesAndVars() {
   root.classList.toggle('exbo-qr-sandbox', detectSandboxEnv());
   root.classList.toggle('fp-global-disabled', !globalEnabled);
   root.style.setProperty('--fp-panel-width', ui.panelWidth + 'px');
-  var bannerDim = ui.profileBannerDim ?? 20;
-  root.classList.toggle('fp-light-profile-banner', active && bannerDim < 35);
+  var bannerDim = ui.profileBannerDim ?? 40;
   if (active) root.style.setProperty('--fp-profile-banner-dim', String(bannerDim / 100));
   else root.style.removeProperty('--fp-profile-banner-dim');
   var customPostFontSize = active && ui.customPostFontSizeEnabled;

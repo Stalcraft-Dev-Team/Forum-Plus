@@ -31,7 +31,7 @@ var DEFAULT_UI_CONFIG = {
   showDevBadges: true,
   hideRegionBadges: false,
   profileMusicEnabled: true,
-  profileBannerDim: 20,
+  profileBannerDim: 40,
   profileMusicVolume: 20,
   profileThemesEnabled: true,
   profileEditButtonVisible: true,

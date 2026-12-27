@@ -139,6 +139,7 @@ panel.querySelectorAll('[data-ui-range]').forEach(function (range) {
     syncForumThemeRoot();
     syncUiControls();
     if (key === 'profileMusicVolume') updateProfileMusicVolume();
+    if (key === 'profileBannerDim' && profileMusic) syncProfileMusicColor(profileMusic);
     if (key === 'postFontSize' || key === 'postLineHeight') {
       showFontPreviewPopup(settings.ui.postFontFamily, 'metrics');
     }

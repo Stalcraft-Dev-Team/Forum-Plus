@@ -2365,7 +2365,7 @@ test('normalizeSettings applies 8-color defaults and clamps extended UI config c
     showDevBadges: true,
     hideRegionBadges: false,
     profileMusicEnabled: true,
-    profileBannerDim: 20,
+    profileBannerDim: 40,
     profileMusicVolume: 20,
     profileThemesEnabled: true,
     profileEditButtonVisible: true,
@@ -5527,8 +5527,8 @@ test('оформление профилей Forum+ везде зависит о�
   assert.ok(read('user-profile-cache-and-post-avatars').includes('var active = isProfileThemesActive();'));
 });
 
-test('profile banner dimming defaults to 20 percent and allows an undimmed banner', () => {
-  for (const [value, expected] of [[undefined, 20], [null, 20], [NaN, 20], ['40', 20], [-1, 0], [0, 0], [55, 55], [101, 100]]) {
+test('profile banner dimming defaults to 40 percent and allows an undimmed banner', () => {
+  for (const [value, expected] of [[undefined, 40], [null, 40], [NaN, 40], ['70', 40], [20, 20], [-1, 0], [0, 0], [55, 55], [101, 100]]) {
     assert.equal(core.normalizeUiConfig({ profileBannerDim: value }).profileBannerDim, expected);
   }
 });

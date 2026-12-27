@@ -313,18 +313,12 @@ html.fp-inline-badges .PostUser-badges.badges .Badge.fp-dev-badge {
   margin: 10px clamp(14px, 2.2%, 28px) 0;
   padding: 3px 0;
   clear: both;
-  --fp-music-ink: #fff;
-  --fp-music-halo: rgba(0, 0, 0, .95);
-  --fp-wave-invert: 0;
+  --fp-music-ink: var(--fp-prof-text, #f1f5f9);
+  --fp-music-halo: rgba(0, 0, 0, .9);
   color: var(--fp-music-ink);
   font-size: 13px;
   font-weight: 600;
   text-shadow: 0 0 2px var(--fp-music-halo), 0 1px 4px var(--fp-music-halo);
-}
-html.fp-light-profile-banner .UserCard.fp-has-profile-banner .fp-music-bar {
-  --fp-music-ink: #15151f;
-  --fp-music-halo: rgba(255, 255, 255, .96);
-  --fp-wave-invert: .92;
 }
 .UserCard .fp-music-bar[hidden],
 .UserCard .fp-music-bar.is-failed > :not(button) { display: none; }
@@ -360,7 +354,7 @@ html.fp-light-profile-banner .UserCard.fp-has-profile-banner .fp-music-bar {
 }
 .UserCard .fp-music-play:hover { text-decoration: underline; text-underline-offset: 3px; }
 .fp-music-timeline canvas {
-  filter: invert(var(--fp-wave-invert)) drop-shadow(0 0 1px var(--fp-music-halo));
+  filter: drop-shadow(0 0 1px var(--fp-music-halo));
 }
 .fp-music-level { filter: drop-shadow(0 0 1px var(--fp-music-halo)); }
 .fp-music-timeline { position: relative; min-width: 0; height: 32px; }

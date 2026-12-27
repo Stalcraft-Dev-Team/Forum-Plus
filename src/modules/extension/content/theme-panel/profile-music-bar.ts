@@ -2,7 +2,37 @@
 // Прозрачная панель профиля, анализ частот и перемотка внутри отрезка.
 // Часть общей области видимости content-скрипта, порядок файлов задаёт bundles.json.
 
+// Сохраняем оттенок текста профиля. На светлой подложке затемняем его,
+// на тёмной поднимаем яркость, сильнее всего для тёмных цветов.
+function syncProfileMusicColor(player) {
+  var card = player.bar.parentElement;
+  var text = card?._fpAppliedProfile?.textColor || '#f1f5f9';
+  var dim = card?.classList.contains('fp-has-profile-banner') ? (settings.ui.profileBannerDim ?? 40) / 100 : null;
+  var key = text + ':' + dim;
+  if (key === player.colorKey) return;
+  player.colorKey = key;
+  var rgb = core.hexToRgbTuple(text);
+  var brightness = (rgb[0] * 0.213 + rgb[1] * 0.715 + rgb[2] * 0.072) / 255;
+  var amount = 0;
+  if (dim !== null) {
+    // На очень тёмном баннере достаточно сохранить светлый текст как есть.
+    var target = 0.22 + 0.68 * (1 - Math.pow(1 - dim, 3));
+    var difference = (target - brightness) * 0.65;
+    if (dim >= 0.4 && difference < 0) difference *= Math.max(0, 1 - (dim - 0.4) * 5);
+    amount = difference / Math.max(0.001, difference > 0 ? 1 - brightness : brightness);
+    brightness += difference;
+  }
+  var ink = rgb.map(function (channel) {
+    return Math.round(channel + (amount > 0 ? 255 - channel : channel) * amount);
+  });
+  player.ink = 'rgb(' + ink.join(',') + ')';
+  player.bar.style.setProperty('--fp-music-ink', player.ink);
+  player.bar.style.setProperty('--fp-music-halo', brightness >= 0.5 ? 'rgba(0,0,0,.92)' : 'rgba(255,255,255,.92)');
+  if (player.audio && !player.playing && !player.bar.hidden) paintProfileMusic(player);
+}
+
 function syncProfileBarLevel(player) {
+  syncProfileMusicColor(player);
   var volume = settings.ui.profileMusicVolume;
   if (player.level.title === volume + '%') return;
   player.level.value = volume;
@@ -36,7 +66,6 @@ function mountProfileMusicBar(player, card) {
   player.clock = bar.querySelector('.fp-music-time');
   player.seek = bar.querySelector('.fp-music-timeline input');
   player.level = bar.querySelector('.fp-music-level input');
-  syncProfileBarLevel(player);
   player.level.addEventListener('input', function () {
     var control = panel.querySelector('[data-ui-range="profileMusicVolume"]');
     control.value = player.level.value;
@@ -59,6 +88,7 @@ function mountProfileMusicBar(player, card) {
   });
   player.resize.observe(player.canvas);
   card.appendChild(bar);
+  syncProfileBarLevel(player);
 }
 
 function profileMusicLength(player) {
@@ -90,16 +120,35 @@ function paintProfileMusic(player) {
   var ctx = canvas.getContext('2d');
   ctx.setTransform(scale, 0, 0, scale, 0, 0);
   ctx.clearRect(0, 0, width, height);
-  // CSS меняет контраст шкалы вместе с текстом даже на паузе.
-  ctx.fillStyle = '#fff';
+  ctx.fillStyle = player.ink;
   var bins = player.spectrum;
-  if (player.playing && !player.reducedMotion.matches) player.analyser.getByteFrequencyData(bins);
-  else bins.fill(0);
+  var samples = player.waveform;
+  var pulse = 0;
+  if (player.playing && !player.reducedMotion.matches) {
+    player.analyser.getFloatTimeDomainData(samples);
+    player.analyser.getByteFrequencyData(bins);
+    var energy = 0;
+    for (var i = 0; i < samples.length; i++) {
+      energy += samples[i] * samples[i];
+    }
+    var rms = Math.sqrt(energy / samples.length);
+    var bass = Math.max(bins[1], bins[2]) / 255;
+    pulse = Math.min(1, rms * 5) * (0.6 + 0.4 * bass);
+  }
+  // Срезы сигнала по всей ширине двигаются даже при отсутствии верхних частот.
+  // Спектр добавляет форму в пределах музыкального диапазона до 12 кГц.
+  var lastBin = Math.min(bins.length - 1, Math.floor(12000 * samples.length / player.context.sampleRate));
   var cursor = progress * width;
   for (var x = 0; x < width; x += 4) {
-    // Низкие частоты занимают больше места на шкале.
-    var index = Math.floor(Math.pow(x / width, 1.8) * (bins.length - 1));
-    var size = 3 + Math.pow(bins[index] / 255, 2) * (height - 5);
+    var position = x / width;
+    var index = Math.floor(Math.pow(position, 1.6) * lastBin);
+    var peak = 0;
+    var end = Math.min(samples.length, Math.ceil((x + 4) / width * samples.length));
+    for (var j = Math.floor(position * samples.length); j < end; j++) {
+      peak = Math.max(peak, Math.abs(samples[j]));
+    }
+    var level = pulse ? 0.25 * pulse + 0.35 * Math.min(1, peak * 3) + 0.4 * Math.pow(bins[index] / 255, 2) : 0;
+    var size = 3 + level * (height - 5);
     ctx.globalAlpha = x < cursor ? 1 : 0.58;
     ctx.fillRect(x, (height - size) / 2, 2.5, size);
   }
