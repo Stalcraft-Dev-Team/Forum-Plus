@@ -13,6 +13,45 @@ const solid = text => core.applyAutoSolidColorToComposerText(text, stops[0]);
 const gradient = text => core.applyAutoGradientToComposerText(text, stops);
 const render = core.renderComposerMarkupPreview;
 
+test('Курсив сразу после упоминания или имени файла сохраняется при окраске (#175)', () => {
+  for (const raw of ['_@user_*Б*', '_@user_1_*Б*', '*файл_1*_Б_', '**документ_123**_Б_', '~~файл_1~~_Б_', '_А__*Б*_']) {
+    for (const text of [raw, '||' + raw + '||', '[ссылка](https://ex.bo)' + raw]) {
+      const strip = html => html.replace(/<span style="color:#[a-f0-9]{6}">([^<]*)<\/span>/gi, '$1');
+      for (const format of [solid, gradient]) {
+        assert.equal(strip(render(format(text))), strip(render(text)), text);
+      }
+    }
+  }
+});
+
+test('Скобки в адресе между < и > не закрывают индекс в предпросмотре (#175)', () => {
+  for (const url of ['<https://ex.bo/a)1>', '<https://ex.bo/a(b)>', '<https://ex.bo/a(1>']) {
+    for (const [marker, tag] of [['^', 'sup'], ['~', 'sub']]) {
+      const body = 'до ' + url + ' после';
+      for (const format of [s => s, solid, gradient]) {
+        assert.equal(render(format('x' + marker + '(' + body + ')')), render(format('x')) + '<' + tag + '>' + render(body) + '</' + tag + '>');
+      }
+    }
+  }
+});
+
+test('Экранированные кавычки остаются частью имени, незакрытое упоминание не захватывает текст (#175)', () => {
+  for (const prefix of ['@', '@&', '#', '#&']) {
+    const unfinished = prefix + '"имя\\"#4';
+    const mention = prefix + '"имя\\" ещё"#4';
+    const expected = '<span class="fp-prev-mention">' + mention.replace('&', '&amp;').replaceAll('"', '&quot;') + '</span>';
+    assert.equal(render(mention), expected);
+    assert.doesNotMatch(render(unfinished), /fp-prev-mention/);
+    for (const format of [solid, gradient]) {
+      assert.equal(format(mention + ' Я'), mention + ' ' + format('Я'));
+      assert.match(format(unfinished), /^\[color=/);
+      assert.equal(render(format(mention)), expected);
+    }
+  }
+  const draft = '@"' + '\\'.repeat(34);
+  for (const format of [solid, gradient]) assert.equal(format(draft), format('@"') + '\\'.repeat(34));
+});
+
 test('Цвет перед @ или # не превращает часть адреса и текст без пробела в упоминание (#175)', () => {
   for (const raw of ['почта@domain.ru', '“*Да*”@Name', '"*Я*"@"A__B"#4', 'слово#user#4', '(@User)', 'ок @"A__B"#4', '*да*@Name']) {
     const expected = render(raw).includes('fp-prev-mention');

@@ -260,7 +260,15 @@ function renderComposerMarkupPreview(rawText) {
     return code.replace(/[_~*^]/g, protectPreviewChar);
   });
   html = html.replace(/\*(?=\uFE0F?\u20E3)/g, protectPreviewChar);
-  var previewMentionPattern = /(?:@(?:&amp;)?(?:&quot;(?:(?!&quot;)[^\n])+&quot;|"[^"\n]+"|[a-zA-Zа-яА-ЯёЁ0-9_.-]{1,64}#[pgu]?\d+|[a-zA-Zа-яА-ЯёЁ0-9_-]{2,32})(?:#[pgu]?\d+)?|#(?:&amp;)?(?:&quot;(?:(?!&quot;)[^\n])+&quot;|"[^"\n]+"|[a-zA-Zа-яА-ЯёЁ0-9_.-]{1,64})#[pgu]?\d+)/g;
+  // Скобки внутри <адреса> относятся к URL даже в середине индекса.
+  html = html.replace(/&lt;https?:\/\/(?:(?!&[lg]t;)[^\s<>])+&gt;/gi, function (url) {
+    return url.replace(/[()]/g, protectPreviewChar);
+  });
+  // После экранирования \" занимает семь символов. Считываем их целиком.
+  var quotedPreviewName = /&quot;(?:\\(?:&quot;|(?!&quot;)[^\n])|(?!&quot;)[^\\\n])+&quot;|"[^"\n]+"/.source;
+  var previewMentionPattern = new RegExp(
+    '(?:@(?:&amp;)?(?:' + quotedPreviewName + '|[a-zA-Zа-яА-ЯёЁ0-9_.-]{1,64}#[pgu]?\\d+|[a-zA-Zа-яА-ЯёЁ0-9_-]{2,32})(?:#[pgu]?\\d+)?' +
+    '|#(?:&amp;)?(?:' + quotedPreviewName + '|[a-zA-Zа-яА-ЯёЁ0-9_.-]{1,64})#[pgu]?\\d+)', 'g');
   // В простом @ник начало выделения уже запрещено после @. Оставляем закрывающий _ у _@ник_.
   html = html.replace(previewMentionPattern, function (mention) {
     return /[&#]/.test(mention) ? protectPreviewName(mention).replace(/[()]/g, protectPreviewChar) : mention;
@@ -285,13 +293,15 @@ function renderComposerMarkupPreview(rawText) {
     }
     return stack.length === 0;
   }
-  var pairBody = /(_{1,3})(?![\s_])((?:[^\n<>_]|(?<=\S)_)+?)(?<![\\\s_])\1/.source;
+  var pairBody = /(_{1,3})(?![\s_])((?:[^\n<>_]|(?<=\S)_)+?)(?<![\\\s_]|_\[\/color\]\[color=#[a-f\d]{6}\])\1/.source;
   var pair = new RegExp(pairBody + /(?!(?:\[color=#[a-f\d]{6}\])?[\p{L}\p{N}_])/.source, 'iyu');
   var acrossColors;
   function renderPreviewEmphasis(value) {
     if (!value.includes('_')) return value;
     // Учитываем буквы соседнего цветового сегмента, иначе теги сами создадут курсив.
-    var start = /<[^>]+>|https?:\/\/(?:(?!&#FPGROUP)[^\s<>])+|(?<![\\@\p{L}\p{N}_](?:\[\/color\])?)(_{1,3})(?![\s_])/giu;
+    // В *файл_1*_Б_ подчёркивание внутри имени может начинать цветовой сегмент.
+    // Если до конца цвета нет пары, оно не может открыть выделение.
+    var start = /<[^>]+>|https?:\/\/(?:(?!&#FPGROUP)[^\s<>])+|(?<![\\@\p{L}\p{N}_](?:\[\/color\])?)(_{1,3})(?![\s_]|[^\n<>\[_]*\[\/color\])/giu;
     var plain = /(?:[^\n<>_]|(?<=\S)_)+/yu;
     var checked = [0, 0, 0, 0];
     var checkedColors = [0, 0, 0, 0];
