@@ -175,7 +175,7 @@ export const quickReactionPlugin: ForumPlusPlugin = {
 
     const panelRenderer = createQrPanelRenderer({
       getState: () => ({ settings, reactions, counter, dailyCounter, reactionStats, snowmanMisses }),
-      saveSettings: async (partial) => {
+      saveSettings: async (partial, onSaved) => {
         let next: QrSettings | undefined;
         const saved = await ctx.storage.updateSettings(current => {
           if (destroyed) return;
@@ -201,6 +201,7 @@ export const quickReactionPlugin: ForumPlusPlugin = {
         }
         settings = next;
         settingsLoaded = favoritesInitialized = true;
+        onSaved?.();
         syncQrStateOnSettingsChange(settings, controller);
         ctx.refreshPanel();
       },

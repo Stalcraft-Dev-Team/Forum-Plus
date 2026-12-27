@@ -29,7 +29,7 @@ type QrPanelEdit = Partial<Omit<QrSettings, 'favoriteReactionIds'>> | { favorite
 
 export interface QrPanelCallbacks {
   getState: () => QrPanelState;
-  saveSettings: (partial: QrPanelEdit) => Promise<void>;
+  saveSettings: (partial: QrPanelEdit, onSaved?: () => void) => Promise<void>;
   resetCounters: () => Promise<void>;
   markWhatsNewSeen: () => void;
 }
@@ -55,7 +55,7 @@ export function createQrPanelRenderer(callbacks: QrPanelCallbacks): {
   let focusFavorites = false;
   const pendingFavorites = new Map<string, { id: string; selected: boolean }>();
   let pendingPower: { enabled: boolean } | undefined;
-  let replyDraft: string | undefined;
+  let replyDraft: { text: string } | undefined;
   let pendingReply: { quickReplyText: string } | undefined;
 
   const stopChancesAnim = () => {
@@ -203,9 +203,9 @@ export function createQrPanelRenderer(callbacks: QrPanelCallbacks): {
       main.appendChild(notice);
     }
 
-    const save = (partial: QrPanelEdit, msg = 'Сохранено') => {
+    const save = (partial: QrPanelEdit, msg = 'Сохранено', onSaved?: () => void) => {
       statusMessage = msg;
-      return callbacks.saveSettings(partial);
+      return callbacks.saveSettings(partial, onSaved);
     };
 
     if (settings.showCounter) {
@@ -257,29 +257,30 @@ export function createQrPanelRenderer(callbacks: QrPanelCallbacks): {
 
     // Обновление звёзд и отказ записи тоже перерисовывают всю панель.
     // Текст до нажатия «Сохранить» не должен попадать в другие правки.
-    if (!pendingReply && replyDraft === settings.quickReplyText) replyDraft = undefined;
+    if (!pendingReply && replyDraft?.text === settings.quickReplyText) replyDraft = undefined;
     const saveReply = async (quickReplyText: string, message?: string) => {
       const change = { quickReplyText };
+      const submittedDraft = replyDraft;
       pendingReply = change;
       try {
-        await save(change, message);
+        await save(change, message, () => {
+          // Отказ сброса оставляет черновик. Поздний успех не снимает новую правку.
+          if (pendingReply === change && replyDraft === submittedDraft) replyDraft = undefined;
+        });
       } finally {
         if (pendingReply === change) {
           pendingReply = undefined;
-          if (replyDraft === callbacks.getState().settings.quickReplyText) replyDraft = undefined;
+          if (replyDraft?.text === callbacks.getState().settings.quickReplyText) replyDraft = undefined;
         }
       }
     };
     main.appendChild(buildQuickReplyCard({
       settings,
-      draft: replyDraft,
-      onEdit: value => { replyDraft = !pendingReply && value === settings.quickReplyText ? undefined : value; },
+      draft: replyDraft?.text,
+      onEdit: value => { replyDraft = !pendingReply && value === settings.quickReplyText ? undefined : { text: value }; },
       onToggle: (v) => save({ showQuickReplyButton: v }),
       onTextInput: saveReply,
-      onResetText: () => {
-        replyDraft = undefined;
-        return saveReply(DEFAULT_QUICK_REPLY_TEXT, 'Возвращён исходный текст ответа');
-      },
+      onResetText: () => saveReply(DEFAULT_QUICK_REPLY_TEXT, 'Возвращён исходный текст ответа'),
     }));
 
     main.appendChild(buildToggleCard('Показывать счётчик реакций', settings.showCounter, (v) => save({ showCounter: v })));

@@ -999,6 +999,39 @@ test('Запоздалый ответ не заменяет текст, испр
   } finally { gate.resolve(); plugin.destroy(); }
 });
 
+test('Возврат исходного ответа очищает черновик только при успешной записи без более свежего ввода (#178)', async () => {
+  const { storage, body, plugin, data, key, load } = openQrSettingsForTest();
+  const original = load('quick-reaction/coreLogic').DEFAULT_QUICK_REPLY_TEXT;
+  const reply = () => body.querySelector('.qr-reply-input');
+  const reset = () => reply().parentElement.querySelectorAll('button')[1].click();
+  const edit = text => {
+    reply().value = text;
+    reply().dispatchEvent(new Event('input'));
+  };
+  const gate = Promise.withResolvers();
+  try {
+    await flush();
+    edit('Ещё не сохранено');
+    storage.failWrite = true;
+    reset();
+    await flush();
+    assert.equal(reply().value, 'Ещё не сохранено');
+    assert.equal(data[key].quickReplyText, 'Сохранённый ответ');
+    storage.failWrite = false;
+    storage.afterRead = () => gate.promise;
+    reset();
+    await flush();
+    edit('Другой ответ');
+    gate.resolve();
+    await flush();
+    assert.equal(reply().value, 'Другой ответ');
+    assert.equal(data[key].quickReplyText, original);
+    reset();
+    await flush();
+    assert.equal(reply().value, original);
+  } finally { gate.resolve(); plugin.destroy(); }
+});
+
 test('Два нажатия на питание Quick Reaction до завершения записи возвращают исходное состояние (#178)', async () => {
   const { storage, body, plugin, data, key } = openQrSettingsForTest();
   const gate = Promise.withResolvers();
