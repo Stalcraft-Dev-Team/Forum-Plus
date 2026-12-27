@@ -114,7 +114,7 @@
 - `content/theme-panel/media-lightbox-dom-and-zoom.ts` — Просмотрщик медиа: DOM, масштаб и перетаскивание (`zoomMlbAt`).
 - `content/theme-panel/media-lightbox-rendering.ts` — Просмотрщик медиа: миниатюры, показ картинки и видео, открытие и закрытие (`openMediaLightbox`).
 - `content/theme-panel/media-lightbox-controls.ts` — Просмотрщик медиа: кнопки, горячие клавиши и перехват кликов по медиа.
-- `content/theme-panel/layout-editor.ts` — Конструктор раскладки вкладок, кнопок и секций панели (`openLayoutEditorModal`).
+- `content/theme-panel/layout-editor.ts` — Конструктор раскладки вкладок, кнопок и секций панели (`openLayoutEditorModal`), отдельные изменения видимости и полный сброс раскладки.
 - `content/theme-panel/profile-draft-and-short-codes.ts` — Черновик профиля и запросы коротких кодов `FPP2` (`requestShortProfilePublish`).
 - `content/theme-panel/profile-card-helpers.ts` — Контекст карточки профиля, кнопки ссылок и текста, маска токена в био (`createProfileActionButton`).
 - `content/theme-panel/profile-editor-output.ts` — Редактор профиля: копирование, публикация короткого кода, баннер и обрезка (`updateProfileOutputFields`).

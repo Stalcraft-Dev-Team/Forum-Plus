@@ -48,7 +48,7 @@ function showLayoutEditorNote(msg) {
   }, 3200);
 }
 
-function updatePanelLayoutSetting(patch, statusText) {
+function updatePanelLayoutSetting(patch, statusText, resetLayout) {
   var curLayout = typeof core.normalizePanelLayout === 'function'
     ? core.normalizePanelLayout(settings.ui && settings.ui.panelLayout)
     : {};
@@ -57,9 +57,11 @@ function updatePanelLayoutSetting(patch, statusText) {
     : Object.assign({}, curLayout, patch);
   var nextUi = Object.assign({}, settings.ui, { panelLayout: nextLayout });
   settings = core.normalizeSettings(Object.assign({}, settings, { ui: nextUi }));
+  // Переключатель или перемещённая строка уже отражают локальное действие.
+  layoutEditorKey = JSON.stringify(nextLayout);
   syncUiControls();
   applyPostEnhancements(true);
-  saveStorage();
+  saveStorage(null, { resetLayout: resetLayout });
   if (statusText) {
     setStatus(statusText);
   }
@@ -73,12 +75,27 @@ function countVisibleTabs(layout) {
   return pVis + qVis;
 }
 
+var layoutEditorKey = null;
+function syncOpenLayoutEditor(layoutKey) {
+  if (layoutEditorModal.hidden || !leBodyEl || layoutEditorKey === layoutKey) return;
+  var scroll = leBodyEl.scrollTop;
+  var focus = document.activeElement;
+  var rowId = leBodyEl.contains(focus) && focus.closest('[data-le-id]')?.dataset.leId;
+  renderLayoutEditorModal();
+  leBodyEl.scrollTop = scroll;
+  if (rowId) {
+    var control = focus.dataset.leMove ? '[data-le-move="' + focus.dataset.leMove + '"]' : 'input';
+    leBodyEl.querySelector('[data-le-id="' + rowId + '"] ' + control)?.focus({ preventScroll: true });
+  }
+}
+
 function renderLayoutEditorModal() {
   if (!leBodyEl) return;
   var layout = typeof core.normalizePanelLayout === 'function'
     ? core.normalizePanelLayout(settings.ui && settings.ui.panelLayout)
     : {};
 
+  layoutEditorKey = JSON.stringify(layout);
   layoutEditorModal.querySelectorAll('[data-le-tab]').forEach(function (tabBtn) {
     tabBtn.setAttribute('aria-selected', String(tabBtn.dataset.leTab === leActiveSection));
   });
@@ -181,6 +198,8 @@ function renderLayoutEditorModal() {
             document.removeEventListener('pointerup', onUp);
             document.removeEventListener('pointercancel', onUp);
             row.classList.remove('is-dragging');
+            // За время жеста соседняя вкладка могла заменить раскладку.
+            if (!leBodyEl.contains(row)) return;
             refreshNudges();
             syncOrderFromDom();
           };
@@ -301,7 +320,7 @@ if (leResetBtn) {
     var defaultLayout = typeof core.normalizePanelLayout === 'function'
       ? core.normalizePanelLayout(null)
       : clone(core.DEFAULT_UI_CONFIG.panelLayout);
-    updatePanelLayoutSetting(defaultLayout, 'Расположение кнопок и функций сброшено');
+    updatePanelLayoutSetting(defaultLayout, 'Расположение кнопок и функций сброшено', true);
     renderLayoutEditorModal();
     showLayoutEditorNote('Стандартный порядок и видимость восстановлены.');
   });

@@ -141,6 +141,7 @@ function applyCustomPanelLayout() {
   }
 
   appliedPanelLayoutKey = layoutKey;
+  syncOpenLayoutEditor(layoutKey);
   if (tabOrder.length && tabOrder.indexOf(activeTab) === -1) {
     switchTab(tabOrder[0]);
   }

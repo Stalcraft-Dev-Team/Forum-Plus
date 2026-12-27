@@ -143,7 +143,9 @@ function renderColorControls() {
 
 function refreshPresets() {
   var box = panel.querySelector('[data-presets]');
-  presets = Array.isArray(presets) ? presets.slice(0, 5) : [];
+  // По ссылке на список savePresetChange отличает свою правку от более новой.
+  if (!Array.isArray(presets)) presets = [];
+  else if (presets.length > 5) presets = presets.slice(0, 5);
   var countEl = panel.querySelector('[data-count]');
   if (countEl) countEl.textContent = presets.length + '/5';
 

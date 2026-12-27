@@ -2728,6 +2728,85 @@ test('После разрыва очереди вторая правка не о
   assert.equal(local.settings.ui.compactFeedEnabled, false);
 });
 
+test('При разрыве очереди и отказе повторного чтения остаётся только подтверждённая правка (#176)', async () => {
+  const { b, local, area, cloud, second, choose, deliver } = consentTabs();
+  const first = b.saveUserNote('bob', 'Первая');
+  const release = delaySettingsLock(b);
+  b.settings.ui.compactFeedEnabled = true;
+  b.gradient = core.normalizeGradient({ enabled: true, angle: 91 });
+  const edit = b.saveStorage();
+  await first;
+  await choose(false);
+  deliver(1);
+  const read = area.get;
+  area.get = async () => { throw new Error('Storage unavailable'); };
+  release(false);
+  assert.equal(await edit, false);
+  area.get = read;
+  assert.equal(b.settings.ui.userNotes.bob, 'Первая');
+  assert.equal(b.settings.ui.sevenTvEnabled, false);
+  assert.equal(b.settings.ui.compactFeedEnabled, false);
+  assert.equal(b.gradient.enabled, false);
+  assert.equal(b.settingsStorageUpdatedAt, local.settings.storageUpdatedAt);
+  await second.timers.at(-1)();
+  assert.equal(cloud[0].settings.ui.userNotes.bob, 'Первая');
+  b.settings.ui.cardRadius = 19;
+  assert.ok(await b.saveStorage());
+  await second.timers.at(-1)();
+  for (const state of [local, cloud[1]]) {
+    assert.equal(state.settings.ui.userNotes.bob, 'Первая');
+    assert.equal(state.settings.ui.cardRadius, 19);
+    assert.equal(state.settings.ui.compactFeedEnabled, false);
+    assert.equal(state.gradient.enabled, false);
+  }
+});
+
+test('Отказ повторного чтения сохраняет записанный градиент и отзыв облака из другой вкладки (#176)', async () => {
+  const { b, local, area, cloud, second, toggle, deliver } = consentTabs();
+  b.gradient = core.normalizeGradient({ enabled: true, angle: 91 });
+  const first = b.saveStorage();
+  const release = delaySettingsLock(b);
+  b.gradient.angle = 155;
+  const edit = b.saveStorage();
+  assert.ok(await first);
+  await toggle(false);
+  deliver(1);
+  const read = area.get;
+  area.get = async () => { throw new Error('Storage unavailable'); };
+  release(false);
+  assert.equal(await edit, false);
+  area.get = read;
+  assert.equal(b.settings.ui.cloudSyncEnabled, false);
+  assert.equal(b.gradient.angle, 91);
+  await second.timers.at(-1)();
+  b.settings.ui.cardRadius = 19;
+  assert.ok(await b.saveStorage());
+  assert.equal(local.gradient.angle, 91);
+  assert.equal(local.settings.ui.cloudSyncEnabled, false);
+  assert.equal(cloud.length, 0);
+});
+
+test('Отказ повторного чтения не откатывает начатую позже правку (#176)', async () => {
+  const { b, area, local } = consentTabs();
+  const release = delaySettingsLock(b);
+  b.settings.ui.compactFeedEnabled = true;
+  const edit = b.saveStorage();
+  const gate = Promise.withResolvers();
+  const read = area.get;
+  area.get = () => gate.promise;
+  release(false);
+  await flush();
+  area.get = read;
+  b.settings.ui.cardRadius = 19;
+  assert.ok(await b.saveStorage());
+  gate.reject(new Error('Storage unavailable'));
+  assert.equal(await edit, false);
+  for (const state of [b, local]) {
+    assert.equal(state.settings.ui.cardRadius, 19);
+    assert.equal(state.settings.ui.compactFeedEnabled, false);
+  }
+});
+
 test('Отзыв 7TV во время восстановления после разрыва очереди не теряется из-за позднего чтения (#173, #176)', async () => {
   const { b, area, choose, deliver, ui } = consentTabs();
   const note = b.saveUserNote('bob', 'Первая');
@@ -2982,6 +3061,118 @@ test('Одновременные правки двух панелей объед
   }
 });
 
+test('Открытая раскладка подхватывает внешнюю правку без потери фокуса и прокрутки (#174)', () => {
+  const { b } = consentTabs();
+  const layout = read('content/theme-panel/layout-editor.ts');
+  const panel = read('content/theme-panel/panel-theme-and-layout.ts');
+  const focus = { dataset: { leMove: '1' }, closest: () => ({ dataset: { leId: 'history' } }) };
+  let renders = 0, target;
+  b.document.activeElement = focus;
+  b.layoutEditorModal = { hidden: false };
+  b.leBodyEl = {
+    scrollTop: 140,
+    contains: el => el === focus,
+    querySelector: sel => ({ focus: options => { if (options.preventScroll) target = sel; } })
+  };
+  vm.runInContext(layout.slice(layout.indexOf('var layoutEditorKey'), layout.indexOf('function renderLayoutEditorModal')), b);
+  b.renderLayoutEditorModal = () => {
+    renders++;
+    b.layoutEditorKey = JSON.stringify(b.settings.ui.panelLayout);
+    b.leBodyEl.scrollTop = 0;
+  };
+  const sync = panel.slice(panel.indexOf('appliedPanelLayoutKey = layoutKey;'), panel.indexOf('if (tabOrder.length &&'));
+  const apply = () => vm.runInContext('var layoutKey = JSON.stringify(settings.ui.panelLayout);' + sync, b);
+  apply();
+  apply();
+  assert.equal(renders, 1);
+  b.settings.ui.panelLayout.quickTabsHidden = ['stats'];
+  apply();
+  assert.equal(renders, 2);
+  assert.equal(target, '[data-le-id="history"] [data-le-move="1"]');
+  assert.equal(b.leBodyEl.scrollTop, 140);
+  b.layoutEditorModal.hidden = true;
+  b.settings.ui.panelLayout.quickTabsHidden = [];
+  apply();
+  assert.equal(renders, 2);
+});
+
+test('Завершение перетаскивания после внешней смены раскладки не возвращает старый порядок (#174)', () => {
+  const source = read('content/theme-panel/layout-editor.ts');
+  const gesture = source.slice(source.indexOf("handle.addEventListener('pointerdown'"), source.indexOf('row.appendChild(handle)'));
+  const handle = new EventTarget(), document = new EventTarget();
+  const row = { classList: { add() {}, remove() {} } };
+  let attached = true, writes = 0;
+  vm.runInNewContext(gesture, {
+    handle, document, row, leBodyEl: { contains: item => attached && item === row },
+    refreshNudges() {}, syncOrderFromDom() { writes++; }
+  });
+  const start = () => handle.dispatchEvent(Object.assign(new Event('pointerdown'), { button: 0 }));
+  start();
+  document.dispatchEvent(new Event('pointerup'));
+  assert.equal(writes, 1);
+  start();
+  attached = false;
+  document.dispatchEvent(new Event('pointerup'));
+  attached = true;
+  document.dispatchEvent(new Event('pointerup'));
+  assert.equal(writes, 1);
+});
+
+test('Отдельные элементы одной группы можно скрывать и возвращать из разных вкладок (#174)', async () => {
+  const { ctx: a, b, local, deliver } = consentTabs();
+  const layout = read('content/theme-panel/layout-editor.ts');
+  for (const tab of [a, b]) {
+    vm.runInContext(layout.slice(layout.indexOf('function updatePanelLayoutSetting'), layout.indexOf('function countVisibleTabs')), tab);
+  }
+  a.updatePanelLayoutSetting({ quickTabsHidden: ['history'] });
+  assert.ok(await a.pendingLocalSettingsWrite);
+  b.updatePanelLayoutSetting({ quickTabsHidden: ['stats'] });
+  assert.ok(await b.pendingLocalSettingsWrite);
+  assert.deepEqual(local.settings.ui.panelLayout.quickTabsHidden, ['history', 'stats']);
+  deliver(0);
+  deliver(1);
+  // В одной вкладке возвращают обе кнопки, в другой скрывают новую.
+  a.updatePanelLayoutSetting({ quickTabsHidden: ['history', 'stats', 'bookmarks'] });
+  assert.ok(await a.pendingLocalSettingsWrite);
+  b.updatePanelLayoutSetting({ quickTabsHidden: [] });
+  assert.ok(await b.pendingLocalSettingsWrite);
+  assert.deepEqual(local.settings.ui.panelLayout.quickTabsHidden, ['bookmarks']);
+});
+
+test('Разные разделы раскладки объединяются до onChanged, явный сброс восстанавливает все разделы (#174)', async () => {
+  const { ctx: a, b, local, cloud, second, deliver, writes } = consentTabs();
+  for (const tab of [a, b]) {
+    Object.assign(tab, {
+      leCloseBtn: null, leResetBtn: new EventTarget(), leNoteEl: null, leBodyEl: null,
+      layoutEditorModal: { querySelectorAll: () => [], addEventListener() {} }
+    });
+    run(tab, 'content/theme-panel/layout-editor');
+  }
+  a.updatePanelLayoutSetting({ quickTabsHidden: ['history'] });
+  assert.ok(await a.pendingLocalSettingsWrite);
+  b.updatePanelLayoutSetting({ postButtonsHidden: ['postShot'] });
+  assert.ok(await b.pendingLocalSettingsWrite);
+  deliver(0);
+  deliver(1);
+  await second.timers.at(-1)();
+  for (const state of [b, local, cloud[0]]) {
+    assert.deepEqual(Array.from(state.settings.ui.panelLayout.quickTabsHidden), ['history']);
+    assert.deepEqual(Array.from(state.settings.ui.panelLayout.postButtonsHidden), ['postShot']);
+  }
+  a.leResetBtn.dispatchEvent(new Event('click'));
+  assert.ok(await a.pendingLocalSettingsWrite);
+  assert.deepEqual(local.settings.ui.panelLayout, structuredClone(core.normalizePanelLayout(null)));
+  deliver(writes.length - 1);
+  assert.equal(b.settings.ui.panelLayout.quickTabsHidden.length, 0);
+  a.updatePanelLayoutSetting({ primaryTabsHidden: a.settings.ui.panelLayout.primaryTabsOrder });
+  assert.ok(await a.pendingLocalSettingsWrite);
+  b.updatePanelLayoutSetting({ quickTabsHidden: b.settings.ui.panelLayout.quickTabsOrder });
+  assert.ok(await b.pendingLocalSettingsWrite);
+  const layout = local.settings.ui.panelLayout;
+  assert.equal(layout.quickTabsHidden.length, layout.quickTabsOrder.length);
+  assert.equal(layout.primaryTabsHidden.length, layout.primaryTabsOrder.length - 1);
+});
+
 test('Обычная правка до onChanged не отменяет добавление шаблона в другой вкладке (#174)', async () => {
   const { ctx: a, b, local, deliver, writes } = consentTabs();
   a.presets = core.normalizePresetsArray(local.presets);
@@ -3001,14 +3192,18 @@ test('Обычная правка до onChanged не отменяет доба�
 
 test('Отказ чтения при удалении шаблона не переносит удаление на следующую правку (#174)', async () => {
   const { b, area, local, writes } = consentTabs();
+  const controls = read('content/theme-panel/color-and-preset-controls.ts');
+  vm.runInContext(controls.slice(controls.indexOf('function refreshPresets'), controls.indexOf('function renderBuiltins')), b);
   const src = read('content/theme-panel/panel-actions-and-backup.ts');
   vm.runInContext(src.slice(0, src.indexOf('// #40 Short Theme')), b);
   b.presets = core.normalizePresetsArray(local.presets);
+  b.selectedPreset = 0;
   const get = area.get;
   area.get = async () => { throw new Error('Storage unavailable'); };
   await b.savePresetChange(0, null, 'Удалён');
   assert.equal(writes.length, 0);
   assert.equal(b.presets[0]?.name, 'Прежняя тема');
+  assert.equal(b.selectedPreset, 0);
   area.get = get;
   b.settings.ui.cardRadius = 19;
   assert.ok(await b.saveStorage());

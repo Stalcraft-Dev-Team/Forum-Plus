@@ -88,6 +88,20 @@ function applyStoredConsents(sevenTvEnabled, cloudSyncEnabled) {
   if (typeof syncPanelUiAfterSyncHook === 'function') syncPanelUiAfterSyncHook();
 }
 
+// Видимость каждой кнопки меняется независимо, даже внутри одной группы.
+// Порядок группы при перетаскивании по-прежнему задаётся целиком.
+function mergeQueuedLayout(before, edited, current) {
+  var layout = mergeQueuedSettings(before, edited, current);
+  Object.keys(edited).forEach(function (key) {
+    if (!key.endsWith('Hidden') || layout[key] === current[key]) return;
+    var hidden = new Set(current[key]);
+    before[key].forEach(function (id) { if (!edited[key].includes(id)) hidden.delete(id); });
+    edited[key].forEach(function (id) { if (!before[key].includes(id)) hidden.add(id); });
+    layout[key] = Array.from(hidden);
+  });
+  return core.normalizePanelLayout(layout);
+}
+
 // Переносим на свежую копию только изменённые в этой вкладке поля.
 function mergeQueuedSettings(before, edited, current) {
   var merged = Object.assign({}, current);
@@ -96,7 +110,7 @@ function mergeQueuedSettings(before, edited, current) {
     if (key === 'ui' || key === 'customTheme') {
       merged[key] = mergeQueuedSettings(before[key], value, current?.[key]);
     } else if (value !== before[key] && safeJsonSignature(value) !== safeJsonSignature(before[key])) {
-      merged[key] = value;
+      merged[key] = key === 'panelLayout' ? mergeQueuedLayout(before[key], value, current[key]) : value;
     }
   });
   return merged;
@@ -117,10 +131,11 @@ function normalizePanelSettings(source) {
   return normalized;
 }
 
-function capturePanelBase(source) {
+function capturePanelBase(source, local) {
   return {
     settings: normalizePanelSettings(source),
-    gradient: core.normalizeGradient(gradient)
+    gradient: core.normalizeGradient(local ? local[GRADIENT_KEY] : gradient),
+    timestamp: local ? getSettingsStorageTimestamp(local[SETTINGS_KEY]) : settingsStorageUpdatedAt
   };
 }
 
@@ -172,7 +187,7 @@ function applyStoredPanelSettings(stored, local) {
   var savedGradient = core.normalizeGradient(local[GRADIENT_KEY]);
   var savedPresets = core.normalizePresetsArray(local[PRESET_KEY]);
   // Снимок для следующей правки не должен изменяться вместе с полями панели.
-  confirmedPanelBase = { settings: normalizePanelSettings(merged), gradient: core.normalizeGradient(savedGradient) };
+  confirmedPanelBase = capturePanelBase(merged, local);
   var unchanged = merged.ui.bgImageUrl === settings.ui.bgImageUrl &&
       safeJsonSignature(withoutPanelBackground(merged)) === safeJsonSignature(withoutPanelBackground(settings)) &&
       safeJsonSignature(savedGradient) === safeJsonSignature(gradient) &&
@@ -186,6 +201,10 @@ function applyStoredPanelSettings(stored, local) {
   }
   gradient = savedGradient;
   replacePanelPresets(savedPresets);
+  refreshStoredPanel();
+}
+
+function refreshStoredPanel() {
   syncForumThemeRoot();
   if (typeof syncPanelUiAfterSyncHook === 'function') syncPanelUiAfterSyncHook();
   applyPostEnhancements(true);
@@ -388,6 +407,8 @@ async function persistStorageWrite(values, areaName, settingsTimestamp, onError,
                   payload[GRADIENT_KEY] = mergeQueuedSettings(queuedBase.gradient, payload[GRADIENT_KEY], core.normalizeGradient(local[GRADIENT_KEY]));
                 }
                 Object.keys(options?.themeUi || {}).forEach(function (key) { next.ui[key] = edited.ui[key]; });
+                // Сброс касается всех разделов, даже если в этой вкладке они уже стандартные.
+                if (options?.resetLayout) next.ui.panelLayout = edited.ui.panelLayout;
                 if (options?.presetBase) {
                   payload[PRESET_KEY] = mergeQueuedPresets(options.presetBase, payload[PRESET_KEY], local[PRESET_KEY], options.presetIndex);
                 }
@@ -432,17 +453,28 @@ async function persistStorageWrite(values, areaName, settingsTimestamp, onError,
     if (canRestorePanel && !panelSnapshot && isLatestPanelWrite()) {
       panelSnapshot = await recoverPanelSnapshot([SETTINGS_KEY, GRADIENT_KEY, PRESET_KEY], isLatestPanelWrite);
     }
-    var restoreCurrentPanel = canRestorePanel && panelSnapshot && isLatestPanelWrite();
+    var restoreCurrentPanel = canRestorePanel && isLatestPanelWrite();
     if (meta) {
       meta.keys.forEach(function (key) {
         var index = (areaName === 'sync' ? 'sync:' : 'local:') + key;
         if (pendingSelfWriteByKey[index]?.writeId === meta.writeId) delete pendingSelfWriteByKey[index];
       });
     }
-    if (restoreCurrentPanel) {
+    if (restoreCurrentPanel && panelSnapshot) {
       settingsStorageUpdatedAt = getSettingsStorageTimestamp(panelSnapshot[SETTINGS_KEY]);
       sevenTvConsentRevision++;
       applyStoredPanelSettings(panelSnapshot[SETTINGS_KEY], panelSnapshot);
+    } else if (restoreCurrentPanel && confirmedPanelBase) {
+      // Если не удалось даже перечитать local, убираем неподтверждённый ввод.
+      // Согласия могли обновиться отдельно. Шаблон откатит его обработчик ошибки.
+      var currentUi = settings.ui;
+      settings = normalizePanelSettings(confirmedPanelBase.settings);
+      settings.ui.sevenTvEnabled = currentUi.sevenTvEnabled;
+      settings.ui.cloudSyncEnabled = currentUi.cloudSyncEnabled;
+      gradient = core.normalizeGradient(confirmedPanelBase.gradient);
+      settingsStorageUpdatedAt = confirmedPanelBase.timestamp;
+      panelAppearanceUpdatedAt = settingsStorageUpdatedAt;
+      refreshStoredPanel();
     } else if (areaName !== 'sync' && payload[SETTINGS_KEY]?.storageUpdatedAt === settingsStorageUpdatedAt) {
       settingsStorageUpdatedAt = previousTimestamp;
     }
@@ -456,9 +488,13 @@ async function persistStorageWrite(values, areaName, settingsTimestamp, onError,
     if (payload[GRADIENT_KEY] && payload[PRESET_KEY]) panelAppearanceUpdatedAt = payload[SETTINGS_KEY].storageUpdatedAt;
     // Следующая правка могла уже поменять заметки, но ещё не сохраниться.
     // Согласия читаются под блокировкой и актуальны при каждой успешной записи.
-    if ((confirmedNotes || panelSnapshot) && isLatestPanelWrite()) {
-      if (panelSnapshot) applyStoredPanelSettings(payload[SETTINGS_KEY], Object.assign({}, panelSnapshot, payload));
-      else settings.ui.userNotes = confirmedNotes;
+    if (panelSnapshot) {
+      var savedPanel = Object.assign({}, panelSnapshot, payload);
+      if (isLatestPanelWrite()) applyStoredPanelSettings(payload[SETTINGS_KEY], savedPanel);
+      // Следующая правка ещё видна в панели, но при её отказе нужна уже эта база.
+      else if (pendingPanelBase) confirmedPanelBase = capturePanelBase(payload[SETTINGS_KEY], savedPanel);
+    } else if (confirmedNotes && isLatestPanelWrite()) {
+      settings.ui.userNotes = confirmedNotes;
     }
     if (confirmedNotes || options?.reset || typeof options?.cloudChoice === 'boolean') {
       var savedUi = payload[SETTINGS_KEY].ui;
