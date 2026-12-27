@@ -13,6 +13,76 @@ const solid = text => core.applyAutoSolidColorToComposerText(text, stops[0]);
 const gradient = text => core.applyAutoGradientToComposerText(text, stops);
 const render = core.renderComposerMarkupPreview;
 
+test('Цвет перед @ или # не превращает часть адреса и текст без пробела в упоминание (#175)', () => {
+  for (const raw of ['почта@domain.ru', '“*Да*”@Name', '"*Я*"@"A__B"#4', 'слово#user#4', '(@User)', 'ок @"A__B"#4', '*да*@Name']) {
+    const expected = render(raw).includes('fp-prev-mention');
+    for (const format of [solid, gradient]) {
+      assert.equal(render(format(raw)).includes('fp-prev-mention'), expected, raw);
+    }
+  }
+  assert.doesNotMatch(render('почта[color=red]@domain.ru[/color]'), /fp-prev-mention/);
+  assert.match(render('[color=red]([/color][color=blue]@User[/color]'), /fp-prev-mention/);
+  assert.equal(render('&#FPCOLOR0;@User'), '&amp;#FPCOLOR0;@User');
+});
+
+test('Окраска и предпросмотр не отделяют диакритику и клавишу от последнего символа упоминания (#175)', () => {
+  for (const mention of ['@Алиса\u0301', '@user1️⃣', '@user#p1️⃣', '@Алиса', '@user#p123']) {
+    const text = mention + ' Я';
+    const preview = '<span class="fp-prev-mention">' + mention + '</span>';
+    assert.equal(render(mention), preview);
+    for (const format of [solid, gradient]) {
+      assert.equal(format(text), mention + ' ' + format('Я'));
+      assert.equal(render(format(text)), preview + ' ' + render(format('Я')));
+    }
+    assert.equal(core.buildComposerGradientBbcode(text, stops, undefined, 1, text.length), mention.slice(1) + ' ' + gradient('Я'));
+  }
+});
+
+test('Подчёркивания внутри слова не закрывают выделение на границе цветовых сегментов (#175)', () => {
+  const colored = '[color=#abcdef]А[/color][color=#aaaaaa]_Б_[/color][color=#abcdef]В[/color]';
+  assert.match(render(colored), /<em>Б<\/em>/);
+  const draft = '_[color=#123456]_[/color][color=#abcdef]Я[/color]'.repeat(240);
+  assert.equal(render(draft + '\n_да_').replace(/<span style="color:#[a-f0-9]{6}">|<\/span>/gi, ''),
+    '__Я'.repeat(240) + '<br><em>да</em>');
+  for (const raw of ['_file__id_', '_а_б_', '_aaa_b_ccccccccccccccccccc_', '__аргумент__номер__', 'имя_файла_с_датой', 'раз__два__три']) {
+    const expected = render(raw);
+    for (const format of [solid, gradient]) {
+      assert.equal(render(format(raw)).replace(/<span style="color:#[a-f0-9]{6}">|<\/span>/gi, ''), expected, raw);
+    }
+  }
+});
+
+test('Автоцвет и градиент не разрывают соседние фрагменты курсива с разными маркерами (#175)', () => {
+  for (const format of [s => s, solid, gradient]) {
+    assert.equal(render(format('*А*_*Б*_')).replace(/<span style="color:#[a-f0-9]{6}">|<\/span>/gi, ''),
+      '<em>А</em><em><em>Б</em></em>');
+    for (const raw of ['*А*_Б_', '_А_*Б*']) {
+      assert.equal(render(format(raw)).replace(/<span style="color:#[a-f0-9]{6}">|<\/span>/gi, ''),
+        '<em>А</em><em>Б</em>', raw);
+    }
+  }
+});
+
+test('Курсив со звёздочками виден с обеих сторон кода и в прямых кавычках (#175)', () => {
+  for (const format of [s => s, solid, gradient]) {
+    for (const raw of ['*А*`код`*Б*', '"*цитата*"', "'*цитата*'"]) {
+      const expected = render(format(raw.replaceAll('*', '_')));
+      assert.match(expected, /<em>/);
+      assert.equal(render(format(raw)), expected, raw);
+    }
+  }
+});
+
+test('Индекс с адресом в угловых скобках остаётся целым при окрашивании (#175)', () => {
+  for (const index of ['^(<https://ex.bo>)', '~(до <https://ex.bo/map> после)']) {
+    for (const format of [solid, gradient]) {
+      assert.equal(format('x' + index), format('x') + index);
+      assert.equal(render(format('x' + index)), render(format('x')) + render(index));
+    }
+    assert.equal(core.buildComposerGradientBbcode('x' + index, stops, undefined, 1, index.length), index.slice(0, -1));
+  }
+});
+
 for (const label of ['[ссылка]', '![фото]']) {
   test('Автоцвет и градиент сохраняют непарные скобки в адресе ' + label + ' (#175)', () => {
     for (const target of ['<https://ex.bo/img(1.png>', '<https://ex.bo/img)1.png?a=1&b=2> "Карта (день)"']) {

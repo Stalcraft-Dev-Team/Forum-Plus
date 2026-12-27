@@ -234,7 +234,9 @@ function splitComposerGradientParts(rawText, selectionStart, selectionEnd, forGr
     '(?<=__|~~)\\*(?=\\S)|(?<=\\S)\\*(?=__|~~)',
     // У индекса должна быть закрывающая скобка или вложенный токен,
     // внутри которого собственные скобки и угловые скобки допустимы.
-    '[~^]\\((?=[^()<>\\r\\n]*(?:\\)|\\[|\\x60|~~~|>!|\\|\\||[@#]&?"|https?://))|\\)',
+    '[~^]\\((?=[^()<>\\r\\n]*(?:\\)|\\[|\\x60|~~~|>!|\\|\\||[@#]&?"|<?https?://))|\\)',
+    // В *А*_Б_ и _А_*Б* одна пара закрывается рядом с началом другой.
+    '\\*_(?!_)(?:\\*(?!\\*))?|_\\*(?!\\*)',
     // Курсив может примыкать к обеим границам ссылки, BBCode или индекса.
     '(?<=^|[\\s(\\[\\]"\'«>:\\x60…–—„“”]|\\|\\||>!|!<|\\*\\*|~~)(?:\\*_(?!_)|_\\*(?!\\*)|[*_])(?=\\S)',
     '(?<=\\S)(?:\\*_|_\\*|[*_])(?=$|[\\s().,!?:;\\[\\]"\'»<@#\\x60…–—„“”]|\\|\\||>!|[~^]\\(|\\*\\*|~~)',
@@ -258,6 +260,7 @@ function splitComposerGradientParts(rawText, selectionStart, selectionEnd, forGr
   var inlineEnd = -1;
   var underlineWidth = 0;
   var lastUnderscore = text.lastIndexOf('_');
+  var mentionMarks = /\p{M}+/uy;
   // У незакрытого спойлера не сканируем остаток строки заново за каждым открытием.
   var indexSpoiler = /\|\|[^|\r\n]+\|\||>!(?:(?!>!)[^\r\n])*?!<|\[spoiler(?:=[^\]\r\n]+)?\](?:(?!\[spoiler[=\]])[^\r\n])*?\[\/spoiler\]/iy;
   // После адреса без пробела может начинаться ||спойлер||. Ищем пару до первой
@@ -336,6 +339,13 @@ function splitComposerGradientParts(rawText, selectionStart, selectionEnd, forGr
       spoilerStart = -1;
     } else if (keepText === '||') {
       pipeSpoiler = !pipeSpoiler;
+    } else if ((keepText.startsWith('@') || keepText.startsWith('#')) && !/\s$/.test(keepText)) {
+      // Знак ударения и клавиша 1️⃣ продолжают графему последней буквы или цифры.
+      mentionMarks.lastIndex = tokenRx.lastIndex;
+      if (mentionMarks.test(text)) {
+        tokenRx.lastIndex = mentionMarks.lastIndex;
+        keepText = text.slice(match.index, tokenRx.lastIndex);
+      }
     } else if (match.groups.bareUrl) {
       // Внутри спойлера ближайшее || закрывает его, даже если за ним идёт текст.
       var tailRx = pipeSpoiler ? pipeUrlTail : urlTail;

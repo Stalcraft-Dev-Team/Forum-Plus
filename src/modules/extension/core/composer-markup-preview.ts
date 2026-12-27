@@ -30,16 +30,20 @@ function countComposerStats(rawText) {
   };
 }
 
-function renderPreviewColors(html) {
+function renderPreviewColors(html, inlineTokens) {
   var colors = collectComposerColorBlocks(html);
   if (!colors.size) return html;
+  // Теги цвета не образуют границу слова перед @. Отложим их до разбора упоминаний.
+  function colorToken(value) {
+    return '&#FPCOLOR' + (inlineTokens.push(value) - 1) + ';';
+  }
   var closing = new Set();
   return html.replace(/\[(?:color=[^\]\r\n]+|\/color)\]/gi, function (tag, index) {
-    if (closing.has(index)) return '</span>';
+    if (closing.has(index)) return colorToken('</span>');
     var block = colors.get(index);
     if (!block || !/^(?:#[0-9a-f]{3,6}|rgb\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}\s*\)|[a-z]{3,20})$/i.test(block.color)) return tag;
     closing.add(block.close);
-    return '<span style="color:' + block.color + '">';
+    return colorToken('<span style="color:' + block.color + '">');
   });
 }
 
@@ -281,13 +285,16 @@ function renderComposerMarkupPreview(rawText) {
     }
     return stack.length === 0;
   }
+  var pairBody = /(_{1,3})(?![\s_])((?:[^\n<>_]|(?<=\S)_)+?)(?<![\\\s_])\1/.source;
+  var pair = new RegExp(pairBody + /(?!(?:\[color=#[a-f\d]{6}\])?[\p{L}\p{N}_])/.source, 'iyu');
+  var acrossColors;
   function renderPreviewEmphasis(value) {
     if (!value.includes('_')) return value;
     // Учитываем буквы соседнего цветового сегмента, иначе теги сами создадут курсив.
     var start = /<[^>]+>|https?:\/\/(?:(?!&#FPGROUP)[^\s<>])+|(?<![\\@\p{L}\p{N}_](?:\[\/color\])?)(_{1,3})(?![\s_])/giu;
-    var pair = /(_{1,3})(?![\s_])((?:[^\n<>_]|(?<=\S)_)+?)(?<![\\\s_])\1(?!(?:\[color=#[a-f\d]{6}\])?[\p{L}\p{N}_])/iyu;
     var plain = /(?:[^\n<>_]|(?<=\S)_)+/yu;
     var checked = [0, 0, 0, 0];
+    var checkedColors = [0, 0, 0, 0];
     var result = '', offset = 0, mark;
     while ((mark = start.exec(value))) {
       if (!mark[1]) continue;
@@ -304,7 +311,24 @@ function renderComposerMarkupPreview(rawText) {
       }
       start.lastIndex = pair.lastIndex;
       var inner = match[2];
-      if (!isWholePreviewFragment(inner)) continue;
+      if (!isWholePreviewFragment(inner)) {
+        // В _file__id_ подчёркивание внутри слова может закончить сегмент градиента.
+        // Если пара пересекла край цвета, ищем её конец за соседними сегментами.
+        if (mark.index < checkedColors[width] || !value.startsWith('[/color][color=', pair.lastIndex)) continue;
+        if (!acrossColors) acrossColors = new RegExp(pairBody + /(?!(?:(?:\[\/color\])?\[color=#[a-f\d]{6}\])?[\p{L}\p{N}_])/.source, 'iyu');
+        acrossColors.lastIndex = mark.index;
+        match = acrossColors.exec(value);
+        if (!match) {
+          plain.lastIndex = pair.lastIndex;
+          if (plain.test(value)) checkedColors[width] = plain.lastIndex;
+          continue;
+        }
+        // Если и эта пара пересекла тег, не проверяем тот же хвост с каждого подчёркивания.
+        checkedColors[width] = acrossColors.lastIndex;
+        if (!isWholePreviewFragment(match[2])) continue;
+        inner = match[2];
+        start.lastIndex = acrossColors.lastIndex;
+      }
       if (width >= 2) inner = '<strong>' + inner + '</strong>';
       result += value.slice(offset, mark.index) + (width === 2 ? inner : '<em>' + inner + '</em>');
       offset = start.lastIndex;
@@ -329,7 +353,7 @@ function renderComposerMarkupPreview(rawText) {
         return isWholePreviewFragment(inner) ? '<strong>' + inner + '</strong>' : match;
       })
       // Тег цвета сам по себе не граница слова. Проверяем знак по другую сторону тега.
-      .replace(/(^|[\s(>«…–—„“”](?:\[\/color\])?|~~|&#FP(?:INLINE|GROUP)\d+;)\*([^*\n]+)\*(?=(?:\[color=#[a-f\d]{6}\])?[\s).,!?:;<»…–—„“”]|$|~~|&#FP(?:INLINE|GROUP)\d+;)/gi, function (match, lead, inner) {
+      .replace(/(^|(?:[\s(>«…–—„“”]|&quot;|&#39;)(?:\[\/color\])?|~~|&#FP(?:CODE|INLINE|GROUP)\d+;)\*([^*\n]+)\*(?=(?:\[color=#[a-f\d]{6}\])?(?:[\s).,!?:;<»…–—„“”]|&quot;|&#39;)|$|~~|&#FP(?:CODE|INLINE|GROUP)\d+;)/gi, function (match, lead, inner) {
         return isWholePreviewFragment(inner) ? lead + '<em>' + inner + '</em>' : match;
       })
       .replace(/~~([^~\n]+)~~/g, function (match, inner) {
@@ -380,10 +404,10 @@ function renderComposerMarkupPreview(rawText) {
   }
   var unclosed = previewGroupStack.map(function (item) { return item.before + item.open; }).join('');
   html = renderPreviewGroup(unclosed + previewGroup + html.slice(previewGroupOffset));
-  html = renderPreviewColors(html)
+  html = renderPreviewColors(html, inlineTokens)
     .replace(/&#(40|41|42|91|92|93|94|95|126);/g, function (_m, code) { return String.fromCharCode(code); })
     .replace(
-      new RegExp('(<[^>]+>)|(?<=^|[\\s(>])(' + previewMentionPattern.source + ')', 'g'),
+      new RegExp('(<[^>]+>)|(?=[@#])(?<=(?:^|[\\s(>])(?:&#FPCOLOR\\d+;)*)(' + previewMentionPattern.source + '\\p{M}*)', 'gu'),
       function (match, tag, mention) {
         if (tag) return match;
         return '<span class="fp-prev-mention">' + mention + '</span>';
@@ -399,7 +423,7 @@ function renderComposerMarkupPreview(rawText) {
     .replace(/<\/ul><br>/g, '</ul>')
     .replace(/<\/ol><br>/g, '</ol>');
 
-  html = html.replace(/&#FPINLINE(\d+);/g, function (_m, index) { return inlineTokens[index]; });
+  html = html.replace(/&#FP(?:INLINE|COLOR)(\d+);/g, function (_m, index) { return inlineTokens[index]; });
   html = html.replace(/&#FPCODE(\d+);/g, function (_m, index) { return codeTokens[index].html; });
   // Если схема запрещена или ссылка не разобрана, возвращаем экранированный исходник.
   return html.replace(/&#FPTARGET\d+;/g, function (marker) { return previewTargets.get(marker)?.source ?? marker; });
