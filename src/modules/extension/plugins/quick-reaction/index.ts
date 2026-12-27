@@ -59,6 +59,17 @@ export const quickReactionPlugin: ForumPlusPlugin = {
     let counter = 0;
     let dailyCounter: DailyCounter = normalizeDailyCounter(null);
     let reactionStats: Record<string, number> = {};
+    // Уведомления о каждом ключе могут прийти до ответа get/set, в том числе
+    // из другой вкладки. Поздний ответ обновляет только ещё не изменённые поля.
+    const counterRevision = { total: 0, daily: 0, stats: 0 };
+    const setCounter = (value: number) => { counterRevision.total++; counter = value; };
+    const setDaily = (value: DailyCounter) => { counterRevision.daily++; dailyCounter = value; };
+    const setStats = (value: Record<string, number>) => { counterRevision.stats++; reactionStats = value; };
+    const applyCounterSnapshot = (before: typeof counterRevision, total: number, daily: DailyCounter, stats: Record<string, number>) => {
+      if (before.total === counterRevision.total) setCounter(total);
+      if (before.daily === counterRevision.daily) setDaily(daily);
+      if (before.stats === counterRevision.stats) setStats(stats);
+    };
     let snowmanMisses = 0;
     let catalogSynced = false;
     let settingsLoaded = false;
@@ -151,6 +162,7 @@ export const quickReactionPlugin: ForumPlusPlugin = {
       },
       onCounterIncrement: (reactionId) => enqueueCounterOp(async () => {
         if (destroyed) return;
+        const before = { ...counterRevision };
         const next = await persistQrCounterIncrement(
           ctx.storage,
           { counter: KEY_COUNTER, daily: KEY_DAILY, stats: KEY_STATS },
@@ -158,9 +170,8 @@ export const quickReactionPlugin: ForumPlusPlugin = {
           reactionId,
           getLocalDateKey(),
         );
-        counter = next.counter;
-        dailyCounter = next.dailyCounter;
-        reactionStats = next.reactionStats;
+        if (destroyed || !next) return;
+        applyCounterSnapshot(before, next.counter, next.dailyCounter, next.reactionStats);
         ctx.refreshPanel();
       }),
       onSnowmanTrigger: () => enqueueCounterOp(async () => {
@@ -175,11 +186,12 @@ export const quickReactionPlugin: ForumPlusPlugin = {
 
     const panelRenderer = createQrPanelRenderer({
       getState: () => ({ settings, reactions, counter, dailyCounter, reactionStats, snowmanMisses }),
-      saveSettings: async (partial, onSaved) => {
+      saveSettings: async (partial, onResult) => {
         let next: QrSettings | undefined;
         const saved = await ctx.storage.updateSettings(current => {
           if (destroyed) return;
-          const base = current && typeof current === 'object' ? current : settings;
+          // До первого чтения enabled: false лишь временно блокирует обработчики.
+          const base = current && typeof current === 'object' ? current : settingsLoaded ? settings : DEFAULT_SETTINGS;
           if ('favorite' in partial) {
             // За время ожидания очереди могли изменить другие звёзды или уже применить этот выбор.
             next = normalizeSettings(base);
@@ -195,22 +207,28 @@ export const quickReactionPlugin: ForumPlusPlugin = {
         });
         if (destroyed) return;
         if (!saved || !next) {
-          panelRenderer.showSaveError();
+          onResult?.(false);
           ctx.refreshPanel();
           return;
         }
         settings = next;
         settingsLoaded = favoritesInitialized = true;
-        onSaved?.();
+        onResult?.(true);
         syncQrStateOnSettingsChange(settings, controller);
         ctx.refreshPanel();
       },
       resetCounters: async () => {
-        counter = 0;
-        dailyCounter = normalizeDailyCounter(null);
-        reactionStats = {};
-        await ctx.storage.set({ [KEY_COUNTER]: 0, [KEY_DAILY]: dailyCounter, [KEY_STATS]: {} });
-        ctx.refreshPanel();
+        let saved = false;
+        await enqueueCounterOp(async () => {
+          if (destroyed) return;
+          const before = { ...counterRevision };
+          const daily = normalizeDailyCounter(null);
+          saved = await ctx.storage.update([], () => ({ [KEY_COUNTER]: 0, [KEY_DAILY]: daily, [KEY_STATS]: {} }));
+          if (destroyed) return;
+          if (saved) applyCounterSnapshot(before, 0, daily, {});
+          ctx.refreshPanel();
+        });
+        return saved;
       },
       markWhatsNewSeen: () => {
         void ctx.storage.set({ [KEY_LAST_SEEN]: EXTENSION_VERSION });
@@ -262,9 +280,7 @@ export const quickReactionPlugin: ForumPlusPlugin = {
             settings = normalizeSettings(saved);
             syncQrStateOnSettingsChange(settings, controller);
           },
-          setCounter: (v) => { counter = v; },
-          setDaily: (v) => { dailyCounter = v; },
-          setStats: (v) => { reactionStats = v; },
+          setCounter, setDaily, setStats,
           setMisses: (v) => { snowmanMisses = v; },
           setCatalog: (list) => { reactions = list; seedCatalogMap(reactions); },
           refreshPanel: () => ctx.refreshPanel(),
@@ -272,8 +288,20 @@ export const quickReactionPlugin: ForumPlusPlugin = {
       );
     }));
 
-    void (async () => {
-      const stored = await ctx.storage.get([KEY_SETTINGS, KEY_COUNTER, KEY_DAILY, KEY_STATS, KEY_CATALOG, KEY_MISSES]);
+    const retryDelays = [250, 800, 1800, 3500];
+    const loadStoredState = async (attempt = 0) => {
+      const before = { ...counterRevision };
+      const stored = await ctx.storage.getOrNull([KEY_SETTINGS, KEY_COUNTER, KEY_DAILY, KEY_STATS, KEY_CATALOG, KEY_MISSES]);
+      if (destroyed) return;
+      if (!stored) {
+        // Ошибка чтения не означает первую установку. Не включаем быстрый ответ по умолчанию.
+        if (attempt < retryDelays.length) {
+          scheduleBootTimer(() => { void loadStoredState(attempt + 1); }, retryDelays[attempt]);
+        } else if (!settingsLoaded) {
+          ctx.notify('Не удалось загрузить настройки Quick Reaction. Обновите страницу форума.');
+        }
+        return;
+      }
       const legacy = await ctx.storage.readLegacy([
         'exboQrCounter', 'exboQrDailyCounter', 'exboQrReactionStats', 'exboQrCatalog', 'exboQrSnowmanMisses',
       ]);
@@ -285,9 +313,10 @@ export const quickReactionPlugin: ForumPlusPlugin = {
       }
       settingsLoaded = true;
       const rawCount = stored[KEY_COUNTER] ?? legacy.exboQrCounter;
-      counter = typeof rawCount === 'number' && Number.isFinite(rawCount) && rawCount >= 0 ? Math.floor(rawCount) : 0;
-      dailyCounter = normalizeDailyCounter(stored[KEY_DAILY] ?? legacy.exboQrDailyCounter);
-      reactionStats = sanitizeReactionStats(stored[KEY_STATS] ?? legacy.exboQrReactionStats);
+      applyCounterSnapshot(before,
+        typeof rawCount === 'number' && Number.isFinite(rawCount) && rawCount >= 0 ? Math.floor(rawCount) : 0,
+        normalizeDailyCounter(stored[KEY_DAILY] ?? legacy.exboQrDailyCounter),
+        sanitizeReactionStats(stored[KEY_STATS] ?? legacy.exboQrReactionStats));
       const rawMisses = stored[KEY_MISSES] ?? legacy.exboQrSnowmanMisses;
       snowmanMisses = typeof rawMisses === 'number' && Number.isFinite(rawMisses) && rawMisses > 0 ? Math.floor(rawMisses) : 0;
       const savedCat = stored[KEY_CATALOG] ?? legacy.exboQrCatalog;
@@ -297,14 +326,15 @@ export const quickReactionPlugin: ForumPlusPlugin = {
       }
       if (settings.enabled) {
         controller.scheduleSync();
-        [250, 800, 1800, 3500].forEach((ms) => {
+        retryDelays.forEach((ms) => {
           scheduleBootTimer(() => {
             if (!destroyed && settings.enabled && (!controller.isAppReadyOnce() || !favoritesInitialized)) controller.scheduleSync();
           }, ms);
         });
       }
       ctx.refreshPanel();
-    })();
+    };
+    void loadStoredState();
   },
 
   destroy() {

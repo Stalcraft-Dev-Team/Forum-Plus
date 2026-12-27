@@ -184,20 +184,20 @@ export async function persistQrCounterIncrement(
   state: { counter: number; dailyCounter: DailyCounter; reactionStats: Record<string, number> },
   reactionId: string,
   today: string,
-) {
-  const latest = await storage.get([keys.counter, keys.daily, keys.stats]);
-  const rawLatestCounter = latest[keys.counter];
-  const baseCount = typeof rawLatestCounter === 'number' && Number.isFinite(rawLatestCounter) ? Math.floor(rawLatestCounter) : state.counter;
-  const counter = baseCount + 1;
-  const dailyCounter = normalizeDailyCounter(latest[keys.daily] ?? state.dailyCounter, today);
-  dailyCounter.count += 1;
-  const reactionStats = sanitizeReactionStats(latest[keys.stats] ?? state.reactionStats);
-  if (reactionId) {
-    const key = String(reactionId);
-    reactionStats[key] = (Number(reactionStats[key]) || 0) + 1;
-  }
-  await storage.set({ [keys.counter]: counter, [keys.daily]: dailyCounter, [keys.stats]: reactionStats });
-  return { counter, dailyCounter, reactionStats };
+): Promise<typeof state | null> {
+  let next: typeof state | null = null;
+  const saved = await storage.update([keys.counter, keys.daily, keys.stats], latest => {
+    const rawLatestCounter = latest[keys.counter];
+    const baseCount = typeof rawLatestCounter === 'number' && Number.isFinite(rawLatestCounter) ? Math.floor(rawLatestCounter) : state.counter;
+    const counter = baseCount + 1;
+    const dailyCounter = normalizeDailyCounter(latest[keys.daily] ?? state.dailyCounter, today);
+    dailyCounter.count += 1;
+    const reactionStats = sanitizeReactionStats(latest[keys.stats] ?? state.reactionStats);
+    if (reactionId) reactionStats[reactionId] = (Number(reactionStats[reactionId]) || 0) + 1;
+    next = { counter, dailyCounter, reactionStats };
+    return { [keys.counter]: counter, [keys.daily]: dailyCounter, [keys.stats]: reactionStats };
+  });
+  return saved ? next : null;
 }
 
 export async function persistQrSnowmanTrigger(

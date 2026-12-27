@@ -116,18 +116,23 @@ export function addChromeStorageChangeListener(
 
 export function createPluginStorage(pluginId: string): PluginStorageApi {
   const prefix = 'fpp_mod_' + pluginId.replace(/[^a-zA-Z0-9_-]/g, '_') + '_';
-  return {
-    prefix,
-    async get(keys) {
-      const list = (Array.isArray(keys) ? keys : [keys]).filter((k) => typeof k === 'string' && k.length > 0);
-      const raw = await rawLocalGet(list.map((k) => prefix + k));
-      const out: Record<string, unknown> = {};
-      for (const k of list) {
-        if (Object.prototype.hasOwnProperty.call(raw, prefix + k)) {
-          out[k] = raw[prefix + k];
-        }
+  const getOrNull: PluginStorageApi['getOrNull'] = async keys => {
+    const list = (Array.isArray(keys) ? keys : [keys]).filter((k) => typeof k === 'string' && k.length > 0);
+    const raw = await rawLocalGet(list.map((k) => prefix + k), null);
+    if (!raw) return null;
+    const out: Record<string, unknown> = {};
+    for (const k of list) {
+      if (Object.prototype.hasOwnProperty.call(raw, prefix + k)) {
+        out[k] = raw[prefix + k];
       }
-      return out;
+    }
+    return out;
+  };
+  const api: PluginStorageApi = {
+    prefix,
+    getOrNull,
+    async get(keys) {
+      return (await getOrNull(keys)) ?? {};
     },
     async set(items) {
       if (!items || typeof items !== 'object') return false;
@@ -138,11 +143,16 @@ export function createPluginStorage(pluginId: string): PluginStorageApi {
       }
       return Object.keys(payload).length > 0 ? rawLocalSet(payload) : true;
     },
-    async updateSettings(edit) {
-      // Тот же порт, что у настроек панели. Пока он открыт, фон не применит
-      // набор между чтением и записью, в том числе в Firefox без Web Locks.
-      const key = prefix + 'settings';
-      if (CORE_PROTECTED_KEYS.has(key) || !getChromeLocal()) return false;
+    updateSettings(edit) {
+      return api.update(['settings'], values => {
+        const settings = edit(values.settings);
+        return settings === undefined ? undefined : { settings };
+      });
+    },
+    async update(keys, edit) {
+      // Тот же порт, что у панели и наборов. Между чтением и записью
+      // другая вкладка не изменит те же поля, в том числе в Firefox без Web Locks.
+      if (!getChromeLocal()) return false;
       let port: chrome.runtime.Port | undefined;
       let disconnected = false;
       try {
@@ -156,10 +166,10 @@ export function createPluginStorage(pluginId: string): PluginStorageApi {
           });
         });
         if (!ready || disconnected) return false;
-        const stored = await rawLocalGet([key], null);
+        const stored = keys.length ? await getOrNull(keys) : {};
         if (!stored || disconnected) return false;
-        const next = edit(stored[key]);
-        return next === undefined || await rawLocalSet({ [key]: next });
+        const next = edit(stored);
+        return next === undefined || await api.set(next);
       } catch {
         return false;
       } finally {
@@ -204,4 +214,5 @@ export function createPluginStorage(pluginId: string): PluginStorageApi {
       return out;
     },
   };
+  return api;
 }

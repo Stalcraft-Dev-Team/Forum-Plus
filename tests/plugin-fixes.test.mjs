@@ -757,11 +757,15 @@ test('Анонимизация маскирует превью сразу, бе�
 });
 
 function qrSelectionContext() {
-  const { scope, load, cache } = environment();
+  const { scope, load, cache, timers } = environment();
   const key = 'fpp_mod_exbo-quick-reaction_settings';
   const data = { forumPlusOnboardingPending: 'complete' }, writes = [];
   let changed;
   const storage = {
+    deliver(values) {
+      Object.assign(data, structuredClone(values));
+      changed?.(Object.fromEntries(Object.entries(values).map(([k, newValue]) => [k, { newValue }])), 'local');
+    },
     local: {
       async get(keys) {
         const snapshot = structuredClone(Object.fromEntries(keys.map(k => [k, data[k]])));
@@ -787,7 +791,7 @@ function qrSelectionContext() {
   const initialize = () => load('quick-reaction/domSyncWatchers').initializeRandomQrFavorites(
     [{ id: '35' }], load('quick-reaction/coreLogic').DEFAULT_SETTINGS, api, () => false
   );
-  return { api, load, cache, storage, key, data, writes, runtime, select, initialize };
+  return { api, load, cache, storage, key, data, writes, runtime, select, initialize, timers };
 }
 
 test('Быстрый ответ остаётся выключенным при одновременной инициализации избранного и выборе QoL (#178)', async () => {
@@ -836,12 +840,49 @@ test('Отказ чтения, записи или разрыв порта Quick
   }
 });
 
+test('После ошибки первого чтения Quick Reaction ждёт настройки QoL и отменяет повтор при выключении (#178)', async () => {
+  for (const stop of [false, true]) {
+    const { api, storage, load, cache, data, key, select, timers, writes } = qrSelectionContext();
+    data[key] = { favoriteReactionIds: ['35'], quickReplyText: 'Свой текст' };
+    assert.ok((await select()).applied);
+    let panel, reads = 0;
+    cache.set('quick-reaction/panel', { createQrPanelRenderer(callbacks) {
+      panel = callbacks;
+      return { cleanup() {} };
+    } });
+    storage.afterRead = keys => {
+      if (keys.includes(key) && ++reads === 1) throw Error('Read failed');
+    };
+    const plugin = load('quick-reaction/index').quickReactionPlugin;
+    plugin.init({ storage: api, registerPanel() {}, registerStyle() {}, onCleanup() {}, observeDom: () => () => {}, refreshPanel() {} });
+    try {
+      await flush();
+      assert.equal(panel.getState().settings.enabled, false, 'до чтения модуль не должен реагировать');
+      assert.equal(timers.size, 1);
+      if (stop) {
+        plugin.destroy();
+        assert.equal(timers.size, 0);
+      } else {
+        const [id, retry] = timers.entries().next().value;
+        timers.delete(id);
+        retry();
+        await flush();
+        assert.equal(panel.getState().settings.enabled, true);
+        assert.equal(panel.getState().settings.showQuickReplyButton, false);
+        assert.equal(panel.getState().settings.quickReplyText, 'Свой текст');
+      }
+      assert.equal(reads, stop ? 1 : 2);
+      assert.equal(writes.length, 1, 'повторное чтение не должно менять настройки');
+    } finally { plugin.destroy(); }
+  }
+});
+
 test('При запуске Quick Reaction запоздалое чтение не отменяет набор без избранного, а ошибка не меняет тумблер (#178)', async () => {
   const { api, storage, load, cache, select, data, key, writes } = qrSelectionContext();
-  let panel, errors = 0;
+  let panel, saved;
   cache.set('quick-reaction/panel', { createQrPanelRenderer(callbacks) {
     panel = callbacks;
-    return { cleanup() {}, showSaveError() { errors++; } };
+    return { cleanup() {} };
   } });
   const gate = Promise.withResolvers();
   api.readLegacy = () => gate.promise;
@@ -853,8 +894,8 @@ test('При запуске Quick Reaction запоздалое чтение н�
   await flush();
   assert.equal(panel.getState().settings.showQuickReplyButton, false);
   storage.failWrite = true;
-  await panel.saveSettings({ showQuickReplyButton: true });
-  assert.equal(errors, 1);
+  await panel.saveSettings({ showQuickReplyButton: true }, ok => { saved = ok; });
+  assert.equal(saved, false);
   assert.equal(panel.getState().settings.showQuickReplyButton, false);
   storage.failWrite = false;
   await panel.saveSettings({ hotkey: 'KeyR' });
@@ -961,9 +1002,21 @@ test('Повторный клик по одной звезде до сохран
   }
 });
 
-function openQrSettingsForTest() {
+function openQrSettingsForTest(initialCounter, legacy) {
   const ctx = qrSelectionContext();
   ctx.data[ctx.key] = { favoriteReactionIds: [], enabled: true, quickReplyText: 'Сохранённый ответ' };
+  if (initialCounter !== undefined) ctx.data[ctx.api.prefix + 'counter'] = initialCounter;
+  if (legacy) ctx.api.readLegacy = () => legacy.promise;
+  const { createQrPanelRenderer } = ctx.load('quick-reaction/panel');
+  const { createQrController } = ctx.load('quick-reaction/controller');
+  ctx.cache.set('quick-reaction/controller', { createQrController(callbacks) {
+    ctx.increment = callbacks.onCounterIncrement;
+    return createQrController(callbacks);
+  } });
+  ctx.cache.set('quick-reaction/panel', { createQrPanelRenderer(callbacks) {
+    ctx.getState = callbacks.getState;
+    return createQrPanelRenderer(callbacks);
+  } });
   const plugin = ctx.load('quick-reaction/index').quickReactionPlugin;
   const body = new ElementStub();
   let panel;
@@ -973,6 +1026,151 @@ function openQrSettingsForTest() {
   });
   return { ...ctx, plugin, body, panel };
 }
+
+test('Счётчик Quick Reaction сбрасывается только после успешной записи (#178)', async () => {
+  const { storage, body, plugin, data, api, getState } = openQrSettingsForTest(15);
+  const key = api.prefix + 'counter';
+  const reset = () => body.querySelector('.qr-counter-card__right').querySelector('button').click();
+  const status = () => body.querySelector('.qr-footer__status').textContent;
+  try {
+    await flush();
+    assert.equal(getState().counter, 15);
+    storage.failWrite = true;
+    reset();
+    reset();
+    await flush();
+    assert.equal(data[key], 15);
+    assert.equal(getState().counter, 15);
+    assert.match(status(), /Не удалось/);
+    storage.failWrite = false;
+    reset();
+    reset();
+    await flush();
+    assert.equal(data[key], 0);
+    assert.equal(getState().counter, 0);
+    assert.match(status(), /сброшены/);
+  } finally { plugin.destroy(); }
+});
+
+test('Сброс и подсчёт реакций упорядочены между вкладками Quick Reaction (#178)', async t => {
+  for (const reset of [false, true]) await t.test(reset ? 'реакция и сброс' : 'две реакции', async () => {
+    const { api, load, body, data, storage, increment, plugin } = openQrSettingsForTest(15);
+    const other = load('pluginStorage').createPluginStorage('exbo-quick-reaction');
+    const keys = { counter: 'counter', daily: 'dailyCounter', stats: 'reactionStats' };
+    const gate = Promise.withResolvers();
+    try {
+      await flush();
+      let reads = 0;
+      storage.afterRead = async list => {
+        if (list.includes(api.prefix + keys.counter) && ++reads === 1) await gate.promise;
+      };
+      const first = load('quick-reaction/domSyncWatchers').persistQrCounterIncrement(
+        other, keys, { counter: 15, reactionStats: {} }, '35', load('quick-reaction/coreLogic').getLocalDateKey(),
+      );
+      await flush();
+      assert.equal(reads, 1);
+      let second;
+      if (reset) {
+        const button = body.querySelector('.qr-counter-card__right').querySelector('button');
+        button.click();
+        button.click();
+      } else {
+        second = increment('36');
+      }
+      await flush();
+      gate.resolve();
+      await Promise.all([first, second]);
+      await flush();
+      assert.equal(data[api.prefix + keys.counter], reset ? 0 : 17);
+      assert.equal(data[api.prefix + keys.daily].count, reset ? 0 : 2);
+      assert.deepEqual(data[api.prefix + keys.stats], reset ? {} : { 35: 1, 36: 1 });
+    } finally { gate.resolve(); plugin.destroy(); }
+  });
+});
+
+test('Отказ чтения или записи статистики Quick Reaction не заменяет свежие данные копией из памяти (#178)', async () => {
+  const { api, data, storage, getState, increment, plugin } = openQrSettingsForTest(7);
+  const key = api.prefix + 'counter';
+  try {
+    await flush();
+    data[key] = 15;
+    storage.afterRead = () => { throw Error('Read failed'); };
+    await increment('35');
+    assert.deepEqual([data[key], getState().counter], [15, 7]);
+    storage.afterRead = null;
+    storage.failWrite = true;
+    await increment('35');
+    assert.deepEqual([data[key], getState().counter], [15, 7]);
+    storage.failWrite = false;
+    await increment('35');
+    assert.deepEqual([data[key], getState().counter, getState().reactionStats['35']], [16, 16, 1]);
+  } finally { plugin.destroy(); }
+});
+
+test('Позднее подтверждение сброса и старый снимок Quick Reaction не возвращают прежние значения (#178)', async t => {
+  for (const phase of ['старт', 'подтверждение']) await t.test(phase, async () => {
+    const gate = Promise.withResolvers();
+    const waiting = phase === 'старт';
+    const { storage, body, panel, plugin, data, api, getState } = openQrSettingsForTest(15, waiting && gate);
+    const key = api.prefix + 'counter', stats = api.prefix + 'reactionStats';
+    const reset = () => body.querySelector('.qr-counter-card__right').querySelector('button').click();
+    try {
+      await flush();
+      if (waiting) panel.render(body);
+      else {
+        storage.local.set = async values => {
+          storage.deliver(values);
+          await gate.promise;
+        };
+      }
+      reset();
+      reset();
+      await flush();
+      assert.equal(data[key], 0);
+      if (!waiting) storage.deliver({ [key]: 1, [stats]: { 35: 1 } });
+      gate.resolve({});
+      await flush();
+      assert.equal(getState().counter, waiting ? 0 : 1);
+      assert.equal(getState().reactionStats['35'], waiting ? undefined : 1);
+    } finally { gate.resolve({}); plugin.destroy(); }
+  });
+});
+
+test('Quick Reaction показывает результат последней отправки при двух сохранениях подряд (#178)', async () => {
+  const { storage, body, panel, plugin, data, key } = openQrSettingsForTest();
+  const reply = () => body.querySelector('.qr-reply-input');
+  const status = () => body.querySelector('.qr-footer__status').textContent;
+  const submit = text => {
+    reply().value = text;
+    reply().dispatchEvent(new Event('input'));
+    reply().parentElement.dispatchEvent(new Event('submit', { cancelable: true }));
+  };
+  const gate = Promise.withResolvers();
+  try {
+    await flush();
+    let reads = 0;
+    storage.afterRead = async () => {
+      if (++reads !== 1) return;
+      await gate.promise;
+      throw Error('Read failed');
+    };
+    submit('Первая правка');
+    await flush();
+    submit('Вторая правка');
+    panel.render(body);
+    const waiting = status();
+    gate.resolve();
+    await flush();
+    assert.equal(data[key].quickReplyText, 'Вторая правка');
+    assert.equal(status(), 'Сохранено');
+    assert.equal(waiting, 'Сохранение…');
+    storage.failWrite = true;
+    submit('Третья правка');
+    await flush();
+    assert.match(status(), /Не удалось сохранить/);
+    assert.equal(reply().value, 'Третья правка');
+  } finally { gate.resolve(); plugin.destroy(); }
+});
 
 test('Черновик быстрого ответа переживает отказ записи и обновление избранного до повтора (#178)', async () => {
   const { storage, body, plugin, data, key } = openQrSettingsForTest();

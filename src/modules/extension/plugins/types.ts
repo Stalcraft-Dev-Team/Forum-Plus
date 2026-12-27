@@ -3,7 +3,10 @@ export type PluginStatus = 'active' | 'soon';
 export interface PluginStorageApi {
   readonly prefix: string;
   get: (keys: string | string[]) => Promise<Record<string, unknown>>;
+  getOrNull: (keys: string | string[]) => Promise<Record<string, unknown> | null>;
   set: (items: Record<string, unknown>) => Promise<boolean>;
+  /** Читает и меняет ключи модуля в общей очереди вкладок. Пустой список пропускает чтение. */
+  update: (keys: string[], edit: (current: Record<string, unknown>) => Record<string, unknown> | undefined) => Promise<boolean>;
   /** Меняет settings модуля в очереди стартовых наборов. undefined пропускает запись. */
   updateSettings: (edit: (current: unknown) => object | undefined) => Promise<boolean>;
   remove: (keys: string | string[]) => Promise<boolean>;
