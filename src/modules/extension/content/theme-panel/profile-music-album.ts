@@ -135,6 +135,10 @@ function selectProfileTrack(player, index) {
   // При первом предпрослушивании сохраняем контекст, активированный кликом.
   if (player.trackIndex >= 0) releaseProfileTrack(player);
   else player.attempt++;
+  // Границы относятся только к стартовой композиции, а не ко всей очереди.
+  var useClip = index === player.albumStartIndex && (!player.trackId || track.id === player.trackId);
+  player.start = useClip ? player.configStart : 0;
+  player.end = useClip ? player.configEnd : 0;
   player.trackIndex = index;
   player.trackUrl = track.url;
   player.title = track.title;

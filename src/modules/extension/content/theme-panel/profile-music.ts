@@ -485,6 +485,7 @@ async function loadProfileMusic(player, previousError) {
     if (stream?.playlist) {
       if (player.album) return failProfileMusic(player, 'track');
       player.album = stream;
+      if (player === profileMusicPreview && !editorAlbum) showAlbumTrackPicker(stream);
       player.trackIndex = -1;
       player.configStart = player.start;
       player.configEnd = player.end;
@@ -493,8 +494,9 @@ async function loadProfileMusic(player, previousError) {
       var selected = player.trackId ? stream.tracks.findIndex(function (item) {
         return item.id === player.trackId && item.url;
       }) : -1;
-      if (selected >= 0) selectProfileTrack(player, selected);
-      else if (!nextProfileTrack(player, false)) failProfileMusic(player, 'track');
+      player.albumStartIndex = selected >= 0 ? selected : stream.tracks.findIndex(function (item) { return !!item.url; });
+      if (player.albumStartIndex >= 0) selectProfileTrack(player, player.albumStartIndex);
+      else failProfileMusic(player, 'track');
       return;
     }
     if (!stream?.url) return failProfileMusic(player, previousError || stream?.error);

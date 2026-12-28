@@ -104,14 +104,49 @@ new MutationObserver(syncClipListen).observe(musicPreviewButton, {
 function cancelProfileMusicInfo() {
   clearTimeout(clipTimerId);
   clipRequest++;
+  clipWaveRequest++;
 }
 
-function setAlbumMode(enabled) {
-  musicModeField.disabled = enabled;
-  if (enabled && musicModeField.value === 'clip') {
-    musicModeField.value = 'full';
-    changeProfileClip();
-  }
+var editorAlbum = null;
+var clipWaveRequest = 0;
+
+function showAlbumTrackPicker(info) {
+  if (!info?.playlist || info === editorAlbum) return;
+  editorAlbum = info;
+  albumStartBox.hidden = false;
+  albumStartSelect.replaceChildren();
+  var first = info.tracks.find(function (track) { return !!track.url; });
+  var initial = new Option(first ? 'Первый доступный · ' + first.title : 'Нет доступных треков', '0');
+  albumStartSelect.add(initial);
+  var chosen = null;
+  info.tracks.forEach(function (track, index) {
+    var option = new Option((index + 1) + '. ' + track.title, String(track.id));
+    option.disabled = !track.url || !track.id;
+    if (!option.disabled && track.id === profileDraft.musicTrackId) {
+      option.selected = true;
+      chosen = track;
+    }
+    albumStartSelect.add(option);
+  });
+  albumStartSelect.disabled = !first;
+  clipInfo.textContent = profileDraft.musicTrackId && !chosen
+    ? 'Выбранная запись недоступна. Альбом начнётся с первого доступного трека.' : '';
+  loadAlbumClipInfo(chosen || first);
+}
+
+function loadAlbumClipInfo(track) {
+  var request = ++clipWaveRequest;
+  clipDuration = 0;
+  clipSamples = [];
+  if (track) setProfileClipDuration(track.duration);
+  drawProfileClip();
+  if (!track?.url) return;
+  chrome.runtime.sendMessage({ type: 'FP_PROFILE_MUSIC_INFO', url: track.url }).then(function (info) {
+    if (request !== clipWaveRequest || !info?.duration) return;
+    clipSamples = info.samples || [];
+    setProfileClipDuration(info.duration);
+    drawProfileClip();
+  }).catch(function () { /* Оставляем шкалу по длительности из альбома. */ });
 }
 
 function loadProfileMusicInfo(url) {
@@ -119,45 +154,49 @@ function loadProfileMusicInfo(url) {
   var request = clipRequest;
   clipDuration = 0;
   clipSamples = [];
-  albumStartBox.hidden = true;
+  editorAlbum = null;
+  var isSet = url.includes('/sets/');
+  albumStartBox.hidden = !isSet;
+  albumStartSelect.disabled = true;
+  albumStartSelect.replaceChildren(new Option('Загрузка треков…', '0'));
   clipInfo.textContent = '';
-  setAlbumMode(url.includes('/sets/'));
   drawProfileClip();
   if (!url || url.startsWith('https://youtu.be/')) return;
+  if (profileMusic?.url === url && profileMusic.album) {
+    showAlbumTrackPicker(profileMusic.album);
+    return;
+  }
   clipTimerId = setTimeout(async function () {
+    if (editorAlbum) return;
     clipInfo.textContent = 'Загрузка данных SoundCloud…';
     try {
-      var info = await chrome.runtime.sendMessage({ type: 'FP_PROFILE_MUSIC_INFO', url: url });
-      if (request !== clipRequest) return;
-      if (!info || info.error) throw new Error('metadata');
-      clipInfo.textContent = '';
-      if (!info.playlist) {
-        clipSamples = info.samples || [];
-        setProfileClipDuration(info.duration);
-        drawProfileClip();
-        return;
-      }
-      setAlbumMode(true);
-      albumStartSelect.replaceChildren(new Option('Первый доступный трек', '0'));
-      info.tracks.forEach(function (track, index) {
-        var option = new Option((index + 1) + '. ' + track.title, String(track.id));
-        option.disabled = !track.url || !track.id;
-        option.selected = !option.disabled && track.id === profileDraft.musicTrackId;
-        albumStartSelect.add(option);
+      var info = await chrome.runtime.sendMessage({
+        type: isSet ? 'FP_RESOLVE_PROFILE_MUSIC' : 'FP_PROFILE_MUSIC_INFO', url: url
       });
-      albumStartBox.hidden = false;
-      if (profileDraft.musicTrackId && !+albumStartSelect.value) {
-        clipInfo.textContent = 'Выбранная запись недоступна. Альбом начнётся с первого доступного трека.';
-      }
+      if (request !== clipRequest || editorAlbum) return;
+      if (!info || info.error || (isSet && !info.playlist)) throw new Error('metadata');
+      if (info.playlist) return showAlbumTrackPicker(info);
+      clipInfo.textContent = '';
+      clipSamples = info.samples || [];
+      setProfileClipDuration(info.duration);
+      drawProfileClip();
     } catch (_) {
-      if (request === clipRequest) clipInfo.textContent = 'Не удалось получить данные SoundCloud. Проверьте ссылку.';
+      if (request !== clipRequest || editorAlbum) return;
+      albumStartSelect.replaceChildren(new Option('Список пока недоступен', '0'));
+      clipInfo.textContent = 'Не удалось получить данные SoundCloud. Нажмите «Предпрослушать», чтобы повторить.';
     }
-  }, 400);
+  }, 350);
 }
 
 albumStartSelect.addEventListener('change', function () {
-  stopMusicPreview();
+  if (!editorAlbum) return;
   profileDraft.musicTrackId = +albumStartSelect.value;
+  var track = editorAlbum.tracks.find(function (item) {
+    return item.url && (!profileDraft.musicTrackId || item.id === profileDraft.musicTrackId);
+  });
   clipInfo.textContent = '';
-  renderProfilePreviewAndCode();
+  musicStartField.value = '0:00';
+  musicEndField.value = musicTimeText(Math.min(30, track?.duration || 30));
+  loadAlbumClipInfo(track);
+  changeProfileClip();
 });
