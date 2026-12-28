@@ -10,7 +10,8 @@ export interface PluginStorageApi {
   /** Меняет settings модуля в очереди стартовых наборов. undefined пропускает запись. */
   updateSettings: (edit: (current: unknown) => object | undefined) => Promise<boolean>;
   remove: (keys: string | string[]) => Promise<boolean>;
-  readLegacy: (keys: string | string[], options?: { requireLocal?: boolean }) => Promise<Record<string, unknown>>;
+  /** unread собирает отдельные ключи, которые не удалось проверить в localStorage. */
+  readLegacy: (keys: string | string[], options?: { requireLocal?: boolean; unread?: Set<string> }) => Promise<Record<string, unknown>>;
 }
 
 export interface PluginPanelRegistration {

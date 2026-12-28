@@ -311,11 +311,19 @@ export const quickReactionPlugin: ForumPlusPlugin = {
       const initialCatalog = reactions;
       const stored = await ctx.storage.getOrNull([KEY_SETTINGS, KEY_COUNTER, KEY_DAILY, KEY_STATS, KEY_CATALOG, KEY_MISSES]);
       if (destroyed) return;
-      const legacy = stored && await ctx.storage.readLegacy([
-        'exboQrCounter', 'exboQrDailyCounter', 'exboQrReactionStats', 'exboQrCatalog', 'exboQrSnowmanMisses',
-      ], { requireLocal: [KEY_COUNTER, KEY_DAILY, KEY_STATS, KEY_MISSES].some(key => stored[key] == null) }).catch(() => null);
+      // Необязательный каталог и уже перенесённые поля не должны мешать
+      // чтению счётчиков, если браузер временно запретил доступ к localStorage.
+      const missing = [
+        [KEY_COUNTER, 'exboQrCounter'], [KEY_DAILY, 'exboQrDailyCounter'],
+        [KEY_STATS, 'exboQrReactionStats'], [KEY_MISSES, 'exboQrSnowmanMisses'],
+      ].filter(([key]) => stored?.[key] == null).map(([, legacyKey]) => legacyKey);
+      const unread = new Set<string>();
+      const legacy = stored && await ctx.storage.readLegacy(
+        [...missing, 'exboQrCatalog'], { requireLocal: missing.length > 0, unread }
+      ).catch(() => null);
       if (destroyed) return;
-      if ((!stored || !legacy) && attempt < retryDelays.length) {
+      const incomplete = !legacy || missing.some(key => unread.has(key));
+      if (incomplete && attempt < retryDelays.length) {
         scheduleBootTimer(() => { pendingLoad = loadStoredState(attempt + 1); }, retryDelays[attempt]);
       }
       // Ошибка чтения не означает первую установку. Не включаем быстрый ответ по умолчанию.
@@ -336,16 +344,17 @@ export const quickReactionPlugin: ForumPlusPlugin = {
       const rawCount = stored[KEY_COUNTER] ?? legacy?.exboQrCounter;
       const rawDaily = stored[KEY_DAILY] ?? legacy?.exboQrDailyCounter;
       const rawStats = stored[KEY_STATS] ?? legacy?.exboQrReactionStats;
-      if (before.total === counterRevision.total && (legacy || rawCount != null)) {
+      const known = (key: string, value: unknown) => value != null || (legacy && !unread.has(key));
+      if (before.total === counterRevision.total && known('exboQrCounter', rawCount)) {
         setCounter(typeof rawCount === 'number' && Number.isFinite(rawCount) && rawCount >= 0 ? Math.floor(rawCount) : 0);
       }
-      if (before.daily === counterRevision.daily && (legacy || rawDaily != null)) setDaily(normalizeDailyCounter(rawDaily));
-      if (before.stats === counterRevision.stats && (legacy || rawStats != null)) setStats(sanitizeReactionStats(rawStats));
+      if (before.daily === counterRevision.daily && known('exboQrDailyCounter', rawDaily)) setDaily(normalizeDailyCounter(rawDaily));
+      if (before.stats === counterRevision.stats && known('exboQrReactionStats', rawStats)) setStats(sanitizeReactionStats(rawStats));
       const rawMisses = stored[KEY_MISSES] ?? legacy?.exboQrSnowmanMisses;
-      if (before.misses === counterRevision.misses && (legacy || rawMisses != null)) {
+      if (before.misses === counterRevision.misses && known('exboQrSnowmanMisses', rawMisses)) {
         setMisses(typeof rawMisses === 'number' && Number.isFinite(rawMisses) && rawMisses > 0 ? Math.floor(rawMisses) : 0);
       }
-      if (!legacy && attempt === retryDelays.length && (!hasCounters() || !counterRevision.misses)) {
+      if (incomplete && attempt === retryDelays.length && (!hasCounters() || !counterRevision.misses)) {
         ctx.notify('Не удалось загрузить статистику Quick Reaction. Обновите страницу форума.');
       }
       const savedCat = stored[KEY_CATALOG] ?? legacy?.exboQrCatalog;
@@ -355,7 +364,7 @@ export const quickReactionPlugin: ForumPlusPlugin = {
       }
       if (settings.enabled) {
         controller.scheduleSync();
-        if (legacy) retryDelays.forEach((ms) => {
+        if (!incomplete) retryDelays.forEach((ms) => {
           scheduleBootTimer(() => {
             if (!destroyed && settings.enabled && (!controller.isAppReadyOnce() || !favoritesInitialized)) controller.scheduleSync();
           }, ms);

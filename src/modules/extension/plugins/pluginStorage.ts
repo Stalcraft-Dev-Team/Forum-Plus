@@ -205,11 +205,17 @@ export function createPluginStorage(pluginId: string): PluginStorageApi {
       const out = saved ?? {};
       for (const k of safeKeys) {
         if (out[k] === undefined) {
+          let lsVal: string | null;
           try {
-            const lsVal = window.localStorage.getItem(k);
-            if (lsVal !== null) out[k] = JSON.parse(lsVal);
-          } catch {
-            // ignore malformed localStorage
+            lsVal = window.localStorage.getItem(k);
+          } catch (error) {
+            // Временный запрет доступа не означает, что старый счётчик пуст.
+            if (options?.unread) options.unread.add(k);
+            else if (options?.requireLocal) throw error;
+            continue;
+          }
+          if (lsVal !== null) {
+            try { out[k] = JSON.parse(lsVal); } catch { /* Повреждённое значение пропускаем. */ }
           }
         }
       }

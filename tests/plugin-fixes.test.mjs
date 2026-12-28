@@ -57,6 +57,7 @@ class ElementStub extends EventTarget {
 
 function environment() {
   const window = new EventTarget();
+  window.localStorage = { getItem: () => null };
   const document = new ElementStub('document');
   const timers = new Map();
   let nextTimer = 0;
@@ -917,7 +918,7 @@ function qrSelectionContext() {
   const initialize = () => load('quick-reaction/domSyncWatchers').initializeRandomQrFavorites(
     [{ id: '35' }], load('quick-reaction/coreLogic').DEFAULT_SETTINGS, api, () => false
   );
-  return { api, load, cache, storage, key, data, writes, runtime, select, initialize, timers };
+  return { api, load, cache, storage, key, data, writes, runtime, select, initialize, timers, scope };
 }
 
 test('Быстрый ответ остаётся выключенным при одновременной инициализации избранного и выборе QoL (#178)', async () => {
@@ -1190,6 +1191,58 @@ test('Строгая проверка старых счётчиков не ме�
   await assert.rejects(qr.readLegacy('exboQrCounter', { requireLocal: true }));
   const ignore = createPluginStorage('true-ignore');
   assert.equal((await ignore.readLegacy('legacyKey')).legacyKey, 42);
+});
+
+test('После временного запрета localStorage Quick Reaction продолжает старый счётчик (#178)', async () => {
+  const { api, data, increment, timers, plugin, scope } = openQrSettingsForTest();
+  let blocked = true;
+  scope.window.localStorage = { getItem(key) {
+    if (blocked) throw new DOMException('Storage blocked', 'SecurityError');
+    return key === 'exboQrCounter' ? '42' : null;
+  } };
+  try {
+    await flush();
+    await increment('35');
+    assert.equal(data[api.prefix + 'counter'], undefined);
+    blocked = false;
+    const [id, retry] = timers.entries().next().value;
+    timers.delete(id);
+    retry();
+    await flush();
+    await increment('35');
+    assert.equal(data[api.prefix + 'counter'], 43);
+  } finally { plugin.destroy(); }
+});
+
+test('Блокировка localStorage не скрывает доступные старые счётчики Quick Reaction (#178)', async () => {
+  const { api, data, increment, plugin, scope, load } = openQrSettingsForTest();
+  const date = load('quick-reaction/coreLogic').getLocalDateKey();
+  data.exboQrCounter = 42;
+  data.exboQrDailyCounter = { date, count: 13 };
+  data.exboQrReactionStats = { 35: 42 };
+  scope.window.localStorage = { getItem() { throw new DOMException('Storage blocked', 'SecurityError'); } };
+  try {
+    await flush();
+    await increment('35');
+    assert.equal(data[api.prefix + 'counter'], 43);
+    assert.equal(data[api.prefix + 'dailyCounter'].count, 14);
+    assert.equal(data[api.prefix + 'reactionStats'][35], 43);
+    assert.equal(data[api.prefix + 'snowmanMisses'], undefined);
+  } finally { plugin.destroy(); }
+});
+
+test('Отказ чтения старого каталога не мешает загрузить доступную статистику Quick Reaction (#178)', async () => {
+  const { api, data, increment, plugin, scope } = openQrSettingsForTest();
+  data.exboQrCounter = 42;
+  scope.window.localStorage = { getItem(key) {
+    if (key === 'exboQrCatalog') throw new DOMException('Storage blocked', 'SecurityError');
+    return null;
+  } };
+  try {
+    await flush();
+    await increment('35');
+    assert.equal(data[api.prefix + 'counter'], 43);
+  } finally { plugin.destroy(); }
 });
 
 test('Быстрый выбор QoL не обнуляет прежнюю статистику при первой реакции до конца загрузки (#178)', async () => {
