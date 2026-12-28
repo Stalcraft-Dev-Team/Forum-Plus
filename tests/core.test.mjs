@@ -1060,17 +1060,23 @@ test('Вкладка 7TV сохраняет приоритет каталога 
 });
 
 test('Округление часов вкладки 7TV не запускает заново паузу при задержке доставки (#177)', async () => {
-  for (const [precision, delivered] of [[2, 60001], [100, 30050]]) {
+  for (const [precision, delivered, offset, shift = 0] of [
+    [2, 60001, 1], [100, 30050, 1],
+    // Вкладка отстаёт от фона. Её срок может выглядеть допустимым даже после конца паузы.
+    [2, 60001, -60000], [100, 60050, -60000], [2, 2001, -1500], [100, 2050, -1500],
+    // Перевод системных часов во время доставки при округлении performance.now().
+    [2, 60001, 1, 3600000], [100, 60050, 1, -3600000],
+  ]) {
     const start = Date.UTC(2026, 0, 1), clock = { now: start, mono: start };
     const worker = sevenTvWorkerFixture(() => worker.calls.length === 1
       ? new Response(null, { status: 429, headers: { 'Retry-After': '60' } })
       : Response.json({ emotes: [{ name: 'Cat', id: 'a'.repeat(24) }] }), {}, clock);
     const tab = sevenTvTab(worker, ['Cat'], {
-      performance: { timeOrigin: start + 1, now: () => Math.floor(worker.performance.now() / precision) * precision },
+      performance: { timeOrigin: start + offset, now: () => Math.floor(worker.performance.now() / precision) * precision },
       async loadCatalog() {
         const reply = await worker.globals();
         if (reply.rateLimited) {
-          clock.now += delivered;
+          clock.now += delivered + shift;
           clock.mono += delivered;
         }
         return reply;

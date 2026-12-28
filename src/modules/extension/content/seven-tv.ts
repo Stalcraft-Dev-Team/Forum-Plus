@@ -64,14 +64,13 @@ function sevenTvWaitMs(result: { retryAt: number; retryAfterMs?: number; retryUn
   const earliestDelay = remaining - elapsed;
   const wallElapsed = now.wall - started.wall;
   const elapsedSkew = Math.abs(wallElapsed - elapsed);
-  for (const delay of elapsedSkew > 1 ? [left, wallLeft] : [wallLeft, left]) {
-    if (delay <= remaining && delay >= earliestDelay) return Math.max(0, delay);
-  }
-  // Округление performance.now() может укоротить время доставки. Даже
-  // одна потерянная миллисекунда не должна запускать всю паузу заново.
-  if (elapsedSkew <= 100 && wallLeft <= remaining && wallLeft >= remaining - wallElapsed) {
-    return Math.max(0, wallLeft);
-  }
+  // При разных timeOrigin монотонный срок может выглядеть допустимым,
+  // хотя пауза уже истекла. Сначала сверяем системный срок с длительностью
+  // по тем же часам, пока расхождение длительностей укладывается в округление.
+  const wallFits = elapsedSkew <= 100 && wallLeft <= remaining && wallLeft >= remaining - wallElapsed;
+  if (wallFits && (elapsedSkew <= 1 || Math.abs(left - wallLeft) > 100)) return Math.max(0, wallLeft);
+  if (left <= remaining && left >= earliestDelay) return Math.max(0, left);
+  if (wallFits || (wallLeft <= remaining && wallLeft >= earliestDelay)) return Math.max(0, wallLeft);
   // После перевода часов системный срок не годится для сверки. Если из-за
   // округления timeOrigin доставка выглядит чуть длиннее всего запроса,
   // вычитаем не больше времени, которое вкладка действительно ждала ответ.
