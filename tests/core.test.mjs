@@ -1090,6 +1090,35 @@ test('Округление часов вкладки 7TV не запускает
   }
 });
 
+test('Небольшая коррекция часов до HTTP 429 и округление вкладки не удваивают паузу 7TV (#177)', async () => {
+  for (const delivery of [30040, 60040]) {
+    const start = Date.UTC(2026, 0, 1), clock = { now: start, mono: start };
+    const worker = sevenTvWorkerFixture(() => {
+      if (worker.calls.length > 1) return Response.json({ emotes: [{ name: 'Cat', id: 'a'.repeat(24) }] });
+      clock.mono += 10;
+      clock.now += 10 - 50;
+      return new Response(null, { status: 429, headers: { 'Retry-After': '60' } });
+    }, {}, clock);
+    const tab = sevenTvTab(worker, ['Cat'], {
+      performance: { timeOrigin: start + 50, now: () => Math.floor(worker.performance.now() / 100) * 100 },
+      async loadCatalog() {
+        const reply = await worker.globals();
+        if (reply.rateLimited) {
+          clock.now += delivery;
+          clock.mono += delivery;
+        }
+        return reply;
+      },
+    });
+    try {
+      await tab.drain();
+      const waited = clock.mono - start - 10;
+      assert.ok(waited >= Math.max(60000, delivery) && waited <= Math.max(60000, delivery) + 100, String(waited));
+      assert.equal(worker.calls.length, 2);
+    } finally { tab.session.destroy(); }
+  }
+});
+
 test('Вкладка 7TV при расхождении шкал с фоном ждёт остаток паузы без цикла мгновенных повторов (#177)', async () => {
   for (const [offset, shift] of [[3600000, 0], [-3600000, 0], [3600000, -3600000], [0, 50]]) {
     for (const catalog of [true, false]) {

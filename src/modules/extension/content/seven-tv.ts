@@ -71,10 +71,12 @@ function sevenTvWaitMs(result: { retryAt: number; retryAfterMs?: number; retryUn
   if (wallFits && (elapsedSkew <= 1 || Math.abs(left - wallLeft) > 100)) return Math.max(0, wallLeft);
   if (left <= remaining && left >= earliestDelay) return Math.max(0, left);
   if (wallFits || (wallLeft <= remaining && wallLeft >= earliestDelay)) return Math.max(0, wallLeft);
-  // После перевода часов системный срок не годится для сверки. Если из-за
-  // округления timeOrigin доставка выглядит чуть длиннее всего запроса,
-  // вычитаем не больше времени, которое вкладка действительно ждала ответ.
-  if (elapsedSkew > 100 && Number.isSafeInteger(result.retryUntil) &&
+  // Небольшая коррекция системных часов до ответа может совпасть с
+  // округлением таймера вкладки. Если оба срока чуть раньше границы,
+  // вычитаем только время, которое вкладка действительно ждала ответ.
+  // При большом переводе часов по-прежнему учитываем только монотонный срок.
+  if ((elapsedSkew > 100 || (wallLeft < earliestDelay && earliestDelay - wallLeft <= 100)) &&
+      Number.isSafeInteger(result.retryUntil) &&
       left < earliestDelay && earliestDelay - left <= 100) {
     return Math.max(0, earliestDelay);
   }
