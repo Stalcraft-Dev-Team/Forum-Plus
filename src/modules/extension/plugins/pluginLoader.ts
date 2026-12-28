@@ -164,11 +164,13 @@ function syncFromExternalEnabledMap(rawMap: unknown, skipPending = true): void {
 
 // Глобальная пауза меняет только запущенные модули. Выбор пользователя не трогаем.
 function syncPluginRuntime(): void {
-  if (!initialized) return;
   for (const plugin of PLUGIN_REGISTRY) {
     if (plugin.status === 'soon') continue;
-    if (globallyEnabled && enabledStateMap[plugin.id]) startPlugin(plugin);
-    else if (activePlugins.has(plugin.id)) stopPlugin(plugin);
+    // Ручное включение возможно до окончания initAll. Пауза и откат при
+    // отказе записи должны сразу снять обработчики и у такого модуля.
+    if (!globallyEnabled || !enabledStateMap[plugin.id]) {
+      if (activePlugins.has(plugin.id)) stopPlugin(plugin);
+    } else if (initialized) startPlugin(plugin);
   }
 }
 

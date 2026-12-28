@@ -179,6 +179,34 @@ test('Отказ раннего переключения модуля учиты
   });
 });
 
+test('Раннее включение модуля отменяется до завершения чтения при отказе записи и паузе (#178)', async t => {
+  for (const pause of [false, true]) await t.test(pause ? 'пауза' : 'отказ', async () => {
+    const { scope, load, cache } = environment();
+    const read = Promise.withResolvers();
+    let active = false;
+    const plugin = { id: 'a', enabledByDefault: false, init(ctx) {
+      active = true;
+      ctx.onCleanup(() => { active = false; });
+    } };
+    cache.set('registry', { PLUGIN_REGISTRY: [plugin], getPluginById: () => plugin });
+    scope.chrome = {
+      runtime: { id: 'test', sendMessage(_message, done) { done(pause ? { ok: true } : null); } },
+      storage: { local: { get: () => read.promise } },
+    };
+    const loader = load('pluginLoader').pluginLoader;
+    const init = loader.initAll();
+    assert.equal((await loader.setModuleEnabled('a', true)).ok, pause);
+    if (pause) loader.setGlobalEnabled(false);
+    assert.equal(active, false);
+    assert.equal(loader.getSnapshots()[0].enabled, pause);
+    read.resolve({ fpp_enabled_modules: { a: pause } });
+    await init;
+    assert.equal(active, false);
+    loader.setGlobalEnabled(true);
+    assert.equal(active, pause);
+  });
+});
+
 test('Глобальная пауза сохраняет выбор, учитывает другую вкладку и не запускает отложенный init', async () => {
   const { scope, load, cache } = environment();
   const live = new Set();

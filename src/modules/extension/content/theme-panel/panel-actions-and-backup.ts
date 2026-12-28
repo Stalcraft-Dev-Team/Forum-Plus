@@ -11,15 +11,32 @@ async function saveForumModuleSelection(values, stage, includesQol, reselect, re
   var cloudRevision = cloudSaveRevision;
   var payload = prepareStorageWritePayload(stage ? Object.assign({ [ONBOARDING_KEY]: stage }, values) : values, 'local');
   var writeMeta = payload[WRITE_META_KEY];
+  var receipt = pendingSelfWriteByKey['local:' + (payload[SETTINGS_KEY] ? SETTINGS_KEY : ONBOARDING_KEY)];
   delete payload[WRITE_META_KEY];
   var ui = payload[SETTINGS_KEY]?.ui;
   var enhancementKeys = ui && Object.keys(core.getEnhancementDefaults(ui));
-  if (stage && enhancementKeys) enhancementKeys.push('notificationCountMode');
   var result = await sendBgMessage({
     type: stage ? 'FP_SAVE_STARTER_SELECTION' : 'FP_UPDATE_MODULE_SELECTION',
     enhancementKeys: enhancementKeys, retainSevenTv: retainSevenTv,
     values: values ? payload : null, stage: stage, includesQol: includesQol, reselect: reselect, writeMeta: writeMeta
   });
+  // Фон мог сохранить выбор и закрыться до ответа. Не повторяем запись и
+  // не принимаем за подтверждение чужой выбор с тем же этапом обучения.
+  if (result?.unavailable && writeMeta?.writeId) {
+    var stored = await safeStorageGet([WRITE_META_KEY, SETTINGS_KEY, ONBOARDING_KEY], 'local');
+    // История и значки заменяют общую метку. Учитываем также уже
+    // полученное событие своей записи и отдельный идентификатор синхронизации.
+    var ownWrite = stored?.[WRITE_META_KEY]?.writeId === writeMeta.writeId ||
+      (receipt?.confirmed && receipt.writeId === writeMeta.writeId) ||
+      (payload[SETTINGS_KEY] && stored?.[SETTINGS_KEY]?.cloudWriteId === writeMeta.writeId);
+    if (stored && ownWrite && (!stage || stored[ONBOARDING_KEY] === stage) &&
+        (!payload[SETTINGS_KEY] || stored[SETTINGS_KEY])) {
+      result = stage ? { stage: stage, applied: true } : { ok: true };
+      result.storageUpdatedAt = getSettingsStorageTimestamp(stored[SETTINGS_KEY]);
+      result.cloudSyncEnabled = stored[SETTINGS_KEY]?.ui?.cloudSyncEnabled === true &&
+        stored[SETTINGS_KEY].cloudWriteId === writeMeta.writeId;
+    }
+  }
   // Вторая вкладка могла успеть первой. Предварительная метка проигравшего
   // набора не должна блокировать событие о действительном выборе.
   if (!(stage ? result?.applied : result?.ok)) {

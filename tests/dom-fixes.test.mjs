@@ -943,6 +943,33 @@ function starterStorageContext() {
   return { ctx, local, writes, cloud, timers, deliver, apply };
 }
 
+test('Потерянный ответ фона при смене набора проверяется по своей записи без повтора (#178)', async t => {
+  for (const mode of ['сохранено', 'сохранено до значка', 'сохранено без облака', 'отказ', 'чужая запись']) await t.test(mode, async () => {
+    const { ctx, local, writes, apply, deliver, timers, cloud } = starterStorageContext();
+    const sync = mode !== 'сохранено без облака';
+    local.settings.ui.cloudSyncEnabled = sync;
+    ctx.settings = core.normalizeSettings(local.settings);
+    const send = ctx.sendBgMessage;
+    ctx.sendBgMessage = async msg => {
+      if (mode.startsWith('сохранено')) {
+        await send(msg);
+        if (mode !== 'сохранено до значка') deliver(writes[0]);
+        if (mode !== 'сохранено') await ctx.safeStorageSet({ badges: ['seen'] }, 'local');
+      } else if (mode === 'чужая запись') {
+        local.meta = { ...msg.writeMeta, writeId: 'other:3', tabId: 'other' };
+      }
+      return { ok: false, unavailable: true };
+    };
+    const saved = mode.startsWith('сохранено');
+    assert.equal(await apply(), saved);
+    assert.equal(writes.filter(w => w.settings).length, Number(saved));
+    assert.equal(ctx.settings.ui.liveDiscussionEnabled, saved);
+    assert.equal(ctx.settingsStorageUpdatedAt, local.settings.storageUpdatedAt);
+    for (const sendCloud of timers.filter(Boolean)) await sendCloud();
+    assert.equal(cloud.length, Number(saved && sync));
+  });
+});
+
 test('Смена набора не перезаписывает данные соседней вкладки и не создаёт вторую ревизию (#178)', async () => {
   const { ctx, local, writes, cloud, timers, apply } = starterStorageContext();
   const newer = Date.now() + 10000;
@@ -4994,6 +5021,17 @@ function captureBackupExport(tab) {
   vm.runInContext(source.slice(source.indexOf('var backupExportBtn')), tab);
   return { button, files };
 }
+
+test('«Выключить всё» возвращает стандартный счётчик на панели и в хранилище (#178)', async () => {
+  for (const mode of ['number', 'forum-plus']) {
+    const { ctx, local } = starterStorageContext();
+    local.settings.ui.notificationCountMode = mode;
+    ctx.settings = core.normalizeSettings(local.settings);
+    assert.ok(await ctx.applyForumSettingsSelection(core.disableForumEnhancements(ctx.settings), ctx.gradient, []));
+    assert.equal(local.settings.ui.notificationCountMode, 'standard');
+    assert.equal(ctx.settings.ui.notificationCountMode, 'standard');
+  }
+});
 
 test('Экспорт ждёт применения набора и команды «Выключить всё» в очереди модулей (#174, #178)', async t => {
   for (const mode of ['набор', 'выключение', 'отказ']) await t.test(mode, async () => {
