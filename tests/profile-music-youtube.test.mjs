@@ -1,0 +1,148 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import vm from 'node:vm';
+
+const source = fs.readFileSync(new URL('../src/modules/extension/content/theme-panel/profile-music-youtube.ts', import.meta.url), 'utf8');
+const origin = 'https://www.youtube.com';
+
+function setup(preview = false) {
+  const commands = [], errors = [], frames = [], listeners = new Map(), timers = new Set();
+  const events = {
+    addEventListener(name, fn) { listeners.set(name, fn); },
+    removeEventListener(name) { listeners.delete(name); }
+  };
+  const anchor = { after(frame) { frames.push(frame); } };
+  const player = { button: {}, start: 5, end: 15, bar: preview ? undefined : anchor };
+  const schedule = fn => { timers.add(fn); return fn; };
+  const clear = fn => timers.delete(fn);
+  let observe, finishes = 0;
+  const ctx = {
+    profileMusic: preview ? null : player, musicPreviewStatus: preview ? anchor : null,
+    window: events, location: { origin: 'https://forum.test' }, navigator: {},
+    settings: { ui: { profileMusicVolume: 42 } },
+    setInterval: schedule, setTimeout: schedule, clearInterval: clear, clearTimeout: clear,
+    IntersectionObserver: class {
+      constructor(fn) { observe = fn; }
+      observe() {}
+      disconnect() {}
+    },
+    document: {
+      ...events,
+      body: { appendChild(dock) { frames.push(dock.frame); } },
+      createElement(tag) {
+        if (tag === 'button') return { setAttribute() {}, addEventListener(_, fn) { this.click = fn; } };
+        if (tag === 'div') return {
+          classList: {
+            toggle(name, on) { this.compact = on; },
+            contains() { return this.compact; }
+          },
+          append(toggle, button, frame) {
+            this.frame = frame;
+            frame.close = button.click;
+            frame.toggle = toggle;
+          },
+          remove() {}
+        };
+        assert.equal(tag, 'iframe');
+        return {
+          style: {}, remove() { this.removed = true; },
+          contentWindow: { postMessage(data, target) {
+            assert.equal(target, origin);
+            commands.push(JSON.parse(data));
+          } }
+        };
+      }
+    },
+    isCurrentMusicPlayer: p => p === player, profileMusicLevel: p => p.volume / 100,
+    showProfileMusicButton(p, playing) { p.playing = playing; },
+    finishProfileMusic(p) { finishes++; p.widget.pause(); p.widget.seek(p.start); },
+    failProfileMusic(p, reason) { errors.push(reason); p.widget.destroy(); }
+  };
+  vm.runInNewContext(source, ctx);
+  ctx.mountProfileYouTube(player, 'https://youtu.be/psSxuSBCiiU');
+  function emit(event, info, overrides) {
+    listeners.get('message')({ origin, source: frames.at(-1).contentWindow, data: JSON.stringify({ event, info }), ...overrides });
+  }
+  function show() {
+    observe([{ target: frames.at(-1), intersectionRatio: 1, isIntersecting: true }]);
+  }
+  return { player, commands, errors, frames, timers, listeners, emit, show, finishes: () => finishes };
+}
+
+test('visible embed waits for visibility, honours Forum+ controls and finishes a clip once', () => {
+  const { player, frames, commands, emit, show, finishes, timers, listeners } = setup();
+  assert.equal(frames.length, 1);
+  const url = new URL(frames[0].src);
+  assert.equal(url.origin + url.pathname, origin + '/embed/psSxuSBCiiU');
+  assert.equal(url.searchParams.get('origin'), 'https://forum.test');
+  assert.equal(url.searchParams.get('start'), '5');
+  assert.equal(url.searchParams.get('controls'), '1');
+  emit('onReady');
+  assert.equal(commands.some(c => c.func === 'playVideo'), false);
+  show();
+  assert.equal(commands.at(-1).func, 'playVideo');
+  emit('onStateChange', 1);
+  emit('infoDelivery', { duration: 60, currentTime: 9 });
+  assert.equal(player.widget.duration, 60);
+  assert.equal(player.widget.currentTime, 9);
+  player.widget.volume(0.35);
+  assert.deepEqual(commands.at(-1).args, [35]);
+  player.widget.seek(12);
+  assert.deepEqual(commands.at(-1).args, [12, true]);
+  emit('infoDelivery', { currentTime: 15 });
+  emit('onStateChange', 0);
+  assert.equal(finishes(), 1);
+  assert.equal(player.widget.currentTime, 5);
+  player.widget.destroy();
+  assert.ok(frames[0].removed);
+  assert.equal(timers.size + listeners.size, 0);
+});
+
+test('closing and reopening resumes from last position and rejects stale or foreign errors', () => {
+  const { player, frames, emit, errors, show } = setup();
+  show();
+  emit('onReady');
+  emit('infoDelivery', { playerState: 1, currentTime: 11, videoData: { title: 'Song', author: 'Artist' } });
+  assert.equal(player.title, 'Song');
+  player.button.focus = () => {};
+  frames[0].close();
+  player.widget.play();
+  assert.ok(frames[0].removed);
+  assert.equal(new URL(frames[1].src).searchParams.get('start'), '11');
+  emit('onError', 150, { source: frames[0].contentWindow });
+  emit('onError', 150, { origin: 'https://example.test' });
+  assert.deepEqual(errors, []);
+  emit('onError', 150);
+  assert.deepEqual(errors, ['youtubeEmbed']);
+  assert.ok(frames[1].removed);
+});
+
+test('profile requests autoplay and retries a blocked start in the same iframe', () => {
+  const { player, frames, commands, emit, show } = setup();
+  show();
+  emit('onReady');
+  assert.equal(commands.at(-1).func, 'playVideo');
+  emit('onAutoplayBlocked');
+  assert.equal(player.blocked, true);
+  player.widget.play();
+  assert.equal(frames.length, 1);
+  assert.equal(commands.filter(c => c.func === 'playVideo').length, 2);
+  emit('onStateChange', 1);
+  assert.equal(player.playing, true);
+  assert.equal(player.blocked, false);
+  player.widget.destroy();
+});
+
+test('preview handles blocked autoplay, native play and natural end', () => {
+  const { player, emit, show, finishes } = setup(true);
+  show();
+  emit('onReady');
+  emit('onAutoplayBlocked');
+  assert.ok(player.blocked);
+  emit('onStateChange', 1);
+  assert.ok(player.playing);
+  emit('onStateChange', 0);
+  assert.equal(finishes(), 1);
+  assert.equal(player.playing, false);
+});

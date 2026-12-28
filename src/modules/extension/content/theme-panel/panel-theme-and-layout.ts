@@ -173,8 +173,18 @@ function syncLauncherAndPanelLayout() {
   syncContrastIndicator();
 }
 
+var lastProfileBannerDim;
 function syncUiControls() {
   var ui = settings.ui;
+  if (lastProfileBannerDim !== ui.profileBannerDim) {
+    lastProfileBannerDim = ui.profileBannerDim;
+    document.querySelectorAll('.UserCard.fp-has-profile-banner').forEach(function (card) {
+      if (card._fpAppliedProfile) applyProfileTextContrast(card, card._fpAppliedProfile);
+    });
+    var preview = profileEditorModal?.querySelector('[data-pe-preview]');
+    if (preview && profileDraft?.bannerUrl) applyProfileTextContrast(preview, profileDraft);
+    if (profileMusic) syncProfileMusicColor(profileMusic);
+  }
   panel.querySelectorAll('[data-ui-toggle]').forEach(function (input) {
     var key = input.dataset.uiToggle;
     if (key && Object.prototype.hasOwnProperty.call(ui, key)) {
@@ -194,6 +204,7 @@ function syncUiControls() {
     bgImageDim: function (v) { return v + '%'; },
     bgImageBlur: function (v) { return v + ' px'; },
     profileBannerDim: function (v) { return v + '%'; },
+    profileMusicIntensity: function (v) { return v + '%'; },
     profileMusicVolume: function (v) { return v + '%'; },
     ambientIntensity: function (v) { return v + '%'; }
   };

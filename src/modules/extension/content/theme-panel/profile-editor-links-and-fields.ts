@@ -118,8 +118,10 @@ musicPreviewButton.addEventListener('click', function () {
   musicPreviewStatus.textContent = 'Загрузка трека…';
   try {
     // Активируем контекст в обработчике клика до асинхронного запроса потока.
-    preview.context = new AudioContext();
-    preview.context.resume().catch(function () {});
+    if (!draft.musicUrl.startsWith('https://youtu.be/')) {
+      preview.context = new AudioContext();
+      preview.context.resume().catch(function () {});
+    }
     loadProfileMusic(preview);
   } catch (_) { failProfileMusic(preview); }
 });
@@ -155,7 +157,13 @@ musicStartField.addEventListener('input', changeProfileClip);
 musicEndField.addEventListener('input', changeProfileClip);
 
 function validateProfileMusicField(input) {
-  var invalid = Boolean(input.value.trim() && !core.normalizeProfileMusicUrl(input.value));
+  var normalized = core.normalizeProfileMusicUrl(input.value);
+  var invalid = Boolean(input.value.trim() && !normalized);
+  musicModeField.disabled = normalized.includes('/sets/');
+  if (musicModeField.disabled && musicModeField.value === 'clip') {
+    musicModeField.value = 'full';
+    readProfileClip();
+  }
   var error = profileEditorModal.querySelector('#fp-pe-music-error');
   error.hidden = !invalid;
   input.setCustomValidity(invalid ? error.textContent : '');

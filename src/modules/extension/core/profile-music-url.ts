@@ -12,6 +12,7 @@ function normalizeProfileMusicUrl(value) {
       return 'https://on.soundcloud.com' + path;
     }
     if (host === 'soundcloud.com') {
+      if (/^\/[\w-]+\/sets\/[\w-]+$/.test(path)) return 'https://soundcloud.com' + path;
       if (!/^\/[\w-]+\/[\w-]+$/.test(path) || /\/(sets|tracks|likes|reposts|albums|popular-tracks)$/.test(path)) return '';
       return 'https://soundcloud.com' + path;
     }

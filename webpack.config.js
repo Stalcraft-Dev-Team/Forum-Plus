@@ -8,7 +8,7 @@ const { name, displayName, version, description } = require('./package.json');
 const outputDirectories = { chrome: 'build', firefox: 'build-firefox' };
 const assets = {
     'assets/whats-new-7tv.gif': 'assets/whats-new-7tv.gif',
-    'node_modules/hls.js/dist/hls.light.min.js': 'src/hls.light.min.js',
+    'node_modules/hls.js/dist/hls.min.js': 'src/hls.min.js',
     'node_modules/hls.js/LICENSE': 'hls-LICENSE.txt',
     'src/pages/profile-reader.html': 'profile-reader.html',
     'src/pages/profile-reader.js': 'profile-reader.js',

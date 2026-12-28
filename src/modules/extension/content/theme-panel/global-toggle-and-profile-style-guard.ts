@@ -142,6 +142,7 @@ function applyCardPositionAndColorGuard(card, prof) {
     if (prof.bannerUrl && bannerImg && !card.classList.contains('fp-has-profile-banner')) {
       card.classList.add('fp-has-profile-banner');
     }
+    if (!card.style.getPropertyValue('--fp-prof-ink')) applyProfileTextContrast(card, prof);
     Object.keys(spec.vars).forEach(function (prop) {
       var expected = String(spec.vars[prop]);
       if ((card.style.getPropertyValue(prop) || '').trim() !== expected.trim()) {

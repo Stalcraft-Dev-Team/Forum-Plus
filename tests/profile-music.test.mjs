@@ -13,6 +13,65 @@ function resolver(fetch) {
   return ctx.resolveProfileMusic;
 }
 
+test('SoundCloud resolves short album links and hydrates unique IDs in batches of 50 in playlist order', async () => {
+  const batches = [];
+  const full = id => ({
+    id, title: 'Track ' + id, duration: 61001, media: { transcodings: [] },
+    permalink_url: 'https://soundcloud.com/test/track-' + id + '?si=discard',
+    policy: id === 4 ? 'BLOCK' : 'ALLOW'
+  });
+  const resolve = resolver(async (url, opts) => {
+    if (url.startsWith('https://on.soundcloud.com/')) {
+      assert.equal(opts.method, 'HEAD');
+      return { ok: true, url: 'https://soundcloud.com/test/sets/album?si=test' };
+    }
+    if (url === 'https://soundcloud.com/') return new Response('https://a-v2.sndcdn.com/assets/test.js');
+    if (url.endsWith('.js')) return new Response('client_id:"01234567890123456789012345678901"');
+    const endpoint = new URL(url);
+    if (endpoint.pathname === '/resolve') {
+      assert.equal(endpoint.searchParams.get('url'), 'https://soundcloud.com/test/sets/album');
+      return Response.json({
+        kind: 'playlist', title: 'Album', user: { username: 'Artist' },
+        artwork_url: 'https://i1.sndcdn.com/art.jpg',
+        tracks: [full(1), ...Array.from({ length: 102 }, (_, i) => ({ id: i + 2 })), { id: 2 }]
+      });
+    }
+    assert.equal(endpoint.origin + endpoint.pathname, 'https://api-v2.soundcloud.com/tracks');
+    const ids = endpoint.searchParams.get('ids').split(',').map(Number);
+    batches.push(ids.length);
+    return Response.json(ids.reverse().filter(id => id !== 5).map(full));
+  });
+  const result = await resolve('https://on.soundcloud.com/test123');
+  assert.deepEqual(batches, [50, 50, 2]);
+  assert.equal(result.playlist, true);
+  assert.equal(result.artist, 'Artist');
+  assert.equal(result.artwork, 'https://i1.sndcdn.com/art.jpg');
+  assert.equal(result.tracks.length, 104);
+  assert.equal(result.tracks[0].duration, 61);
+  assert.equal(result.tracks[3].url, '');
+  assert.equal(result.tracks[4].url, '');
+  assert.equal(result.tracks[101].title, 'Track 102');
+  assert.equal(result.tracks[102].url, 'https://soundcloud.com/test/track-103');
+  assert.deepEqual(result.tracks.at(-1), result.tracks[1]);
+  assert.equal(result.tracks[1].media, undefined);
+});
+
+test('Playlist queue skips unavailable rows, stops at the end and wraps only when enabled', () => {
+  const ctx = {};
+  vm.runInNewContext(fs.readFileSync(new URL('../src/modules/extension/content/theme-panel/profile-music-album.ts', import.meta.url), 'utf8'), ctx);
+  ctx.selectProfileTrack = (player, index) => { player.trackIndex = index; };
+  const player = { trackIndex: -1, album: { tracks: [{}, { url: 'a' }, {}, { url: 'b' }] } };
+  assert.equal(ctx.nextProfileTrack(player, false), true);
+  assert.equal(player.trackIndex, 1);
+  assert.equal(ctx.nextProfileTrack(player, false), true);
+  assert.equal(player.trackIndex, 3);
+  assert.equal(ctx.nextProfileTrack(player, false), false);
+  assert.equal(ctx.nextProfileTrack(player, true), true);
+  assert.equal(player.trackIndex, 1);
+  player.album.tracks = [{}];
+  assert.equal(ctx.nextProfileTrack(player, true), false);
+});
+
 test('SoundCloud caches client and stream, prefers MP3 and falls back to HLS', async () => {
   const calls = [];
   const resolve = resolver(async (url, opts) => {
@@ -45,21 +104,187 @@ test('SoundCloud caches client and stream, prefers MP3 and falls back to HLS', a
   assert.equal(new URL(calls[3]).searchParams.get('url'), 'https://soundcloud.com/user/first');
 });
 
-test('YouTube selects direct audio only and fails safely for inaccessible tracks', async () => {
-  const url = 'https://test.googlevideo.com/audio';
-  const resolve = resolver(async (_, opts) => {
-    const id = JSON.parse(opts.body).videoId;
-    if (id === 'loginprompt') return Response.json({ playabilityStatus: { status: 'LOGIN_REQUIRED' } });
-    return Response.json({
-      playabilityStatus: { status: 'OK' }, videoDetails: { title: 'Test' },
-      streamingData: { adaptiveFormats: [
-        { mimeType: 'video/webm', url: url + 'video', bitrate: 300 },
-        { mimeType: 'audio/mp4', url: 'https://googlevideo.com.evil.test/', bitrate: 200 },
-        { mimeType: 'audio/webm', url: id === 'abcdefghijk' ? url : undefined, bitrate: 100 }
-      ] }
+test('SoundCloud routes both protected formats to the official widget without requesting media', async () => {
+  for (const protocol of ['cbc-encrypted-hls', 'ctr-encrypted-hls']) {
+    const resolve = resolver(async url => {
+      if (url === 'https://soundcloud.com/') return new Response('https://a-v2.sndcdn.com/assets/test.js');
+      if (url.endsWith('.js')) return new Response('client_id:"01234567890123456789012345678901"');
+      if (url.includes('/resolve?')) return Response.json({
+        kind: 'track', policy: 'MONETIZE', title: 'Track',
+        user: { username: 'Channel' },
+        publisher_metadata: protocol === 'cbc-encrypted-hls' ? { artist: 'Artist' } : {},
+        permalink_url: protocol === 'cbc-encrypted-hls'
+          ? 'https://soundcloud.com/artist/song?si=abc&utm_source=share#t=1'
+          : 'https://soundcloud.com.evil.test/artist/song',
+        media: { transcodings: [{
+          format: { protocol, mime_type: 'audio/mp4; codecs="mp4a.40.2"' },
+          url: 'https://api-v2.soundcloud.com/media/test'
+        }] }
+      });
+      assert.fail('Unexpected media request');
     });
+    const link = 'https://soundcloud.com/user/track';
+    const result = await resolve(link);
+    assert.equal(result.widget, true);
+    assert.equal(result.title, protocol === 'cbc-encrypted-hls' ? 'Artist — Track' : 'Channel — Track');
+    assert.equal(result.url, protocol === 'cbc-encrypted-hls' ? 'https://soundcloud.com/artist/song' : link);
+  }
+});
+
+test('SoundCloud keeps an existing artist prefix in a track title', () => {
+  const ctx = {};
+  vm.runInNewContext(worker.slice(worker.indexOf('function soundCloudTrackTitle'), worker.indexOf('async function resolveSoundCloud')), ctx);
+  for (const title of ['Artist - Song', 'ARTIST — Song', 'Artist: Song']) {
+    assert.equal(ctx.soundCloudTrackTitle({ title, user: { username: 'Artist' } }), title);
+  }
+});
+
+test('SoundCloud prefers plain HLS and falls back to the cached official widget', async () => {
+  const resolve = resolver(async url => {
+    if (url === 'https://soundcloud.com/') return new Response('https://a-v2.sndcdn.com/assets/test.js');
+    if (url.endsWith('.js')) return new Response('client_id:"01234567890123456789012345678901"');
+    if (url.includes('/resolve?')) return Response.json({
+      kind: 'track', title: 'Track', media: { transcodings:
+        ['cbc-encrypted-hls', 'hls'].flatMap(protocol =>
+          ['audio/mp4', 'audio/mpegurl'].map((mime_type, index) => ({
+            format: { protocol, mime_type },
+            url: 'https://api-v2.soundcloud.com/media/' + protocol + index
+          })))
+      }
+    });
+    return Response.json({ url: 'https://test.sndcdn.com' + new URL(url).pathname });
   });
-  assert.equal((await resolve('https://youtu.be/abcdefghijk')).url, url);
-  await assert.rejects(resolve('https://youtu.be/12345678901'), /format/);
-  await assert.rejects(resolve('https://youtu.be/loginprompt'), /login/);
+  const url = 'https://soundcloud.com/user/track';
+  const first = await resolve(url);
+  assert.equal(first.hasAlternative, true);
+  assert.equal(first.url, 'https://test.sndcdn.com/media/hls0');
+  assert.equal(first.publicUrl, url);
+  assert.equal(first.hasWidget, true);
+  const next = await resolve(url, [first.variant]);
+  assert.equal(next.url, 'https://test.sndcdn.com/media/hls1');
+  const widget = await resolve(url, [first.variant, next.variant]);
+  assert.equal(widget.widget, true);
+  assert.equal(await resolve(url), widget);
+});
+
+function musicPlayer() {
+  const ctx = { window: new EventTarget(), document: new EventTarget(), clearTimeout };
+  vm.runInNewContext(fs.readFileSync(new URL('../src/modules/extension/content/theme-panel/profile-music.ts', import.meta.url), 'utf8'), ctx);
+  return ctx;
+}
+
+test('Widget accepts only its own messages, respects activation, loops clips and cleans up', () => {
+  const origin = 'https://w.soundcloud.com';
+  const player = { button: {}, start: 2, end: 5 };
+  const sent = [], debug = [];
+  let receive, removed = false;
+  const frame = {
+    contentWindow: { postMessage(data, target) {
+      assert.equal(target, origin);
+      sent.push(JSON.parse(data));
+    } },
+    remove() { removed = true; }
+  };
+  const ctx = {
+    console: { debug: (...args) => debug.push(args) }, failProfileMusic() {},
+    setTimeout, clearTimeout, profileMusic: player,
+    settings: { ui: { profileMusicVolume: 20 } }, navigator: { userActivation: { hasBeenActive: false } },
+    document: { createElement: () => frame, body: { appendChild() {} } },
+    window: {
+      addEventListener(_, fn) { receive = fn; },
+      removeEventListener(_, fn) { assert.equal(receive, fn); receive = null; }
+    },
+    profileMusicLevel: p => p.volume / 100, isCurrentMusicPlayer: p => p === player,
+    showProfileMusicButton(p, playing) { p.playing = playing; }
+  };
+  vm.runInNewContext(fs.readFileSync(new URL('../src/modules/extension/content/theme-panel/profile-music-widget.ts', import.meta.url), 'utf8'), ctx);
+  const source = fs.readFileSync(new URL('../src/modules/extension/content/theme-panel/profile-music.ts', import.meta.url), 'utf8');
+  vm.runInNewContext(source.slice(source.indexOf('function finishProfileMusic'), source.indexOf('function configureProfileClip')), ctx);
+  const link = 'https://soundcloud.com/user/title';
+  ctx.mountProfileWidget(player, link);
+  const emit = (method, value, from = origin, source = frame.contentWindow) =>
+    receive({ origin: from, source, data: JSON.stringify({ method, value }) });
+  try {
+    assert.equal(frame.allow, 'autoplay; encrypted-media; fullscreen');
+    assert.equal(debug[0][2], frame.src);
+    assert.ok(frame.src.includes('?url=' + encodeURIComponent(link) + '&'));
+    assert.equal(new URL(frame.src).searchParams.get('url'), link);
+    emit('ready', null, 'https://example.org');
+    emit('ready', null, origin, {});
+    assert.equal(sent.length, 0);
+    emit('ready');
+    emit('getDuration', 8000);
+    assert.equal(player.blocked, true);
+    assert.equal(sent.some(m => m.method === 'play'), false);
+    player.widget.play();
+    assert.deepEqual(sent.at(-2), { method: 'setVolume', value: 20 });
+    emit('playProgress', { currentPosition: 5100 });
+    assert.equal(player.playing, false);
+    assert.deepEqual(sent.at(-1), { method: 'seekTo', value: 2000 });
+    ctx.settings.ui.profileMusicLoop = true;
+    player.widget.play();
+    emit('playProgress', { currentPosition: 5100 });
+    assert.equal(sent.at(-1).method, 'play');
+    emit('play');
+    assert.equal(player.playing, true);
+    player.widget.pause();
+    emit('playProgress', { currentPosition: 2400 });
+    assert.equal(player.playing, false);
+    emit('error', { status: 400, message: 'Bad Request https://example.org/?si=secretValue' });
+    assert.equal(debug.at(-1)[2].status, 400);
+    assert.equal(debug.at(-1)[2].message, 'Bad Request [URL]');
+  } finally { player.widget.destroy(); }
+  assert.equal(removed, true);
+  assert.equal(receive, null);
+});
+
+test('HLS diagnostics identify the stage without exposing signed links', () => {
+  const { profileHlsFailure } = musicPlayer();
+  for (const [details, stage] of [
+    ['manifestLoadError', 'Плейлист HLS'], ['keyLoadError', 'Защищённый поток'], ['fragLoadError', 'Фрагмент HLS']
+  ]) {
+    const info = profileHlsFailure({ details, response: { code: 403, url: 'https://example.org/?secret' } });
+    assert.equal(info.label, stage + ' · HTTP 403');
+    assert.equal(info.detail, details);
+  }
+  const unavailable = profileHlsFailure({ details: 'keyLoadError', type: 'networkError', response: { code: 0 } });
+  assert.equal(unavailable.label, 'Защищённый поток · не удалось загрузить ключ');
+  assert.equal(profileHlsFailure({ details: 'https://example.org/?secret' }).detail, 'HLS');
+});
+
+test('Key failure on unmarked HLS switches to the widget using only the public link', () => {
+  const ctx = musicPlayer();
+  const stream = { publicUrl: 'https://soundcloud.com/user/title', url: 'https://test.sndcdn.com/private' };
+  const player = ctx.profileMusic = { stream, hlsFailure: { detail: 'keyLoadError' } };
+  let link;
+  ctx.useProfileWidget = (_, url) => { link = url; };
+  ctx.handleProfileStreamError(player, stream, 'hls');
+  assert.equal(link, stream.publicUrl);
+});
+
+test('HLS ignores late errors and stops after two alternative streams', () => {
+  const ctx = musicPlayer();
+  const stream = { hasAlternative: true, variant: 1 };
+  const player = ctx.profileMusic = {
+    stream, skipped: [0], attempt: 1, button: {}, audio: { removeAttribute() {}, load() {} }
+  };
+  let retries = 0, failures = 0;
+  ctx.loadProfileMusic = () => retries++;
+  ctx.failProfileMusic = () => failures++;
+  ctx.handleProfileStreamError(player, stream, 'hls');
+  ctx.handleProfileStreamError(player, stream, 'hls');
+  assert.deepEqual(player.skipped, [0, 1]);
+  assert.equal(retries, 1);
+  assert.equal(failures, 0);
+  player.stream = { hasAlternative: true, variant: 2 };
+  ctx.handleProfileStreamError(player, player.stream, 'timeout');
+  assert.equal(retries, 1);
+  assert.equal(failures, 1);
+});
+
+test('YouTube returns only a canonical embed link without network requests', async () => {
+  const resolve = resolver(() => assert.fail('unexpected fetch'));
+  const url = 'https://youtu.be/psSxuSBCiiU';
+  assert.deepEqual({ ...await resolve(url + '?si=test') }, { youtube: true, url, title: 'YouTube' });
+  await assert.rejects(resolve('https://youtu.be/invalid'), /youtubeEmbed/);
 });

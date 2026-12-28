@@ -14,9 +14,7 @@
     "https://soundcloud.com/*",
     "https://api-v2.soundcloud.com/*",
     "https://*.sndcdn.com/*",
-    "https://*.media-streaming.soundcloud.cloud/*",
-    "https://www.youtube.com/*",
-    "https://*.googlevideo.com/*"
+    "https://*.media-streaming.soundcloud.cloud/*"
   ],
   "optional_host_permissions": [
     "https://*/*",
@@ -41,7 +39,7 @@
         "https://forum.exbo.net/*"
       ],
       "js": [
-        "src/hls.light.min.js",
+        "src/hls.min.js",
         "src/core.js",
         "src/content.js"
       ],

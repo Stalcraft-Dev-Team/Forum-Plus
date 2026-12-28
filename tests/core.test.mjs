@@ -2365,8 +2365,10 @@ test('normalizeSettings applies 8-color defaults and clamps extended UI config c
     showDevBadges: true,
     hideRegionBadges: false,
     profileMusicEnabled: true,
+    profileMusicLoop: false,
     profileBannerDim: 40,
     profileMusicVolume: 20,
+    profileMusicIntensity: 50,
     profileThemesEnabled: true,
     profileEditButtonVisible: true,
     hideProfileBioChip: false,
@@ -5536,7 +5538,16 @@ test('profile banner dimming defaults to 40 percent and allows an undimmed banne
 test('profile music links are canonical, optional and survive FPP1', () => {
   const ui = core.normalizeUiConfig({});
   assert.equal(ui.profileMusicEnabled, true);
+  assert.equal(ui.profileMusicLoop, false);
+  assert.equal(core.normalizeUiConfig({ profileMusicLoop: true }).profileMusicLoop, true);
+  assert.equal(core.normalizeUiConfig({ profileMusicLoop: 'false' }).profileMusicLoop, false);
   assert.equal(ui.profileMusicVolume, 20);
+  assert.equal(ui.profileMusicIntensity, 50);
+  for (const [value, expected] of [[-1, 0], [0, 0], [75, 75], [101, 100], [NaN, 50], ['10', 50]]) {
+    const config = core.normalizeUiConfig({ profileMusicIntensity: value });
+    assert.equal(config.profileMusicIntensity, expected);
+    assert.equal(config.profileMusicVolume, 20);
+  }
   assert.equal(core.normalizeUiConfig({ profileMusicEnabled: false }).profileMusicEnabled, false);
   for (const [value, expected] of [[-1, 0], [0, 0], [101, 100], [NaN, 20], ['50', 20]]) {
     assert.equal(core.normalizeUiConfig({ profileMusicVolume: value }).profileMusicVolume, expected);
@@ -5547,7 +5558,8 @@ test('profile music links are canonical, optional and survive FPP1', () => {
     ['https://soundcloud.com/artist/track?utm_source=abc', 'https://soundcloud.com/artist/track'],
     ['https://on.soundcloud.com/gpuv6n3q503dlJVgnZ?si=abc', 'https://on.soundcloud.com/gpuv6n3q503dlJVgnZ'],
     ['https://on.soundcloud.com.evil.test/abcd', ''], ['https://on.soundcloud.com/abc/def', ''],
-    ['https://soundcloud.com.evil.test/a/b', ''], ['https://soundcloud.com/user/sets/test', ''],
+    ['https://soundcloud.com.evil.test/a/b', ''], ['https://soundcloud.com/user/sets/test?si=abc', 'https://soundcloud.com/user/sets/test'],
+    ['https://soundcloud.com/user/sets/', ''], ['https://soundcloud.com/user/sets/test/private', ''],
     ['https://youtu.be/no', ''], ['https://user@youtube.com/watch?v=abcdefghijk', ''], ['', '']
   ]) {
     const code = core.encodeProfileCode({ musicUrl: link });

@@ -988,11 +988,23 @@ chrome.runtime.onMessage.addListener(function (msg, sender, sendResponse) {
   if (!msg || typeof msg.type !== 'string') {
     return false;
   }
+  if (msg.type === 'FP_PROFILE_MUSIC_FAILED') {
+    if (sender.id !== chrome.runtime.id || !sender.url?.startsWith(FORUM_HOME_URL)) return false;
+    const link = normalizeProfileMusicUrl(msg.url);
+    const cached = profileMusicCache.get(link);
+    if (cached) cached.request.then(stream => {
+      if (stream.url === msg.streamUrl && profileMusicCache.get(link) === cached) profileMusicCache.delete(link);
+    }, () => {});
+    sendResponse({ ok: true });
+    return false;
+  }
   if (msg.type === 'FP_RESOLVE_PROFILE_MUSIC') {
     if (sender.id !== chrome.runtime.id || !sender.url?.startsWith(FORUM_HOME_URL)) return false;
     const link = normalizeProfileMusicUrl(msg.url);
     if (!link) return false;
-    resolveProfileMusic(link).then(sendResponse, error => {
+    const skipped = Array.isArray(msg.skipped)
+      ? msg.skipped.filter(n => Number.isSafeInteger(n) && n >= 0).slice(0, 2) : [];
+    resolveProfileMusic(link, skipped).then(sendResponse, error => {
       const known = ['login', 'unavailable', 'format', 'share', 'track', 'client'];
       const code = error.name === 'TimeoutError' ? 'timeout' : error.message;
       sendResponse({ error: known.includes(code) || code === 'timeout' ? code : 'network' });
@@ -1087,7 +1099,60 @@ function allowedMusicStream(value, domain) {
   } catch (_) { return false; }
 }
 
-async function resolveSoundCloud(link, signal, refresh = false) {
+function soundCloudTrackTitle(track) {
+  const title = String(track.title || 'Трек').trim();
+  const artist = [track.publisher_metadata?.artist, track.user?.username]
+    .find(value => typeof value === 'string' && value.trim())?.trim();
+  if (!artist) return title;
+  const prefix = title.slice(0, artist.length);
+  const rest = title.slice(artist.length);
+  if (prefix.toLowerCase() === artist.toLowerCase() && (!rest || /^\s*[-–—:|]/.test(rest))) return title;
+  return artist + ' — ' + title;
+}
+
+async function soundCloudPlaylist(playlist, api, signal) {
+  const items = Array.isArray(playlist.tracks) ? playlist.tracks : [];
+  const missing = [...new Set(items.filter(t => t && Number.isSafeInteger(t.id) &&
+    (!t.title || !t.permalink_url || !t.duration || !t.media)).map(t => t.id))];
+  const details = new Map();
+  // Группы по 50, не более трёх запросов одновременно. Порядок ответа API произвольный.
+  async function hydrate() {
+    while (missing.length) {
+      const endpoint = new URL('https://api-v2.soundcloud.com/tracks');
+      endpoint.searchParams.set('ids', missing.splice(0, 50).join(','));
+      try {
+        const batch = await api(endpoint);
+        if (Array.isArray(batch)) {
+          for (const track of batch) if (track?.id) details.set(track.id, track);
+        }
+      } catch (error) {
+        if (signal.aborted || /^(401|403)$/.test(error.message)) throw error;
+        // Сохраняем остальные строки, даже когда одна пачка недоступна.
+      }
+    }
+  }
+  await Promise.all([hydrate(), hydrate(), hydrate()]);
+  const tracks = items.map(item => {
+    const t = { ...item, ...details.get(item?.id) };
+    const url = normalizeProfileMusicUrl(t.permalink_url) ||
+      (t.user?.permalink && t.permalink && normalizeProfileMusicUrl('https://soundcloud.com/' + t.user.permalink + '/' + t.permalink)) || '';
+    const playable = t.policy !== 'BLOCK' && t.streamable !== false &&
+      url.startsWith('https://soundcloud.com/') && !url.includes('/sets/');
+    return {
+      title: String(t.title || 'Недоступный трек').slice(0, 160),
+      duration: Number.isFinite(t.duration) && t.duration > 0 ? Math.floor(t.duration / 1000) : 0,
+      url: playable ? url : ''
+    };
+  });
+  const image = playlist.artwork_url || items[0]?.artwork_url || details.get(items[0]?.id)?.artwork_url;
+  return {
+    playlist: true, title: playlist.title || 'Плейлист', artist: String(playlist.user?.username || '').slice(0, 120),
+    artwork: typeof image === 'string' && /^https:\/\/[a-z0-9-]+\.sndcdn\.com\//i.test(image) ? image : '',
+    tracks
+  };
+}
+
+async function resolveSoundCloud(link, signal, refresh = false, skipped = []) {
   if (link.startsWith('https://on.soundcloud.com/')) {
     // При redirect: manual браузер скрывает Location. HEAD не загружает страницу трека.
     const response = await fetch(link, {
@@ -1106,58 +1171,71 @@ async function resolveSoundCloud(link, signal, refresh = false) {
     const endpoint = new URL('https://api-v2.soundcloud.com/resolve');
     endpoint.searchParams.set('url', link);
     const track = await api(endpoint);
+    if (track.kind === 'playlist' && track.policy !== 'BLOCK') return await soundCloudPlaylist(track, api, signal);
     if (track.kind !== 'track' || track.policy === 'BLOCK') throw new Error('track');
+    const title = soundCloudTrackTitle(track);
+    const permalink = normalizeProfileMusicUrl(track.permalink_url);
+    const publicUrl = permalink.startsWith('https://soundcloud.com/') ? permalink : link;
     const formats = (track.media?.transcodings || []).filter(f => !f.snipped && f.url && f.format);
+    // Передаём виджету только публичную ссылку, без адресов защищённых потоков.
+    const hasWidget = formats.some(f => ['cbc-encrypted-hls', 'ctr-encrypted-hls'].includes(f.format.protocol));
     const choices = [
       ...formats.filter(f => f.format.protocol === 'progressive' && f.format.mime_type === 'audio/mpeg'),
-      ...formats.filter(f => f.format.protocol === 'hls' && /^audio\/(mp4|aac|mpeg|mpegurl)\b/i.test(f.format.mime_type))
+      ...formats.filter(f =>
+        f.format.protocol === 'hls' && /^audio\/(mp4|aac|mpeg|mpegurl)\b/i.test(f.format.mime_type))
     ];
-    for (const format of choices) {
+    // При повторе меняем тип плейлиста и протокол до смены битрейта.
+    const attempted = skipped.map(index => choices[index]?.format).filter(Boolean);
+    const remaining = choices.map((_, index) => index).filter(index => !skipped.includes(index));
+    const priority = index => {
+      const format = choices[index].format;
+      const sameType = attempted.some(item => item.mime_type === format.mime_type);
+      const sameProtocol = attempted.some(item => item.protocol === format.protocol);
+      const samePair = attempted.some(item => item.mime_type === format.mime_type && item.protocol === format.protocol);
+      return 4 * Number(samePair) + 2 * Number(sameType) + Number(sameProtocol);
+    };
+    remaining.sort((a, b) => priority(a) - priority(b));
+    for (const index of remaining) {
+      const format = choices[index];
       const media = new URL(format.url);
       if (media.origin !== endpoint.origin || !media.pathname.startsWith('/media/')) continue;
       if (track.track_authorization) media.searchParams.set('track_authorization', track.track_authorization);
       try {
         const { url } = await api(media);
         if (allowedMusicStream(url, 'sndcdn.com') || allowedMusicStream(url, 'media-streaming.soundcloud.cloud')) {
-          return { url, title: track.title, hls: format.format.protocol === 'hls' };
+          return {
+            url, title, hls: format.format.protocol === 'hls', hasWidget,
+            variant: index, hasAlternative: remaining.length > 1, publicUrl
+          };
         }
       } catch (error) {
         if (signal.aborted || /^(401|403)$/.test(error.message)) throw error;
       }
     }
+    if (hasWidget) return { widget: true, url: publicUrl, title };
     throw new Error('format');
   } catch (error) {
-    if (!refresh && /^(401|403)$/.test(error.message)) return resolveSoundCloud(link, signal, true);
+    if (!refresh && /^(401|403)$/.test(error.message)) return resolveSoundCloud(link, signal, true, skipped);
     throw error;
   }
 }
 
-async function resolveYouTube(link, signal) {
-  const videoId = link.split('/').pop();
-  const client = { clientName: 'ANDROID', clientVersion: '20.10.38', androidSdkVersion: 34, hl: 'ru' };
-  const response = await musicRequest('https://www.youtube.com/youtubei/v1/player?prettyPrint=false', signal, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ context: { client }, videoId })
-  });
-  const result = await response.json();
-  if (result.playabilityStatus?.status === 'LOGIN_REQUIRED') throw new Error('login');
-  if (result.playabilityStatus?.status !== 'OK') throw new Error('unavailable');
-  const audio = (result.streamingData?.adaptiveFormats || [])
-    .filter(f => /^audio\/(mp4|webm)\b/.test(f.mimeType) && allowedMusicStream(f.url, 'googlevideo.com'))
-    .sort((a, b) => b.bitrate - a.bitrate)[0];
-  if (!audio) throw new Error('format');
-  return { url: audio.url, title: result.videoDetails?.title, hls: false };
+async function resolveYouTube(link) {
+  const url = normalizeProfileMusicUrl(link);
+  if (!url.startsWith('https://youtu.be/')) throw new Error('youtubeEmbed');
+  return { youtube: true, url, title: 'YouTube' };
 }
 
-function resolveProfileMusic(link) {
+function resolveProfileMusic(link, skipped = []) {
   const cached = profileMusicCache.get(link);
-  if (cached?.until > Date.now()) return cached.request;
+  if (!skipped.length && cached?.until > Date.now()) return cached.request;
   const signal = AbortSignal.timeout(18000);
-  const resolve = link.startsWith('https://youtu.be/') ? resolveYouTube : resolveSoundCloud;
-  const request = resolve(link, signal).then(stream => ({
+  const source = link.startsWith('https://youtu.be/')
+    ? resolveYouTube(link) : resolveSoundCloud(link, signal, false, skipped);
+  const request = source.then(stream => ({
     ...stream, title: String(stream.title || 'Трек').slice(0, 160)
   })).catch(error => {
-    profileMusicCache.delete(link);
+    if (profileMusicCache.get(link)?.request === request) profileMusicCache.delete(link);
     throw error;
   });
   if (profileMusicCache.size >= 32) profileMusicCache.delete(profileMusicCache.keys().next().value);

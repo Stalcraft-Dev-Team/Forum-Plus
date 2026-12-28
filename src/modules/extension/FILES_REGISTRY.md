@@ -192,6 +192,9 @@
 - `page-bridge/forum-search-and-live-thread.ts` — Поиск тем, ников и сообщений по тексту и вложениям, обновление ленты и чтение дат тем из загруженных моделей Flarum (`feed-discussion-dates`).
 
 - `core/profile-music-url.ts` — проверка ссылок в core и background.
+- `content/theme-panel/profile-music-album.ts` — очередь и список треков альбома SoundCloud.
+- `content/theme-panel/profile-music-widget.ts` — управление официальным виджетом SoundCloud.
+- `content/theme-panel/profile-music-youtube.ts` — видимый плеер YouTube для профиля, мини-профиля и предпрослушивания.
 - `content/theme-panel/profile-music.ts` — проигрыватель, управление и очистка на переходах SPA.
 
 - `content/theme-panel/profile-music-bar.ts` — шкала частот, перемотка и громкость в шапке профиля.
