@@ -83,11 +83,16 @@ async function restoreCloudSettings(allowFreshRestore, onStartup) {
       fromTimestamp: getSettingsStorageTimestamp(localSettings),
       freshRestore: allowFreshRestore && !localSettings
     };
-    var saving = safeStorageSet(restored, 'local', cloudTimestamp, undefined, restore);
     var timestamp = settingsStorageUpdatedAt;
+    var saving = safeStorageSet(restored, 'local', cloudTimestamp, undefined, restore);
     return saving.then(function (saved) {
-      if (!saved || settingsStorageUpdatedAt !== timestamp) return false;
+      if (!saved) return false;
       if (restore.reconciled) return true;
+      // Пока ждали блокировку, могло прийти запоздалое событие именно о той
+      // локальной копии, которую мы уже прочитали и заменили под блокировкой.
+      if (settingsStorageUpdatedAt !== timestamp &&
+          (pendingLocalSettingsWrite || settingsStorageUpdatedAt > restore.fromTimestamp)) return false;
+      settingsStorageUpdatedAt = cloudTimestamp;
       settings = next;
       if (restored[GRADIENT_KEY]) gradient = restored[GRADIENT_KEY];
       if (restored[PRESET_KEY]) replacePanelPresets(restored[PRESET_KEY]);

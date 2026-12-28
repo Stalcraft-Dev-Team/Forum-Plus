@@ -360,7 +360,11 @@ async function persistStorageWrite(values, areaName, settingsTimestamp, onError,
       scheduleCloudSaveHook(payload[SETTINGS_KEY]);
     }
   }
-  if (areaName !== 'sync' && payload[SETTINGS_KEY]) settingsStorageUpdatedAt = payload[SETTINGS_KEY].storageUpdatedAt;
+  // Метка из sync ещё не подтверждена локально. До конца восстановления
+  // принимаем изменения из соседних вкладок, включая отзыв 7TV без новой метки.
+  if (areaName !== 'sync' && payload[SETTINGS_KEY] && settingsTimestamp === undefined) {
+    settingsStorageUpdatedAt = payload[SETTINGS_KEY].storageUpdatedAt;
+  }
   try {
     if (!storage) throw new Error('Storage unavailable');
     if (areaName === 'sync' && isCloudPayloadTooLarge(payload, storage)) throw new Error('QUOTA_BYTES_PER_ITEM');
@@ -528,7 +532,7 @@ async function persistStorageWrite(values, areaName, settingsTimestamp, onError,
       settingsStorageUpdatedAt = confirmedPanelBase.timestamp;
       panelAppearanceUpdatedAt = settingsStorageUpdatedAt;
       refreshStoredPanel();
-    } else if (areaName !== 'sync' && payload[SETTINGS_KEY]?.storageUpdatedAt === settingsStorageUpdatedAt) {
+    } else if (areaName !== 'sync' && settingsTimestamp === undefined && payload[SETTINGS_KEY]?.storageUpdatedAt === settingsStorageUpdatedAt) {
       settingsStorageUpdatedAt = previousTimestamp;
     }
     // Не возобновляем отправку и для правок, начатых до сообщения об отказе.

@@ -2915,6 +2915,54 @@ test('Поздний ответ панели после потери порта 
   });
 });
 
+test('Уведомление о предыдущей копии не мешает применить новую в текущей вкладке (#174)', async () => {
+  const { ctx: a, b, deliver, local } = consentTabs();
+  const version = (storageUpdatedAt, cardRadius) => ({
+    settings: { storageUpdatedAt, ui: { cloudSyncEnabled: true, cardRadius } }
+  });
+  installCloudRestore(a, version(200, 21));
+  assert.ok(await a.restoreCloudSettings(false));
+  installCloudRestore(b, version(456, 19));
+  const grant = delaySettingsLock(b);
+  const restoring = b.restoreCloudSettings(false);
+  await flush();
+  deliver(0);
+  assert.equal(b.settings.ui.cardRadius, 21);
+  grant();
+  assert.equal(await restoring, true);
+  deliver(1);
+  await flush();
+  assert.equal(local.settings.ui.cardRadius, 19);
+  assert.equal(b.settings.ui.cardRadius, 19);
+  assert.equal(b.settingsStorageUpdatedAt, 456);
+});
+
+test('Ожидание облачной копии не задерживает отзыв 7TV из другой вкладки (#174, #178)', async t => {
+  for (const mode of ['отказ записи', 'обрыв очереди', 'успех', 'локальная правка']) await t.test(mode, async () => {
+    const { b, area, choose, deliver, ui, local } = consentTabs();
+    installCloudRestore(b, { settings: { storageUpdatedAt: 456, ui: { cloudSyncEnabled: true, cardRadius: 19 } } });
+    const release = delaySettingsLock(b);
+    const restoring = b.restoreCloudSettings(false);
+    await flush();
+    assert.ok(await choose(false));
+    deliver(0);
+    assert.equal(ui.stops, 1, 'отзыв действует до получения блокировки');
+    if (mode === 'отказ записи') area.beforeWrite = async () => { throw Error('QUOTA_BYTES'); };
+    if (mode === 'локальная правка') {
+      await area.set({ settings: { ...local.settings, storageUpdatedAt: 200, ui: { ...local.settings.ui, cardRadius: 21 } } });
+      deliver(1);
+    }
+    release(mode !== 'обрыв очереди');
+    assert.equal(await restoring, mode === 'успех');
+    await flush();
+    assert.equal(b.settingsStorageUpdatedAt, local.settings.storageUpdatedAt);
+    assert.equal(b.settings.ui.sevenTvEnabled, false);
+    assert.equal(ui.starts, 1);
+    if (mode === 'локальная правка') assert.equal(b.settings.ui.cardRadius, 21);
+    if (mode === 'успех') assert.equal(b.settings.ui.cardRadius, 19);
+  });
+});
+
 test('После потери порта облако, импорт и тумблеры не переносят старое согласие в панель (#174, #178)', async t => {
   for (const mode of ['облако', 'импорт', 'синхронизация', 'включение без события', 'отказ чтения']) await t.test(mode, async () => {
     const { ctx: a, b, area, choose, deliver, local, ui, second, writes } = consentTabs();
