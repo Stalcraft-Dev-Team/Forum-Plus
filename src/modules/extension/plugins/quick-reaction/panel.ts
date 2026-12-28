@@ -50,8 +50,12 @@ export function createQrPanelRenderer(callbacks: QrPanelCallbacks): {
   const status = document.createElement('span');
   status.className = 'qr-footer__status';
   status.setAttribute('aria-live', 'polite');
-  status.textContent = 'Настройки сохраняются автоматически';
+  const defaultStatus = 'Настройки сохраняются автоматически';
+  status.textContent = defaultStatus;
+  const pendingSaves = new Map<string, number>();
+  const failedSaves = new Map<string, string>();
   let saveRevision = 0;
+  let savedStatus = defaultStatus;
   let cleanupChances: (() => void) | null = null;
   let hotkeyListenerBound = false;
   let didInitialScroll = false;
@@ -61,13 +65,37 @@ export function createQrPanelRenderer(callbacks: QrPanelCallbacks): {
   let replyDraft: { text: string } | undefined;
   let pendingReply: { quickReplyText: string } | undefined;
 
-  const save = (partial: QrPanelEdit, message = 'Сохранено', onResult?: (saved: boolean) => void) => {
+  const refreshSaveStatus = () => {
+    const errors = [...new Set(failedSaves.values())];
+    if (pendingSaves.size) errors.push('Сохранение…');
+    else if (errors.length) errors.push('Повторите попытку.');
+    status.textContent = errors.join(' ') || savedStatus;
+  };
+
+  // Новая отправка заменяет только прежний запрос того же поля. Например,
+  // запись звезды не подтверждает сохранение текста быстрого ответа.
+  const beginSave = (key: string, message: string, error: string) => {
     const revision = ++saveRevision;
-    status.textContent = 'Сохранение…';
+    pendingSaves.set(key, revision);
+    refreshSaveStatus();
+    return (saved: boolean) => {
+      if (pendingSaves.get(key) !== revision) return;
+      pendingSaves.delete(key);
+      if (saved) {
+        failedSaves.delete(key);
+        if (revision === saveRevision) savedStatus = message;
+      } else failedSaves.set(key, error);
+      refreshSaveStatus();
+    };
+  };
+
+  const save = (partial: QrPanelEdit, message = 'Сохранено', onResult?: (saved: boolean) => void) => {
+    const key = 'favorite' in partial ? 'favorite:' + partial.favorite.id : Object.keys(partial)[0];
+    const error = 'quickReplyText' in partial ? 'Не удалось сохранить текст быстрого ответа.'
+      : 'favorite' in partial ? 'Не удалось сохранить избранное.' : 'Не удалось сохранить настройки.';
+    const finish = beginSave(key, message, error);
     return callbacks.saveSettings(partial, saved => {
-      if (revision === saveRevision) {
-        status.textContent = saved ? message : 'Не удалось сохранить настройки. Повторите попытку.';
-      }
+      finish(saved);
       onResult?.(saved);
     });
   };
@@ -116,6 +144,9 @@ export function createQrPanelRenderer(callbacks: QrPanelCallbacks): {
     focusFavorites = false;
     replyDraft = undefined;
     status.remove();
+    failedSaves.clear();
+    savedStatus = defaultStatus;
+    refreshSaveStatus();
     confirmingReset = false;
     didInitialScroll = false;
     clearTimeout(confirmResetTimer);
@@ -234,12 +265,8 @@ export function createQrPanelRenderer(callbacks: QrPanelCallbacks): {
           }
           confirmingReset = false;
           clearTimeout(confirmResetTimer);
-          const revision = ++saveRevision;
-          status.textContent = 'Сохранение…';
-          const saved = await callbacks.resetCounters();
-          if (revision === saveRevision) {
-            status.textContent = saved ? 'Счётчики и топ реакций сброшены' : 'Не удалось сбросить счётчики. Повторите попытку.';
-          }
+          const finish = beginSave('counters', 'Счётчики и топ реакций сброшены', 'Не удалось сбросить счётчики.');
+          finish(await callbacks.resetCounters());
         },
       }));
     }

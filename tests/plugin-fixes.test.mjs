@@ -1611,6 +1611,70 @@ test('Quick Reaction показывает результат последней 
   } finally { gate.resolve(); plugin.destroy(); }
 });
 
+test('Успешная запись звезды не скрывает отложенную ошибку текста Quick Reaction (#178)', async () => {
+  const { storage, body, plugin, data, key } = openQrSettingsForTest();
+  const reply = () => body.querySelector('.qr-reply-input');
+  const status = () => body.querySelector('.qr-footer__status').textContent;
+  const submit = () => reply().parentElement.dispatchEvent(new Event('submit', { cancelable: true }));
+  const gate = Promise.withResolvers();
+  try {
+    await flush();
+    storage.afterRead = async () => {
+      storage.afterRead = null;
+      await gate.promise;
+      throw Error('Read failed');
+    };
+    reply().value = 'Новый текст';
+    reply().dispatchEvent(new Event('input'));
+    submit();
+    await flush();
+    body.querySelector('.qr-reaction-star').click();
+    gate.resolve();
+    await flush();
+    assert.equal(data[key].favoriteReactionIds.length, 1);
+    assert.equal(data[key].quickReplyText, 'Сохранённый ответ');
+    assert.equal(reply().value, 'Новый текст');
+    assert.match(status(), /Не удалось сохранить текст быстрого ответа/);
+    submit();
+    assert.match(status(), /Сохранение…/);
+    await flush();
+    assert.equal(data[key].quickReplyText, 'Новый текст');
+    assert.equal(status(), 'Сохранено');
+  } finally { gate.resolve(); plugin.destroy(); }
+});
+
+test('В Quick Reaction каждая звезда и сброс счётчиков подтверждаются отдельно (#178)', async () => {
+  const { storage, body, plugin, data, key } = openQrSettingsForTest(7);
+  const stars = () => body.querySelectorAll('.qr-reaction-star');
+  const reset = () => body.querySelector('.qr-counter-card__right').querySelector('button').click();
+  const status = () => body.querySelector('.qr-footer__status').textContent;
+  try {
+    await flush();
+    storage.failWrite = true;
+    const first = stars()[0].getAttribute('aria-label');
+    stars()[0].click();
+    await flush();
+    reset();
+    reset();
+    await flush();
+    storage.failWrite = false;
+    stars()[1].click();
+    await flush();
+    assert.equal(data[key].favoriteReactionIds.length, 1);
+    assert.match(status(), /избранное/);
+    assert.match(status(), /счётчики/);
+    stars().find(star => star.getAttribute('aria-label') === first).click();
+    await flush();
+    assert.equal(data[key].favoriteReactionIds.length, 2);
+    assert.doesNotMatch(status(), /избранное/);
+    assert.match(status(), /счётчики/);
+    reset();
+    reset();
+    await flush();
+    assert.match(status(), /сброшены/);
+  } finally { plugin.destroy(); }
+});
+
 test('Черновик быстрого ответа переживает отказ записи и обновление избранного до повтора (#178)', async () => {
   const { storage, body, plugin, data, key } = openQrSettingsForTest();
   const reply = () => body.querySelector('.qr-reply-input');
@@ -1629,6 +1693,7 @@ test('Черновик быстрого ответа переживает отк
     await flush();
     assert.equal(reply().value, 'Новый ответ');
     assert.equal(data[key].quickReplyText, 'Сохранённый ответ');
+    assert.match(body.querySelector('.qr-footer__status').textContent, /Не удалось сохранить текст быстрого ответа/);
     assert.equal(reply().parentElement.querySelector('button').disabled, false);
     submit();
     await flush();
