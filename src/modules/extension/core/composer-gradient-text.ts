@@ -278,6 +278,7 @@ function splitComposerGradientParts(rawText, selectionStart, selectionEnd, forGr
   var indexLimit = text.lastIndexOf(')');
   var inlineEnd = -1;
   var underlineWidth = 0;
+  var spoilerUnderlines = [];
   var lastUnderscore = text.lastIndexOf('_');
   var mentionMarks = /\p{M}+/uy;
   // У незакрытого спойлера не сканируем остаток строки заново за каждым открытием.
@@ -295,8 +296,9 @@ function splitComposerGradientParts(rawText, selectionStart, selectionEnd, forGr
       continue;
     }
     // Спойлеры действуют до конца строки. Учитываем и токены до начала выделения.
-    if ((spoilerStart >= 0 || pipeSpoiler || underlineWidth) && /[\r\n]/.test(text.slice(checkedTo, match.index))) {
+    if ((spoilerStart >= 0 || pipeSpoiler || underlineWidth || spoilerUnderlines.length) && /[\r\n]/.test(text.slice(checkedTo, match.index))) {
       underlineWidth = 0;
+      spoilerUnderlines.length = 0;
       spoilerStart = -1;
       pipeSpoiler = false;
     }
@@ -387,6 +389,19 @@ function splitComposerGradientParts(rawText, selectionStart, selectionEnd, forGr
       if (quoteEndIdx > match.index && (quoteEndIdx <= start || (match.index >= start && quoteEndIdx <= end))) {
         keepText = text.slice(match.index, quoteEndIdx);
         tokenRx.lastIndex = quoteEndIdx;
+      }
+    }
+    // В предпросмотре содержимое спойлера образует отдельную группу.
+    // В __текст ||__ключ__||__ внутренние маркеры не закрывают внешние.
+    if (keepText === '||' || keepText === '>!' || keepText === '!<' ||
+        (!link && /^\[\/?spoiler[=\]]/i.test(keepText))) {
+      var boundary = keepText[0] === '[' ? (keepText[1] === '/' ? '[/spoiler]' : '[spoiler]') : keepText;
+      if (spoilerUnderlines.length && spoilerUnderlines.at(-1).close === boundary) {
+        underlineWidth = spoilerUnderlines.pop().width;
+      } else if (boundary === '||' || boundary === '>!' || boundary === '[spoiler]') {
+        var close = boundary === '||' ? '||' : boundary === '>!' ? '!<' : '[/spoiler]';
+        spoilerUnderlines.push({ close: close, width: underlineWidth });
+        underlineWidth = 0;
       }
     }
     // У длинного ника часть закрывающих подчёркиваний может попасть за

@@ -13,6 +13,37 @@ const solid = text => core.applyAutoSolidColorToComposerText(text, stops[0]);
 const gradient = text => core.applyAutoGradientToComposerText(text, stops);
 const render = core.renderComposerMarkupPreview;
 
+test('Подчёркивания внутри спойлера не закрывают внешнее выделение при окраске (#175)', () => {
+  const strip = html => html.replace(/<span style="color:#[a-f0-9]{6}">([^<]*)<\/span>/gi, '$1');
+  for (const [open, close] of [['||', '||'], ['>!', '!<'], ['[spoiler]', '[/spoiler]'], ['[spoiler=Секрет]', '[/spoiler]']]) {
+    for (const mark of ['__', '___']) {
+      const inner = open + mark + 'ключ' + mark + close;
+      const text = mark + 'Подсказка ' + inner + ' и ' + inner + mark;
+      const expected = render(text);
+      assert.equal((expected.match(/<strong>/g) || []).length, 3, text);
+      for (const format of [solid, gradient]) assert.equal(strip(render(format(text))), expected, text);
+      const start = text.indexOf(mark + 'ключ');
+      const end = start + mark.length * 2 + 'ключ'.length;
+      const selection = core.buildComposerGradientBbcode(text, stops, undefined, start, end);
+      assert.equal(strip(render(text.slice(0, start) + selection + text.slice(end))), expected, text);
+    }
+  }
+});
+
+test('Одиночное подчёркивание между пробелами не мешает выделению до и после окраски (#175)', () => {
+  for (const [mark, tag] of [['_', 'em'], ['__', 'strong'], ['___', 'em']]) {
+    for (const body of ['А _ Б', 'А _ `код` _ Б']) {
+      const text = '||' + mark + body + mark + '||';
+      const expected = render(text);
+      assert.ok(expected.includes('<' + tag + '>'), text);
+      for (const format of [solid, gradient]) {
+        assert.equal(render(format(text)).replace(/<span style="color:#[a-f0-9]{6}">([^<]*)<\/span>/gi, '$1'), expected);
+      }
+    }
+  }
+  assert.equal(render('А _ Б _ В'), 'А _ Б _ В');
+});
+
 test('Звёздочки в имени не перехватывают курсив вокруг упоминания (#175)', () => {
   for (const prefix of ['@', '@&', '#', '#&']) {
     const mention = prefix + '"*(Игрок)*"#4';
