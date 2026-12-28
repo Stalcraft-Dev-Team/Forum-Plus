@@ -355,6 +355,39 @@ test('Два зачёркнутых индекса оставляют между
   }
 });
 
+test('Зачёркивание перед нижним индексом в двух формулах не открывает блок кода (#175)', () => {
+  const raw = '~~H~~~(2)O и ~~CO~~~(2)';
+  const strip = html => html.replace(/<span style="color:#[a-f0-9]{6}">([^<]*)<\/span>/gi, '$1');
+  for (const format of [s => s, solid, gradient]) {
+    assert.equal(strip(render(format(raw))), '<del>H</del><sub>2</sub>O и <del>CO</del><sub>2</sub>');
+    assert.equal(strip(render(format('~~~(2)O~~ и ~~~(3)O~~'))), '<del><sub>2</sub>O</del> и <del><sub>3</sub>O</del>');
+    assert.equal(strip(render(format('~~~(2)~~~~~(3)~~'))), '<del><sub>2</sub></del><del><sub>3</sub></del>');
+    assert.equal(strip(render(format('~~H~(2)O~~~(3) и ~~CO~~~(2)'))),
+      '<del>H<sub>2</sub>O</del><sub>3</sub> и <del>CO</del><sub>2</sub>');
+    const link = '[2](https://ex.bo/~abc)';
+    const index = '~~~(' + link + ')~~';
+    const html = '<del><sub>' + render(link) + '</sub></del>';
+    assert.equal(render(format(index + ' или ' + index)), html + ' ' + render(format('или')) + ' ' + html);
+  }
+  const start = raw.indexOf('O и');
+  assert.equal(core.buildComposerGradientBbcode(raw, stops, undefined, start, start + 3), gradient('O и'));
+});
+
+test('Код после формулы и выражение в скобках между тройными тильдами защищены (#175)', () => {
+  const formula = '~~H~~~(2)O';
+  for (const format of [s => s, solid, gradient]) {
+    assert.equal(render(format('~~~(x) + ~~y~~~')), '<pre class="fp-prev-code"><code>(x) + ~~y</code></pre>');
+    for (const code of ['~~~(x) + y~~~', '~~~js\n(x) + y\n~~~']) {
+      assert.equal(render(format(formula + ' и ' + code)),
+        render(format(formula + ' и')) + ' <pre class="fp-prev-code"><code>(x) + y</code></pre>');
+      assert.equal(render(format(formula + '\n' + code)),
+        render(format(formula)) + '<br><pre class="fp-prev-code"><code>(x) + y</code></pre>');
+      assert.equal(render(format('~~текст~~ и ' + code)),
+        render(format('~~текст~~ и')) + ' <pre class="fp-prev-code"><code>(x) + y</code></pre>');
+    }
+  }
+});
+
 test('Окрашивание сохраняет три подчёркивания жирного курсива в спойлере (#175)', () => {
   for (const [left, right] of [['||', '||'], ['>!', '!<'], ['[spoiler]', '[/spoiler]'], ['', '']]) {
     const text = left + '___слово___' + right;

@@ -385,8 +385,8 @@ function renderComposerMarkupPreview(rawText) {
   function renderPreviewGroup(value) {
     // У подписи уже своя группа. Скобка в её тексте не закроет внешний индекс.
     if (value.includes('^(') || value.includes('~(')) {
-      // Перед ~(2) может стоять целая пара ~~. В ~~(2) обе тильды относятся к зачёркиванию.
-      value = value.replace(/(<[^>]+>)|(\^|(?<=(?:^|[^~])(?:~~)?)~)\(([^<>()\n]+)\)/g, function (match, tag, marker, inner) {
+      // Перед ~(2) могут стоять пары ~~ от соседних зачёркиваний. В ~~(2) индекса нет.
+      value = value.replace(/(<[^>]+>)|(\^|(?=~\()(?<=(?:^|[^~])(?:~~)*)~)\(([^<>()\n]+)\)/g, function (match, tag, marker, inner) {
         if (tag || !isWholePreviewFragment(inner)) return match;
         var element = marker === '^' ? 'sup' : 'sub';
         var index = previewGroups.push('<' + element + '>' + renderPreviewGroupContent(inner) + '</' + element + '>') - 1;
