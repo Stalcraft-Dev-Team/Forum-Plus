@@ -23,7 +23,14 @@ function applyBackgroundPalette(palette, checkAppearance, undoStep) {
   renderColorControls();
   var saving = saveStorage(null, { replaceTheme: true, checkAppearance: checkAppearance });
   pendingPaletteWrite = saving;
-  return saving.then(function (saved) {
+  return saving.then(async function (saved) {
+    // Пока есть следующая правка, панель может показывать результат неудачной
+    // отмены. Только последняя запись применит или откатит весь снимок.
+    var awaitedPanelWrite = saving;
+    while (pendingPaletteWrite === saving && pendingLocalSettingsWrite && pendingLocalSettingsWrite !== awaitedPanelWrite) {
+      awaitedPanelWrite = pendingLocalSettingsWrite;
+      await awaitedPanelWrite;
+    }
     // Поздний ответ после потери порта не должен менять историю нового подбора.
     if (pendingPaletteWrite !== saving) return saved;
     pendingPaletteWrite = null;

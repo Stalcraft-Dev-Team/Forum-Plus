@@ -3551,20 +3551,26 @@ test('Запоздалый подбор палитры сохраняет све
   });
 });
 
+function paletteUndoTabs() {
+  const tabs = consentTabs();
+  const { ctx: a, b, local } = tabs;
+  const url = 'https://forum.exbo.net/palette.png';
+  for (const item of [a, b, local]) Object.assign(item.settings.ui, {
+    bgImageUrl: url, bgImageEnabled: true, bgAutoPaletteEnabled: true
+  });
+  for (const tab of [a, b]) tab.confirmedPanelBase = tab.capturePanelBase(tab.settings);
+  const undo = Object.assign(new EventTarget(), { hidden: true });
+  b.panel.querySelector = s => s === '[data-bg-undo-palette]' ? undo : null;
+  run(b, 'content/theme-panel/background-palette-extraction');
+  b.samplePixelsViaBackground = async () => ({ pixels: [80, 60, 140, 255, 195, 120, 25, 255] });
+  const original = b.backgroundPaletteSignature(b.settings, b.gradient);
+  const click = () => undo.dispatchEvent(new Event('click'));
+  return { ...tabs, url, undo, original, click };
+}
+
 test('Отмена автопалитры ждёт записи, сохраняет ручные цвета и допускает повтор после отказа (#174)', async t => {
   for (const mode of ['до подтверждения', 'новый цвет', 'после onChanged', 'новый градиент', 'отказ записи', 'другая настройка']) await t.test(mode, async () => {
-    const { ctx: a, b, local, area, second, writes, deliver } = consentTabs();
-    const url = 'https://forum.exbo.net/palette.png';
-    for (const item of [a, b, local]) Object.assign(item.settings.ui, {
-      bgImageUrl: url, bgImageEnabled: true, bgAutoPaletteEnabled: true
-    });
-    for (const tab of [a, b]) tab.confirmedPanelBase = tab.capturePanelBase(tab.settings);
-    const undo = Object.assign(new EventTarget(), { hidden: true });
-    b.panel.querySelector = s => s === '[data-bg-undo-palette]' ? undo : null;
-    run(b, 'content/theme-panel/background-palette-extraction');
-    b.samplePixelsViaBackground = async () => ({ pixels: [80, 60, 140, 255, 195, 120, 25, 255] });
-    const original = b.backgroundPaletteSignature(b.settings, b.gradient);
-    const click = () => undo.dispatchEvent(new Event('click'));
+    const { ctx: a, b, local, area, second, writes, deliver, url, undo, original, click } = paletteUndoTabs();
     const grant = delaySettingsLock(b);
     b.extractPaletteFromImageUrl(url, false);
     await flush();
@@ -3622,6 +3628,63 @@ test('Отмена автопалитры ждёт записи, сохраня�
       assert.equal(local.settings.ui.cardRadius, before.settings.ui.cardRadius);
       assert.equal(second.status.at(-1), 'Прежние цвета восстановлены');
     }
+  });
+});
+
+test('После отказа отмены автопалитры учитывается последняя правка в очереди панели (#174)', async t => {
+  for (const mode of ['радиус', 'два изменения', 'ручной цвет', 'отказ цвета']) await t.test(mode, async () => {
+    const { b, local, area, url, undo, original, click } = paletteUndoTabs();
+    b.extractPaletteFromImageUrl(url, false);
+    await flush();
+    const applied = b.backgroundPaletteSignature(b.settings, b.gradient);
+    const range = Object.assign(new EventTarget(), { dataset: { uiRange: 'cardRadius' }, value: 19 });
+    b.panel.querySelectorAll = s => s === '[data-ui-range]' ? [range] : [];
+    run(b, 'content/theme-panel/panel-ui-settings-controls');
+    const fail = async () => { throw Error('QUOTA_BYTES'); };
+    area.beforeWrite = fail;
+    click();
+    const failedUndo = b.pendingLocalSettingsWrite;
+    const grant = delaySettingsLock(b);
+    range.dispatchEvent(new Event('input'));
+    const radius = b.pendingLocalSettingsWrite;
+    assert.equal(await failedUndo, false);
+    await flush();
+    area.beforeWrite = null;
+    grant();
+    if (mode !== 'радиус') {
+      // Ещё одна правка поступила после отказа, пока радиус не записан.
+      const release = delaySettingsLock(b);
+      if (mode === 'два изменения') {
+        range.value = 21;
+        range.dispatchEvent(new Event('input'));
+      } else {
+        bindColorUndo(b);
+        b.updateColor('accent', '#123456');
+      }
+      const last = b.pendingLocalSettingsWrite;
+      assert.ok(await radius);
+      await flush();
+      if (mode === 'отказ цвета') area.beforeWrite = fail;
+      release();
+      assert.equal(await last, mode !== 'отказ цвета');
+      area.beforeWrite = null;
+    } else assert.ok(await radius);
+    await flush();
+    const expectedRadius = mode === 'два изменения' ? 21 : 19;
+    assert.equal(local.settings.ui.cardRadius, expectedRadius);
+    if (mode === 'ручной цвет') {
+      assert.equal(undo.hidden, true);
+      click();
+      await flush();
+      assert.equal(local.settings.customTheme.accent, '#123456');
+      return;
+    }
+    assert.equal(b.backgroundPaletteSignature(b.settings, b.gradient), applied);
+    assert.ok(!undo.hidden && !undo.disabled);
+    click();
+    assert.ok(await b.pendingLocalSettingsWrite);
+    assert.equal(b.backgroundPaletteSignature(local.settings, local.gradient), original);
+    assert.equal(local.settings.ui.cardRadius, expectedRadius);
   });
 });
 
