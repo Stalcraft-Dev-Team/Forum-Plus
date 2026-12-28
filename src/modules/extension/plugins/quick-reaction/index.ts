@@ -199,7 +199,7 @@ export const quickReactionPlugin: ForumPlusPlugin = {
       getState: () => ({ settings, reactions, counter, dailyCounter, reactionStats, snowmanMisses }),
       saveSettings: async (partial, onResult) => {
         if (destroyed) return;
-        let next: QrSettings | undefined;
+        let next: Partial<QrSettings> | undefined;
         let revision: number | undefined;
         const saved = await ctx.storage.updateSettings(current => {
           // Отправленный текст сохраняем даже при паузе, пока запрос ждал
@@ -210,14 +210,18 @@ export const quickReactionPlugin: ForumPlusPlugin = {
           const base = current && typeof current === 'object' ? current : settingsLoaded ? settings : DEFAULT_SETTINGS;
           if ('favorite' in partial) {
             // За время ожидания очереди могли изменить другие звёзды или уже применить этот выбор.
-            next = normalizeSettings(base);
+            const updated = normalizeSettings(base);
             const { id, selected } = partial.favorite;
-            const ids = next.favoriteReactionIds;
+            const ids = updated.favoriteReactionIds;
             const index = ids.indexOf(id);
             if (selected && index === -1) ids.push(id);
             if (!selected && index !== -1) ids.splice(index, 1);
+            next = updated;
           } else {
             next = normalizeSettings({ ...base, ...partial });
+            // До первого каталога панель показывает запасные реакции. Только
+            // ручной выбор звезды может сохранить их вместо случайного набора.
+            if (!hasSavedQrFavorites(current)) delete next.favoriteReactionIds;
           }
           return next;
         });
@@ -230,8 +234,9 @@ export const quickReactionPlugin: ForumPlusPlugin = {
         // Если порт закрылся после записи, другой набор мог прийти до ответа set.
         if (revision === settingsRevision) {
           settingsRevision++;
-          settings = next;
-          settingsLoaded = favoritesInitialized = true;
+          settings = normalizeSettings(next);
+          settingsLoaded = true;
+          favoritesInitialized = hasSavedQrFavorites(next);
           syncQrStateOnSettingsChange(settings, controller);
         }
         onResult?.(true);

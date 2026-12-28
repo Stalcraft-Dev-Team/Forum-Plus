@@ -1210,6 +1210,8 @@ function openQrSettingsForTest(initialCounter, legacy) {
   const { createQrController } = ctx.load('quick-reaction/controller');
   ctx.cache.set('quick-reaction/controller', { createQrController(callbacks) {
     ctx.increment = callbacks.onCounterIncrement;
+    ctx.needsInitialFavorites = callbacks.needsInitialFavorites;
+    ctx.onCatalogFromPage = callbacks.onCatalogFromPage;
     return createQrController(callbacks);
   } });
   ctx.cache.set('quick-reaction/panel', { createQrPanelRenderer(callbacks) {
@@ -1225,6 +1227,63 @@ function openQrSettingsForTest(initialCounter, legacy) {
   });
   return { ...ctx, plugin, body, panel };
 }
+
+test('Сохранение текста до первого каталога оставляет выбор избранного за Quick Reaction (#178)', async t => {
+  for (const notify of [true, false]) await t.test(notify ? 'с onChanged' : 'до onChanged', async () => {
+    const { storage, body, plugin, data, key, needsInitialFavorites, onCatalogFromPage } = openQrSettingsForTest();
+    try {
+      await flush();
+      storage.deliver({ [key]: { enabled: true, showQuickReplyButton: false } });
+      assert.equal(needsInitialFavorites(), true);
+      const set = storage.local.set;
+      if (!notify) storage.local.set = async values => { Object.assign(data, structuredClone(values)); };
+      const reply = body.querySelector('.qr-reply-input');
+      reply.value = 'Ответ до загрузки каталога';
+      reply.dispatchEvent(new Event('input'));
+      reply.parentElement.dispatchEvent(new Event('submit', { cancelable: true }));
+      await flush();
+      storage.local.set = set;
+      assert.equal(Object.hasOwn(data[key], 'favoriteReactionIds'), false);
+      assert.equal(needsInitialFavorites(), true);
+      const catalog = ['35', '11', '12', '13', '14', '15'].map(id => ({ id, enabled: id !== '15' }));
+      onCatalogFromPage(catalog);
+      await flush();
+      const ids = data[key].favoriteReactionIds;
+      assert.equal(ids[0], '35');
+      assert.equal(ids.length, 4);
+      assert.equal(new Set(ids).size, 4);
+      assert.ok(ids.slice(1).every(id => ['11', '12', '13', '14'].includes(id)));
+      assert.equal(needsInitialFavorites(), false);
+      assert.equal(data[key].quickReplyText, 'Ответ до загрузки каталога');
+      assert.equal(data[key].showQuickReplyButton, false);
+    } finally { plugin.destroy(); }
+  });
+});
+
+test('Quick Reaction оставляет ручной выбор и очищенное избранное до первого каталога (#178)', async () => {
+  const { storage, body, plugin, data, key, needsInitialFavorites, onCatalogFromPage } = openQrSettingsForTest();
+  try {
+    await flush();
+    storage.deliver({ [key]: { enabled: true, showQuickReplyButton: false } });
+    const star = body.querySelector('.qr-reaction-star');
+    assert.equal(star.getAttribute('aria-pressed'), 'true');
+    star.click();
+    await flush();
+    const manual = data[key].favoriteReactionIds.slice();
+    assert.equal(manual.length, 3);
+    assert.equal(needsInitialFavorites(), false);
+    const catalog = ['35', '11', '12', '13'].map(id => ({ id, enabled: true }));
+    onCatalogFromPage(catalog);
+    await flush();
+    assert.deepEqual(data[key].favoriteReactionIds, manual);
+    storage.deliver({ [key]: { ...data[key], favoriteReactionIds: [] } });
+    body.querySelectorAll('.qr-reaction-item')[1].click();
+    await flush();
+    onCatalogFromPage(catalog);
+    await flush();
+    assert.deepEqual(data[key].favoriteReactionIds, []);
+  } finally { plugin.destroy(); }
+});
 
 test('Строгая проверка старых счётчиков не меняет чтение localStorage другими модулями (#178)', async () => {
   const { scope, load } = environment();
