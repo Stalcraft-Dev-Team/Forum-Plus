@@ -258,7 +258,8 @@ function splitComposerGradientParts(rawText, selectionStart, selectionEnd, forGr
     // Курсив может примыкать к обеим границам ссылки, BBCode или индекса.
     '(?<=^|[\\s(\\[\\]"\'«>:\\x60…–—„“”]|\\|\\||>!|!<|\\*\\*|~~)(?:\\*_(?!_)|_\\*(?!\\*)|[*_])(?=\\S)',
     '(?<=\\S)(?:\\*_|_\\*|[*_])(?=$|[\\s().,!?:;\\[\\]"\'»<@#\\x60…–—„“”]|\\|\\||>!|[~^]\\(|\\*\\*|~~)',
-    '(?<=\\))(?<afterParen>_\\*(?!\\*)|\\*_(?!_)|[*_])(?=\\S)',
+    // В (a)_tag проверяем начало курсива, а в _(а)_🙂 подчёркивание уже закрывает его.
+    '(?<=\\))(?<afterParen>_\\*(?!\\*)|\\*_(?!_)|\\*|_(?=[\\p{L}\\p{N}_]))(?=\\S)',
     // Для подчёркивания подойдут любые границы слова, как в предпросмотре.
     '(?<![\\\\@\\p{L}\\p{N}_])(?:_\\*(?!\\*)|\\*_(?!_)|_)(?=\\S)',
     '(?<=\\S)(?:_\\*|\\*_|_)(?![\\p{L}\\p{N}_])',
@@ -391,6 +392,12 @@ function splitComposerGradientParts(rawText, selectionStart, selectionEnd, forGr
     // Учитываем и токены, которые начались до выделения или заканчиваются после него.
     var tokenEnd = match.index + keepText.length;
     if (link || keepText.startsWith('@') || keepText.startsWith('#')) inlineEnd = tokenEnd;
+    // В __@user__ и __https://ex.bo__ закрывающий маркер уже вошёл в токен.
+    // Иначе следующее выделение в кавычках или спойлере примем за конец предыдущего.
+    if (underlineWidth && (match.groups.bareUrl || /^@[\p{L}\p{N}_-]+$/u.test(keepText))) {
+      var tokenUnderline = /(?<![\\_])_{2,3}(?![\p{L}\p{N}_])/u.exec(keepText);
+      if (tokenUnderline && tokenUnderline[0].length === underlineWidth) underlineWidth = 0;
+    }
     // У обычного адреса без скобок Markdown конечная ')' входит в URL.
     // В таком случае следующий текст уже не относится к индексу.
     if (pendingIndex) {

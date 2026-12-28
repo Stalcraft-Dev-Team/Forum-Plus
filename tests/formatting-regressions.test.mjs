@@ -505,6 +505,33 @@ test('Окраска не создаёт курсив на стыке со сл�
   }
 });
 
+test('Жирное выделение после упоминания или адреса сохраняется в кавычках и спойлере (#175)', () => {
+  for (const mark of ['__', '___']) {
+    for (const token of ['@user_1', 'https://ex.bo/map']) {
+      const first = mark + token + mark;
+      const second = mark + 'ответ' + mark;
+      for (const raw of [first + ' и «' + second + '»', first + ', «' + second + '»', first + ' ||' + second + '||']) {
+        const expected = render(raw);
+        assert.equal(expected.match(/<strong>/g)?.length, 2);
+        for (const format of [solid, gradient]) {
+          const html = render(format(raw)).replace(/<span style="color:#[a-f0-9]{6}">([^<]*)<\/span>/gi, '$1');
+          assert.equal(html, expected, raw);
+        }
+      }
+    }
+  }
+});
+
+test('Скобка перед завершающим подчёркиванием сохраняет курсив рядом с эмодзи (#175)', () => {
+  for (const suffix of ['🙂', '👍🏽', '/ответ']) {
+    const raw = '_текст (пример)_' + suffix;
+    for (const format of [solid, gradient]) {
+      const html = render(format(raw)).replace(/<span style="color:#[a-f0-9]{6}">|<\/span>/gi, '');
+      assert.equal(html, '<em>текст (пример)</em>' + suffix);
+    }
+  }
+});
+
 test('Подчёркивания различают границы слова и эмодзи даже рядом с тегами цвета (#175)', () => {
   for (const raw of ['👍🏽_ответ_—', '»_текст_—', '🇷🇺_слово_!', '…_*текст*_Я', 'Я_*текст*_', '🤖*_слово_*«', '(да)*_текст_*«']) {
     const expected = render(raw);
