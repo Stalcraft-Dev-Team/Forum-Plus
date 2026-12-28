@@ -373,6 +373,34 @@ test('Зачёркивание перед нижним индексом в дв�
   assert.equal(core.buildComposerGradientBbcode(raw, stops, undefined, start, start + 3), gradient('O и'));
 });
 
+test('Одиночная тильда внутри зачёркивания сохраняется в предпросмотре и после снятия оформления (#175)', () => {
+  for (const [raw, plain, html] of [
+    ['~~Цена ~500~~', 'Цена ~500', '<del>Цена ~500</del>'],
+    ['~~12~34~~ и ~~5 ~ 6~~', '12~34 и 5 ~ 6', '<del>12~34</del> и <del>5 ~ 6</del>'],
+    ['~~H~(2)O ~ 5~~', 'H2O ~ 5', '<del>H<sub>2</sub>O ~ 5</del>'],
+    ['~~A~~~~B~~', 'AB', '<del>A</del><del>B</del>'],
+    ['Цена ~500', 'Цена ~500', 'Цена ~500'],
+  ]) {
+    for (const format of [s => s, solid, gradient]) {
+      const text = format(raw);
+      assert.equal(render(text).replace(/<span style="color:#[a-f0-9]{6}">([^<]*)<\/span>/gi, '$1'), html);
+      assert.equal(core.stripComposerFormatting(text), plain);
+    }
+  }
+});
+
+test('Снятие оформления отличает скобки в зачёркивании от нижнего индекса (#175)', () => {
+  for (const [raw, plain] of [
+    ['~~(пример)~~', '(пример)'],
+    ['~~(2)~~ и ~~~(3)~~', '(2) и 3'],
+    ['~~H~~~(2)O и ~~CO~~~(2)', 'H2O и CO2'],
+    ['~~~(2)~~~~~(3)~~', '23'],
+    ['~~(слово)~~ м^(2)', '(слово) м2'],
+  ]) {
+    for (const format of [s => s, solid, gradient]) assert.equal(core.stripComposerFormatting(format(raw)), plain);
+  }
+});
+
 test('Код после формулы и выражение в скобках между тройными тильдами защищены (#175)', () => {
   const formula = '~~H~~~(2)O';
   for (const format of [s => s, solid, gradient]) {

@@ -2,6 +2,10 @@
 // Предпросмотр разметки поста и счётчики композитора (`renderComposerMarkupPreview`).
 // Часть общей области видимости core-скрипта: имена из других файлов видны без import, порядок файлов задаёт bundles.json.
 
+// Предпросмотр и «Снять оформление» закрывают зачёркивание только парой ~~.
+// Одиночная тильда в тексте, например в «Цена ~500», остаётся на месте.
+var composerStrikePattern = /~~([^~\n](?:[^~\n]|~(?!~))*)~~/g;
+
 function escapePreviewHtml(str) {
   return String(str || '')
     .replace(/&/g, '&amp;')
@@ -369,7 +373,7 @@ function renderComposerMarkupPreview(rawText) {
       .replace(/(^|(?:[\s(>«…–—„“”]|&quot;|&#39;)(?:\[\/color\])?|~~|&#FP(?:CODE|INLINE|GROUP)\d+;)\*([^*\n]+)\*(?=(?:\[color=#[a-f\d]{6}\])?(?:[\s).,!?:;<»…–—„“”]|&quot;|&#39;)|$|~~|&#FP(?:CODE|INLINE|GROUP)\d+;)/gi, function (match, lead, inner) {
         return isWholePreviewFragment(inner) ? lead + '<em>' + inner + '</em>' : match;
       })
-      .replace(/~~([^~\n]+)~~/g, function (match, inner) {
+      .replace(composerStrikePattern, function (match, inner) {
         return isWholePreviewFragment(inner) ? '<del>' + inner + '</del>' : match;
       });
   }
