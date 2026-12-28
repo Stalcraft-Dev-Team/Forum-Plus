@@ -332,6 +332,29 @@ test('Курсив со звёздочками работает вплотную
   assert.equal(render('~~H~(2)O~~'), '<del>H<sub>2</sub>O</del>');
 });
 
+test('Зачёркнутый нижний индекс не оставляет лишнюю тильду в предпросмотре (#175)', () => {
+  for (const format of [s => s, solid, gradient]) {
+    assert.equal(render(format('~~~(2)~~')), '<del><sub>2</sub></del>');
+    assert.equal(render(format('~~^(2)~~')), '<del><sup>2</sup></del>');
+    assert.equal(render(format('~~(2)~~')), '<del>' + render(format('(2)')) + '</del>');
+    assert.equal(render(format('~~H~~~(2)')), '<del>' + render(format('H')) + '</del><sub>2</sub>');
+  }
+});
+
+test('Два зачёркнутых индекса оставляют между собой обычный текст, а код защищён (#175)', () => {
+  const raw = '~~~(2)~~ или ~~~(3)~~';
+  const start = raw.indexOf('или');
+  assert.equal(core.buildComposerGradientBbcode(raw, stops, undefined, start, start + 3), gradient('или'));
+  for (const format of [s => s, solid, gradient]) {
+    assert.equal(format(raw), '~~~(2)~~ ' + format('или') + ' ~~~(3)~~');
+    assert.equal(render(format(raw)), '<del><sub>2</sub></del> ' + render(format('или')) + ' <del><sub>3</sub></del>');
+    assert.equal(render(format('~~~(2)~~~')), '<pre class="fp-prev-code"><code>(2)</code></pre>');
+    assert.equal(render(format('~~~(2)~~\n~~~js\n(2)~~\n~~~')),
+      '<del><sub>2</sub></del><br><pre class="fp-prev-code"><code>(2)~~</code></pre>');
+    assert.equal(render(format('`~~~(2)~~`')), '<code class="fp-prev-inline-code">~~~(2)~~</code>');
+  }
+});
+
 test('Окрашивание сохраняет три подчёркивания жирного курсива в спойлере (#175)', () => {
   for (const [left, right] of [['||', '||'], ['>!', '!<'], ['[spoiler]', '[/spoiler]'], ['', '']]) {
     const text = left + '___слово___' + right;
