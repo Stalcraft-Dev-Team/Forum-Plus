@@ -1091,7 +1091,13 @@ test('Округление часов вкладки 7TV не запускает
 });
 
 test('Небольшая коррекция часов до HTTP 429 и округление вкладки не удваивают паузу 7TV (#177)', async () => {
-  for (const delivery of [30040, 60040]) {
+  for (const [delivery, offset] of [
+    [30040, 50], [60040, 50],
+    // Сдвиг timeOrigin может быть больше погрешности округления самого таймера.
+    [30040, 120], [60040, 120], [30040, 1500], [60040, 1500],
+    // У отстающей вкладки монотонный срок ещё выглядит действующим.
+    [30040, -1500], [30090, -1500], [60040, -30000],
+  ]) {
     const start = Date.UTC(2026, 0, 1), clock = { now: start, mono: start };
     const worker = sevenTvWorkerFixture(() => {
       if (worker.calls.length > 1) return Response.json({ emotes: [{ name: 'Cat', id: 'a'.repeat(24) }] });
@@ -1099,9 +1105,11 @@ test('Небольшая коррекция часов до HTTP 429 и окру
       clock.now += 10 - 50;
       return new Response(null, { status: 429, headers: { 'Retry-After': '60' } });
     }, {}, clock);
+    const messages = [];
     const tab = sevenTvTab(worker, ['Cat'], {
-      performance: { timeOrigin: start + 50, now: () => Math.floor(worker.performance.now() / 100) * 100 },
+      performance: { timeOrigin: start + offset, now: () => Math.floor(worker.performance.now() / 100) * 100 },
       async loadCatalog() {
+        messages.push(clock.mono - start);
         const reply = await worker.globals();
         if (reply.rateLimited) {
           clock.now += delivery;
@@ -1113,7 +1121,9 @@ test('Небольшая коррекция часов до HTTP 429 и окру
     try {
       await tab.drain();
       const waited = clock.mono - start - 10;
-      assert.ok(waited >= Math.max(60000, delivery) && waited <= Math.max(60000, delivery) + 100, String(waited));
+      assert.ok(waited >= Math.max(60000, delivery) && waited <= Math.max(60000, delivery) + 100,
+        JSON.stringify({ delivery, offset, waited }));
+      assert.deepEqual(messages, [0, waited + 10]);
       assert.equal(worker.calls.length, 2);
     } finally { tab.session.destroy(); }
   }

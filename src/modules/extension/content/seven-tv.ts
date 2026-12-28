@@ -64,19 +64,24 @@ function sevenTvWaitMs(result: { retryAt: number; retryAfterMs?: number; retryUn
   const earliestDelay = remaining - elapsed;
   const wallElapsed = now.wall - started.wall;
   const elapsedSkew = Math.abs(wallElapsed - elapsed);
+  const wallEarliestDelay = remaining - wallElapsed;
+  const wallComparable = elapsedSkew <= 100 && wallLeft <= remaining;
+  // После небольшой поправки часов назад фон мог отправить ответ по системному
+  // времени чуть раньше начала запроса. При разных timeOrigin монотонный срок
+  // тоже ненадёжен. Берём системный остаток, но вычитаем не больше времени,
+  // которое вкладка действительно ждала ответ по своему таймеру.
+  if (wallComparable && wallLeft < wallEarliestDelay && wallLeft >= earliestDelay - 100) {
+    return Math.max(0, earliestDelay, wallLeft);
+  }
   // При разных timeOrigin монотонный срок может выглядеть допустимым,
   // хотя пауза уже истекла. Сначала сверяем системный срок с длительностью
   // по тем же часам, пока расхождение длительностей укладывается в округление.
-  const wallFits = elapsedSkew <= 100 && wallLeft <= remaining && wallLeft >= remaining - wallElapsed;
+  const wallFits = wallComparable && wallLeft >= wallEarliestDelay;
   if (wallFits && (elapsedSkew <= 1 || Math.abs(left - wallLeft) > 100)) return Math.max(0, wallLeft);
   if (left <= remaining && left >= earliestDelay) return Math.max(0, left);
   if (wallFits || (wallLeft <= remaining && wallLeft >= earliestDelay)) return Math.max(0, wallLeft);
-  // Небольшая коррекция системных часов до ответа может совпасть с
-  // округлением таймера вкладки. Если оба срока чуть раньше границы,
-  // вычитаем только время, которое вкладка действительно ждала ответ.
-  // При большом переводе часов по-прежнему учитываем только монотонный срок.
-  if ((elapsedSkew > 100 || (wallLeft < earliestDelay && earliestDelay - wallLeft <= 100)) &&
-      Number.isSafeInteger(result.retryUntil) &&
+  // При большом переводе часов учитываем округление только монотонного срока.
+  if (elapsedSkew > 100 && Number.isSafeInteger(result.retryUntil) &&
       left < earliestDelay && earliestDelay - left <= 100) {
     return Math.max(0, earliestDelay);
   }
