@@ -259,9 +259,13 @@ function renderComposerMarkupPreview(rawText) {
   var previewMentionPattern = new RegExp(
     '(?:@(?:&amp;)?(?:' + quotedPreviewName + '|[a-zA-Zа-яА-ЯёЁ0-9_.-]{1,64}#[pgu]?\\d+|[a-zA-Zа-яА-ЯёЁ0-9_-]{2,32})(?:#[pgu]?\\d+)?' +
     '|#(?:&amp;)?(?:' + quotedPreviewName + '|[a-zA-Zа-яА-ЯёЁ0-9_.-]{1,64})#[pgu]?\\d+)', 'g');
-  // В простом @ник начало выделения уже запрещено после @. Оставляем закрывающий _ у _@ник_.
+  // В простых @ник и @&группа оставляем закрывающий маркер у _@ник_.
+  // Подчёркивания внутри имени после дефиса не должны открывать курсив.
   html = html.replace(previewMentionPattern, function (mention) {
-    return /[&#]/.test(mention) ? mention.replace(/[_*()]/g, protectPreviewChar) : mention;
+    if (/[#"]|&quot;/.test(mention)) return mention.replace(/[_*()]/g, protectPreviewChar);
+    return mention.replace(/-(_+)(?=[^_])/g, function (_match, marks) {
+      return '-' + protectPreviewChar('_').repeat(marks.length);
+    });
   });
   // Выделение может охватывать ссылку, цвет или другое выделение целиком.
   // Когда в пару попал только край тега, оставляем маркеры обычным текстом.
@@ -291,7 +295,7 @@ function renderComposerMarkupPreview(rawText) {
     // Учитываем буквы соседнего цветового сегмента, иначе теги сами создадут курсив.
     // В *файл_1*_Б_ подчёркивание внутри имени может начинать цветовой сегмент.
     // Если до конца цвета нет пары, оно не может открыть выделение.
-    var start = /<[^>]+>|https?:\/\/(?:(?!&#FPGROUP)[^\s<>])+|(?<![\\@\p{L}\p{N}_](?:\[\/color\])?)(_{1,3})(?![\s_]|[^\n<>\[_]*\[\/color\])/giu;
+    var start = /<[^>]+>|https?:\/\/(?:(?!&#FPGROUP)[^\s<>])+|(?<![\\@\p{L}\p{N}_](?:\[\/color\])?|@&amp;)(_{1,3})(?![\s_]|[^\n<>\[_]*\[\/color\])/giu;
     var plain = /(?:[^\n<>_]|(?<=\S)_)+/yu;
     var checked = [0, 0, 0, 0];
     var checkedColors = [0, 0, 0, 0];

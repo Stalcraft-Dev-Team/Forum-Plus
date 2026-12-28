@@ -389,12 +389,24 @@ function splitComposerGradientParts(rawText, selectionStart, selectionEnd, forGr
         tokenRx.lastIndex = quoteEndIdx;
       }
     }
+    // У длинного ника часть закрывающих подчёркиваний может попасть за
+    // лимит в 32 символа. Не отделяем их от подчёркиваний самого имени.
+    var plainMention = underlineWidth && /^@&?[\p{L}\p{N}_-]+$/u.test(keepText);
+    if (plainMention && keepText.endsWith('_')) {
+      var suffix = /^_{1,3}/.exec(text.slice(tokenRx.lastIndex, tokenRx.lastIndex + 3));
+      if (suffix) {
+        keepText += suffix[0];
+        tokenRx.lastIndex += suffix[0].length;
+      }
+    }
     // Учитываем и токены, которые начались до выделения или заканчиваются после него.
     var tokenEnd = match.index + keepText.length;
     if (link || keepText.startsWith('@') || keepText.startsWith('#')) inlineEnd = tokenEnd;
     // В __@user__ и __https://ex.bo__ закрывающий маркер уже вошёл в токен.
     // Иначе следующее выделение в кавычках или спойлере примем за конец предыдущего.
-    if (underlineWidth && (match.groups.bareUrl || /^@[\p{L}\p{N}_-]+$/u.test(keepText))) {
+    if (plainMention && keepText.endsWith('_'.repeat(underlineWidth))) {
+      underlineWidth = 0;
+    } else if (underlineWidth && (match.groups.bareUrl || plainMention)) {
       var tokenUnderline = /(?<![\\_])_{2,3}(?![\p{L}\p{N}_])/u.exec(keepText);
       if (tokenUnderline && tokenUnderline[0].length === underlineWidth) underlineWidth = 0;
     }

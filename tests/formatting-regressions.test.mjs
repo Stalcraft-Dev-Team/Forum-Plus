@@ -522,6 +522,48 @@ test('Жирное выделение после упоминания или а�
   }
 });
 
+test('Простое упоминание группы не забирает выделение у следующего спойлера (#175)', () => {
+  for (const name of ['_vip_', '__группа__', '_мой_ник_', 'club-_vip_', 'vip-__mod__']) {
+    const raw = '@&' + name;
+    for (const format of [s => s, solid, gradient]) {
+      assert.equal(render(format(raw)), '<span class="fp-prev-mention">@&amp;' + name + '</span>');
+    }
+  }
+  for (const mark of ['_', '__', '___']) {
+    const raw = mark + '@&guild_2' + mark + ' ||' + mark + 'ответ' + mark + '||';
+    const expected = render(raw.replace('@&', '@')).replace('@guild_2', '@&amp;guild_2');
+    assert.match(expected, /class="fp-prev-mention"/);
+    for (const format of [s => s, solid, gradient]) {
+      assert.equal(render(format(raw)).replace(/<span style="color:#[a-f0-9]{6}">([^<]*)<\/span>/gi, '$1'), expected);
+    }
+  }
+});
+
+test('Граница в 32 символа у ника не разрывает закрывающее выделение (#175)', () => {
+  for (const [mark, after] of [['__', '-'], ['___', 'после']]) {
+    const raw = mark + '@' + 'я'.repeat(29) + mark + after + ' ||' + mark + 'ответ' + mark + '||';
+    for (const format of [solid, gradient]) {
+      assert.equal(render(format(raw)).replace(/<span style="color:#[a-f0-9]{6}">([^<]*)<\/span>/gi, '$1'), render(raw));
+    }
+  }
+  for (const prefix of ['@', '@&']) {
+    for (const length of [29, 30, 31, 32]) {
+      for (const mark of ['__', '___']) {
+        for (const suffix of ['', '_', '__']) {
+          const name = 'я'.repeat(length - suffix.length) + suffix;
+          const raw = mark + prefix + name + mark + ' ||' + mark + 'ответ' + mark + '||';
+          const expected = render(raw);
+          if (!suffix) assert.equal(expected.match(/<strong>/g)?.length, 2, raw);
+          assert.match(expected, /<strong>ответ<\/strong>/);
+          for (const format of [solid, gradient]) {
+            assert.equal(render(format(raw)).replace(/<span style="color:#[a-f0-9]{6}">([^<]*)<\/span>/gi, '$1'), expected, raw);
+          }
+        }
+      }
+    }
+  }
+});
+
 test('Скобка перед завершающим подчёркиванием сохраняет курсив рядом с эмодзи (#175)', () => {
   for (const suffix of ['🙂', '👍🏽', '/ответ']) {
     const raw = '_текст (пример)_' + suffix;
