@@ -674,6 +674,13 @@ function sevenTvRetryInfo(until) {
   return { retryAt: Date.now() + retryAfterMs, retryAfterMs: retryAfterMs, retryUntil: until };
 }
 
+// Срок по системным часам на момент получения сообщения. У каждого клиента
+// общего запроса своя точка отсчёта. В кэш и в запрос к 7TV она не попадает.
+function sevenTvClientReply(result, initialOffset) {
+  if (!Number.isSafeInteger(result?.retryUntil)) return result;
+  return { ...result, retryAtRequest: result.retryUntil + initialOffset };
+}
+
 // Восстанавливаем один раз: повторное чтение старой записи из параллельного
 // запроса не должно вернуть уже отработанную паузу.
 function restoreSevenTvPause(entry, now) {
@@ -966,6 +973,7 @@ chrome.runtime.onConnect?.addListener(function (port) {
       port.disconnect();
       return;
     }
+    var initialOffset = Date.now() - sevenTvNow();
     job = sevenTvPendingNames.get(name) || startSevenTvLookup(name, msg.page === 2 ? 2 : 1);
     job.clients.add(port);
     port.onDisconnect.addListener(function () {
@@ -977,7 +985,7 @@ chrome.runtime.onConnect?.addListener(function (port) {
     });
     job.result.then(function (result) {
       if (!job.clients.delete(port)) return;
-      try { port.postMessage(result); } catch (_err) { /* Вкладка уже закрыта. */ }
+      try { port.postMessage(sevenTvClientReply(result, initialOffset)); } catch (_err) { /* Вкладка уже закрыта. */ }
     });
   });
 });
@@ -1026,13 +1034,16 @@ chrome.runtime.onMessage.addListener(function (msg, sender, sendResponse) {
     return handleModuleSelection(msg, sender, sendResponse);
   }
   if (msg.type === 'FP_GET_7TV_GLOBAL_EMOTES') {
+    var initialOffset = Date.now() - sevenTvNow();
     if (!sevenTvRequest) {
       var signal = sevenTvSessionSignal();
       sevenTvRequest = loadSevenTvGlobalEmotes(signal).finally(function () {
         if (!signal.aborted) sevenTvRequest = null;
       });
     }
-    sevenTvRequest.then(sendResponse, function () { sendResponse(null); });
+    sevenTvRequest.then(function (result) {
+      sendResponse(sevenTvClientReply(result, initialOffset));
+    }, function () { sendResponse(null); });
     return true;
   }
   if (msg.type === 'FP_SEARCH_7TV_EMOTES') {
