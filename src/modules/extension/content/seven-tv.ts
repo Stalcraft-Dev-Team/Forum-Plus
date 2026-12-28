@@ -78,6 +78,13 @@ function sevenTvWaitMs(result: { retryAt: number; retryAfterMs?: number; retryUn
   // по тем же часам, пока расхождение длительностей укладывается в округление.
   const wallFits = wallComparable && wallLeft >= wallEarliestDelay;
   if (wallFits && (elapsedSkew <= 1 || Math.abs(left - wallLeft) > 100)) return Math.max(0, wallLeft);
+  // Поправка часов вперёд и округление таймера могут дать по 100 мс.
+  // Неизвестно, какая часть сдвига пришлась на доставку после 429.
+  // Оставляем запас на всю измеренную разницу, но не больше исходной паузы.
+  if (wallElapsed - elapsed > 100 && elapsedSkew <= 200 &&
+      wallLeft >= wallEarliestDelay && wallLeft <= remaining) {
+    return Math.min(remaining, Math.max(0, wallLeft + elapsedSkew));
+  }
   if (left <= remaining && left >= earliestDelay) return Math.max(0, left);
   if (wallFits || (wallLeft <= remaining && wallLeft >= earliestDelay)) return Math.max(0, wallLeft);
   // При большом переводе часов учитываем округление только монотонного срока.
