@@ -184,6 +184,15 @@ function replaceComposerMarkdownTargets(text, links, replace) {
   return before + text.slice(offset);
 }
 
+// Черты в адресе или атрибутах картинки не разделяют спойлер и ячейки таблицы.
+// У [url=…] скрываем только открывающий тег, в подписи может быть свой спойлер.
+function maskComposerBbcodePipes(text, replacement) {
+  if (!text.includes('|') || !text.includes('[') || !text.includes(']')) return text;
+  return text.replace(/\[url=https?:\/\/[^\s\]]+\]|\[(img|url)\]https?:\/\/[^\s\[]+\[\/\1\]|\[upl-image-preview\b[^\]]*\]/gi, function (target) {
+    return target.replace(/\|/g, replacement);
+  });
+}
+
 // Ручной градиент внутри уже окрашенного текста создаёт вложенные пары тегов.
 function collectComposerColorBlocks(text) {
   var blocks = new Map();
@@ -446,6 +455,7 @@ function splitComposerGradientParts(rawText, selectionStart, selectionEnd, forGr
               indexSpoilerText = replaceComposerMarkdownTargets(text, links, function (target, start) {
                 return ' '.repeat(target.end - 1 - start);
               }).replace(composerCodePattern, function (code) { return code.replace(/[^\r\n]/g, ' '); });
+              indexSpoilerText = maskComposerBbcodePipes(indexSpoilerText, ' ');
             }
             indexSpoiler.lastIndex = match.index;
             if (indexSpoiler.test(indexSpoilerText)) indexBody = indexSpoiler.lastIndex;

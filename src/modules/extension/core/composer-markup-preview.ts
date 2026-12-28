@@ -108,6 +108,7 @@ function renderComposerMarkupPreview(rawText) {
       return '<li>' + item + '</li>';
     }).join('') + '</' + tag + '>';
   });
+  html = maskComposerBbcodePipes(html, '&#124;');
   // Markdown tables (header | separator | rows)
   html = html.replace(/(^|\n)(\|[^\n]+\|\n\|(?:[ \t]*:?-{1,}:?[ \t]*\|)+(?:\n\|[^\n]+\|)*)/g, function (_m, lead, block) {
     var rows = block.trim().split('\n');
@@ -140,6 +141,7 @@ function renderComposerMarkupPreview(rawText) {
   html = html.replace(/\|\|([^|\n]+)\|\|/g, function (_m, body) {
     return '<details class="fp-prev-spoiler" open><summary>Спойлер</summary><div>' + body.trim() + '</div></details>';
   });
+  html = html.replace(/&#124;/g, '|');
   html = html.replace(/(^|\n)((?:&gt;(?!!)[ \t]?[^\n]*(?:\n|$))+)/g, function (_m, lead, qBlock) {
     var lines = qBlock.replace(/\n$/, '').split('\n').map(function (l) {
       return l.replace(/^&gt;[ \t]?/, '');
@@ -316,9 +318,13 @@ function renderComposerMarkupPreview(rawText) {
         if (plain.test(value)) checked[width] = plain.lastIndex;
         continue;
       }
-      start.lastIndex = pair.lastIndex;
       var inner = match[2];
-      if (!isWholePreviewFragment(inner)) {
+      if (isWholePreviewFragment(inner)) {
+        start.lastIndex = pair.lastIndex;
+      } else {
+        // В _main.js и «__test_1__» одиночный _ может пересечь тег цвета.
+        // Пропускаем проверенный отрезок только для маркеров той же длины.
+        checked[width] = pair.lastIndex;
         // В _file__id_ подчёркивание внутри слова может закончить сегмент градиента.
         // Если пара пересекла край цвета, ищем её конец за соседними сегментами.
         if (mark.index < checkedColors[width] || !value.startsWith('[/color][color=', pair.lastIndex)) continue;

@@ -151,6 +151,23 @@ test('Подчёркивания внутри слова не закрывают
   }
 });
 
+test('Непарный курсив перед именем файла не забирает жирное выделение при окраске (#175)', () => {
+  const strip = html => html.replace(/<span style="color:#[a-f0-9]{6}">([^<]*)<\/span>/gi, '$1');
+  for (const mark of ['__', '___']) {
+    const name = mark + 'test_1' + mark;
+    for (const wrap of [s => s, s => '||' + s + '||', s => '[' + s + '](https://ex.bo)']) {
+      const text = wrap('_main.js и «' + name + '»');
+      const expected = render(text);
+      assert.ok(expected.includes(mark === '__' ? '<strong>test_1</strong>' : '<em><strong>test_1</strong></em>'), text);
+      for (const format of [solid, gradient]) assert.equal(strip(render(format(text))), expected, text);
+      const start = text.indexOf(name);
+      const end = start + name.length;
+      const selection = core.buildComposerGradientBbcode(text, stops, undefined, start, end);
+      assert.equal(strip(render(text.slice(0, start) + selection + text.slice(end))), expected, text);
+    }
+  }
+});
+
 test('Автоцвет и градиент не разрывают соседние фрагменты курсива с разными маркерами (#175)', () => {
   for (const format of [s => s, solid, gradient]) {
     assert.equal(render(format('*А*_*Б*_')).replace(/<span style="color:#[a-f0-9]{6}">|<\/span>/gi, ''),
@@ -690,6 +707,37 @@ test('Разметка спойлера внутри адреса и подск�
   assert.doesNotMatch(render('[x](https://ex.bo/a[b](<file:///img(1.png>))'), /<a\b|FPTARGET/);
   const sample = '[x](<https://ex.bo/a> "T [code]") [code][x](<https://ex.bo/B>)[/code]';
   assert.ok(render(sample).endsWith('<pre class="fp-prev-code"><code>[x](&lt;https://ex.bo/B&gt;)</code></pre>'));
+});
+
+test('Вертикальные черты в адресе BBCode не делят спойлер и не обрывают индекс (#175)', () => {
+  for (const separator of ['|', '||']) {
+    const url = 'https://ex.bo/?x=a' + separator + 'b' + separator + 'c&y=2';
+    const safe = url.replace('&', '&amp;');
+    const link = '<a class="fp-prev-link" href="' + safe + '" target="_blank" rel="noopener noreferrer">';
+    const image = '<img class="fp-prev-img" src="' + safe + '" alt="';
+    for (const [source, expected] of [
+      ['[url=' + url + ']*карта*[/url]', link + '<em>карта</em></a>'],
+      ['[URL]' + url + '[/URL]', link + safe + '</a>'],
+      ['[img]' + url + '[/img]', image + 'Изображение" referrerpolicy="no-referrer">'],
+      ['[upl-image-preview url="' + url + '" alt="Карта"]', image + 'Карта" referrerpolicy="no-referrer">']
+    ]) {
+      const spoiler = '||' + source + ' а)б||';
+      const html = render('||Я а)б||').replace('Я', expected);
+      assert.equal(render(spoiler), html, source);
+      assert.equal(render(source), expected, source);
+      const index = '^(до ' + spoiler + ' после)';
+      assert.equal(render(index), '<sup>до ' + html + ' после</sup>', source);
+      for (const format of [solid, gradient]) assert.equal(format('x' + index), format('x') + index);
+      assert.equal(core.buildComposerGradientBbcode('x' + index, stops, undefined, 3, 5), 'до');
+    }
+  }
+  const label = '[url=https://ex.bo]||секрет||[/url]';
+  assert.equal(render(label), render('[url=https://ex.bo]Я[/url]').replace('Я', render('||секрет||')));
+  const image = '[img]https://ex.bo/?x=a||b||c[/img]';
+  const table = '| Карта | Вид |\n|---|---|\n| Я | да |';
+  assert.equal(render(table.replace('Я', image)), render(table).replace('Я', render(image)));
+  assert.equal(render('||`' + image + '`||'), render('||`Я`||').replace('Я', image));
+  assert.equal(render('&#124;'), '&amp;#124;');
 });
 
 test('Предпросмотр различает картинку в подписи и похожий на ссылку фрагмент адреса (#175)', () => {
