@@ -44,7 +44,8 @@ function applyGradient(shouldSave, options) {
 function updateColor(key, value, record) {
   var custom = getTheme();
   if (record !== false) {
-    undoStack.push(clone(custom));
+    // В другой вкладке могли изменить остальные цвета до нажатия «Отменить».
+    undoStack.push({ key: key, value: custom[key] });
     if (undoStack.length > 20) {
       undoStack.shift();
     }
@@ -95,7 +96,7 @@ function updateColor(key, value, record) {
     }
   });
 
-  applyGradient(true, { activateCustomTheme: true, themeColorKey: key });
+  applyGradient(true, { activateCustomTheme: true, themeColorKey: key, keepGradient: record === false });
   if (typeof syncOpenColorPopoverIfMatches === 'function') {
     syncOpenColorPopoverIfMatches(key, value);
   }

@@ -164,18 +164,10 @@ onPanelClick('[data-undo]', function () {
   if (!undoStack.length) {
     return;
   }
-  settings = core.normalizeSettings(Object.assign({}, settings, {
-    forumTheme: 'custom',
-    customTheme: undoStack.pop(),
-    enabled: true
-  }));
+  var step = undoStack.pop();
+  updateColor(step.key, step.value, false);
   var undoBtn = panel.querySelector('[data-undo]');
   if (undoBtn) undoBtn.disabled = !undoStack.length;
-  syncForumThemeRoot();
-  syncLauncherAndPanelLayout();
-  renderColorControls();
-  applyGradient(false);
-  saveStorage(null, { replaceTheme: true, keepGradient: true });
   setStatus('Последнее изменение отменено');
 });
 

@@ -3548,6 +3548,39 @@ test('Ручная окраска темы и включение градиен�
   });
 });
 
+test('Отмена одного цвета не возвращает прежний фон из истории вкладки (#174)', async t => {
+  for (const delayed of [false, true]) await t.test(delayed ? 'до onChanged' : 'после onChanged', async () => {
+    const { ctx: a, b, local, deliver, second, cloud } = consentTabs();
+    const undo = new EventTarget();
+    b.panel.querySelector = s => s === '[data-undo]' ? undo : null;
+    b.fields = null;
+    b.undoStack = [];
+    b.getTheme = () => core.normalizeCustomTheme(b.settings.customTheme);
+    b.syncLauncherAndPanelLayout = () => {};
+    run(b, 'content/theme-panel/color-and-preset-controls');
+    const source = read('content/theme-panel/panel-actions-and-backup.ts');
+    vm.runInContext(source.slice(0, source.indexOf('var backupExportBtn')), b);
+    const accent = b.getTheme().accent;
+    b.updateColor('accent', '#123456');
+    assert.ok(await b.pendingLocalSettingsWrite);
+    deliver(0);
+    a.settings.customTheme.bg = '#314159';
+    a.gradient = core.normalizeGradient({ enabled: true, angle: 113 });
+    assert.ok(await a.saveStorage(null, { activateCustomTheme: true, themeColorKey: 'bg' }));
+    if (!delayed) deliver(1);
+    undo.dispatchEvent(new Event('click'));
+    assert.ok(await b.pendingLocalSettingsWrite);
+    if (delayed) deliver(1);
+    await second.timers.at(-1)();
+    assert.equal(undo.disabled, true);
+    for (const state of [local, b, cloud[0]]) {
+      assert.equal(state.settings.customTheme.bg, '#314159');
+      assert.equal(state.settings.customTheme.accent, accent);
+      assert.equal(state.gradient.angle, 113);
+    }
+  });
+});
+
 test('JSON темы меняет подсветку поста только при явном выборе, в том числе до onChanged (#174)', async t => {
   for (const [initial, current, imported] of [
     [false, false, true], [true, true, false],
