@@ -20,6 +20,9 @@ function applyImageBlobAsBackground(fileOrBlob, label) {
   }
   var revision = ++bgFileRevision;
   var previousUrl = settings.ui.bgImageUrl;
+  // Ручная правка при чтении, сжатии или сохранении файла отменяет только
+  // автоматическую смену цветов. Сам файл по-прежнему можно установить.
+  var previousPalette = backgroundPaletteSignature(settings, gradient);
   function isCurrentFile() {
     return revision === bgFileRevision && settings.ui.bgImageUrl === previousUrl;
   }
@@ -50,7 +53,7 @@ function applyImageBlobAsBackground(fileOrBlob, label) {
         return stored.ui.bgImageUrl === previousUrl;
       }).then(function (saved) {
         if (!saved || revision !== bgFileRevision || settings.ui.bgImageUrl !== clean) return;
-        if (settings.ui.bgAutoPaletteEnabled) {
+        if (settings.ui.bgAutoPaletteEnabled && previousPalette === backgroundPaletteSignature(settings, gradient)) {
           extractPaletteFromImageUrl(clean, false);
         } else {
           setStatus(label || 'Фоновая картинка установлена');

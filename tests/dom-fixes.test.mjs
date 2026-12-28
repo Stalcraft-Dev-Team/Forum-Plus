@@ -3335,7 +3335,7 @@ test('Запоздалый файл не затирает новый фон из
   const { ctx: a, b, local, writes } = consentTabs();
   let reader;
   b.FileReader = class { readAsDataURL() { reader = this; } };
-  run(b, 'content/theme-panel/background-image-controls');
+  run(b, 'content/theme-panel/background-palette-extraction', 'content/theme-panel/background-image-controls');
   b.applyImageBlobAsBackground({ type: 'image/gif' });
   const url = 'https://forum.exbo.net/newer.png';
   a.settings.ui.bgImageUrl = url;
@@ -3347,6 +3347,39 @@ test('Запоздалый файл не затирает новый фон из
   assert.equal(local.settings.ui.bgImageUrl, url);
   assert.equal(b.settings.ui.bgImageUrl, url);
   assert.equal(writes.length, 1);
+});
+
+test('Автопалитра при чтении файла учитывает ручную правку до начала анализа пикселей (#174)', async t => {
+  for (const mode of ['цвет', 'градиент в соседней вкладке', 'радиус']) await t.test(mode, async () => {
+    const { ctx: a, b, local, writes } = consentTabs();
+    for (const tab of [a, b, local]) tab.settings.ui.bgAutoPaletteEnabled = true;
+    for (const tab of [a, b]) tab.confirmedPanelBase = tab.capturePanelBase(tab.settings);
+    let reader;
+    b.FileReader = class { readAsDataURL() { reader = this; } };
+    run(b, 'content/theme-panel/background-palette-extraction', 'content/theme-panel/background-image-controls');
+    b.samplePixelsFromImageSource = async () => ({ pixels: [80, 60, 140, 255, 195, 120, 25, 255] });
+    b.applyImageBlobAsBackground({ type: 'image/gif' });
+    if (mode === 'цвет') {
+      b.settings.forumTheme = 'custom';
+      b.settings.customTheme.bg = '#314159';
+      assert.ok(await b.saveStorage());
+    } else {
+      if (mode === 'радиус') a.settings.ui.cardRadius = 21;
+      else a.gradient = core.normalizeGradient({ enabled: true, angle: 113 });
+      assert.ok(await a.saveStorage());
+    }
+    reader.result = 'data:image/gif;base64,R0lGODlhAQABAIAAAAUEBA==';
+    reader.onload();
+    await flush();
+    await flush();
+    assert.equal(local.settings.ui.bgImageUrl, reader.result);
+    if (mode === 'цвет') assert.equal(local.settings.customTheme.bg, '#314159');
+    else if (mode === 'радиус') {
+      assert.equal(local.settings.ui.cardRadius, 21);
+      assert.equal(local.settings.forumTheme, 'custom');
+    } else assert.equal(local.gradient.angle, 113);
+    assert.equal(writes.length, mode === 'радиус' ? 3 : 2);
+  });
 });
 
 test('Запоздалый подбор палитры сохраняет свежий фон и ручные цвета (#174)', async t => {
@@ -3406,7 +3439,7 @@ test('Запоздалое чтение файла фона не отменяе�
     b.panel = Object.assign(new EventTarget(), {
       querySelector: s => s === '[data-bg-url]' ? input : s === '[data-bg-clear]' ? clear : null
     });
-    run(b, 'content/theme-panel/background-image-controls');
+    run(b, 'content/theme-panel/background-palette-extraction', 'content/theme-panel/background-image-controls');
     const compress = action === 'очистка при сжатии';
     b.applyImageBlobAsBackground({ type: compress ? 'image/png' : 'image/gif' });
     readers[0].result = compress ? 'data:image/png;base64,' + 'A'.repeat(1200000) : old;
@@ -3456,7 +3489,7 @@ test('Выбор и очистка фона до onChanged сохраняют а
     b.panel = Object.assign(new EventTarget(), {
       querySelector: s => s === '[data-bg-url]' ? input : s === '[data-bg-clear]' ? clear : null
     });
-    run(b, 'content/theme-panel/background-image-controls');
+    run(b, 'content/theme-panel/background-palette-extraction', 'content/theme-panel/background-image-controls');
     if (action === 'очистка') clear.dispatchEvent(new Event('click'));
     else if (action === 'файл') b.applyImageBlobAsBackground({ type: 'image/gif', size: 20 });
     else {

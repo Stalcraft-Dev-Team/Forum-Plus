@@ -151,6 +151,10 @@ function samplePixelsFromImageSource(src, useAnonymousCors) {
   });
 }
 
+function backgroundPaletteSignature(source, sourceGradient) {
+  return safeJsonSignature([source.forumTheme, source.customTheme, core.normalizeGradient(sourceGradient)]);
+}
+
 function extractPaletteFromImageUrl(imgUrl, isManual) {
   var clean = core.normalizeBackgroundUrl(imgUrl);
   if (!clean) {
@@ -162,14 +166,11 @@ function extractPaletteFromImageUrl(imgUrl, isManual) {
   var seq = ++paletteExtractSeq;
   // Долгая загрузка не должна отменять более свежий ручной выбор.
   // Остальные настройки, например радиус карточек, подбору не мешают.
-  var theme = settings.forumTheme;
-  var colors = safeJsonSignature(settings.customTheme);
-  var originalGradient = safeJsonSignature(core.normalizeGradient(gradient));
+  var originalPalette = backgroundPaletteSignature(settings, gradient);
   function checkAppearance(current, currentGradient) {
     return seq === paletteExtractSeq && current.ui.bgImageUrl === clean &&
-      (isManual || current.ui.bgAutoPaletteEnabled) && current.forumTheme === theme &&
-      safeJsonSignature(current.customTheme) === colors &&
-      safeJsonSignature(core.normalizeGradient(currentGradient)) === originalGradient;
+      (isManual || current.ui.bgAutoPaletteEnabled) &&
+      backgroundPaletteSignature(current, currentGradient) === originalPalette;
   }
   function stale() {
     return !checkAppearance(settings, gradient);
