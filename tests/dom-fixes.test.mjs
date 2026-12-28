@@ -3672,18 +3672,96 @@ test('Ручная окраска темы и включение градиен�
   });
 });
 
+function bindColorUndo(b) {
+  const undo = new EventTarget();
+  b.panel.querySelector = s => s === '[data-undo]' ? undo : null;
+  b.fields = null;
+  b.undoStack = [];
+  b.getTheme = () => core.normalizeCustomTheme(b.settings.customTheme);
+  b.syncLauncherAndPanelLayout = () => {};
+  run(b, 'content/theme-panel/color-and-preset-controls');
+  const source = read('content/theme-panel/panel-actions-and-backup.ts');
+  vm.runInContext(source.slice(0, source.indexOf('var backupExportBtn')), b);
+  return undo;
+}
+
+test('Отмена цвета учитывает сбой записи и свежий цвет из другой вкладки (#174)', async t => {
+  for (const mode of ['отказ отмены', 'отказ цвета', 'поздний цвет', 'две правки подряд']) await t.test(mode, async () => {
+    const { ctx: a, b, local, area } = consentTabs();
+    const undo = bindColorUndo(b);
+    const accent = b.getTheme().accent;
+    if (mode === 'две правки подряд') {
+      b.updateColor('accent', '#123456');
+      const first = b.pendingLocalSettingsWrite;
+      const grant = delaySettingsLock(b);
+      b.updateColor('accent', '#345678');
+      const second = b.pendingLocalSettingsWrite;
+      assert.ok(await first);
+      grant();
+      assert.ok(undo.disabled);
+      assert.ok(await second);
+      undo.dispatchEvent(new Event('click'));
+      assert.ok(await b.pendingLocalSettingsWrite);
+      assert.equal(local.settings.customTheme.accent, '#123456');
+      assert.equal(undo.disabled, false);
+    } else if (mode === 'поздний цвет') {
+      a.settings.customTheme.accent = '#234567';
+      assert.ok(await a.saveStorage(null, { activateCustomTheme: true, themeColorKey: 'accent' }));
+    }
+    if (mode !== 'две правки подряд') {
+      b.updateColor('accent', '#123456');
+      assert.ok(await b.pendingLocalSettingsWrite);
+    }
+    if (mode.startsWith('отказ')) {
+      area.beforeWrite = async () => { throw Error('QUOTA_BYTES'); };
+      if (mode === 'отказ отмены') undo.dispatchEvent(new Event('click'));
+      else b.updateColor('accent', '#345678');
+      assert.equal(await b.pendingLocalSettingsWrite, false);
+      assert.equal(local.settings.customTheme.accent, '#123456');
+      assert.equal(undo.disabled, false);
+      area.beforeWrite = null;
+    }
+    undo.dispatchEvent(new Event('click'));
+    assert.ok(await b.pendingLocalSettingsWrite);
+    assert.equal(local.settings.customTheme.accent, mode === 'поздний цвет' ? '#234567' : accent);
+    assert.equal(undo.disabled, true);
+  });
+});
+
+test('Позднее подтверждение после потери порта не переставляет шаги отмены (#174)', async t => {
+  for (const undoFirst of [false, true]) await t.test(undoFirst ? 'отмена' : 'запись', async () => {
+    const { b, local, area } = consentTabs();
+    const undo = bindColorUndo(b);
+    const original = b.getTheme();
+    if (undoFirst) {
+      b.updateColor('accent', '#123456');
+      assert.ok(await b.pendingLocalSettingsWrite);
+    }
+    const delay = delayPanelConfirmation(b, area);
+    if (undoFirst) undo.dispatchEvent(new Event('click'));
+    else b.updateColor('accent', '#123456');
+    const first = b.pendingLocalSettingsWrite;
+    await flush();
+    delay.drop();
+    const key = undoFirst ? 'bg' : 'accent';
+    try {
+      b.updateColor(key, '#345678');
+      assert.ok(await b.pendingLocalSettingsWrite);
+      assert.ok(undo.disabled);
+    } finally { delay.finish(); }
+    assert.ok(await first);
+    assert.equal(undo.disabled, false);
+    undo.dispatchEvent(new Event('click'));
+    assert.ok(await b.pendingLocalSettingsWrite);
+    assert.equal(local.settings.customTheme[key], undoFirst ? original.bg : '#123456');
+    assert.equal(undo.disabled, undoFirst);
+  });
+});
+
 test('Отмена одного цвета не возвращает прежний фон из истории вкладки (#174)', async t => {
   for (const delayed of [false, true]) await t.test(delayed ? 'до onChanged' : 'после onChanged', async () => {
     const { ctx: a, b, local, deliver, second, cloud } = consentTabs();
-    const undo = new EventTarget();
-    b.panel.querySelector = s => s === '[data-undo]' ? undo : null;
-    b.fields = null;
-    b.undoStack = [];
-    b.getTheme = () => core.normalizeCustomTheme(b.settings.customTheme);
-    b.syncLauncherAndPanelLayout = () => {};
-    run(b, 'content/theme-panel/color-and-preset-controls');
-    const source = read('content/theme-panel/panel-actions-and-backup.ts');
-    vm.runInContext(source.slice(0, source.indexOf('var backupExportBtn')), b);
+    const undo = bindColorUndo(b);
     const accent = b.getTheme().accent;
     b.updateColor('accent', '#123456');
     assert.ok(await b.pendingLocalSettingsWrite);

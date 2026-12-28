@@ -458,6 +458,8 @@ async function persistStorageWrite(values, areaName, settingsTimestamp, onError,
                 if (options?.activateCustomTheme) {
                   next.forumTheme = 'custom';
                   var colorKey = options.themeColorKey;
+                  // Соседняя вкладка могла изменить этот же цвет до получения блокировки.
+                  if (options.colorUndoStep) options.colorUndoStep.value = currentPanel.customTheme[colorKey];
                   if (colorKey && Object.hasOwn(edited.customTheme, colorKey)) next.customTheme[colorKey] = edited.customTheme[colorKey];
                 }
                 Object.keys(options?.themeUi || {}).forEach(function (key) { next.ui[key] = edited.ui[key]; });

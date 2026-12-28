@@ -37,21 +37,16 @@ function applyGradient(shouldSave, options) {
   syncForumThemeRoot();
   syncGradientControls();
   if (shouldSave !== false) {
-    saveStorage(null, options);
+    return saveStorage(null, options);
   }
 }
 
+var pendingColorWrites = 0;
+var colorHistoryBatch = [];
 function updateColor(key, value, record) {
   var custom = getTheme();
-  if (record !== false) {
-    // В другой вкладке могли изменить остальные цвета до нажатия «Отменить».
-    undoStack.push({ key: key, value: custom[key] });
-    if (undoStack.length > 20) {
-      undoStack.shift();
-    }
-    var undoBtn = panel.querySelector('[data-undo]');
-    if (undoBtn) undoBtn.disabled = false;
-  }
+  var step = record === false ? null : { key: key, value: custom[key] };
+  var undoBtn = panel.querySelector('[data-undo]');
 
   custom[key] = value;
   settings = core.normalizeSettings(Object.assign({}, settings, {
@@ -96,11 +91,35 @@ function updateColor(key, value, record) {
     }
   });
 
-  applyGradient(true, { activateCustomTheme: true, themeColorKey: key, keepGradient: record === false });
+  // При потере порта ответ может прийти уже после следующей записи.
+  // Применяем подтверждённые шаги в порядке ввода, не задерживая запись.
+  var change = { step: step, value: value };
+  colorHistoryBatch.push(change);
+  pendingColorWrites++;
+  if (undoBtn) undoBtn.disabled = true;
+  var saving = applyGradient(true, {
+    activateCustomTheme: true, themeColorKey: key, keepGradient: record === false, colorUndoStep: step
+  });
   if (typeof syncOpenColorPopoverIfMatches === 'function') {
     syncOpenColorPopoverIfMatches(key, value);
   }
-  setStatus('Цвет обновлён и сохранён');
+  saving.then(function (saved) {
+    change.saved = saved;
+    if (--pendingColorWrites) return;
+    var last = colorHistoryBatch.at(-1);
+    if (undoBtn) {
+      colorHistoryBatch.forEach(function (edit) {
+        if (!edit.saved) return;
+        if (!edit.step) undoStack.pop();
+        else if (edit.step.value !== edit.value) undoStack.push(edit.step);
+      });
+      if (undoStack.length > 20) undoStack.splice(0, undoStack.length - 20);
+      undoBtn.disabled = !undoStack.length;
+    }
+    colorHistoryBatch.length = 0;
+    if (!last.saved) setStatus(last.step ? 'Не удалось сохранить цвет' : 'Не удалось отменить изменение цвета. Повторите попытку.');
+    else setStatus(last.step ? 'Цвет обновлён и сохранён' : 'Последнее изменение отменено');
+  });
 }
 
 function renderColorControls() {

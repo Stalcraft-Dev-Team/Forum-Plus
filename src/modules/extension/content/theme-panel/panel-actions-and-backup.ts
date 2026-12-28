@@ -180,14 +180,9 @@ onPanelClick('[data-reset]', function () {
 });
 
 onPanelClick('[data-undo]', function () {
-  if (!undoStack.length) {
-    return;
-  }
-  var step = undoStack.pop();
+  if (pendingColorWrites || !undoStack.length) return;
+  var step = undoStack.at(-1);
   updateColor(step.key, step.value, false);
-  var undoBtn = panel.querySelector('[data-undo]');
-  if (undoBtn) undoBtn.disabled = !undoStack.length;
-  setStatus('Последнее изменение отменено');
 });
 
 var presetNameRevision = 0;
