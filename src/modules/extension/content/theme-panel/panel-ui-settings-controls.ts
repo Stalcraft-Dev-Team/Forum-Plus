@@ -32,6 +32,18 @@ panel.querySelectorAll('[data-user-list]').forEach(function (input) {
 // новой облачной ревизии. При отзыве удаляем ключ (по умолчанию выключено),
 // чтобы запись помещалась даже при полностью исчерпанной квоте.
 async function saveSevenTvChoice(input) {
+  // Экспорт и восстановление из облака должны видеть выбор с момента клика,
+  // даже когда доступ к хранилищу ещё занимает другая правка панели.
+  var choice = trackBackupWrite(writeSevenTvChoice(input));
+  pendingSevenTvChoice = choice;
+  try {
+    return await choice;
+  } finally {
+    if (pendingSevenTvChoice === choice) pendingSevenTvChoice = null;
+  }
+}
+
+async function writeSevenTvChoice(input) {
   var enabled = input.checked;
   input.disabled = true;
   input.checked = settings.ui.sevenTvEnabled;
@@ -59,7 +71,7 @@ async function saveSevenTvChoice(input) {
     // В других вкладках выбор применит onChanged. Здесь сразу после
     // подтверждения записи меняем только один флаг, сохраняя другие правки.
     var pending = saving.then(function () { return true; }, function () { return false; });
-    pendingSevenTvChoice = pendingLocalSettingsWrite = pending;
+    pendingLocalSettingsWrite = pending;
     await saving;
     // После разрыва порта другая вкладка могла успеть изменить выбор
     // до подтверждения нашей записи. Поздний ответ не заменяет свежий отзыв.
@@ -78,12 +90,12 @@ async function saveSevenTvChoice(input) {
     }
     applyStoredConsents(enabled, settings.ui.cloudSyncEnabled);
     setStatus('Настройка 7TV сохранена');
+    return true;
   } catch (error) {
     var reason = /quota|disk full|out of space/i.test(String(error))
       ? 'Недостаточно места в хранилище расширения.' : 'Ошибка хранилища расширения.';
     setStatus(reason + (enabled ? ' Не удалось включить 7TV.' : ' Не удалось выключить 7TV.'));
   } finally {
-    if (pendingSevenTvChoice === pending) pendingSevenTvChoice = null;
     if (pendingLocalSettingsWrite === pending) pendingLocalSettingsWrite = null;
     input.checked = settings.ui.sevenTvEnabled;
     input.disabled = false;

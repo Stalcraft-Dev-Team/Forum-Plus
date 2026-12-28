@@ -12,7 +12,11 @@ function readSevenTvFavorites(value: unknown): Map<string, string> {
 }
 
 // Импорт и звёздочки из разных вкладок изменяют один список под общей блокировкой.
-async function updateSevenTvFavorites(
+function updateSevenTvFavorites(...args: Parameters<typeof writeSevenTvFavorites>) {
+  return trackBackupWrite(writeSevenTvFavorites(...args));
+}
+
+async function writeSevenTvFavorites(
   change: (items: Map<string, string>) => void,
   persist: (favorites: SevenTvEmote[], data: Record<string, unknown>) => Promise<boolean> =
     favorites => safeStorageSet({ [sevenTvFavoritesKey]: favorites }, 'local'),

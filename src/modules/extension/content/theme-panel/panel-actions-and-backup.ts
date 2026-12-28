@@ -370,9 +370,10 @@ var backupMaxBytes = 5 * 1024 * 1024;
 
 if (backupExportBtn) {
   backupExportBtn.addEventListener('click', async function () {
-    // В панели может быть ещё не сохранённая правка или устаревшие поля
-    // из другой вкладки. Для всех разделов нужен один снимок хранилища.
-    var writeFailed = pendingLocalSettingsWrite && !(await pendingLocalSettingsWrite);
+    // Ждём только операции, начатые до нажатия. Для всех разделов берём
+    // один снимок хранилища, даже если в панели ещё видна старая копия.
+    var pending = await Promise.allSettled(pendingBackupWrites);
+    var writeFailed = pending.some(function (result) { return result.status === 'rejected' || !result.value; });
     var data = await safeStorageGet([SETTINGS_KEY, GRADIENT_KEY, PRESET_KEY, COMPOSER_TEMPLATES_KEY, sevenTvFavoritesKey], 'local');
     if (!data) {
       setStatus('Не удалось прочитать данные расширения. Резервная копия не создана.');
@@ -399,7 +400,7 @@ if (backupExportBtn) {
     a.remove();
     window.setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
     setStatus(writeFailed
-      ? 'Последняя правка не сохранена. Скачана копия без этой правки.'
+      ? 'Часть изменений не сохранена. В копию вошли только сохранённые данные.'
       : 'Полная резервная копия скачана');
   });
 }

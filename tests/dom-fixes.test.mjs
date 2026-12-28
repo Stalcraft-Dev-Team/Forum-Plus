@@ -1297,7 +1297,7 @@ function sevenTvPickerContext(count, initialRead, globals = { timestamp: 1, emot
       runtime: { connect: sevenTvWritePort, sendMessage: msg => msg.type === 'FP_GET_7TV_GLOBAL_EMOTES' ? globals
         : new Promise(resolve => requests.push({ ...msg, resolve })) },
     },
-    getExtensionStorage: () => true,
+    getExtensionStorage: () => true, trackBackupWrite: saving => saving,
     safeStorageGet: async () => ({ [key]: initialRead ? await initialRead : stored }),
     safeStorageSet: async data => { update(data[key]); return true; },
   });
@@ -1746,7 +1746,7 @@ test('Импорт 7TV объединяет избранное под блоки
       locked = true;
       return sevenTvWritePort(options, () => { locked = false; });
     } } },
-    settings: { ui: {} }, gradient: {}, presets: [], pendingLocalSettingsWrite: null,
+    settings: { ui: {} }, gradient: {}, presets: [], pendingLocalSettingsWrite: null, trackBackupWrite: saving => saving,
     safeStorageGet: async () => saved, COMPOSER_TEMPLATES_KEY: 'templates', composerTemplates: [], settingsStorageUpdatedAt: 0,
     SETTINGS_KEY: 'settings', GRADIENT_KEY: 'gradient', PRESET_KEY: 'presets',
     async savePanelStorage(data) {
@@ -4915,21 +4915,72 @@ test('Отказ импорта не отменяет ожидающую син�
   assert.equal(cloud[0].settings.storageUpdatedAt, ctx.settingsStorageUpdatedAt);
 });
 
-test('Полная копия берёт настройки, градиент и темы из той же записи, что и заметки (#174)', async t => {
-  for (const mode of ['до onChanged', 'пока сохраняется заметка', 'отказ записи']) await t.test(mode, async () => {
-    const { ctx: a, b, local, area, second } = consentTabs();
-    const button = new EventTarget(), files = [];
-    b.panel.querySelector = s => s === '[data-backup-export]' ? button : null;
-    b.window.setTimeout = () => {};
-    b.document.body = { appendChild() {} };
-    b.document.createElement = () => ({ click() {}, remove() {} });
-    b.Blob = Blob;
-    b.URL = { createObjectURL(blob) { files.push(blob); return 'blob:backup'; } };
-    const source = read('content/theme-panel/panel-actions-and-backup.ts');
-    vm.runInContext(source.slice(source.indexOf('var backupExportBtn')), b);
+function captureBackupExport(tab) {
+  const button = new EventTarget(), files = [];
+  tab.panel.querySelector = s => s === '[data-backup-export]' ? button : null;
+  tab.window.setTimeout = () => {};
+  tab.document.body = { appendChild() {} };
+  tab.document.createElement = () => ({ click() {}, remove() {} });
+  tab.Blob = Blob;
+  tab.URL = { createObjectURL(blob) { files.push(blob); return 'blob:backup'; } };
+  const source = read('content/theme-panel/panel-actions-and-backup.ts');
+  vm.runInContext(source.slice(source.indexOf('var backupExportBtn')), tab);
+  return { button, files };
+}
+
+test('Полная копия ждёт сохранения шаблона и избранного из редактора (#174)', async t => {
+  for (const mode of ['шаблон последним', 'избранное последним', 'отказ записи']) await t.test(mode, async () => {
+    const fail = mode === 'отказ записи';
+    const { ctx, area, status } = templateEditorFixture();
+    const { button, files } = captureBackupExport(ctx);
     const gate = Promise.withResolvers();
-    let saving;
-    if (mode === 'отказ записи') {
+    area.beforeWrite = async () => { await gate.promise; if (fail) throw Error('QUOTA_BYTES'); };
+    const release = delaySettingsLock(ctx);
+    const template = ctx.saveComposerTemplateFromForm();
+    const favorite = ctx.updateSevenTvFavorites(items => items.set('c'.repeat(24), 'Added'));
+    await flush();
+    button.dispatchEvent(new Event('click'));
+    await flush();
+    assert.equal(files.length, 0);
+    const finishTemplate = () => { release(); return template; };
+    const finishFavorite = () => { gate.resolve(); return favorite; };
+    // Задержка избранного не должна задерживать независимую запись шаблона.
+    area.beforeWrite = fail ? area.beforeWrite : null;
+    const [first, last] = mode === 'избранное последним' ? [finishTemplate, finishFavorite] : [finishFavorite, finishTemplate];
+    await first();
+    await flush();
+    assert.equal(files.length, 0);
+    await last();
+    await flush();
+    assert.equal(files.length, 1);
+    const backup = core.parseFullBackup(await files[0].text()).backup;
+    assert.equal(backup.templates.some(item => item.body === 'Текст'), !fail);
+    assert.equal(backup.sevenTvFavorites.some(item => item.name === 'Added'), !fail);
+    if (fail) assert.match(status.at(-1), /не сохранена/);
+    assert.equal(ctx.pendingBackupWrites.size, 0);
+    button.dispatchEvent(new Event('click'));
+    await flush();
+    assert.equal(files.length, 2);
+    assert.match(status.at(-1), /Полная резервная копия скачана/);
+  });
+});
+
+test('Полная копия берёт настройки, градиент и темы из той же записи, что и заметки (#174)', async t => {
+  const modes = ['до onChanged', 'пока сохраняется заметка', 'отказ записи', 'отзыв 7TV', 'отказ отзыва 7TV', 'отказ чтения'];
+  for (const mode of modes) await t.test(mode, async () => {
+    const { ctx: a, b, local, area, second } = consentTabs();
+    const { button, files } = captureBackupExport(b);
+    const gate = Promise.withResolvers();
+    let saving, releaseChoice, choice;
+    if (mode === 'отказ чтения') {
+      area.get = async () => { throw Error('Read failed'); };
+    } else if (mode.endsWith('7TV')) {
+      area.beforeWrite = () => gate.promise;
+      saving = b.saveUserNote('bob', 'Сохранена');
+      await flush();
+      releaseChoice = delaySettingsLock(b);
+      choice = b.saveSevenTvChoice({ checked: false });
+    } else if (mode === 'отказ записи') {
       area.beforeWrite = async () => { await gate.promise; throw Error('QUOTA_BYTES'); };
       b.settings.ui.cardRadius = 23;
       saving = b.saveStorage();
@@ -4947,8 +4998,25 @@ test('Полная копия берёт настройки, градиент и
     gate.resolve();
     await saving;
     await flush();
+    if (mode === 'отказ чтения') {
+      assert.equal(files.length, 0);
+      assert.match(second.status.at(-1), /копия не создана/);
+      return;
+    }
+    if (choice) {
+      assert.equal(files.length, 0);
+      releaseChoice(mode === 'отзыв 7TV');
+      await choice;
+      await flush();
+    }
     assert.equal(files.length, 1);
     const backup = core.parseFullBackup(await files[0].text()).backup;
+    if (choice) {
+      assert.equal(backup.settings.ui.sevenTvEnabled, mode !== 'отзыв 7TV');
+      assert.equal(backup.settings.ui.userNotes.bob, 'Сохранена');
+      if (mode !== 'отзыв 7TV') assert.match(second.status.at(-1), /не сохранена/);
+      return;
+    }
     if (mode === 'отказ записи') {
       assert.equal(backup.settings.ui.cardRadius, core.DEFAULT_UI_CONFIG.cardRadius);
       assert.match(second.status.at(-1), /не сохранена/);
@@ -4977,7 +5045,7 @@ test('Полная копия с большим избранным помеща�
   const ctx = vm.createContext({
     core, Blob, settings: { ui: { bgImageUrl, userNotes: { bob: 'Устаревшая' } } }, gradient: null, presets: [], composerTemplates: [],
     SETTINGS_KEY: 'settings', COMPOSER_TEMPLATES_KEY: 'templates',
-    pendingLocalSettingsWrite: null, GRADIENT_KEY: 'gradient', PRESET_KEY: 'presets',
+    pendingBackupWrites: new Set(), GRADIENT_KEY: 'gradient', PRESET_KEY: 'presets',
     panel: { querySelector: s => s === '[data-backup-export]' ? button : input },
     document: { body: { appendChild() {} }, createElement: () => ({ click() { clicks++; }, remove() {} }) },
     window: { setTimeout() {} }, URL: { createObjectURL(blob) { files.push(blob); return 'blob:backup'; } },

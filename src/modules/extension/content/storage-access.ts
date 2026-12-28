@@ -3,6 +3,16 @@
 // Часть общей области видимости content-скрипта: имена из других файлов видны без import, порядок файлов задаёт bundles.json.
 
 var pendingLocalSettingsWrite = null;
+// Настройки, шаблоны и избранное пишутся разными очередями. Для экспорта
+// учитываем операции с момента нажатия кнопки сохранения до подтверждения.
+var pendingBackupWrites = new Set();
+function trackBackupWrite(saving) {
+  pendingBackupWrites.add(saving);
+  function done() { pendingBackupWrites.delete(saving); }
+  saving.then(done, done);
+  return saving;
+}
+
 var pendingPanelBase = null;
 var confirmedPanelBase = null;
 var panelAppearanceUpdatedAt = 0;
@@ -318,7 +328,7 @@ function safeStorageSet(values, areaName, settingsTimestamp, onError, options) {
   var saving = persistStorageWrite(values, areaName, settingsTimestamp, onError, options, queuedBase);
   if (localEdit) {
     var baseForWrite = pendingPanelBase;
-    pendingLocalSettingsWrite = saving;
+    pendingLocalSettingsWrite = trackBackupWrite(saving);
     saving.then(function () {
       if (pendingLocalSettingsWrite === saving) pendingLocalSettingsWrite = null;
       // Тумблер 7TV может уже занять очередь, но он не наследует снимок
