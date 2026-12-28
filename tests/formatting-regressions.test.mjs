@@ -13,6 +13,192 @@ const solid = text => core.applyAutoSolidColorToComposerText(text, stops[0]);
 const gradient = text => core.applyAutoGradientToComposerText(text, stops);
 const render = core.renderComposerMarkupPreview;
 
+test('Подчёркивания внутри спойлера не закрывают внешнее выделение при окраске (#175)', () => {
+  const strip = html => html.replace(/<span style="color:#[a-f0-9]{6}">([^<]*)<\/span>/gi, '$1');
+  for (const [open, close] of [['||', '||'], ['>!', '!<'], ['[spoiler]', '[/spoiler]'], ['[spoiler=Секрет]', '[/spoiler]']]) {
+    for (const mark of ['__', '___']) {
+      const inner = open + mark + 'ключ' + mark + close;
+      const text = mark + 'Подсказка ' + inner + ' и ' + inner + mark;
+      const expected = render(text);
+      assert.equal((expected.match(/<strong>/g) || []).length, 3, text);
+      for (const format of [solid, gradient]) assert.equal(strip(render(format(text))), expected, text);
+      const start = text.indexOf(mark + 'ключ');
+      const end = start + mark.length * 2 + 'ключ'.length;
+      const selection = core.buildComposerGradientBbcode(text, stops, undefined, start, end);
+      assert.equal(strip(render(text.slice(0, start) + selection + text.slice(end))), expected, text);
+    }
+  }
+});
+
+test('Одиночное подчёркивание между пробелами не мешает выделению до и после окраски (#175)', () => {
+  for (const [mark, tag] of [['_', 'em'], ['__', 'strong'], ['___', 'em']]) {
+    for (const body of ['А _ Б', 'А _ `код` _ Б']) {
+      const text = '||' + mark + body + mark + '||';
+      const expected = render(text);
+      assert.ok(expected.includes('<' + tag + '>'), text);
+      for (const format of [solid, gradient]) {
+        assert.equal(render(format(text)).replace(/<span style="color:#[a-f0-9]{6}">([^<]*)<\/span>/gi, '$1'), expected);
+      }
+    }
+  }
+  assert.equal(render('А _ Б _ В'), 'А _ Б _ В');
+});
+
+test('Звёздочки в имени не перехватывают курсив вокруг упоминания (#175)', () => {
+  for (const prefix of ['@', '@&', '#', '#&']) {
+    const mention = prefix + '"*(Игрок)*"#4';
+    const preview = '<span class="fp-prev-mention">' + mention.replace('&', '&amp;').replaceAll('"', '&quot;') + '</span>';
+    for (const format of [s => s, solid, gradient]) {
+      assert.equal(render(format(mention)), preview);
+      assert.equal(render(format('x^(*' + mention + '*)')), render(format('x')) + '<sup><em>' + preview + '</em></sup>');
+    }
+  }
+});
+
+test('Маркеры в коде, адресе и подсказке ссылки не закрывают спойлер внутри индекса (#175)', () => {
+  for (const spoiler of ['||[карта](https://ex.bo/?x=a||b||c)||', '||[карта](<https://ex.bo/map)1> "День | Ночь") а)б||',
+    '||`а||б` в)г||', '>!`а!<б` в)г!<', '[spoiler]`[/spoiler]` а)б[/spoiler]']) {
+    for (const [marker, tag] of [['^', 'sup'], ['~', 'sub']]) {
+      const body = 'до ' + spoiler + ' после';
+      const index = marker + '(' + body + ')';
+      const text = 'x' + index;
+      assert.equal(render(text), 'x<' + tag + '>' + render(body) + '</' + tag + '>');
+      for (const format of [solid, gradient]) {
+        assert.equal(format(text), format('x') + index);
+        const draft = text.slice(0, -1);
+        assert.equal(format(draft), format(draft.replace(marker, '+')).replace('+', marker));
+      }
+      assert.equal(core.buildComposerGradientBbcode(text, stops, undefined, 3, 5), 'до');
+    }
+  }
+});
+
+test('Курсив сразу после упоминания или имени файла сохраняется при окраске (#175)', () => {
+  for (const raw of ['_@user_*Б*', '_@user_1_*Б*', '*файл_1*_Б_', '**документ_123**_Б_', '~~файл_1~~_Б_', '_А__*Б*_']) {
+    for (const text of [raw, '||' + raw + '||', '[ссылка](https://ex.bo)' + raw]) {
+      const strip = html => html.replace(/<span style="color:#[a-f0-9]{6}">([^<]*)<\/span>/gi, '$1');
+      for (const format of [solid, gradient]) {
+        assert.equal(strip(render(format(text))), strip(render(text)), text);
+      }
+    }
+  }
+});
+
+test('Скобки в адресе между < и > не закрывают индекс в предпросмотре (#175)', () => {
+  for (const url of ['<https://ex.bo/a)1>', '<https://ex.bo/a(b)>', '<https://ex.bo/a(1>']) {
+    for (const [marker, tag] of [['^', 'sup'], ['~', 'sub']]) {
+      const body = 'до ' + url + ' после';
+      for (const format of [s => s, solid, gradient]) {
+        assert.equal(render(format('x' + marker + '(' + body + ')')), render(format('x')) + '<' + tag + '>' + render(body) + '</' + tag + '>');
+      }
+    }
+  }
+});
+
+test('Экранированные кавычки остаются частью имени, незакрытое упоминание не захватывает текст (#175)', () => {
+  for (const prefix of ['@', '@&', '#', '#&']) {
+    const unfinished = prefix + '"имя\\"#4';
+    const mention = prefix + '"имя\\" ещё"#4';
+    const expected = '<span class="fp-prev-mention">' + mention.replace('&', '&amp;').replaceAll('"', '&quot;') + '</span>';
+    assert.equal(render(mention), expected);
+    assert.doesNotMatch(render(unfinished), /fp-prev-mention/);
+    for (const format of [solid, gradient]) {
+      assert.equal(format(mention + ' Я'), mention + ' ' + format('Я'));
+      assert.match(format(unfinished), /^\[color=/);
+      assert.equal(render(format(mention)), expected);
+    }
+  }
+  const draft = '@"' + '\\'.repeat(34);
+  for (const format of [solid, gradient]) assert.equal(format(draft), format('@"') + '\\'.repeat(34));
+});
+
+test('Цвет перед @ или # не превращает часть адреса и текст без пробела в упоминание (#175)', () => {
+  for (const raw of ['почта@domain.ru', '“*Да*”@Name', '"*Я*"@"A__B"#4', 'слово#user#4', '(@User)', 'ок @"A__B"#4', '*да*@Name']) {
+    const expected = render(raw).includes('fp-prev-mention');
+    for (const format of [solid, gradient]) {
+      assert.equal(render(format(raw)).includes('fp-prev-mention'), expected, raw);
+    }
+  }
+  assert.doesNotMatch(render('почта[color=red]@domain.ru[/color]'), /fp-prev-mention/);
+  assert.match(render('[color=red]([/color][color=blue]@User[/color]'), /fp-prev-mention/);
+  assert.equal(render('&#FPCOLOR0;@User'), '&amp;#FPCOLOR0;@User');
+});
+
+test('Окраска и предпросмотр не отделяют диакритику и клавишу от последнего символа упоминания (#175)', () => {
+  for (const mention of ['@Алиса\u0301', '@user1️⃣', '@user#p1️⃣', '@Алиса', '@user#p123']) {
+    const text = mention + ' Я';
+    const preview = '<span class="fp-prev-mention">' + mention + '</span>';
+    assert.equal(render(mention), preview);
+    for (const format of [solid, gradient]) {
+      assert.equal(format(text), mention + ' ' + format('Я'));
+      assert.equal(render(format(text)), preview + ' ' + render(format('Я')));
+    }
+    assert.equal(core.buildComposerGradientBbcode(text, stops, undefined, 1, text.length), mention.slice(1) + ' ' + gradient('Я'));
+  }
+});
+
+test('Подчёркивания внутри слова не закрывают выделение на границе цветовых сегментов (#175)', () => {
+  const colored = '[color=#abcdef]А[/color][color=#aaaaaa]_Б_[/color][color=#abcdef]В[/color]';
+  assert.match(render(colored), /<em>Б<\/em>/);
+  const draft = '_[color=#123456]_[/color][color=#abcdef]Я[/color]'.repeat(240);
+  assert.equal(render(draft + '\n_да_').replace(/<span style="color:#[a-f0-9]{6}">|<\/span>/gi, ''),
+    '__Я'.repeat(240) + '<br><em>да</em>');
+  for (const raw of ['_file__id_', '_а_б_', '_aaa_b_ccccccccccccccccccc_', '__аргумент__номер__', 'имя_файла_с_датой', 'раз__два__три']) {
+    const expected = render(raw);
+    for (const format of [solid, gradient]) {
+      assert.equal(render(format(raw)).replace(/<span style="color:#[a-f0-9]{6}">|<\/span>/gi, ''), expected, raw);
+    }
+  }
+});
+
+test('Непарный курсив перед именем файла не забирает жирное выделение при окраске (#175)', () => {
+  const strip = html => html.replace(/<span style="color:#[a-f0-9]{6}">([^<]*)<\/span>/gi, '$1');
+  for (const mark of ['__', '___']) {
+    const name = mark + 'test_1' + mark;
+    for (const wrap of [s => s, s => '||' + s + '||', s => '[' + s + '](https://ex.bo)']) {
+      const text = wrap('_main.js и «' + name + '»');
+      const expected = render(text);
+      assert.ok(expected.includes(mark === '__' ? '<strong>test_1</strong>' : '<em><strong>test_1</strong></em>'), text);
+      for (const format of [solid, gradient]) assert.equal(strip(render(format(text))), expected, text);
+      const start = text.indexOf(name);
+      const end = start + name.length;
+      const selection = core.buildComposerGradientBbcode(text, stops, undefined, start, end);
+      assert.equal(strip(render(text.slice(0, start) + selection + text.slice(end))), expected, text);
+    }
+  }
+});
+
+test('Автоцвет и градиент не разрывают соседние фрагменты курсива с разными маркерами (#175)', () => {
+  for (const format of [s => s, solid, gradient]) {
+    assert.equal(render(format('*А*_*Б*_')).replace(/<span style="color:#[a-f0-9]{6}">|<\/span>/gi, ''),
+      '<em>А</em><em><em>Б</em></em>');
+    for (const raw of ['*А*_Б_', '_А_*Б*']) {
+      assert.equal(render(format(raw)).replace(/<span style="color:#[a-f0-9]{6}">|<\/span>/gi, ''),
+        '<em>А</em><em>Б</em>', raw);
+    }
+  }
+});
+
+test('Курсив со звёздочками виден с обеих сторон кода и в прямых кавычках (#175)', () => {
+  for (const format of [s => s, solid, gradient]) {
+    for (const raw of ['*А*`код`*Б*', '"*цитата*"', "'*цитата*'"]) {
+      const expected = render(format(raw.replaceAll('*', '_')));
+      assert.match(expected, /<em>/);
+      assert.equal(render(format(raw)), expected, raw);
+    }
+  }
+});
+
+test('Индекс с адресом в угловых скобках остаётся целым при окрашивании (#175)', () => {
+  for (const index of ['^(<https://ex.bo>)', '~(до <https://ex.bo/map> после)']) {
+    for (const format of [solid, gradient]) {
+      assert.equal(format('x' + index), format('x') + index);
+      assert.equal(render(format('x' + index)), render(format('x')) + render(index));
+    }
+    assert.equal(core.buildComposerGradientBbcode('x' + index, stops, undefined, 1, index.length), index.slice(0, -1));
+  }
+});
+
 for (const label of ['[ссылка]', '![фото]']) {
   test('Автоцвет и градиент сохраняют непарные скобки в адресе ' + label + ' (#175)', () => {
     for (const target of ['<https://ex.bo/img(1.png>', '<https://ex.bo/img)1.png?a=1&b=2> "Карта (день)"']) {
@@ -146,6 +332,154 @@ test('Курсив со звёздочками работает вплотную
   assert.equal(render('~~H~(2)O~~'), '<del>H<sub>2</sub>O</del>');
 });
 
+test('Зачёркнутый нижний индекс не оставляет лишнюю тильду в предпросмотре (#175)', () => {
+  for (const format of [s => s, solid, gradient]) {
+    assert.equal(render(format('~~~(2)~~')), '<del><sub>2</sub></del>');
+    assert.equal(render(format('~~^(2)~~')), '<del><sup>2</sup></del>');
+    assert.equal(render(format('~~(2)~~')), '<del>' + render(format('(2)')) + '</del>');
+    assert.equal(render(format('~~H~~~(2)')), '<del>' + render(format('H')) + '</del><sub>2</sub>');
+  }
+});
+
+test('Два зачёркнутых индекса оставляют между собой обычный текст, а код защищён (#175)', () => {
+  const raw = '~~~(2)~~ или ~~~(3)~~';
+  const start = raw.indexOf('или');
+  assert.equal(core.buildComposerGradientBbcode(raw, stops, undefined, start, start + 3), gradient('или'));
+  for (const format of [s => s, solid, gradient]) {
+    assert.equal(format(raw), '~~~(2)~~ ' + format('или') + ' ~~~(3)~~');
+    assert.equal(render(format(raw)), '<del><sub>2</sub></del> ' + render(format('или')) + ' <del><sub>3</sub></del>');
+    assert.equal(render(format('~~~(2)~~~')), '<pre class="fp-prev-code"><code>(2)</code></pre>');
+    assert.equal(render(format('~~~(2)~~\n~~~js\n(2)~~\n~~~')),
+      '<del><sub>2</sub></del><br><pre class="fp-prev-code"><code>(2)~~</code></pre>');
+    assert.equal(render(format('`~~~(2)~~`')), '<code class="fp-prev-inline-code">~~~(2)~~</code>');
+  }
+});
+
+test('Зачёркивание перед нижним индексом в двух формулах не открывает блок кода (#175)', () => {
+  const raw = '~~H~~~(2)O и ~~CO~~~(2)';
+  const strip = html => html.replace(/<span style="color:#[a-f0-9]{6}">([^<]*)<\/span>/gi, '$1');
+  for (const format of [s => s, solid, gradient]) {
+    assert.equal(strip(render(format(raw))), '<del>H</del><sub>2</sub>O и <del>CO</del><sub>2</sub>');
+    assert.equal(strip(render(format('~~~(2)O~~ и ~~~(3)O~~'))), '<del><sub>2</sub>O</del> и <del><sub>3</sub>O</del>');
+    assert.equal(strip(render(format('~~~(2)~~~~~(3)~~'))), '<del><sub>2</sub></del><del><sub>3</sub></del>');
+    assert.equal(strip(render(format('~~H~(2)O~~~(3) и ~~CO~~~(2)'))),
+      '<del>H<sub>2</sub>O</del><sub>3</sub> и <del>CO</del><sub>2</sub>');
+    const link = '[2](https://ex.bo/~abc)';
+    const index = '~~~(' + link + ')~~';
+    const html = '<del><sub>' + render(link) + '</sub></del>';
+    assert.equal(render(format(index + ' или ' + index)), html + ' ' + render(format('или')) + ' ' + html);
+  }
+  const start = raw.indexOf('O и');
+  assert.equal(core.buildComposerGradientBbcode(raw, stops, undefined, start, start + 3), gradient('O и'));
+});
+
+test('Одиночная тильда внутри зачёркивания сохраняется в предпросмотре и после снятия оформления (#175)', () => {
+  for (const [raw, plain, html] of [
+    ['~~Цена ~500~~', 'Цена ~500', '<del>Цена ~500</del>'],
+    ['~~12~34~~ и ~~5 ~ 6~~', '12~34 и 5 ~ 6', '<del>12~34</del> и <del>5 ~ 6</del>'],
+    ['~~H~(2)O ~ 5~~', 'H2O ~ 5', '<del>H<sub>2</sub>O ~ 5</del>'],
+    ['~~A~~~~B~~', 'AB', '<del>A</del><del>B</del>'],
+    ['Цена ~500', 'Цена ~500', 'Цена ~500'],
+  ]) {
+    for (const format of [s => s, solid, gradient]) {
+      const text = format(raw);
+      assert.equal(render(text).replace(/<span style="color:#[a-f0-9]{6}">([^<]*)<\/span>/gi, '$1'), html);
+      assert.equal(core.stripComposerFormatting(text), plain);
+    }
+  }
+});
+
+test('Снятие оформления отличает скобки в зачёркивании от нижнего индекса (#175)', () => {
+  for (const [raw, plain] of [
+    ['~~(пример)~~', '(пример)'],
+    ['~~(2)~~ и ~~~(3)~~', '(2) и 3'],
+    ['~~H~~~(2)O и ~~CO~~~(2)', 'H2O и CO2'],
+    ['~~~(2)~~~~~(3)~~', '23'],
+    ['~~(слово)~~ м^(2)', '(слово) м2'],
+  ]) {
+    for (const format of [s => s, solid, gradient]) assert.equal(core.stripComposerFormatting(format(raw)), plain);
+  }
+});
+
+test('Код после формулы и выражение в скобках между тройными тильдами защищены (#175)', () => {
+  const formula = '~~H~~~(2)O';
+  for (const format of [s => s, solid, gradient]) {
+    assert.equal(render(format('~~~(x) + ~~y~~~')), '<pre class="fp-prev-code"><code>(x) + ~~y</code></pre>');
+    for (const code of ['~~~(x) + y~~~', '~~~js\n(x) + y\n~~~']) {
+      assert.equal(render(format(formula + ' и ' + code)),
+        render(format(formula + ' и')) + ' <pre class="fp-prev-code"><code>(x) + y</code></pre>');
+      assert.equal(render(format(formula + '\n' + code)),
+        render(format(formula)) + '<br><pre class="fp-prev-code"><code>(x) + y</code></pre>');
+      assert.equal(render(format('~~текст~~ и ' + code)),
+        render(format('~~текст~~ и')) + ' <pre class="fp-prev-code"><code>(x) + y</code></pre>');
+    }
+  }
+});
+
+test('Окрашивание сохраняет три подчёркивания жирного курсива в спойлере (#175)', () => {
+  for (const [left, right] of [['||', '||'], ['>!', '!<'], ['[spoiler]', '[/spoiler]'], ['', '']]) {
+    const text = left + '___слово___' + right;
+    for (const format of [solid, gradient]) {
+      assert.equal(format(text), left + '___' + format('слово') + '___' + right);
+      assert.equal(render(format(text)), render(text).replace('слово', render(format('слово'))));
+    }
+    const start = text.indexOf('___') + 1;
+    assert.equal(core.buildComposerGradientBbcode(text, stops, undefined, start, start + 8), '__' + gradient('слово') + '_');
+  }
+});
+
+test('Градиент сохраняет границы курсива внутри жирного и зачёркнутого текста (#175)', () => {
+  for (const [outer, tag] of [['**', 'strong'], ['__', 'strong'], ['~~', 'del']]) {
+    for (const inner of outer === '**' ? ['_'] : outer === '__' ? ['*'] : ['_', '*']) {
+      const source = outer + inner + 'текст' + inner + outer;
+      for (const format of [s => s, solid, gradient]) {
+        const marked = '<' + tag + '><em>' + render(format('текст')) + '</em></' + tag + '>';
+        assert.equal(render(format(source)), marked);
+        assert.equal(render(format('||' + source + '||')), render('||X||').replace('>X<', '>' + marked + '<'));
+      }
+    }
+  }
+});
+
+test('Предпросмотр не переносит индекс и выделение через границу цвета или другого тега (#175)', () => {
+  for (const [left, right] of [['~(', ')'], ['^(', ')'], ['_', '_'], ['**', '**'], ['~~', '~~']]) {
+    const text = '[color=red]' + left + 'до[/color] [color=blue]после' + right + '[/color]';
+    assert.equal(render(text), '<span style="color:red">' + left + 'до</span> <span style="color:blue">после' + right + '</span>');
+  }
+  assert.equal(render('~~*раз~~ два*'), '~~<em>раз~~ два</em>');
+  assert.equal(render('**[color=red]текст[/color]**'), '<strong><span style="color:red">текст</span></strong>');
+  assert.equal(render('x^([color=red]2[/color])'), 'x<sup><span style="color:red">2</span></sup>');
+});
+
+test('Курсив и индекс не соединяют два блока BBCode, при окраске маркеры остаются вне цвета (#175)', () => {
+  for (const [open, close] of [['b', 'b'], ['s', 's'], ['u', 'u'], ['size=20', 'size'], ['sub', 'sub']]) {
+    const wrap = text => '[' + open + ']' + text + '[/' + close + ']';
+    const block = render(wrap('X'));
+    for (const mark of ['*', '_']) {
+      for (const format of [s => s, solid, gradient]) {
+        assert.equal(render(format(wrap(mark + 'АБ' + mark))),
+          block.replace('>X<', '><em>' + render(format('АБ')) + '</em><'));
+      }
+    }
+    for (const [left, right] of [['_', '_'], ['^(', ')'], ['~(', ')'], ['*', '*']]) {
+      const a = wrap(left + 'раз'), b = wrap('два' + right);
+      assert.equal(render(a + ' ' + b), render(a) + ' ' + render(b));
+    }
+  }
+});
+
+test('Скобки в подписи ссылки не закрывают внешний индекс и не мешают индексу внутри ссылки (#175)', () => {
+  for (const label of ['карта (день)', 'здесь)', '*H~(2)O*']) {
+    for (const link of ['[' + label + '](<https://ex.bo/map)1>)', '[url=https://ex.bo]' + label + '[/url]']) {
+      for (const format of [s => s, solid, gradient]) {
+        const expected = render(format('H~(2)O')).replace('<sub>2</sub>', '<sub>' + render(link) + '</sub>');
+        assert.equal(render(format('H~(' + link + ')O')), expected);
+      }
+    }
+  }
+  assert.match(render('[*H~(2)O*](https://ex.bo)'), /<em>H<sub>2<\/sub>O<\/em>/);
+});
+
 test('Окрашивание индекса не разрывает ссылку, вложение, упоминание или код на внутренней скобке (#175)', () => {
   for (const token of ['[url=https://x/ab)c]z[/url]', '[img]https://x/ab)c[/img]',
     '[upl-image-preview url=https://ex.bo/img)1.png alt=test]', '[code]a)b[/code]',
@@ -183,6 +517,24 @@ test('Индекс с обычным URL и незавершённый инде�
   }
 });
 
+test('Скобка внутри ссылки или кода не оставляет текст незавершённого индекса без цвета (#175)', () => {
+  for (const token of ['[карта](https://ex.bo)', '[код](<https://ex.bo/a)1>)', '`а)б`', '@"тест)"#p123']) {
+    for (const marker of ['^', '~']) {
+      const text = 'x' + marker + '(до ' + token + ' после';
+      for (const format of [solid, gradient]) {
+        assert.equal(format(text), format(text.replace(marker, '+')).replace('+', marker));
+      }
+      const start = text.indexOf('до');
+      assert.equal(core.buildComposerGradientBbcode(text, stops, undefined, start, start + 2), gradient('до'));
+      assert.equal(core.buildComposerGradientBbcode(text + ')', stops, undefined, start, start + 2), 'до');
+    }
+  }
+  const text = 'x^(до [карта](https://ex.bo) после';
+  const start = text.indexOf('карта');
+  assert.equal(core.buildComposerGradientBbcode(text, stops, undefined, start, start + 5), gradient('карта'));
+  assert.equal(core.buildComposerGradientBbcode(text + ')', stops, undefined, start, start + 5), 'карта');
+});
+
 test('Автоцвет не отделяет курсив от границ спойлеров Markdown и BBCode (#175)', () => {
   for (const spoiler of ['||:Kappa:||', '>!:Kappa:!<', '[spoiler]:Kappa:[/spoiler]', '[spoiler=Мир]:Kappa:[/spoiler]']) {
     for (const mark of ['*', '_']) {
@@ -193,6 +545,201 @@ test('Автоцвет не отделяет курсив от границ сп
       }
     }
   }
+});
+
+test('Окраска сохраняет курсив вплотную к ссылке, картинке, BBCode и индексу (#175)', () => {
+  for (const token of ['[А](<https://ex.bo/map)1>)', '![А](https://ex.bo/a.png)', '[url=https://ex.bo]А[/url]',
+    '[img]https://ex.bo/a.png[/img]', '[b]А[/b]', '^(2)', '~(2)']) {
+    for (const mark of ['*', '_']) {
+      const source = mark + 'до' + mark + token + mark + 'после' + mark;
+      assert.equal(render(source), '<em>до</em>' + render(token) + '<em>после</em>');
+      for (const format of [solid, gradient]) {
+        const colored = format(source);
+        assert.equal(render(colored).replace(/<span style="color:#[a-f0-9]{6}">|<\/span>/g, ''), render(source), colored);
+      }
+    }
+  }
+  assert.equal(solid('(A+B)*C'), '[color=#000000](A+B)*C[/color]');
+  assert.equal(solid('(a)_tag'), '[color=#000000](a)_tag[/color]');
+});
+
+test('Окраска сохраняет границы выделения у кода, упоминаний и соседних маркеров (#175)', () => {
+  const cases = [
+    '[А](https://ex.bo)_текст_`код`', '`код`_текст_[b]А[/b]', '(текст)_курсив_[b]Б[/b]',
+    '[А](https://ex.bo)_*текст*_[Б](https://ex.bo)', '**Ж**_*текст*_', '**А****Б**',
+    '_текст_@"A__B"#4', 'x__слово__', '__слово__x', 'x__*слово*__', '__*слово*__x',
+    '__Ж___текст___Ж__', '__Ж___текст_[b]А[/b]', 'x__слово__x\n__другая строка__'
+  ];
+  for (const fragment of cases) {
+    for (const raw of [fragment, 'До __раз__ ' + fragment + ' __два__ после.']) {
+      for (const format of [solid, gradient]) {
+        const strip = html => html.replace(/<span style="color:#[a-f0-9]{6}">|<\/span>/g, '');
+        assert.equal(strip(render(format(raw))), strip(render(raw)), raw);
+      }
+    }
+  }
+});
+
+test('Градиент считает символы вне BMP один раз, включая выделение за ссылкой (#175)', () => {
+  const link = '[А](https://ex.bo)';
+  const expected = '[color=#000000]🍊[/color]' + link + '[color=#ffffff]Я[/color]';
+  assert.equal(gradient('🍊' + link + 'Я'), expected);
+  const wrapped = 'до 🍊' + link + 'Я после';
+  assert.equal(core.buildComposerGradientBbcode(wrapped, stops, undefined, 3, wrapped.indexOf(' после')), expected);
+  assert.equal(gradient('А🍊'), '[color=#000000]А[/color][color=#ffffff]🍊[/color]');
+});
+
+test('Градиент сохраняет составные эмодзи и диакритику целиком, в том числе в подписи ссылки (#175)', () => {
+  for (const symbol of ['👍🏽', '🇷🇺', '👨‍👩‍👧‍👦', '❤️', '1️⃣', '*️⃣', 'и\u0306']) {
+    const text = 'Я ' + symbol;
+    const expected = '[color=#000000]Я[/color] [color=#ffffff]' + symbol + '[/color]';
+    assert.equal(gradient(text), expected);
+    assert.equal(core.buildComposerGradientBbcode(text, stops), expected);
+    const raw = '🍊 [' + text + '](https://ex.bo)';
+    const start = raw.indexOf('Я');
+    assert.equal(core.buildComposerGradientBbcode(raw, stops, undefined, start, start + text.length), expected);
+  }
+  assert.ok(gradient('Как дела? 👍🏽').endsWith(' [color=#ffffff]👍🏽[/color]'));
+  assert.equal(gradient('🇷🇺\r\n👍🏽'), '[color=#000000]🇷🇺[/color]\r\n[color=#ffffff]👍🏽[/color]');
+  assert.equal(gradient('***️⃣**'), '**[color=#000000]*️⃣[/color]**');
+  assert.equal(render('***️⃣**'), '<strong>*️⃣</strong>');
+});
+
+test('Ручной градиент не вставляет цвет внутрь графемы на границе выделения UTF-16 (#175)', () => {
+  const left = '👍🏽', right = '👨‍👩‍👧‍👦';
+  const text = left + 'АБ' + right;
+  for (let start = 1; start < left.length; start++) {
+    for (let end = left.length + 3; end < text.length; end++) {
+      const selected = core.buildComposerGradientBbcode(text, stops, undefined, start, end);
+      assert.equal(text.slice(0, start) + selected + text.slice(end), left + gradient('АБ') + right);
+    }
+  }
+  assert.equal(core.buildComposerGradientBbcode(right, stops, undefined, 1, 5), right.slice(1, 5));
+});
+
+test('Автоцвет и градиент сохраняют курсив у знаков препинания и внутри кавычек (#175)', () => {
+  for (const raw of ['*Курсив*.', '(*Курсив*)', '__*класс*!__', '„_слово_“', '“*слово*”', '—_слово_…']) {
+    const expected = render(raw);
+    assert.match(expected, /<em>/);
+    for (const format of [solid, gradient]) {
+      assert.equal(render(format(raw)).replace(/<span style="color:#[a-f0-9]{6}">|<\/span>/g, ''), expected);
+    }
+  }
+});
+
+test('Окраска не создаёт курсив на стыке со словом или скобкой (#175)', () => {
+  for (const raw of ['[а](https://ex.bo)*текст*(текст)', 'x***текст***', '***текст***x', '(пример)*__текст__*']) {
+    const expected = render(raw);
+    assert.doesNotMatch(expected, /<em>/);
+    for (const format of [solid, gradient]) {
+      assert.equal(render(format(raw)).replace(/<span style="color:#[a-f0-9]{6}">|<\/span>/gi, ''), expected);
+    }
+  }
+});
+
+test('Жирное выделение после упоминания или адреса сохраняется в кавычках и спойлере (#175)', () => {
+  for (const mark of ['__', '___']) {
+    for (const token of ['@user_1', 'https://ex.bo/map']) {
+      const first = mark + token + mark;
+      const second = mark + 'ответ' + mark;
+      for (const raw of [first + ' и «' + second + '»', first + ', «' + second + '»', first + ' ||' + second + '||']) {
+        const expected = render(raw);
+        assert.equal(expected.match(/<strong>/g)?.length, 2);
+        for (const format of [solid, gradient]) {
+          const html = render(format(raw)).replace(/<span style="color:#[a-f0-9]{6}">([^<]*)<\/span>/gi, '$1');
+          assert.equal(html, expected, raw);
+        }
+      }
+    }
+  }
+});
+
+test('Простое упоминание группы не забирает выделение у следующего спойлера (#175)', () => {
+  for (const name of ['_vip_', '__группа__', '_мой_ник_', 'club-_vip_', 'vip-__mod__']) {
+    const raw = '@&' + name;
+    for (const format of [s => s, solid, gradient]) {
+      assert.equal(render(format(raw)), '<span class="fp-prev-mention">@&amp;' + name + '</span>');
+    }
+  }
+  for (const mark of ['_', '__', '___']) {
+    const raw = mark + '@&guild_2' + mark + ' ||' + mark + 'ответ' + mark + '||';
+    const expected = render(raw.replace('@&', '@')).replace('@guild_2', '@&amp;guild_2');
+    assert.match(expected, /class="fp-prev-mention"/);
+    for (const format of [s => s, solid, gradient]) {
+      assert.equal(render(format(raw)).replace(/<span style="color:#[a-f0-9]{6}">([^<]*)<\/span>/gi, '$1'), expected);
+    }
+  }
+});
+
+test('Граница в 32 символа у ника не разрывает закрывающее выделение (#175)', () => {
+  for (const [mark, after] of [['__', '-'], ['___', 'после']]) {
+    const raw = mark + '@' + 'я'.repeat(29) + mark + after + ' ||' + mark + 'ответ' + mark + '||';
+    for (const format of [solid, gradient]) {
+      assert.equal(render(format(raw)).replace(/<span style="color:#[a-f0-9]{6}">([^<]*)<\/span>/gi, '$1'), render(raw));
+    }
+  }
+  for (const prefix of ['@', '@&']) {
+    for (const length of [29, 30, 31, 32]) {
+      for (const mark of ['__', '___']) {
+        for (const suffix of ['', '_', '__']) {
+          const name = 'я'.repeat(length - suffix.length) + suffix;
+          const raw = mark + prefix + name + mark + ' ||' + mark + 'ответ' + mark + '||';
+          const expected = render(raw);
+          if (!suffix) assert.equal(expected.match(/<strong>/g)?.length, 2, raw);
+          assert.match(expected, /<strong>ответ<\/strong>/);
+          for (const format of [solid, gradient]) {
+            assert.equal(render(format(raw)).replace(/<span style="color:#[a-f0-9]{6}">([^<]*)<\/span>/gi, '$1'), expected, raw);
+          }
+        }
+      }
+    }
+  }
+});
+
+test('Скобка перед завершающим подчёркиванием сохраняет курсив рядом с эмодзи (#175)', () => {
+  for (const suffix of ['🙂', '👍🏽', '/ответ']) {
+    const raw = '_текст (пример)_' + suffix;
+    for (const format of [solid, gradient]) {
+      const html = render(format(raw)).replace(/<span style="color:#[a-f0-9]{6}">|<\/span>/gi, '');
+      assert.equal(html, '<em>текст (пример)</em>' + suffix);
+    }
+  }
+});
+
+test('Подчёркивания различают границы слова и эмодзи даже рядом с тегами цвета (#175)', () => {
+  for (const raw of ['👍🏽_ответ_—', '»_текст_—', '🇷🇺_слово_!', '…_*текст*_Я', 'Я_*текст*_', '🤖*_слово_*«', '(да)*_текст_*«']) {
+    const expected = render(raw);
+    for (const format of [solid, gradient]) {
+      assert.equal(render(format(raw)).replace(/<span style="color:#[a-f0-9]{6}">|<\/span>/gi, ''), expected, raw);
+    }
+  }
+});
+
+test('Индекс со спойлером сохраняет внешние и внутренние скобки за пределами цвета (#175)', () => {
+  for (const marker of ['^', '~']) {
+    for (const spoiler of ['>!Я!<', '>![Карта](<https://ex.bo/map)1>)!<', '>!а)б!<', '||а(б||', '[spoiler]а(б)[/spoiler]']) {
+      const index = marker + '(до ' + spoiler + ' после)';
+      for (const format of [solid, gradient]) {
+        assert.equal(format('x' + index), format('x') + index);
+        assert.equal(render(format('x' + index)), render(format('x')) + render(index));
+        const draft = 'x' + index.slice(0, -1);
+        assert.equal(format(draft), format(draft.replace(marker, '+')).replace('+', marker));
+      }
+      assert.equal(core.buildComposerGradientBbcode('x' + index, stops, undefined, 3, 5), 'до');
+    }
+  }
+});
+
+test('Градиент продолжает цветовой сегмент после ссылки и меняет оттенок на следующем шаге (#175)', () => {
+  const link = '[карта](https://ex.bo)';
+  const text = Array(12).fill('абвгд' + link + '12345').join('\n');
+  const expected = Array.from({ length: 12 }, (_, i) => {
+    const channel = Math.round(255 * i / 11).toString(16).padStart(2, '0');
+    const tag = '[color=#' + channel.repeat(3) + ']';
+    return tag + 'абвгд[/color]' + link + tag + '12345[/color]';
+  }).join('\n');
+  assert.equal(gradient(text), expected);
+  assert.equal(core.buildComposerGradientBbcode(text, stops), expected);
 });
 
 test('Непарные подчёркивания перед индексами и спойлерами сохраняют все 12000 символов (#175)', () => {
@@ -244,6 +791,37 @@ test('Разметка спойлера внутри адреса и подск�
   assert.doesNotMatch(render('[x](https://ex.bo/a[b](<file:///img(1.png>))'), /<a\b|FPTARGET/);
   const sample = '[x](<https://ex.bo/a> "T [code]") [code][x](<https://ex.bo/B>)[/code]';
   assert.ok(render(sample).endsWith('<pre class="fp-prev-code"><code>[x](&lt;https://ex.bo/B&gt;)</code></pre>'));
+});
+
+test('Вертикальные черты в адресе BBCode не делят спойлер и не обрывают индекс (#175)', () => {
+  for (const separator of ['|', '||']) {
+    const url = 'https://ex.bo/?x=a' + separator + 'b' + separator + 'c&y=2';
+    const safe = url.replace('&', '&amp;');
+    const link = '<a class="fp-prev-link" href="' + safe + '" target="_blank" rel="noopener noreferrer">';
+    const image = '<img class="fp-prev-img" src="' + safe + '" alt="';
+    for (const [source, expected] of [
+      ['[url=' + url + ']*карта*[/url]', link + '<em>карта</em></a>'],
+      ['[URL]' + url + '[/URL]', link + safe + '</a>'],
+      ['[img]' + url + '[/img]', image + 'Изображение" referrerpolicy="no-referrer">'],
+      ['[upl-image-preview url="' + url + '" alt="Карта"]', image + 'Карта" referrerpolicy="no-referrer">']
+    ]) {
+      const spoiler = '||' + source + ' а)б||';
+      const html = render('||Я а)б||').replace('Я', expected);
+      assert.equal(render(spoiler), html, source);
+      assert.equal(render(source), expected, source);
+      const index = '^(до ' + spoiler + ' после)';
+      assert.equal(render(index), '<sup>до ' + html + ' после</sup>', source);
+      for (const format of [solid, gradient]) assert.equal(format('x' + index), format('x') + index);
+      assert.equal(core.buildComposerGradientBbcode('x' + index, stops, undefined, 3, 5), 'до');
+    }
+  }
+  const label = '[url=https://ex.bo]||секрет||[/url]';
+  assert.equal(render(label), render('[url=https://ex.bo]Я[/url]').replace('Я', render('||секрет||')));
+  const image = '[img]https://ex.bo/?x=a||b||c[/img]';
+  const table = '| Карта | Вид |\n|---|---|\n| Я | да |';
+  assert.equal(render(table.replace('Я', image)), render(table).replace('Я', render(image)));
+  assert.equal(render('||`' + image + '`||'), render('||`Я`||').replace('Я', image));
+  assert.equal(render('&#124;'), '&amp;#124;');
 });
 
 test('Предпросмотр различает картинку в подписи и похожий на ссылку фрагмент адреса (#175)', () => {

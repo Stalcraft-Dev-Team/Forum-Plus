@@ -46,21 +46,65 @@ function collectSevenTvElements(root: Element, selector: string, matches: Set<El
 }
 
 function sevenTvMessageTime() {
-  return Number.isFinite(globalThis.performance?.timeOrigin)
-    ? Math.floor(performance.timeOrigin + performance.now()) : Date.now();
+  const wall = Date.now();
+  const mono = Number.isFinite(globalThis.performance?.timeOrigin)
+    ? Math.floor(performance.timeOrigin + performance.now()) : wall;
+  return { wall, mono };
 }
 
-function sevenTvWaitMs(result: { retryAt: number; retryAfterMs?: number; retryUntil?: number }, started: number) {
+function sevenTvWaitMs(result: { retryAt: number; retryAfterMs?: number; retryUntil?: number; retryAtRequest?: number }, started: ReturnType<typeof sevenTvMessageTime>) {
   const now = sevenTvMessageTime();
   const remaining = result.retryAfterMs;
-  const left = Number.isSafeInteger(result.retryUntil) ? result.retryUntil - now : result.retryAt - Date.now();
+  const wallLeft = result.retryAt - now.wall;
+  const left = Number.isSafeInteger(result.retryUntil) ? result.retryUntil - now.mono : wallLeft;
   if (!Number.isSafeInteger(remaining)) return Math.max(0, left);
-  // Время доставки не может превышать весь запрос. Если шкалы вкладки и
-  // фона разошлись, проверяем системный срок тем же способом. При переводе
-  // обеих шкал остаётся только интервал, который сообщил фон.
-  const elapsed = Math.max(0, now - started);
-  for (const delay of [left, result.retryAt - Date.now()]) {
-    if (delay <= remaining && delay >= remaining - elapsed) return Math.max(0, delay);
+  // Пока системные часы шли ровно, они общие для вкладки и фона. Разницу
+  // timeOrigin иначе можно принять за часть времени доставки долгого запроса.
+  const elapsed = Math.max(0, now.mono - started.mono);
+  const earliestDelay = remaining - elapsed;
+  const wallElapsed = now.wall - started.wall;
+  const elapsedSkew = Math.abs(wallElapsed - elapsed);
+  const wallEarliestDelay = remaining - wallElapsed;
+  const wallComparable = elapsedSkew <= 100 && wallLeft <= remaining;
+  // При переводе часов абсолютный срок фона и timeOrigin вкладки могут
+  // расходиться одновременно. Вычитаем только длительность по таймеру
+  // вкладки из срока, рассчитанного фоном по часам в начале сообщения.
+  if (Number.isSafeInteger(result.retryAtRequest)) {
+    const requestLeft = result.retryAtRequest - started.wall - elapsed;
+    // Сдвиг мог произойти ещё до получения запроса фоном. Не используем
+    // срок, который противоречит длительности ожидания даже с округлением.
+    if (requestLeft >= earliestDelay - 100 && requestLeft <= remaining + 100) {
+      // Начало запроса могло попасть перед границей округления, а конец
+      // сразу после неё. В пределах погрешности ждём более позднего срока.
+      const safeLeft = wallLeft - requestLeft <= 100 ? Math.max(requestLeft, wallLeft) : requestLeft;
+      return Math.max(0, Math.min(remaining, safeLeft));
+    }
+  }
+  // После небольшой поправки часов назад фон мог отправить ответ по системному
+  // времени чуть раньше начала запроса. При разных timeOrigin монотонный срок
+  // тоже ненадёжен. Берём системный остаток, но вычитаем не больше времени,
+  // которое вкладка действительно ждала ответ по своему таймеру.
+  if (wallComparable && wallLeft < wallEarliestDelay && wallLeft >= earliestDelay - 100) {
+    return Math.max(0, earliestDelay, wallLeft);
+  }
+  // При разных timeOrigin монотонный срок может выглядеть допустимым,
+  // хотя пауза уже истекла. Сначала сверяем системный срок с длительностью
+  // по тем же часам, пока расхождение длительностей укладывается в округление.
+  const wallFits = wallComparable && wallLeft >= wallEarliestDelay;
+  if (wallFits && (elapsedSkew <= 1 || Math.abs(left - wallLeft) > 100)) return Math.max(0, wallLeft);
+  // Поправка часов вперёд и округление таймера могут дать по 100 мс.
+  // Неизвестно, какая часть сдвига пришлась на доставку после 429.
+  // Оставляем запас на всю измеренную разницу, но не больше исходной паузы.
+  if (wallElapsed - elapsed > 100 && elapsedSkew <= 200 &&
+      wallLeft >= wallEarliestDelay && wallLeft <= remaining) {
+    return Math.min(remaining, Math.max(0, wallLeft + elapsedSkew));
+  }
+  if (left <= remaining && left >= earliestDelay) return Math.max(0, left);
+  if (wallFits || (wallLeft <= remaining && wallLeft >= earliestDelay)) return Math.max(0, wallLeft);
+  // При большом переводе часов учитываем округление только монотонного срока.
+  if (elapsedSkew > 100 && Number.isSafeInteger(result.retryUntil) &&
+      left < earliestDelay && earliestDelay - left <= 100) {
+    return Math.max(0, earliestDelay);
   }
   return remaining;
 }
@@ -84,7 +128,9 @@ function startSevenTv() {
   let resumeTimer = 0;
   let resumeAt = 0;
   let pauseUntil = 0;
+  let pauseRoundingMs = 0;
   let catalogRetry: 'waiting' | 'loading' | 'paused' | null = null;
+  let catalogClockOffset = 0;
   let catalogFailures = 0;
   const catalogWaitNames = new Set<string>();
   let request: Promise<void> | null = null;
@@ -127,19 +173,37 @@ function startSevenTv() {
     deferred.get(body).add(name);
   }
 
+  function rememberPause(result: { retryAt: number }, delay: number) {
+    const deadline = lookupNow() + delay;
+    if (deadline > pauseUntil) {
+      pauseUntil = deadline;
+      // Округление performance.now() может завысить задержку. В системный
+      // срок один раз проверяем таймер вкладки без обращения к фону.
+      const difference = delay - (result.retryAt - Date.now());
+      pauseRoundingMs = difference > 0 && difference <= 100 ? difference : 0;
+    }
+    return deadline;
+  }
+
   // Перечитываем живой DOM только для отложенных имён. Иначе при длинной
   // очереди истечёт кэш промахов и поиск начнётся снова с первого слова.
-  function resumeLookups(at = 0) {
+  function resumeLookups(at = 0, minDelay = 0) {
     if (stopped || pageHidden || document.hidden || !cacheReady || pending.size >= 4) return;
     if (catalogRetry ? catalogRetry !== 'waiting' : !deferred.size) return;
     const deadline = Math.max(pauseUntil, at);
     if (resumeTimer && resumeAt <= deadline) return;
     window.clearTimeout(resumeTimer);
     resumeAt = deadline;
+    const advance = deadline === pauseUntil ? pauseRoundingMs : 0;
+    const scheduledAt = lookupNow();
+    pauseRoundingMs = 0;
     resumeTimer = window.setTimeout(() => {
       resumeTimer = 0;
       if (stopped || pageHidden || document.hidden) return;
-      if (pauseUntil > lookupNow()) return resumeLookups();
+      const now = lookupNow();
+      // При грубом округлении несколько коротких таймеров подряд могут
+      // видеть одно и то же время. Не опрашиваем часы каждую миллисекунду.
+      if (pauseUntil > now) return resumeLookups(0, now === scheduledAt ? 20 : 0);
       if (catalogRetry === 'waiting') {
         // Пока загружается глобальный набор, не подменяем его точным поиском.
         catalogRetry = 'loading';
@@ -153,7 +217,7 @@ function startSevenTv() {
         resuming = names;
         try { renderPost(body); } finally { resuming = null; }
       }
-    }, Math.min(2147483647, Math.max(0, deadline - lookupNow())));
+    }, Math.min(2147483647, Math.max(minDelay, deadline - scheduledAt - advance)));
   }
 
   const getId = (name: string) => cacheReady ? catalog?.get(name) ?? knownNames.get(name) : undefined;
@@ -203,7 +267,7 @@ function startSevenTv() {
         renderPreviews();
       }
       const paused = id && typeof id === 'object' && 'retryAt' in id && Number.isSafeInteger(id.retryAt);
-      if (paused) pauseUntil = Math.max(pauseUntil, lookupNow() + sevenTvWaitMs(id, started));
+      if (paused) rememberPause(id, sevenTvWaitMs(id, started));
       if (getId(name)) {
         retryAt.delete(name);
         waiting.forEach(renderPost);
@@ -427,7 +491,8 @@ function startSevenTv() {
       if (data?.rateLimited === true || Number.isSafeInteger(data?.retryUntil) || delay > 0) {
         if (data.rateLimited) catalogFailures++;
         catalogRetry = data.rateLimited && catalogFailures >= 3 ? 'paused' : 'waiting';
-        pauseUntil = Math.max(pauseUntil, lookupNow() + delay);
+        const deadline = rememberPause(data, delay);
+        catalogClockOffset = data.retryAt - deadline;
       } else {
         resetCatalogRetry();
       }
@@ -447,7 +512,10 @@ function startSevenTv() {
   }
 
   async function loadPickerCatalog() {
-    if (catalogRetry && pauseUntil > lookupNow()) {
+    const now = lookupNow();
+    // При переводе часов фон должен уточнить сохранённый срок до перезапуска.
+    // Пока его пауза действует, он вернёт резервный набор без запроса к 7TV.
+    if (catalogRetry && pauseUntil > now && Math.abs(Date.now() - now - catalogClockOffset) <= 100) {
       catalogRetry = 'waiting';
       resumeLookups();
       return;

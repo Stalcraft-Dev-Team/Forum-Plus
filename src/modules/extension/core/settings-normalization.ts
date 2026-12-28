@@ -343,7 +343,7 @@ function normalizeSettings(raw) {
 // Набор меняет только эти поля. Списки, параметры панели и сохранённые
 // значения эффектов берём из текущей записи под блокировкой в фоне.
 function getEnhancementDefaults(ui) {
-  var defaults = { postFontFamily: 'system', cardBlur: 0, ambientEffect: 'none', ambientEffects: [] };
+  var defaults = { postFontFamily: 'system', cardBlur: 0, ambientEffect: 'none', ambientEffects: [], notificationCountMode: 'standard' };
   var retainedSwitches = new Set(['launcherVisible', 'cloudSyncEnabled', 'newYearSnow', 'newYearGarland', 'newYearGlow', 'newYearAutoStopJan11']);
   Object.keys(ui).forEach(function (key) {
     if (typeof ui[key] === 'boolean' && !retainedSwitches.has(key)) defaults[key] = false;
@@ -395,7 +395,7 @@ function buildStarterForumSettings(raw, preset, sevenTvOptIn) {
   if (visual) {
     Object.keys(STARTER_VISUAL_FEATURES).forEach(function (key) { current.ui[key] = true; });
   }
-  current.ui.notificationCountMode = visual ? 'forum-plus' : 'standard';
+  if (visual) current.ui.notificationCountMode = 'forum-plus';
   current.ui.sevenTvEnabled = visual && sevenTvOptIn === true;
   current.highlightHoveredPost = current.ui.hoverHighlight;
   return current;

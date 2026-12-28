@@ -246,31 +246,23 @@ if (ambientGridEl && Array.isArray(core.AMBIENT_EFFECTS)) {
       loadHint.textContent = eff.loadHint;
       btn.appendChild(loadHint);
     }
-    btn.addEventListener('click', function () {
-      var current = typeof core.normalizeAmbientEffectsList === 'function'
-        ? core.normalizeAmbientEffectsList(settings.ui.ambientEffects, settings.ui.ambientEffect)
-        : [];
-      var next;
-      if (eff.id === 'none') {
-        next = [];
-      } else {
-        var idx = current.indexOf(eff.id);
-        if (idx !== -1) {
-          next = current.filter(function (id) { return id !== eff.id; });
-        } else if (current.length < 2) {
-          next = current.concat([eff.id]);
-        } else {
-          next = [current[1], eff.id];
-        }
+    btn.addEventListener('click', async function () {
+      // Два нажатия «включить» в разных вкладках не должны выключить эффект.
+      var enable = !settings.ui.ambientEffects.includes(eff.id);
+      function editEffects(ui) {
+        var next = ui.ambientEffects;
+        if (eff.id === 'none') next = [];
+        else if (!enable) next = next.filter(function (id) { return id !== eff.id; });
+        else if (!next.includes(eff.id)) next = next.concat(eff.id).slice(-2);
+        return { ambientEffects: next, ambientEffect: next[0] || 'none' };
       }
-      var nextUi = Object.assign({}, settings.ui, {
-        ambientEffects: next,
-        ambientEffect: next[0] || 'none'
-      });
+      var nextUi = Object.assign({}, settings.ui, editEffects(settings.ui));
       settings = core.normalizeSettings(Object.assign({}, settings, { ui: nextUi }));
       syncForumThemeRoot();
       syncUiControls();
-      saveStorage();
+      var saved = await saveStorage(null, { editList: editEffects });
+      if (!saved || pendingLocalSettingsWrite) return;
+      var next = settings.ui.ambientEffects;
       if (next.length === 0) {
         setStatus('Фоновые эффекты выключены');
       } else {

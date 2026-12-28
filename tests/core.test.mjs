@@ -677,6 +677,34 @@ test('7TV учитывает перевод часов во время запр�
   }
 });
 
+test('7TV учитывает исправление часов до запроса с HTTP-датой Retry-After без Date (#177)', async () => {
+  const start = Date.UTC(2026, 0, 1);
+  for (const offset of [-3600000, 3600000]) {
+    // Браузер запущен с неверной датой, к началу запроса системные часы уже верны.
+    const clock = { now: start + offset, mono: start + offset };
+    const worker = sevenTvWorkerFixture(() => {
+      if (worker.calls.length > 1) return sevenTvPage();
+      clock.now += 2000;
+      clock.mono += 2000;
+      return new Response(null, { status: 429, headers: {
+        'Retry-After': new Date(start + 90000).toUTCString(),
+      } });
+    }, {}, clock);
+    clock.now = start;
+    const result = await worker.globals();
+    assert.equal(result.retryAfterMs, 88000);
+    assert.equal(result.retryAt, start + 90000);
+    clock.now += 87999;
+    clock.mono += 87999;
+    assert.equal((await worker.search('Cat')).retryAfterMs, 1);
+    assert.equal(worker.calls.length, 1);
+    clock.now++;
+    clock.mono++;
+    assert.equal((await worker.search('Cat')).hasMore, false);
+    assert.equal(worker.calls.length, 2);
+  }
+});
+
 test('7TV использует время сервера для HTTP-даты и сохраняет длинную паузу после перезапуска (#177)', async () => {
   const start = Date.UTC(2026, 0, 1), data = {};
   // Обе локальные шкалы отличаются от Date сервера.
@@ -770,10 +798,27 @@ test('7TV не сокращает паузу, когда после переза
   }
 });
 
+test('Округление времени после перезапуска не снимает паузу 7TV в последние миллисекунды (#177)', async () => {
+  const start = Date.UTC(2026, 0, 1);
+  const data = {}, clock = { now: start, mono: start };
+  const initial = sevenTvWorkerFixture(() => new Response(null, { status: 429, headers: { 'Retry-After': '60' } }), data, clock);
+  await initial.search('Cat');
+  clock.now += 59960;
+  clock.mono = clock.now + 50;
+  const restored = sevenTvWorkerFixture(() => sevenTvPage(), data, clock);
+  assert.equal((await restored.search('Cat')).retryAfterMs, 40);
+  assert.equal(restored.calls.length, 0);
+  clock.mono += 40;
+  clock.now += 40;
+  assert.equal((await restored.search('Cat')).hasMore, false);
+  assert.equal(restored.calls.length, 1);
+});
+
 test('7TV сохраняет остаток паузы при выравнивании часов менее чем на секунду (#177)', async () => {
   const start = Date.UTC(2026, 0, 1);
   for (const [initialShift, wallShift, monoShift] of [
     [900, 900, 900], [900, 900, 950], [1000, 1000, 1000], // Перезапуск браузера.
+    [80, 80, 170], // Округление монотонных часов на −80 мс до перезапуска и +90 мс после.
     [-900, 0, 0], [0, -900, 0], [0, 900, 0], // Перевод часов и перезапуск только worker.
   ]) {
     const data = {}, clock = { now: start + initialShift, mono: start };
@@ -788,6 +833,87 @@ test('7TV сохраняет остаток паузы при выравнива
     clock.mono += 100;
     assert.equal((await restored.search('Cat')).hasMore, false);
     assert.equal(restored.calls.length, 1);
+  }
+});
+
+test('7TV запоминает уточнённый срок паузы до полного перезапуска браузера (#177)', async () => {
+  for (const shift of [3600000, -3600000]) {
+    for (const restartWorker of [false, true]) {
+      const start = Date.UTC(2026, 0, 1);
+      const clock = { now: start, mono: start }, data = {};
+      const first = sevenTvWorkerFixture(() => new Response(null,
+        { status: 429, headers: { 'Retry-After': '10' } }), data, clock);
+      await first.search('Busy');
+      clock.now += 8000 + shift;
+      clock.mono += 8000;
+      const active = restartWorker ? sevenTvWorkerFixture(() => sevenTvPage(), data, clock) : first;
+      const key = 'fpp_mod_seven-tv_globalEmotes';
+      for (const response of await Promise.all([active.lookup('Other'), active.search('Cat'), active.globals()])) {
+        assert.equal(response.retryAfterMs, 2000);
+      }
+      const saved = data[key];
+      clock.now += 500;
+      clock.mono += 500;
+      assert.equal((await active.search('Cat')).retryAfterMs, 1500);
+      assert.equal(data[key], saved, 'без нового сдвига не нужно переписывать кэш');
+      clock.now += 500;
+      clock.mono = clock.now;
+      const restarted = sevenTvWorkerFixture(() => sevenTvPage(), data, clock);
+      assert.equal((await restarted.search('Cat')).retryAfterMs, 1000);
+      assert.equal(restarted.calls.length, 0);
+      clock.now += 1000;
+      clock.mono += 1000;
+      assert.equal((await restarted.search('Cat')).hasMore, false);
+      assert.equal(restarted.calls.length, 1);
+    }
+  }
+});
+
+test('Открытие свежего каталога 7TV уточняет срок паузы после поиска без сетевого запроса (#177)', async () => {
+  const key = 'fpp_mod_seven-tv_globalEmotes', start = Date.UTC(2026, 0, 1);
+  const id = 'a'.repeat(24);
+  for (const shift of [3600000, -3600000]) {
+    for (const restartWorker of [false, true]) {
+      const clock = { now: start, mono: start };
+      const data = { [key]: { timestamp: start - 7200000, emotes: { Cat: id } } };
+      const first = sevenTvWorkerFixture(() => new Response(null,
+        { status: 429, headers: { 'Retry-After': '60' } }), data, clock);
+      assert.equal((await first.search('Busy')).retryAfterMs, 60000);
+      clock.now += shift + 10000;
+      clock.mono += 10000;
+      const active = restartWorker ? sevenTvWorkerFixture(() => sevenTvPage(), data, clock) : first;
+      const catalog = await active.globals();
+      assert.equal(catalog.emotes.Cat, id);
+      assert.equal(catalog.retryAt, undefined);
+      assert.equal(catalog.retryUntil, undefined);
+      const saved = data[key];
+      await active.globals();
+      assert.equal(data[key], saved, 'при прежнем сдвиге не записываем набор повторно');
+      assert.equal(active.calls.length, restartWorker ? 0 : 1);
+      clock.now += 10000;
+      clock.mono = clock.now;
+      const restarted = sevenTvWorkerFixture(() => sevenTvPage(), data, clock);
+      assert.equal((await restarted.search('Try')).retryAfterMs, 40000);
+      assert.equal(restarted.calls.length, 0);
+      clock.now += 40000;
+      clock.mono += 40000;
+      assert.equal((await restarted.search('Try')).hasMore, false);
+      assert.equal(restarted.calls.length, 1);
+    }
+  }
+});
+
+test('При выключенном 7TV или Forum+ чтение свежего каталога не обновляет паузу (#177)', async () => {
+  const key = 'fpp_mod_seven-tv_globalEmotes', start = Date.UTC(2026, 0, 1);
+  for (const disabled of [{ fpp_global_enabled: false }, { exboQrSettings: { ui: {} } }]) {
+    const clock = { now: start + 3600000, mono: start };
+    const entry = { timestamp: start, emotes: { Cat: 'a'.repeat(24) },
+      retryAt: start + 60000, retryUntil: start + 60000, retryAfterMs: 60000 };
+    const data = { ...disabled, [key]: entry };
+    const worker = sevenTvWorkerFixture(() => sevenTvPage(), data, clock);
+    await worker.globals();
+    assert.equal(data[key], entry);
+    assert.equal(worker.calls.length, 0);
   }
 });
 
@@ -820,7 +946,7 @@ function sevenTvTab(worker, names, options = {}) {
     body, createTreeWalker() {}, getElementById() {},
     querySelectorAll: selector => selector.startsWith('.Post-body') ? bodies : []
   });
-  let observe, timer = null;
+  let observe, openPicker, timer = null;
   const ctx = {
     document, isForumPlusActive: () => true, getExtensionStorage: () => null, safeStorageGet: async () => options.storage ?? {},
     Date: { now: () => worker.clock.now }, performance: options.performance ?? worker.performance,
@@ -836,7 +962,7 @@ function sevenTvTab(worker, names, options = {}) {
       disconnect() {}
     },
     chrome: { runtime: { sendMessage: () => options.loadCatalog?.() ?? options.catalog ?? null, connect: worker.connect } },
-    createSevenTvPicker: () => ({ mount() {}, destroy() {} }),
+    createSevenTvPicker(load) { openPicker = load; return { mount() {}, destroy() {} }; },
     refreshSevenTvShortCodes() {},
     createSevenTvPostRenderer: (getId, resolve) => post => post.names.forEach(name => {
       const id = getId(name);
@@ -846,9 +972,9 @@ function sevenTvTab(worker, names, options = {}) {
   };
   vm.runInNewContext(transformSync(profileModule('../seven-tv'), { loader: 'ts' }).code, ctx);
   const session = ctx.startSevenTv();
-  async function drain() {
+  async function drain(maxTimers = 100) {
     await new Promise(setImmediate);
-    for (let i = 0; timer && i < 100; i++) {
+    for (let i = 0; timer && i < maxTimers; i++) {
       const { fn, delay } = timer;
       timer = null;
       worker.clock.now += delay;
@@ -858,11 +984,50 @@ function sevenTvTab(worker, names, options = {}) {
     }
     assert.equal(timer, null);
   }
-  return { document, window: ctx.window, bodies, rendered, observe, session, drain, hasTimer: () => Boolean(timer) };
+  return { document, window: ctx.window, bodies, rendered, observe, openPicker, session, drain, hasTimer: () => Boolean(timer) };
 }
 
+test('Открытие панели во время паузы самого каталога 7TV уточняет срок до перезапуска (#177)', async () => {
+  const start = Date.UTC(2026, 0, 1), key = 'fpp_mod_seven-tv_globalEmotes';
+  for (const shift of [3600000, -3600000]) {
+    const clock = { now: start, mono: start };
+    const data = { [key]: { timestamp: 0, emotes: { Old: 'a'.repeat(24) } } };
+    const worker = sevenTvWorkerFixture(() => new Response(null,
+      { status: 429, headers: { 'Retry-After': '60' } }), data, clock);
+    let messages = 0;
+    const tab = sevenTvTab(worker, ['Old'], { storage: data, loadCatalog() {
+      messages++;
+      return worker.globals();
+    } });
+    await new Promise(setImmediate);
+    assert.ok(tab.hasTimer());
+    await tab.openPicker();
+    assert.equal(messages, 1, 'при прежнем времени фон не нужен');
+    clock.now += shift + 10000;
+    clock.mono += 10000;
+    await tab.openPicker();
+    await tab.openPicker();
+    assert.equal(messages, 2, 'уточняем срок только один раз');
+    assert.deepEqual(worker.calls, [{ global: true }]);
+    tab.session.destroy();
+    clock.now += 10000;
+    clock.mono = clock.now;
+    const restarted = sevenTvWorkerFixture(() => sevenTvPage(), data, clock);
+    assert.equal((await restarted.search('Try')).retryAfterMs, 40000);
+    assert.equal(restarted.calls.length, 0);
+    clock.now += 40000;
+    clock.mono += 40000;
+    assert.equal((await restarted.search('Try')).hasMore, false);
+    assert.equal(restarted.calls.length, 1);
+  }
+});
+
 test('Вкладка 7TV сохраняет приоритет каталога при переводе часов в момент получения чужой паузы (#177)', async () => {
-  for (const [shift, elapsed] of [[3600000, 0], [3600000, 2500], [-3600000, 2500], [0, 2500], [-3600000, 12000]]) {
+  for (const [shift, elapsed, offset = 0] of [
+    [3600000, 0], [3600000, 2500], [-3600000, 2500], [0, 2500], [-3600000, 12000],
+    // Разное округление timeOrigin вкладки и фона.
+    [-3600000, 12000, 1], [3600000, 2500, 1], [3600000, 10000, 100],
+  ]) {
     const start = Date.UTC(2026, 0, 1);
     const clock = { now: start, mono: start };
     const globalId = 'a'.repeat(24), otherId = 'b'.repeat(24);
@@ -872,14 +1037,17 @@ test('Вкладка 7TV сохраняет приоритет каталога 
         : sevenTvPage([{ defaultName: query, id: otherId }]);
     }, {}, clock);
     assert.equal((await worker.search('Other')).rateLimited, true);
-    const tab = sevenTvTab(worker, ['Cat'], { async loadCatalog() {
-      const response = await worker.globals();
-      if (response.retryAt) {
-        clock.now += shift + elapsed;
-        clock.mono += elapsed;
-      }
-      return response;
-    } });
+    const tab = sevenTvTab(worker, ['Cat'], {
+      performance: { timeOrigin: start + offset, now: worker.performance.now },
+      async loadCatalog() {
+        const response = await worker.globals();
+        if (response.retryAt) {
+          clock.now += shift + elapsed;
+          clock.mono += elapsed;
+        }
+        return response;
+      },
+    });
     await new Promise(setImmediate);
     tab.observe(true);
     await tab.drain();
@@ -891,8 +1059,146 @@ test('Вкладка 7TV сохраняет приоритет каталога 
   }
 });
 
+test('Округление часов вкладки 7TV не запускает заново паузу при задержке доставки (#177)', async () => {
+  for (const [precision, delivered, offset, shift = 0] of [
+    [2, 60001, 1], [100, 30050, 1],
+    // Вкладка отстаёт от фона. Её срок может выглядеть допустимым даже после конца паузы.
+    [2, 60001, -60000], [100, 60050, -60000], [2, 2001, -1500], [100, 2050, -1500],
+    // Перевод системных часов во время доставки при округлении performance.now().
+    [2, 60001, 1, 3600000], [100, 60050, 1, -3600000],
+  ]) {
+    const start = Date.UTC(2026, 0, 1), clock = { now: start, mono: start };
+    const worker = sevenTvWorkerFixture(() => worker.calls.length === 1
+      ? new Response(null, { status: 429, headers: { 'Retry-After': '60' } })
+      : Response.json({ emotes: [{ name: 'Cat', id: 'a'.repeat(24) }] }), {}, clock);
+    const tab = sevenTvTab(worker, ['Cat'], {
+      performance: { timeOrigin: start + offset, now: () => Math.floor(worker.performance.now() / precision) * precision },
+      async loadCatalog() {
+        const reply = await worker.globals();
+        if (reply.rateLimited) {
+          clock.now += delivered + shift;
+          clock.mono += delivered;
+        }
+        return reply;
+      }
+    });
+    await tab.drain();
+    assert.equal(clock.mono - start, Math.max(60000, delivered));
+    assert.equal(worker.calls.length, 2);
+    assert.ok(tab.rendered.some(([name]) => name === 'Cat'));
+    tab.session.destroy();
+  }
+});
+
+test('Небольшая коррекция часов и округление вкладки не удваивают паузу 7TV после HTTP 429 (#177)', async () => {
+  for (const [delivery, offset, correction = -50, precision = 100, requestMs = 10, afterReply = false, phase = 0] of [
+    [30040, 50], [60040, 50],
+    // Сдвиг timeOrigin может быть больше погрешности округления самого таймера.
+    [30040, 120], [60040, 120], [30040, 1500], [60040, 1500],
+    // У отстающей вкладки монотонный срок ещё выглядит действующим.
+    [30040, -1500], [30090, -1500], [60040, -30000],
+    // Поправка вперёд и округление вместе дают расхождение больше 100 мс.
+    [30070, 120, 50], [60070, 120, 50], [30070, -1500, 50], [60070, -30000, 50],
+    [30030, 1500, 80, 50], [60030, -1500, 80, 50],
+    [30070, 120, 50, 100, 200], [30070, -1500, 50, 100, 200],
+    // Срок на 1 мс позже округлённой отметки не должен дать сотню пробуждений.
+    [30000, -1500, 50, 100, 1],
+    // Запрос начался перед границей округления. До срока фон не нужен.
+    [5, -1, 0, 2, 100, false, 1], [1, -99, 0, 100, 100, false, 99],
+    // Поправка могла произойти уже после 429. Не будим фон раньше срока.
+    [30070, 1500, 50, 100, 10, true], [30070, 0, 120, 2, 200, true],
+    [30070, 1500, 120, 2, 200, true], [30070, 90, 50, 100, 200, true],
+  ]) {
+    const start = Date.UTC(2026, 0, 1), clock = { now: start, mono: start };
+    const worker = sevenTvWorkerFixture(() => {
+      if (worker.calls.length > 1) return Response.json({ emotes: [{ name: 'Cat', id: 'a'.repeat(24) }] });
+      clock.mono += requestMs;
+      clock.now += requestMs + (afterReply ? 0 : correction);
+      return new Response(null, { status: 429, headers: { 'Retry-After': '60' } });
+    }, {}, clock);
+    const messages = [];
+    const tab = sevenTvTab(worker, ['Cat'], {
+      performance: { timeOrigin: start + offset, now: () => Math.floor((worker.performance.now() + phase) / precision) * precision },
+      async loadCatalog() {
+        messages.push(clock.mono - start);
+        const reply = await worker.globals();
+        if (reply.rateLimited) {
+          clock.now += delivery + (afterReply ? correction : 0);
+          clock.mono += delivery;
+        }
+        return reply;
+      },
+    });
+    try {
+      await tab.drain(8);
+      const waited = clock.mono - start - requestMs;
+      // Поправка до ответа и округление таймера могут складываться.
+      const tolerance = correction > 0 && !afterReply ? precision + correction : 100;
+      assert.ok(waited >= Math.max(60000, delivery) && waited <= Math.max(60000, delivery) + tolerance,
+        JSON.stringify({ delivery, offset, correction, precision, requestMs, afterReply, waited }));
+      assert.deepEqual(messages, [0, waited + requestMs]);
+      assert.equal(worker.calls.length, 2);
+    } finally { tab.session.destroy(); }
+  }
+});
+
+test('Задержка ответа 7TV при переводе часов и разных timeOrigin не перезапускает паузу (#177)', async t => {
+  for (const [offset, shift, delivery, beforeReply] of [
+    [1500, 3600000, 30070, false], [-1500, -3600000, 60070, false],
+    [-30000, 3600000, 30070, true], [1500, -3600000, 60070, true],
+    [1500, -50, 0, false], [-30000, 180, 30070, true], [-1500, 50, 30000, false],
+  ]) await t.test([offset, shift, delivery, beforeReply].join(' / '), async () => {
+    const start = Date.UTC(2026, 0, 1), clock = { now: start, mono: start };
+    const worker = sevenTvWorkerFixture(() => {
+      if (worker.calls.length > 1) return Response.json({ emotes: [{ name: 'Cat', id: 'a'.repeat(24) }] });
+      clock.mono += 3000;
+      clock.now += 3000 + (beforeReply ? shift : 0);
+      return new Response(null, { status: 429, headers: { 'Retry-After': '60' } });
+    }, {}, clock);
+    const messages = [];
+    const tab = sevenTvTab(worker, ['Cat'], {
+      performance: { timeOrigin: start + offset, now: worker.performance.now },
+      async loadCatalog() {
+        messages.push(clock.mono - start);
+        const reply = await worker.globals();
+        if (reply.rateLimited) {
+          clock.mono += delivery;
+          clock.now += delivery + (beforeReply ? 0 : shift);
+        }
+        return reply;
+      },
+    });
+    try {
+      await tab.drain();
+      assert.deepEqual(messages, [0, 3000 + Math.max(60000, delivery)]);
+      assert.equal(worker.calls.length, 2);
+    } finally { tab.session.destroy(); }
+  });
+});
+
+test('Общий запрос 7TV возвращает срок по часам каждого клиента без изменения кэша (#177)', async () => {
+  for (const catalog of [true, false]) {
+    const start = Date.UTC(2026, 0, 1), clock = { now: start, mono: start }, data = {};
+    const gate = Promise.withResolvers();
+    const worker = sevenTvWorkerFixture(() => gate.promise, data, clock);
+    const request = () => catalog ? worker.globals() : worker.lookup('Cat');
+    const first = request();
+    await new Promise(setImmediate);
+    clock.mono += 1200;
+    clock.now += 1200 - 3600000;
+    const second = request();
+    gate.resolve(new Response(null, { status: 429, headers: { 'Retry-After': '60' } }));
+    const [a, b] = await Promise.all([first, second]);
+    assert.equal(worker.calls.length, 1);
+    assert.equal(a.retryAtRequest, start + 61200);
+    assert.equal(b.retryAtRequest, clock.now + 60000);
+    assert.equal(a.retryUntil, b.retryUntil);
+    assert.equal(Object.hasOwn(data['fpp_mod_seven-tv_globalEmotes'], 'retryAtRequest'), false);
+  }
+});
+
 test('Вкладка 7TV при расхождении шкал с фоном ждёт остаток паузы без цикла мгновенных повторов (#177)', async () => {
-  for (const [offset, shift] of [[3600000, 0], [-3600000, 0], [3600000, -3600000]]) {
+  for (const [offset, shift] of [[3600000, 0], [-3600000, 0], [3600000, -3600000], [0, 50]]) {
     for (const catalog of [true, false]) {
       const start = Date.UTC(2026, 0, 1), clock = { now: start, mono: start };
       const id = 'a'.repeat(24);
@@ -923,6 +1229,35 @@ test('Вкладка 7TV при расхождении шкал с фоном ж
       assert.ok(tab.rendered.some(([name]) => name === 'Cat'));
       tab.session.destroy();
     }
+  }
+});
+
+test('Вкладка 7TV отличает небольшое расхождение часов от задержки доставки после долгого запроса (#177)', async () => {
+  for (const offset of [1500, -1500]) {
+    const start = Date.UTC(2026, 0, 1), clock = { now: start, mono: start };
+    const worker = sevenTvWorkerFixture(() => {
+      if (worker.calls.length > 1) return Response.json({ emotes: [{ name: 'Cat', id: 'a'.repeat(24) }] });
+      clock.now += 3000;
+      clock.mono += 3000;
+      return new Response(null, { status: 429, headers: { 'Retry-After': '10' } });
+    }, {}, clock);
+    const messages = [];
+    const tab = sevenTvTab(worker, ['Cat'], {
+      performance: { timeOrigin: start + offset, now: worker.performance.now },
+      async loadCatalog() {
+        messages.push(clock.mono - start);
+        const reply = await worker.globals();
+        if (messages.length === 1) {
+          clock.now += 2000;
+          clock.mono += 2000;
+        }
+        return reply;
+      },
+    });
+    await tab.drain();
+    assert.deepEqual(messages, [0, 13000]);
+    assert.ok(tab.rendered.some(([name]) => name === 'Cat'));
+    tab.session.destroy();
   }
 });
 
@@ -2139,6 +2474,12 @@ test('Первое подтверждение побеждает в гонке �
   assert.equal(delayed.stage, 'reset-pending');
   assert.equal(local.exboQrSettings.ui.sevenTvEnabled, true);
   assert.equal((await choose('off')).applied, true);
+  // В старой версии набор уже применён. Если завершение обзора не записалось,
+  // ручная смена набора должна остаться доступной, запоздалый первый выбор — нет.
+  local.forumPlusOnboardingPending = 'guide-pending';
+  assert.equal((await choose('qol-visual')).applied, false);
+  assert.equal((await choose('qol-visual', true)).applied, true);
+  assert.equal(local.forumPlusOnboardingPending, 'complete');
 });
 
 test('disabling forum enhancements preserves saved data and allows individual opt-in', () => {

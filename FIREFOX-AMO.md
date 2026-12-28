@@ -1,10 +1,10 @@
 # Forum+ в Firefox Add-ons (AMO)
 
-> Рабочая версия 1.0.9. Подробное описание, обоснование прав и графика общие с [CHROMEWEBSTORE.md](CHROMEWEBSTORE.md).
+> Рабочая версия 1.0.10. Подробное описание, обоснование прав и графика общие с [CHROMEWEBSTORE.md](CHROMEWEBSTORE.md).
 
 ## Пакет
 
-- Файл: `build-firefox/forum-plus-v1.0.9-firefox.zip`, собирается командой `npm run buildFirefox`.
+- Файл: `build-firefox/forum-plus-v1.0.10-firefox.zip`, собирается командой `npm run buildFirefox`.
 - ID дополнения: `forum-plus@stalcraft-dev-team`. Переопределяется переменной `AMO_ID`.
 - Минимальные версии: Firefox 140, Firefox для Android 142.
 - Согласие на передачу данных (`data_collection_permissions`): `websiteContent` и `personallyIdentifyingInfo`, обязательные. Firefox спросит его при установке.
@@ -24,14 +24,12 @@
 
 **Описание.** Блок «Подробное описание» из `CHROMEWEBSTORE.md` копируется без изменений.
 
-**Примечания к версии 1.0.9**
+**Примечания к версии 1.0.10**
 
 ```text
-Добавили смайлы 7TV с поиском и избранным. По умолчанию они выключены. Включить их можно в разделе «Удобства форума» → «Сообщения и редактор».
+После краткого обзора можно выбрать стартовый набор или оставить свои настройки. Пропуск обзора тоже ведёт к выбору. В оба набора QoL входят фильтры поиска и автообновление тем. Для набора с визуальными правками можно отдельно выбрать, включать ли 7TV. Перед включением Forum+ объяснит, какие данные получит сервис.
 
-Теперь поиск сохраняет запрос, фильтры и результаты, если закрыть и снова открыть его в той же вкладке. На телефоне при продолжении поиска клавиатура остаётся закрытой. Исправили обработку ссылок, цитат и цвета текста в редакторе. Плашку оформления профиля и кнопку «Управление» можно скрыть по отдельности.
-
-Перед восстановлением Forum+ проверяет резервную копию и показывает, что изменится. Для включения облачной синхронизации и 7TV нужны отдельные подтверждения.
+Исправили сохранение настроек и заметок при работе в нескольких вкладках, отмену изменений оформления и восстановление из резервной копии. Улучшили обработку разметки в редакторе и работу быстрых реакций и 7TV. При обновлении с 1.0.9 сохранённые настройки остаются в силе.
 ```
 
 **Категории Firefox (до двух):** Appearance (Внешний вид), Social & Communication (Общение).
@@ -53,7 +51,7 @@
 ## Графика
 
 - Иконка — `src/icons/icon128.png`. AMO берёт её из пакета.
-- Восемь скриншотов 1280×800 из `store/screenshots/`, от `01-themes.jpg` до `08-seven-tv.jpg`.
+- Девять скриншотов 1280×800 из `store/screenshots/`, от `01-themes.jpg` до `09-starter-presets.jpg`.
 - Подписи к скриншотам:
 
 ```text
@@ -65,6 +63,7 @@
 06: Сворачивание длинных постов, закладки, фильтры и заметки
 07: Поиск сообщений по автору, периоду, словам и вложениям
 08: Смайлы 7TV в редакторе, поиск по имени и избранное
+09: Выбор стартового набора. Смайлы 7TV по желанию
 ```
 
 ## Заметки для ревьюера (Notes to Reviewer)
@@ -74,7 +73,7 @@ Forum+ only runs content scripts on https://forum.exbo.net/*.
 
 The “Что нового в Forum+” dialog shows a bundled 7TV demo GIF, or a bundled PNG when reduced motion is enabled. Viewing the demo does not contact the service or enable 7TV.
 
-7TV is off by default, including after an update. After the tour, the “QoL и визуальные правки” starter preset offers separate “Применить с 7TV” (Apply with 7TV) and “Применить без 7TV” (Apply without 7TV) buttons following a data sharing notice. Viewing the tour or the preset does not contact 7TV. The “Смайлы 7TV” switch under “Удобства форума” → “Сообщения и редактор” enables the picker, inline emotes and automatic name lookups together. The public API at api.7tv.app supports CORS and requires no additional host permission or login. The global set is cached locally for 12 hours. The API receives picker searches and unknown names from standalone :Name: codes in published discussion posts near the viewport. No other post content or draft names are submitted for lookup. Images load from cdn.7tv.app without a referrer. Turning off 7TV restores the original codes and retains local favorites.
+7TV is off on a fresh install. An update from 1.0.9 preserves the existing choice. After the tour, the “QoL и визуальные правки” starter preset offers separate “Применить с 7TV” (Apply with 7TV) and “Применить без 7TV” (Apply without 7TV) buttons following a data sharing notice. Viewing the tour or the preset does not contact 7TV. The “Смайлы 7TV” switch under “Удобства форума” → “Сообщения и редактор” enables the picker, inline emotes and automatic name lookups together. The public API at api.7tv.app supports CORS and requires no additional host permission or login. The global set is cached locally for 12 hours. The API receives picker searches and unknown names from standalone :Name: codes in published discussion posts near the viewport. No other post content or draft names are submitted for lookup. Images load from cdn.7tv.app without a referrer. Turning off 7TV restores the original codes and retains local favorites.
 
 When a user exports a post as a PNG, Forum+ can fetch the displayed emote images again from cdn.7tv.app to draw them on a local canvas. The screenshot stays on the device. Favorites are included in user-exported JSON backups and merged by ID on import. If the backup has 7TV enabled and the current profile does not, the restore dialog offers a separate switch that is off by default. Restoring favorites alone does not enable 7TV.
 
@@ -92,7 +91,7 @@ Required host permissions are limited to the forum (forum.exbo.net), its image C
 
 When a user presses "Copy" in the profile editor and the code exceeds 65 characters, the profile design code (image links, colours, status text, buttons) is uploaded to dpaste.org (fallback bpa.st). The data_collection_permissions declaration covers profile codes and website content, including the emote names sent to 7TV after opt-in. No analytics, no own server.
 
-To test, open https://forum.exbo.net/ and click the F+ button in the lower right corner. Themes, the panel and topic previews work without an account; True Ignore and reactions need a logged-in forum account.
+To test, open https://forum.exbo.net/. Complete or skip the tour, choose “Только QoL” and apply the preset. Open the F+ panel in the lower right corner. Themes, the panel and topic previews work without an account. True Ignore and reactions require a logged-in forum account.
 ```
 
 ## Исходный код для проверки
@@ -102,7 +101,7 @@ To test, open https://forum.exbo.net/ and click the F+ button in the lower right
 Для поля «Source code» соберите архив из проверенного тега. Включите исходники, ресурсы расширения, тесты, инструкции и файлы сборки. Графику магазинов, служебные файлы и локальные настройки оставьте за пределами архива. Запустите команду из корня репозитория.
 
 ```sh
-git -c core.autocrlf=false archive --format=zip -o forum-plus-v1.0.9-source.zip v1.0.9 -- .gitattributes CHROMEWEBSTORE.md FIREFOX-AMO.md LICENSE PRIVACY.md README.md package-lock.json package.json tsconfig.json webpack.config.js assets manifests scripts src tests
+git -c core.autocrlf=false archive --format=zip -o forum-plus-v1.0.10-source.zip v1.0.10 -- .gitattributes CHROMEWEBSTORE.md FIREFOX-AMO.md LICENSE PRIVACY.md README.md package-lock.json package.json tsconfig.json webpack.config.js assets manifests scripts src tests
 ```
 
 - [x] TypeScript-исходники модулей получены и встроены в репозиторий.
@@ -111,8 +110,8 @@ git -c core.autocrlf=false archive --format=zip -o forum-plus-v1.0.9-source.zip 
 ## Перед отправкой
 
 - [ ] Пункты из раздела «Перед отправкой на проверку» в `CHROMEWEBSTORE.md`, они общие.
-- [x] `web-ext lint -s build-firefox --ignore-files '*.zip'` для 1.0.9 от 2026-12-26. Ошибок нет, 33 предупреждения `UNSAFE_VAR_ASSIGNMENT` о присваивании `innerHTML`. Ревьюер может попросить пояснения.
-- [x] Проверить ZIP 1.0.9 временной установкой в Firefox 162.0.2 и обновлением с 1.0.8. Проверить мобильный интерфейс в Firefox для Android.
+- [x] `web-ext lint -s build-firefox --ignore-files '*.zip'` для 1.0.10 от 2026-12-28. Ошибок нет, 32 предупреждения `UNSAFE_VAR_ASSIGNMENT` о присваивании `innerHTML`. Ревьюер может попросить пояснения.
+- [x] Проверить ZIP 1.0.10 временной установкой в Firefox 162.0.2 и обновлением с 1.0.9. Проверить мобильный интерфейс в Firefox 162.0.1 для Android 15 в эмуляторе Android Studio.
 - [ ] Собрать архив исходников из проверенного тега командой выше и сравнить результат чистой сборки с пакетом для AMO.
 
 ## Музыка в профилях

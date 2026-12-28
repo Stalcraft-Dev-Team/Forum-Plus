@@ -3,19 +3,40 @@
 // Часть общей области видимости content-скрипта: имена из других файлов видны без import, порядок файлов задаёт bundles.json.
 
 // Background image controls (URL, local file picker, clipboard paste)
+// Выбор и очистка картинки задают оба поля, даже если в этой вкладке
+// переключатель уже стоял в нужном положении до обновления из другой.
+function saveBackgroundSelection(checkAppearance) {
+  return saveStorage(null, {
+    themeUi: { bgImageUrl: settings.ui.bgImageUrl, bgImageEnabled: settings.ui.bgImageEnabled },
+    checkAppearance: checkAppearance
+  });
+}
+
+// При выборе другого фона предыдущий файл может ещё читаться или сжиматься.
+var bgFileRevision = 0;
 function applyImageBlobAsBackground(fileOrBlob, label) {
   if (!fileOrBlob) {
     return;
   }
+  var revision = ++bgFileRevision;
+  var previousUrl = settings.ui.bgImageUrl;
+  // Ручная правка при чтении, сжатии или сохранении файла отменяет только
+  // автоматическую смену цветов. Сам файл по-прежнему можно установить.
+  var previousPalette = backgroundPaletteSignature(settings, gradient);
+  function isCurrentFile() {
+    return revision === bgFileRevision && settings.ui.bgImageUrl === previousUrl;
+  }
   var isGif = fileOrBlob.type === 'image/gif';
   var reader = new FileReader();
   reader.onload = function () {
+    if (!isCurrentFile()) return;
     var rawDataUrl = String(reader.result || '');
     if (!rawDataUrl) {
       setStatus('Не удалось прочитать картинку');
       return;
     }
     var finalize = function (finalUrl) {
+      if (!isCurrentFile()) return;
       var clean = core.normalizeBackgroundUrl(finalUrl);
       if (!clean) {
         setStatus('Изображение слишком большое — выберите файл меньше 4 МБ');
@@ -28,12 +49,16 @@ function applyImageBlobAsBackground(fileOrBlob, label) {
       settings = core.normalizeSettings(Object.assign({}, settings, { ui: nextUi }));
       syncForumThemeRoot();
       syncUiControls();
-      saveStorage();
-      if (settings.ui.bgAutoPaletteEnabled) {
-        extractPaletteFromImageUrl(clean, false);
-      } else {
-        setStatus(label || 'Фоновая картинка установлена');
-      }
+      saveBackgroundSelection(function (stored) {
+        return stored.ui.bgImageUrl === previousUrl;
+      }).then(function (saved) {
+        if (!saved || revision !== bgFileRevision || settings.ui.bgImageUrl !== clean) return;
+        if (settings.ui.bgAutoPaletteEnabled && previousPalette === backgroundPaletteSignature(settings, gradient)) {
+          extractPaletteFromImageUrl(clean, false);
+        } else {
+          setStatus(label || 'Фоновая картинка установлена');
+        }
+      });
     };
 
     if (isGif || rawDataUrl.length <= 1200000) {
@@ -44,6 +69,7 @@ function applyImageBlobAsBackground(fileOrBlob, label) {
     // Compress large local images smoothly onto a canvas to keep forum rendering fast
     var tempImg = new Image();
     tempImg.onload = function () {
+      if (!isCurrentFile()) return;
       var maxDim = 1920;
       var w = tempImg.naturalWidth || 1280;
       var h = tempImg.naturalHeight || 720;
@@ -67,6 +93,7 @@ function applyImageBlobAsBackground(fileOrBlob, label) {
     tempImg.src = rawDataUrl;
   };
   reader.onerror = function () {
+    if (!isCurrentFile()) return;
     setStatus('Не удалось загрузить файл изображения');
   };
   reader.readAsDataURL(fileOrBlob);
@@ -94,6 +121,7 @@ if (bgUrlInput) {
     if (raw === '[Локальная картинка установлена]') {
       return;
     }
+    bgFileRevision++;
     var candidate = raw;
     if (candidate && !/^(?:https?|data|javascript|file):/i.test(candidate) && /^[\w.-]+\.[a-z]{2,}\/.+$/i.test(candidate)) {
       candidate = 'https://' + candidate;
@@ -106,7 +134,8 @@ if (bgUrlInput) {
     settings = core.normalizeSettings(Object.assign({}, settings, { ui: nextUi }));
     syncForumThemeRoot();
     syncUiControls();
-    saveStorage();
+    if (clean || !raw) saveBackgroundSelection();
+    else saveStorage();
     if (!raw) {
       setStatus('Фоновая картинка очищена');
     } else if (clean) {
@@ -178,11 +207,12 @@ if (bgPickBtn && bgFileInput) {
 
 if (bgClearBtn) {
   bgClearBtn.addEventListener('click', function () {
+    bgFileRevision++;
     var nextUi = Object.assign({}, settings.ui, { bgImageUrl: '', bgImageEnabled: false });
     settings = core.normalizeSettings(Object.assign({}, settings, { ui: nextUi }));
     syncForumThemeRoot();
     syncUiControls();
-    saveStorage();
+    saveBackgroundSelection();
     setStatus('Фоновая картинка удалена');
   });
 }

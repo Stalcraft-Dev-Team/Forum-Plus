@@ -5,39 +5,72 @@
 // #35 Auto-palette extraction from background image (CORS-safe background proxy + GIF/OffscreenCanvas support)
 var paletteExtractSeq = 0;
 var previousAutoPalette = null;
+var pendingPaletteWrite = null;
 var bgUndoPaletteBtn = panel.querySelector('[data-bg-undo-palette]');
 
-function applyBackgroundPalette(palette) {
+function applyBackgroundPalette(palette, checkAppearance, undoStep) {
   settings = core.normalizeSettings(Object.assign({}, settings, {
     forumTheme: palette.forumTheme,
     enabled: palette.enabled,
     customTheme: palette.customTheme
   }));
   gradient = core.normalizeGradient(palette.gradient);
-  if (bgUndoPaletteBtn) bgUndoPaletteBtn.hidden = !previousAutoPalette;
+  if (undoStep) undoStep.applied = backgroundPaletteSignature(settings, gradient);
+  if (bgUndoPaletteBtn) bgUndoPaletteBtn.disabled = true;
   syncForumThemeRoot();
   syncUiControls();
   syncGradientControls();
   renderColorControls();
-  saveStorage(null, { replaceTheme: true });
-}
-
-if (bgUndoPaletteBtn) {
-  bgUndoPaletteBtn.addEventListener('click', function () {
-    if (!previousAutoPalette) return;
-    var palette = previousAutoPalette;
-    previousAutoPalette = null;
-    paletteExtractSeq++;
-    applyBackgroundPalette(palette);
-    setStatus('Прежние цвета восстановлены');
+  var saving = saveStorage(null, { replaceTheme: true, checkAppearance: checkAppearance });
+  pendingPaletteWrite = saving;
+  return saving.then(async function (saved) {
+    // Пока есть следующая правка, панель может показывать результат неудачной
+    // отмены. Только последняя запись применит или откатит весь снимок.
+    var awaitedPanelWrite = saving;
+    while (pendingPaletteWrite === saving && pendingLocalSettingsWrite && pendingLocalSettingsWrite !== awaitedPanelWrite) {
+      awaitedPanelWrite = pendingLocalSettingsWrite;
+      await awaitedPanelWrite;
+    }
+    // Поздний ответ после потери порта не должен менять историю нового подбора.
+    if (pendingPaletteWrite !== saving) return saved;
+    pendingPaletteWrite = null;
+    if (saved) previousAutoPalette = undoStep || null;
+    // При отказе записи можно повторить отмену, пока цвета остались прежними.
+    if (previousAutoPalette && previousAutoPalette.applied !== backgroundPaletteSignature(settings, gradient)) {
+      previousAutoPalette = null;
+    }
+    if (bgUndoPaletteBtn) {
+      bgUndoPaletteBtn.hidden = !previousAutoPalette;
+      bgUndoPaletteBtn.disabled = false;
+    }
+    return saved;
   });
 }
 
-function applyDerivedPalettePixels(rgbaData, seq, sourceUrl, isManual) {
-  if (seq !== paletteExtractSeq || settings.ui.bgImageUrl !== sourceUrl ||
-    (!isManual && !settings.ui.bgAutoPaletteEnabled)) {
-    return true;
-  }
+if (bgUndoPaletteBtn) {
+  bgUndoPaletteBtn.addEventListener('click', async function () {
+    if (pendingPaletteWrite || !previousAutoPalette) return;
+    var palette = previousAutoPalette;
+    function matchesAppliedPalette(current, currentGradient) {
+      return backgroundPaletteSignature(current, currentGradient) === palette.applied;
+    }
+    var changed = 'Цвета уже изменены. Отмена недоступна.';
+    if (!matchesAppliedPalette(settings, gradient)) {
+      previousAutoPalette = null;
+      bgUndoPaletteBtn.hidden = true;
+      setStatus(changed);
+      return;
+    }
+    var seq = ++paletteExtractSeq;
+    // Повторяем проверку под блокировкой до записи, даже если onChanged ещё не пришло.
+    var saved = await applyBackgroundPalette(palette, matchesAppliedPalette);
+    if (seq !== paletteExtractSeq) return;
+    if (saved) setStatus('Прежние цвета восстановлены');
+    else setStatus(previousAutoPalette ? 'Не удалось восстановить цвета. Повторите попытку.' : changed);
+  });
+}
+
+function applyDerivedPalettePixels(rgbaData, seq, isManual, checkAppearance) {
   var derived = typeof core.deriveThemePaletteFromPixels === 'function'
     ? core.deriveThemePaletteFromPixels(rgbaData, {
         bgDimPct: settings.ui.bgImageDim,
@@ -47,7 +80,7 @@ function applyDerivedPalettePixels(rgbaData, seq, sourceUrl, isManual) {
   if (!derived || !derived.theme) {
     return false;
   }
-  previousAutoPalette = isManual ? null : {
+  var undoStep = isManual ? null : {
     forumTheme: settings.forumTheme,
     enabled: settings.enabled,
     customTheme: Object.assign({}, settings.customTheme),
@@ -58,12 +91,16 @@ function applyDerivedPalettePixels(rgbaData, seq, sourceUrl, isManual) {
     enabled: true,
     customTheme: derived.theme,
     gradient: derived.gradient
-  });
-  setStatus(
-    derived.isMonochrome
+  }, checkAppearance, undoStep).then(function (saved) {
+    if (seq !== paletteExtractSeq) return;
+    if (!saved) {
+      if (isManual) setStatus('Палитру не удалось применить. Проверьте фон и попробуйте ещё раз.');
+      return;
+    }
+    setStatus(derived.isMonochrome
       ? 'Монохромная палитра подобрана из фона'
-      : 'Палитра подобрана из фоновой картинки'
-  );
+      : 'Палитра подобрана из фоновой картинки');
+  });
   return true;
 }
 
@@ -149,6 +186,10 @@ function samplePixelsFromImageSource(src, useAnonymousCors) {
   });
 }
 
+function backgroundPaletteSignature(source, sourceGradient) {
+  return safeJsonSignature([source.forumTheme, source.customTheme, core.normalizeGradient(sourceGradient)]);
+}
+
 function extractPaletteFromImageUrl(imgUrl, isManual) {
   var clean = core.normalizeBackgroundUrl(imgUrl);
   if (!clean) {
@@ -158,10 +199,24 @@ function extractPaletteFromImageUrl(imgUrl, isManual) {
     return;
   }
   var seq = ++paletteExtractSeq;
+  // Долгая загрузка не должна отменять более свежий ручной выбор.
+  // Остальные настройки, например радиус карточек, подбору не мешают.
+  var originalPalette = backgroundPaletteSignature(settings, gradient);
+  function checkAppearance(current, currentGradient) {
+    return seq === paletteExtractSeq && current.ui.bgImageUrl === clean &&
+      (isManual || current.ui.bgAutoPaletteEnabled) &&
+      backgroundPaletteSignature(current, currentGradient) === originalPalette;
+  }
+  function stale() {
+    return !checkAppearance(settings, gradient);
+  }
+  function useSample(result) {
+    return result?.pixels && applyDerivedPalettePixels(result.pixels, seq, isManual, checkAppearance);
+  }
   if (/^(?:data|blob):/i.test(clean)) {
     samplePixelsFromImageSource(clean, false).then(function (res) {
-      if (seq !== paletteExtractSeq) return;
-      if (!res || !res.pixels || !applyDerivedPalettePixels(res.pixels, seq, clean, isManual)) {
+      if (stale()) return;
+      if (!useSample(res)) {
         if (isManual) setStatus('Не удалось прочитать картинку для подбора палитры');
       }
     });
@@ -172,19 +227,15 @@ function extractPaletteFromImageUrl(imgUrl, isManual) {
     setStatus('Подбираем цвета из фоновой картинки…');
   }
   samplePixelsViaBackground(clean).then(function (bgRes) {
-    if (seq !== paletteExtractSeq) return true;
-    if (bgRes && bgRes.pixels && applyDerivedPalettePixels(bgRes.pixels, seq, clean, isManual)) {
-      return true;
-    }
+    if (stale() || useSample(bgRes)) return true;
     if (bgRes && bgRes.dataUrl) {
       return samplePixelsFromImageSource(bgRes.dataUrl, false).then(function (res) {
-        if (seq !== paletteExtractSeq) return true;
-        return Boolean(res && res.pixels && applyDerivedPalettePixels(res.pixels, seq, clean, isManual));
+        return stale() || useSample(res);
       });
     }
     return false;
   }).then(function (done) {
-    if (done || seq !== paletteExtractSeq) return true;
+    if (done || stale()) return true;
     var isSameOrigin = false;
     try {
       isSameOrigin = new URL(clean, window.location.href).origin === window.location.origin;
@@ -197,24 +248,24 @@ function extractPaletteFromImageUrl(imgUrl, isManual) {
       credentials: isSameOrigin ? 'include' : 'omit',
       cache: 'default'
     }).then(function (resp) {
+      if (stale()) return true;
       if (!resp || !resp.ok) return false;
       return resp.blob().then(function (blob) {
+        if (stale()) return true;
         if (!blob || !blob.size) return false;
         var objUrl = URL.createObjectURL(blob);
         return samplePixelsFromImageSource(objUrl, false).then(function (res) {
           try { URL.revokeObjectURL(objUrl); } catch (_e) {}
-          if (seq !== paletteExtractSeq) return true;
-          return Boolean(res && res.pixels && applyDerivedPalettePixels(res.pixels, seq, clean, isManual));
+          return stale() || useSample(res);
         });
       });
     }).catch(function () {
       return false;
     });
   }).then(function (done) {
-    if (done || seq !== paletteExtractSeq) return;
+    if (done || stale()) return;
     samplePixelsFromImageSource(clean, true).then(function (res) {
-      if (seq !== paletteExtractSeq) return;
-      if (res && res.pixels && applyDerivedPalettePixels(res.pixels, seq, clean, isManual)) return;
+      if (stale() || useSample(res)) return;
       if (isManual) {
         requestExternalImageAccess(clean, 'palette');
         setStatus(

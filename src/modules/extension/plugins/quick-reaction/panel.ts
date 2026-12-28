@@ -29,8 +29,8 @@ type QrPanelEdit = Partial<Omit<QrSettings, 'favoriteReactionIds'>> | { favorite
 
 export interface QrPanelCallbacks {
   getState: () => QrPanelState;
-  saveSettings: (partial: QrPanelEdit) => Promise<void>;
-  resetCounters: () => Promise<void>;
+  saveSettings: (partial: QrPanelEdit, onResult?: (saved: boolean) => void) => Promise<void>;
+  resetCounters: () => Promise<boolean>;
   markWhatsNewSeen: () => void;
 }
 
@@ -39,7 +39,6 @@ type SubView = 'main' | 'chances' | 'whats-new';
 export function createQrPanelRenderer(callbacks: QrPanelCallbacks): {
   render: (container: HTMLElement) => void;
   cleanup: () => void;
-  showSaveError: () => void;
   isRecordingHotkey: () => boolean;
   requestFavoritesFocus: () => void;
 } {
@@ -48,11 +47,58 @@ export function createQrPanelRenderer(callbacks: QrPanelCallbacks): {
   let confirmingReset = false;
   let confirmResetTimer = 0;
   let recordingHotkey = false;
-  let statusMessage = 'Настройки сохраняются автоматически';
+  const status = document.createElement('span');
+  status.className = 'qr-footer__status';
+  status.setAttribute('aria-live', 'polite');
+  const defaultStatus = 'Настройки сохраняются автоматически';
+  status.textContent = defaultStatus;
+  const pendingSaves = new Map<string, number>();
+  const failedSaves = new Map<string, string>();
+  let saveRevision = 0;
+  let savedStatus = defaultStatus;
   let cleanupChances: (() => void) | null = null;
   let hotkeyListenerBound = false;
   let didInitialScroll = false;
   let focusFavorites = false;
+  const pendingFavorites = new Map<string, { id: string; selected: boolean }>();
+  let pendingPower: { enabled: boolean } | undefined;
+  let replyDraft: { text: string } | undefined;
+  let pendingReply: { quickReplyText: string } | undefined;
+
+  const refreshSaveStatus = () => {
+    const errors = [...new Set(failedSaves.values())];
+    if (pendingSaves.size) errors.push('Сохранение…');
+    else if (errors.length) errors.push('Повторите попытку.');
+    status.textContent = errors.join(' ') || savedStatus;
+  };
+
+  // Новая отправка заменяет только прежний запрос того же поля. Например,
+  // запись звезды не подтверждает сохранение текста быстрого ответа.
+  const beginSave = (key: string, message: string, error: string) => {
+    const revision = ++saveRevision;
+    pendingSaves.set(key, revision);
+    refreshSaveStatus();
+    return (saved: boolean) => {
+      if (pendingSaves.get(key) !== revision) return;
+      pendingSaves.delete(key);
+      if (saved) {
+        failedSaves.delete(key);
+        if (revision === saveRevision) savedStatus = message;
+      } else failedSaves.set(key, error);
+      refreshSaveStatus();
+    };
+  };
+
+  const save = (partial: QrPanelEdit, message = 'Сохранено', onResult?: (saved: boolean) => void) => {
+    const key = 'favorite' in partial ? 'favorite:' + partial.favorite.id : Object.keys(partial)[0];
+    const error = 'quickReplyText' in partial ? 'Не удалось сохранить текст быстрого ответа.'
+      : 'favorite' in partial ? 'Не удалось сохранить избранное.' : 'Не удалось сохранить настройки.';
+    const finish = beginSave(key, message, error);
+    return callbacks.saveSettings(partial, saved => {
+      finish(saved);
+      onResult?.(saved);
+    });
+  };
 
   const stopChancesAnim = () => {
     if (cleanupChances) {
@@ -82,8 +128,7 @@ export function createQrPanelRenderer(callbacks: QrPanelCallbacks): {
     const formatted = formatHotkeyFromEvent(event);
     if (!formatted) return;
     recordingHotkey = false;
-    statusMessage = 'Сохранено';
-    void callbacks.saveSettings({ hotkey: formatted });
+    void save({ hotkey: formatted });
   };
 
   const ensureHotkeyListener = () => {
@@ -97,6 +142,11 @@ export function createQrPanelRenderer(callbacks: QrPanelCallbacks): {
     recordingHotkey = false;
     activeSubView = 'main';
     focusFavorites = false;
+    replyDraft = undefined;
+    status.remove();
+    failedSaves.clear();
+    savedStatus = defaultStatus;
+    refreshSaveStatus();
     confirmingReset = false;
     didInitialScroll = false;
     clearTimeout(confirmResetTimer);
@@ -111,11 +161,11 @@ export function createQrPanelRenderer(callbacks: QrPanelCallbacks): {
     const { settings, reactions, counter, dailyCounter, reactionStats, snowmanMisses } = callbacks.getState();
 
     const prevScroll = container.scrollTop;
-    const prevSearchFocused =
-      document.activeElement && (document.activeElement as HTMLElement).id === 'qrPanelSearch';
-    const prevSelectionStart = prevSearchFocused
-      ? (document.activeElement as HTMLInputElement).selectionStart
-      : null;
+    const active = document.activeElement as HTMLInputElement | null;
+    const focusSearch = active?.id === 'qrPanelSearch';
+    const focusReply = active?.classList.contains('qr-reply-input');
+    const start = active?.selectionStart;
+    const end = active?.selectionEnd;
 
     container.innerHTML = '';
     ensureHotkeyListener();
@@ -176,10 +226,15 @@ export function createQrPanelRenderer(callbacks: QrPanelCallbacks): {
     powerBtn.className = 'qr-power-btn ' + (on ? 'is-on' : 'is-off');
     powerBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
     powerBtn.textContent = on ? 'Вкл' : 'Выкл';
-    powerBtn.addEventListener('click', (e) => {
+    powerBtn.addEventListener('click', async (e) => {
       e.stopPropagation();
-      statusMessage = 'Сохранено';
-      void callbacks.saveSettings({ enabled: !settings.enabled });
+      const change = { enabled: !(pendingPower?.enabled ?? on) };
+      pendingPower = change;
+      try {
+        await save(change);
+      } finally {
+        if (pendingPower === change) pendingPower = undefined;
+      }
     });
 
     actions.append(wnBtn, powerBtn);
@@ -193,11 +248,6 @@ export function createQrPanelRenderer(callbacks: QrPanelCallbacks): {
       main.appendChild(notice);
     }
 
-    const save = (partial: QrPanelEdit, msg = 'Сохранено') => {
-      statusMessage = msg;
-      void callbacks.saveSettings(partial);
-    };
-
     if (settings.showCounter) {
       const selectedReaction = reactions.find((r) => String(r.id) === String(settings.reactionId)) || reactions[0];
       main.appendChild(buildCounterCard({
@@ -205,7 +255,7 @@ export function createQrPanelRenderer(callbacks: QrPanelCallbacks): {
         dailyCounter,
         selectedReaction,
         confirmingReset,
-        onResetClick: () => {
+        onResetClick: async () => {
           if (!confirmingReset) {
             confirmingReset = true;
             clearTimeout(confirmResetTimer);
@@ -215,8 +265,8 @@ export function createQrPanelRenderer(callbacks: QrPanelCallbacks): {
           }
           confirmingReset = false;
           clearTimeout(confirmResetTimer);
-          statusMessage = 'Счётчики и топ реакций сброшены';
-          void callbacks.resetCounters();
+          const finish = beginSave('counters', 'Счётчики и топ реакций сброшены', 'Не удалось сбросить счётчики.');
+          finish(await callbacks.resetCounters());
         },
       }));
     }
@@ -245,11 +295,32 @@ export function createQrPanelRenderer(callbacks: QrPanelCallbacks): {
       onClear: () => { recordingHotkey = false; save({ hotkey: '' }); },
     }));
 
+    // Обновление звёзд и отказ записи тоже перерисовывают всю панель.
+    // Текст до нажатия «Сохранить» не должен попадать в другие правки.
+    if (!pendingReply && replyDraft?.text === settings.quickReplyText) replyDraft = undefined;
+    const saveReply = (quickReplyText: string, message?: string) => {
+      const change = { quickReplyText };
+      const submittedDraft = replyDraft;
+      pendingReply = change;
+      return save(change, message, saved => {
+        if (pendingReply !== change) return;
+        // До перерисовки вернём сравнение с хранилищем, в том числе при отказе записи.
+        pendingReply = undefined;
+        if (saved && replyDraft === submittedDraft) replyDraft = undefined;
+      });
+    };
     main.appendChild(buildQuickReplyCard({
       settings,
+      draft: replyDraft?.text,
+      getReplyText: () => pendingReply?.quickReplyText ?? settings.quickReplyText,
+      onEdit: value => { replyDraft = !pendingReply && value === settings.quickReplyText ? undefined : { text: value }; },
       onToggle: (v) => save({ showQuickReplyButton: v }),
-      onTextInput: (txt) => save({ quickReplyText: txt }),
-      onResetText: () => save({ quickReplyText: DEFAULT_QUICK_REPLY_TEXT }, 'Возвращён исходный текст ответа'),
+      onTextInput: text => {
+        // Пока сброс в очереди, прежний текст можно отправить без события input.
+        replyDraft = { text };
+        void saveReply(text);
+      },
+      onResetText: () => saveReply(DEFAULT_QUICK_REPLY_TEXT, 'Возвращён исходный текст ответа'),
     }));
 
     main.appendChild(buildToggleCard('Показывать счётчик реакций', settings.showCounter, (v) => save({ showCounter: v })));
@@ -260,13 +331,23 @@ export function createQrPanelRenderer(callbacks: QrPanelCallbacks): {
       searchQuery,
       onSearchChange: (q) => { searchQuery = q; },
       onSelectReaction: (idStr) => save({ reactionId: idStr }),
-      onToggleFavorite: (id) => save({ favorite: { id, selected: !settings.favoriteReactionIds.includes(id) } }),
+      onToggleFavorite: async (id) => {
+        // Пока запись ждёт очереди, кнопка ещё показывает прежнее состояние звезды.
+        const selected = pendingFavorites.get(id)?.selected ?? settings.favoriteReactionIds.includes(id);
+        const favorite = { id, selected: !selected };
+        pendingFavorites.set(id, favorite);
+        try {
+          await save({ favorite });
+        } finally {
+          if (pendingFavorites.get(id) === favorite) pendingFavorites.delete(id);
+        }
+      },
     });
     main.appendChild(gridCard);
 
     const footer = document.createElement('footer');
     footer.className = 'qr-footer';
-    footer.innerHTML = `<span class="qr-footer__status" aria-live="polite">${statusMessage}</span>`;
+    footer.appendChild(status);
     main.appendChild(footer);
 
     container.appendChild(main);
@@ -284,15 +365,15 @@ export function createQrPanelRenderer(callbacks: QrPanelCallbacks): {
       didInitialScroll = true;
       gridEl.querySelector('.qr-reaction-item.is-selected')?.scrollIntoView?.({ block: 'nearest' });
     }
-    if (prevSearchFocused) {
-      searchInput.focus();
-      if (prevSelectionStart != null) searchInput.setSelectionRange(prevSelectionStart, prevSelectionStart);
+    if (focusSearch || focusReply) {
+      const input = focusSearch ? searchInput : main.querySelector<HTMLInputElement>('.qr-reply-input');
+      input?.focus({ preventScroll: true });
+      if (start != null && end != null) input?.setSelectionRange(start, end);
     }
   }
 
   return {
     render, cleanup,
-    showSaveError: () => { statusMessage = 'Не удалось сохранить настройки. Повторите попытку.'; },
     isRecordingHotkey: () => recordingHotkey,
     requestFavoritesFocus: () => { activeSubView = 'main'; focusFavorites = true; },
   };

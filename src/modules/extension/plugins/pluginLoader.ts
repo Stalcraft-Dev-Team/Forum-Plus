@@ -164,11 +164,13 @@ function syncFromExternalEnabledMap(rawMap: unknown, skipPending = true): void {
 
 // Глобальная пауза меняет только запущенные модули. Выбор пользователя не трогаем.
 function syncPluginRuntime(): void {
-  if (!initialized) return;
   for (const plugin of PLUGIN_REGISTRY) {
     if (plugin.status === 'soon') continue;
-    if (globallyEnabled && enabledStateMap[plugin.id]) startPlugin(plugin);
-    else if (activePlugins.has(plugin.id)) stopPlugin(plugin);
+    // Ручное включение возможно до окончания initAll. Пауза и откат при
+    // отказе записи должны сразу снять обработчики и у такого модуля.
+    if (!globallyEnabled || !enabledStateMap[plugin.id]) {
+      if (activePlugins.has(plugin.id)) stopPlugin(plugin);
+    } else if (initialized) startPlugin(plugin);
   }
 }
 
@@ -190,10 +192,20 @@ export const pluginLoader: PluginLoaderApi = {
       });
     }
     const revision = selectionRevision;
-    const saved = await rawLocalGet([ENABLED_MODULES_KEY]);
+    // Успешное чтение пустой записи означает первую установку. Сбой чтения
+    // не даёт права запускать модули, которые пользователь мог отключить.
+    let saved = await rawLocalGet([ENABLED_MODULES_KEY], null);
+    if (!saved && revision === selectionRevision) saved = await rawLocalGet([ENABLED_MODULES_KEY], null);
     initialized = true;
-    if (revision === selectionRevision) syncFromExternalEnabledMap(saved[ENABLED_MODULES_KEY]);
-    else syncPluginRuntime();
+    if (revision === selectionRevision && saved) {
+      syncFromExternalEnabledMap(saved[ENABLED_MODULES_KEY]);
+      return;
+    }
+    if (revision === selectionRevision) {
+      for (const plugin of PLUGIN_REGISTRY) enabledStateMap[plugin.id] ??= false;
+      statusHandler('Не удалось загрузить список модулей. Обновите страницу форума.');
+    }
+    syncPluginRuntime();
   },
 
   setGlobalEnabled(enabled) {
@@ -231,12 +243,14 @@ export const pluginLoader: PluginLoaderApi = {
       const plugin = getPluginById(pluginId);
       if (!plugin || plugin.status === 'soon') return { ok: false };
 
-      const previous = enabledStateMap[pluginId] ?? plugin.enabledByDefault;
+      const previous = enabledStateMap[pluginId];
       const started = !enabled || !globallyEnabled || startPlugin(plugin);
       enabledStateMap[pluginId] = enabled && started;
       const cleanlyStopped = enabled || !activePlugins.has(plugin.id) || stopPlugin(plugin);
       if (!await persistPluginEnabledState(pluginId, enabledStateMap[pluginId])) {
-        enabledStateMap[pluginId] = previous;
+        // Переключатель доступен ещё до завершения initAll. Не запускаем модуль
+        // по умолчанию, если за это время получили запрет или чтение не удалось.
+        enabledStateMap[pluginId] = deferredEnabledState.get(pluginId) ?? previous ?? false;
         syncPluginRuntime();
         statusHandler('Не удалось сохранить выбор модуля «' + plugin.name + '»');
         return { ok: false, needsReload: false };

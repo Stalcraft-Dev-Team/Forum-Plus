@@ -805,6 +805,47 @@ test('При постоянном отказе записи можно оста�
   assert.equal(ctx.onboardingOverlay.open, false);
 });
 
+test('После временного отказа первый выбор можно подтвердить из повторного обзора без перезагрузки (#178)', async () => {
+  for (const stage of ['welcome-pending', true, 'reset-pending']) {
+    const ctx = onboardingContext('https://forum.exbo.net/');
+    ctx.syncStarterSettingsChoiceHook(stage);
+    let writes = 0;
+    ctx.saveForumModuleSelection = async () => ++writes === 1 ? null : { stage: 'complete', applied: true };
+    await ctx.applyStarterSettings('keep');
+    ctx.starterFallback.dispatchEvent(new Event('click'));
+    ctx.startOnboardingGuide();
+    ctx.click('jump');
+    ctx.click('next');
+    ctx.click('presets');
+    await ctx.applyStarterSettings('keep');
+    assert.equal(writes, 2, String(stage));
+    assert.equal(ctx.onboardingOverlay.open, false);
+    ctx.openStarterChoice(true);
+    await ctx.applyStarterSettings('keep');
+    assert.equal(writes, 2, 'после подтверждения повторная инструкция ничего не записывает');
+  }
+});
+
+test('Завершение обзора старой версии не отменяет сброс из соседней вкладки (#178)', async () => {
+  for (const stage of ['guide-pending', 'reset-pending', 'complete']) {
+    const ctx = onboardingContext();
+    const local = { stage };
+    ctx.getExtensionStorage = () => ({});
+    ctx.showStorageUnavailable = () => assert.fail('локальное хранилище доступно');
+    ctx.withLocalSettingsLock = async (_storage, write, keys) => {
+      assert.ok(keys.includes('stage'));
+      return write(null, local);
+    };
+    let writes = 0;
+    ctx.safeStorageSet = async values => { writes++; Object.assign(local, values); return true; };
+    ctx.syncStarterSettingsChoice('guide-pending');
+    ctx.click('skip');
+    await flush();
+    assert.equal(writes, stage === 'guide-pending' ? 1 : 0);
+    assert.equal(local.stage, stage === 'reset-pending' ? stage : 'complete');
+  }
+});
+
 test('Сброс в другой вкладке отменяет ожидающий выбор и защищает новый диалог от позднего ответа (#178)', async () => {
   for (const beforeSend of [true, false]) {
     const ctx = onboardingContext();
@@ -901,6 +942,33 @@ function starterStorageContext() {
   );
   return { ctx, local, writes, cloud, timers, deliver, apply };
 }
+
+test('Потерянный ответ фона при смене набора проверяется по своей записи без повтора (#178)', async t => {
+  for (const mode of ['сохранено', 'сохранено до значка', 'сохранено без облака', 'отказ', 'чужая запись']) await t.test(mode, async () => {
+    const { ctx, local, writes, apply, deliver, timers, cloud } = starterStorageContext();
+    const sync = mode !== 'сохранено без облака';
+    local.settings.ui.cloudSyncEnabled = sync;
+    ctx.settings = core.normalizeSettings(local.settings);
+    const send = ctx.sendBgMessage;
+    ctx.sendBgMessage = async msg => {
+      if (mode.startsWith('сохранено')) {
+        await send(msg);
+        if (mode !== 'сохранено до значка') deliver(writes[0]);
+        if (mode !== 'сохранено') await ctx.safeStorageSet({ badges: ['seen'] }, 'local');
+      } else if (mode === 'чужая запись') {
+        local.meta = { ...msg.writeMeta, writeId: 'other:3', tabId: 'other' };
+      }
+      return { ok: false, unavailable: true };
+    };
+    const saved = mode.startsWith('сохранено');
+    assert.equal(await apply(), saved);
+    assert.equal(writes.filter(w => w.settings).length, Number(saved));
+    assert.equal(ctx.settings.ui.liveDiscussionEnabled, saved);
+    assert.equal(ctx.settingsStorageUpdatedAt, local.settings.storageUpdatedAt);
+    for (const sendCloud of timers.filter(Boolean)) await sendCloud();
+    assert.equal(cloud.length, Number(saved && sync));
+  });
+});
 
 test('Смена набора не перезаписывает данные соседней вкладки и не создаёт вторую ревизию (#178)', async () => {
   const { ctx, local, writes, cloud, timers, apply } = starterStorageContext();
@@ -1256,7 +1324,7 @@ function sevenTvPickerContext(count, initialRead, globals = { timestamp: 1, emot
       runtime: { connect: sevenTvWritePort, sendMessage: msg => msg.type === 'FP_GET_7TV_GLOBAL_EMOTES' ? globals
         : new Promise(resolve => requests.push({ ...msg, resolve })) },
     },
-    getExtensionStorage: () => true,
+    getExtensionStorage: () => true, trackBackupWrite: saving => saving,
     safeStorageGet: async () => ({ [key]: initialRead ? await initialRead : stored }),
     safeStorageSet: async data => { update(data[key]); return true; },
   });
@@ -1705,7 +1773,7 @@ test('Импорт 7TV объединяет избранное под блоки
       locked = true;
       return sevenTvWritePort(options, () => { locked = false; });
     } } },
-    settings: { ui: {} }, gradient: {}, presets: [], pendingLocalSettingsWrite: null,
+    settings: { ui: {} }, gradient: {}, presets: [], pendingLocalSettingsWrite: null, trackBackupWrite: saving => saving,
     safeStorageGet: async () => saved, COMPOSER_TEMPLATES_KEY: 'templates', composerTemplates: [], settingsStorageUpdatedAt: 0,
     SETTINGS_KEY: 'settings', GRADIENT_KEY: 'gradient', PRESET_KEY: 'presets',
     async savePanelStorage(data) {
@@ -2300,6 +2368,139 @@ function consentTabs() {
   return { ...tabs, b, ui, deliver, choose };
 }
 
+test('Начальное чтение учитывает смену набора, отзыв 7TV и паузу до монтирования панели (#178)', async t => {
+  for (const mode of ['соседняя вкладка', 'старое событие', 'два старых события', 'непрерывные события', 'временный отказ', 'постоянный отказ', 'первый запуск']) {
+    await t.test(mode, async () => {
+      const { ctx } = backupImportContext();
+      const listeners = new Set();
+      const local = mode === 'первый запуск' ? {} : {
+        settings: { ui: { sevenTvEnabled: true } }, stage: 'welcome-pending', global: true
+      };
+      const staleEvents = { 'старое событие': 1, 'два старых события': 2, 'непрерывные события': 3 }[mode] || 0;
+      const unavailable = mode === 'постоянный отказ' || mode === 'непрерывные события';
+      if (staleEvents) Object.assign(local, { settings: { ui: {} }, global: false, stage: 'complete' });
+      let reads = 0;
+      Object.assign(ctx, {
+        document: { querySelector: () => null }, ONBOARDING_KEY: 'stage', GLOBAL_ENABLED_KEY: 'global',
+        THREADS_DATA_KEY: 'threads', SEEN_BADGES_KEY: 'seen', USER_PROFILE_CACHE_KEY: 'profile'
+      });
+      ctx.chrome.storage.onChanged = {
+        addListener(fn) { listeners.add(fn); }, removeListener(fn) { listeners.delete(fn); }
+      };
+      ctx.chrome.storage.local.get = async () => {
+        reads++;
+        if (mode === 'постоянный отказ' || (mode === 'временный отказ' && reads === 1)) throw Error('Read failed');
+        const snapshot = structuredClone(local);
+        if (reads <= staleEvents) {
+          for (const fn of listeners) fn({ settings: { newValue: { ui: { sevenTvEnabled: true } } }, global: { newValue: true } }, 'local');
+        }
+        if (mode === 'соседняя вкладка' && reads === 1) {
+          const values = { settings: { ui: { sevenTvEnabled: false, cardRadius: 19 } }, global: false, stage: 'complete' };
+          Object.assign(local, values);
+          for (const fn of listeners) {
+            fn(Object.fromEntries(Object.entries(values).map(([k, newValue]) => [k, { newValue }])), 'local');
+            fn({ settings: { newValue: snapshot.settings } }, 'sync');
+          }
+        }
+        return snapshot;
+      };
+      const init = read('content/content-init.ts');
+      const stage = await vm.runInContext(init.slice(0, init.indexOf('  var FP_OWN_ROOT_IDS')) + 'return localData?.[ONBOARDING_KEY]; });', ctx);
+      assert.equal(stage, unavailable ? undefined : local.stage);
+      assert.equal(ctx.globalEnabled, mode === 'первый запуск' || mode === 'временный отказ');
+      assert.equal(ctx.settings.ui.sevenTvEnabled, mode === 'временный отказ');
+      if (mode === 'соседняя вкладка') assert.equal(ctx.settings.ui.cardRadius, 19);
+      assert.equal(ctx.extensionStorageUnavailable, unavailable);
+      assert.equal(listeners.size, 0);
+      assert.equal(reads, mode === 'первый запуск' ? 1 : staleEvents >= 2 ? 3 : 2);
+    });
+  }
+});
+
+function pausedConsentTabs() {
+  const tabs = consentTabs();
+  const { b } = tabs;
+  b.document.getElementById = () => null;
+  b.syncLauncherAndPanelLayout = () => {};
+  b.isForumPlusActive = () => b.globalEnabled && b.settings.enabled;
+  b.globalEnabled = false;
+  b.syncForumThemeRoot();
+  const toggle = read('content/theme-panel/global-toggle-and-profile-style-guard.ts');
+  vm.runInContext(toggle.slice(toggle.indexOf('function setGlobalEnabled'), toggle.indexOf('syncGlobalToggleUiHook =')), b);
+  return tabs;
+}
+
+test('Снятие общей паузы сверяет согласие 7TV до запуска даже без события настроек (#178)', async t => {
+  for (const current of [false, true]) await t.test(current ? 'согласие действует' : 'согласие отозвано', async () => {
+    const { b, ui, writes, deliver, local } = pausedConsentTabs();
+    const starts = ui.starts;
+    local.settings.ui.sevenTvEnabled = current;
+    writes.push({ global: true });
+    deliver(0);
+    assert.ok(b.globalEnabled);
+    assert.equal(ui.starts, starts);
+    await flush();
+    assert.equal(ui.starts, starts + Number(current));
+    assert.equal(b.settings.ui.sevenTvEnabled, current);
+    assert.equal(ui.seven, current);
+    assert.equal(writes.length, 1);
+  });
+});
+
+test('Включение Forum+ набором из другой вкладки не запускает 7TV со старым согласием (#178)', async t => {
+  for (const [label, allowed, current] of [
+    ['набор без 7TV', false, false],
+    ['отзыв до доставки события', true, false],
+    ['подтверждённое подключение', true, true]
+  ]) await t.test(label, async () => {
+    const { b, ui, writes, deliver, local } = pausedConsentTabs();
+    const starts = ui.starts;
+    const settings = { ...core.buildStarterForumSettings(local.settings, 'qol-visual', allowed), storageUpdatedAt: 124 };
+    writes.push({ global: true, settings, meta: { tabId: 'a', keys: ['global', 'settings'] } });
+    local.settings = structuredClone(settings);
+    local.settings.ui.sevenTvEnabled = current;
+    deliver(0);
+    assert.ok(b.globalEnabled);
+    assert.equal(ui.starts, starts, 'до проверки настроек не должно быть даже кратковременного запуска');
+    await flush();
+    assert.equal(ui.starts, starts + Number(current));
+    assert.equal(b.settings.ui.sevenTvEnabled, current);
+    assert.equal(b.settings.ui.liveDiscussionEnabled, true);
+    assert.equal(writes.length, 1);
+  });
+});
+
+test('Ожидание очереди при запуске и правке панели не откатывает новую тему соседней вкладки (#174)', async () => {
+  for (const startup of [true, false]) {
+    const { ctx: a, b, local, writes } = consentTabs();
+    Object.assign(local.settings.ui, { newYearMode: true, extensionTheme: 'newyear', cloudSyncEnabled: false });
+    for (const tab of [a, b]) {
+      tab.settings = core.normalizeSettings(local.settings);
+      tab.confirmedPanelBase = tab.capturePanelBase(tab.settings);
+    }
+    b.core = { ...core, getNewYearCountdown: () => ({ isHolidaySeason: false }) };
+    installCloudRestore(b, {});
+    const grant = delaySettingsLock(b);
+    let pending;
+    if (startup) {
+      pending = b.restoreStartupSettings(structuredClone(local), b.stopExpiredNewYearMode(b.settings.ui));
+    } else {
+      b.settings.ui.cardRadius = 19;
+      pending = b.saveStorage();
+    }
+    await flush();
+    a.settings.forumTheme = 'custom';
+    a.settings.customTheme.bg = '#341234';
+    assert.ok(await a.saveStorage());
+    grant();
+    await pending;
+    assert.equal(local.settings.forumTheme, 'custom');
+    assert.equal(local.settings.customTheme.bg, '#341234');
+    assert.equal(writes.length, startup ? 1 : 2);
+    if (!startup) assert.equal(local.settings.ui.cardRadius, 19);
+  }
+});
+
 test('Сброс из отставшей вкладки сохраняет свежие списки и оформление до выбора набора (#174, #178)', async () => {
   const { ctx: a, b, local, writes } = consentTabs();
   const reset = new EventTarget();
@@ -2689,6 +2890,251 @@ test('Сразу после заметки другая правка в той �
   assert.equal(cloud.length, 0);
 });
 
+function delayPanelConfirmation(tab, area, fail = false) {
+  const gate = Promise.withResolvers();
+  let disconnect;
+  const connect = tab.chrome.runtime.connect;
+  tab.chrome.runtime.connect = options => ({
+    ...sevenTvWritePort(options),
+    onDisconnect: { addListener(fn) { disconnect = fn; } }
+  });
+  const save = area.set;
+  area.set = async values => {
+    if (!fail) await save(values);
+    await gate.promise;
+    if (fail) throw Error('Write failed');
+  };
+  return {
+    drop() {
+      disconnect();
+      tab.chrome.runtime.connect = connect;
+      area.set = save;
+    },
+    finish: gate.resolve
+  };
+}
+
+test('Поздний ответ панели после потери порта не возвращает отозванный 7TV (#174, #178)', async t => {
+  for (const mode of ['правка', 'заметка', 'отказ', 'нет события', 'новая тема']) await t.test(mode, async () => {
+    const { ctx: a, b, area, choose, deliver, local, ui } = consentTabs();
+    const fail = mode === 'отказ';
+    const delay = delayPanelConfirmation(b, area, fail);
+    if (mode !== 'заметка') b.settings.ui.compactFeedEnabled = true;
+    const pending = mode === 'заметка' ? b.saveUserNote('bob', 'Первая') : b.saveStorage();
+    await flush();
+    delay.drop();
+    await choose(false);
+    if (mode !== 'нет события') deliver(fail ? 0 : 1);
+    if (mode === 'новая тема') {
+      a.settings.ui.cardRadius = 21;
+      assert.ok(await a.saveStorage());
+      deliver(2);
+    }
+    delay.finish();
+    await pending;
+    await flush();
+    assert.equal(b.settings.ui.sevenTvEnabled, false);
+    assert.deepEqual([ui.starts, ui.stops], [1, 1]);
+    assert.equal(b.settings.ui.compactFeedEnabled, !fail && mode !== 'заметка');
+    assert.equal(b.settingsStorageUpdatedAt, local.settings.storageUpdatedAt);
+    if (mode === 'заметка') assert.equal(b.settings.ui.userNotes.bob, 'Первая');
+    if (mode === 'новая тема') assert.equal(b.settings.ui.cardRadius, 21);
+  });
+});
+
+test('Из двух облачных копий во время ожидания очереди применяется последняя (#174)', async () => {
+  const { ctx, local, writes } = backupImportContext();
+  local.settings.ui.cloudSyncEnabled = true;
+  ctx.settings = core.normalizeSettings(local.settings);
+  const incoming = { settings: { storageUpdatedAt: 200, ui: { cloudSyncEnabled: true, cardRadius: 19 } } };
+  installCloudRestore(ctx, incoming);
+  const waiting = [];
+  ctx.chrome.runtime.connect = options => ({
+    ...sevenTvWritePort(options), onMessage: { addListener(fn) { waiting.push(fn); } }
+  });
+  const first = ctx.restoreCloudSettings(false);
+  await flush();
+  assert.equal(waiting.length, 1);
+  incoming.settings.storageUpdatedAt = 456;
+  incoming.settings.ui.cardRadius = 21;
+  const second = ctx.restoreCloudSettings(false);
+  await flush();
+  // Фоновый процесс последовательно выдаёт доступ двум записям.
+  waiting.shift()(true);
+  assert.equal(await first, true);
+  await flush();
+  waiting.shift()(true);
+  assert.equal(await second, true);
+  assert.deepEqual(writes.map(item => item.settings.storageUpdatedAt), [200, 456]);
+  assert.equal(local.settings.storageUpdatedAt, 456);
+  assert.equal(local.settings.ui.cardRadius, 21);
+  assert.equal(ctx.settings.ui.cardRadius, 21);
+});
+
+test('После отказа восстановления можно получить новую копию без потери локальной правки (#174)', async () => {
+  const { ctx, area, local, writes } = backupImportContext();
+  local.settings.ui.cloudSyncEnabled = true;
+  ctx.settings = core.normalizeSettings(local.settings);
+  const incoming = { settings: { storageUpdatedAt: 200, ui: { cloudSyncEnabled: true, cardRadius: 19 } } };
+  installCloudRestore(ctx, incoming);
+  area.beforeWrite = async () => { throw Error('QUOTA_BYTES'); };
+  ctx.document = { querySelector: () => null };
+  assert.equal(await ctx.restoreCloudSettings(false), false);
+  area.beforeWrite = null;
+  incoming.settings.storageUpdatedAt = 456;
+  assert.equal(await ctx.restoreCloudSettings(false), true);
+  local.settings.cloudWriteId = 'local:pending';
+  local.settings.ui.cardRadius = 21;
+  incoming.settings.storageUpdatedAt = 789;
+  assert.equal(await ctx.restoreCloudSettings(false), false);
+  assert.equal(local.settings.ui.cardRadius, 21);
+  assert.equal(writes.length, 2);
+});
+
+test('Уведомление о предыдущей копии не мешает применить новую в текущей вкладке (#174)', async () => {
+  const { ctx: a, b, deliver, local } = consentTabs();
+  const version = (storageUpdatedAt, cardRadius) => ({
+    settings: { storageUpdatedAt, ui: { cloudSyncEnabled: true, cardRadius } }
+  });
+  installCloudRestore(a, version(200, 21));
+  assert.ok(await a.restoreCloudSettings(false));
+  installCloudRestore(b, version(456, 19));
+  const grant = delaySettingsLock(b);
+  const restoring = b.restoreCloudSettings(false);
+  await flush();
+  deliver(0);
+  assert.equal(b.settings.ui.cardRadius, 21);
+  grant();
+  assert.equal(await restoring, true);
+  deliver(1);
+  await flush();
+  assert.equal(local.settings.ui.cardRadius, 19);
+  assert.equal(b.settings.ui.cardRadius, 19);
+  assert.equal(b.settingsStorageUpdatedAt, 456);
+});
+
+test('Ожидание облачной копии не задерживает отзыв 7TV из другой вкладки (#174, #178)', async t => {
+  for (const mode of ['отказ записи', 'обрыв очереди', 'успех', 'локальная правка']) await t.test(mode, async () => {
+    const { b, area, choose, deliver, ui, local } = consentTabs();
+    installCloudRestore(b, { settings: { storageUpdatedAt: 456, ui: { cloudSyncEnabled: true, cardRadius: 19 } } });
+    const release = delaySettingsLock(b);
+    const restoring = b.restoreCloudSettings(false);
+    await flush();
+    assert.ok(await choose(false));
+    deliver(0);
+    assert.equal(ui.stops, 1, 'отзыв действует до получения блокировки');
+    if (mode === 'отказ записи') area.beforeWrite = async () => { throw Error('QUOTA_BYTES'); };
+    if (mode === 'локальная правка') {
+      await area.set({ settings: { ...local.settings, storageUpdatedAt: 200, ui: { ...local.settings.ui, cardRadius: 21 } } });
+      deliver(1);
+    }
+    release(mode !== 'обрыв очереди');
+    assert.equal(await restoring, mode === 'успех');
+    await flush();
+    assert.equal(b.settingsStorageUpdatedAt, local.settings.storageUpdatedAt);
+    assert.equal(b.settings.ui.sevenTvEnabled, false);
+    assert.equal(ui.starts, 1);
+    if (mode === 'локальная правка') assert.equal(b.settings.ui.cardRadius, 21);
+    if (mode === 'успех') assert.equal(b.settings.ui.cardRadius, 19);
+  });
+});
+
+test('После потери порта облако, импорт и тумблеры не переносят старое согласие в панель (#174, #178)', async t => {
+  for (const mode of ['облако', 'импорт', 'синхронизация', 'включение без события', 'отказ чтения']) await t.test(mode, async () => {
+    const { ctx: a, b, area, choose, deliver, local, ui, second, writes } = consentTabs();
+    if (mode === 'включение без события') {
+      await choose(false);
+      deliver(0);
+    }
+    const starts = ui.starts;
+    const delay = delayPanelConfirmation(b, area);
+    const input = { checked: true };
+    let pending;
+    if (mode === 'облако') {
+      installCloudRestore(b);
+      b.chrome.storage.sync.get = async () => ({ settings: { storageUpdatedAt: 456, ui: { cloudSyncEnabled: true, cardRadius: 19 } } });
+      pending = b.restoreCloudSettings(false);
+    } else if (mode === 'импорт') {
+      second.file.settings.ui.sevenTvEnabled = true;
+      second.file.sevenTvFavorites = [];
+      pending = second.restore();
+    } else if (mode === 'синхронизация') {
+      pending = b.saveCloudSyncChoice(input);
+    } else if (mode === 'отказ чтения') {
+      pending = b.saveStorage();
+    } else pending = b.saveSevenTvChoice(input);
+    await flush();
+    assert.equal(writes.at(-1)?.settings.ui.sevenTvEnabled, true);
+    delay.drop();
+    await choose(false);
+    if (mode === 'синхронизация') await a.saveCloudSyncChoice({ checked: false });
+    if (mode === 'отказ чтения') area.get = async () => { throw Error('Read failed'); };
+    delay.finish();
+    await pending;
+    await flush();
+    assert.equal(b.settings.ui.sevenTvEnabled, false);
+    assert.equal(ui.starts, starts);
+    assert.notEqual(local.settings.ui.sevenTvEnabled, true);
+    if (mode === 'синхронизация') assert.equal(input.checked, false);
+    if (mode === 'облако') assert.equal(b.settings.ui.cardRadius, 19);
+    if (mode === 'импорт') assert.equal(b.composerTemplates[0].body, 'После');
+  });
+});
+
+test('Заметка отправляется после разрыва порта при отказе более новой правки (#176)', async () => {
+  const { b, area, cloud, second, local } = consentTabs();
+  const delay = delayPanelConfirmation(b, area);
+  const note = b.saveUserNote('bob', 'Первая');
+  await flush();
+  delay.drop();
+  const release = delaySettingsLock(b);
+  b.settings.ui.compactFeedEnabled = true;
+  const edit = b.saveStorage();
+  delay.finish();
+  await note;
+  release(false);
+  assert.equal(await edit, false);
+  assert.equal(local.settings.ui.userNotes.bob, 'Первая');
+  for (const send of second.timers.filter(Boolean)) await send();
+  assert.equal(cloud.length, 1);
+  assert.equal(cloud[0].settings.ui.userNotes.bob, 'Первая');
+  assert.equal(cloud[0].settings.ui.compactFeedEnabled, false);
+});
+
+test('После разрыва порта позднее подтверждение тумблера 7TV не включает отозванное согласие (#178)', async () => {
+  const { b, ui, area, choose, deliver, local } = consentTabs();
+  await choose(false);
+  deliver(0);
+  const starts = ui.starts;
+  const gate = Promise.withResolvers();
+  let disconnect;
+  b.chrome.runtime.connect = options => ({
+    ...sevenTvWritePort(options),
+    onDisconnect: { addListener(fn) { disconnect = fn; } }
+  });
+  const save = area.set;
+  area.set = async values => {
+    await save(values);
+    await gate.promise;
+  };
+  const input = { checked: true };
+  const enabling = b.saveSevenTvChoice(input);
+  await flush();
+  assert.equal(local.settings.ui.sevenTvEnabled, true);
+  disconnect();
+  area.set = save;
+  await choose(false);
+  deliver(1);
+  deliver(2);
+  gate.resolve();
+  await enabling;
+  await flush();
+  assert.equal(ui.starts, starts);
+  assert.equal(input.checked, false);
+  assert.equal(b.settings.ui.sevenTvEnabled, false);
+  assert.equal(local.settings.ui.sevenTvEnabled, undefined);
+});
+
 test('Отзыв 7TV между заметкой и правкой не блокирует последующие события соседней вкладки (#173, #174)', async () => {
   const { ctx: a, b, local, writes, deliver } = consentTabs();
   const grants = [];
@@ -3009,6 +3455,505 @@ test('Применение темы до onChanged сохраняет свежи
   assert.equal(local.presets[0].name, 'Новая');
 });
 
+test('Запоздалый файл не затирает новый фон из другой вкладки до onChanged (#174)', async () => {
+  const { ctx: a, b, local, writes } = consentTabs();
+  let reader;
+  b.FileReader = class { readAsDataURL() { reader = this; } };
+  run(b, 'content/theme-panel/background-palette-extraction', 'content/theme-panel/background-image-controls');
+  b.applyImageBlobAsBackground({ type: 'image/gif' });
+  const url = 'https://forum.exbo.net/newer.png';
+  a.settings.ui.bgImageUrl = url;
+  a.settings.ui.bgImageEnabled = true;
+  assert.ok(await a.saveStorage());
+  reader.result = 'data:image/gif;base64,R0lGODlhAQABAIAAAAUEBA==';
+  reader.onload();
+  await flush();
+  assert.equal(local.settings.ui.bgImageUrl, url);
+  assert.equal(b.settings.ui.bgImageUrl, url);
+  assert.equal(writes.length, 1);
+});
+
+test('Автопалитра при чтении файла учитывает ручную правку до начала анализа пикселей (#174)', async t => {
+  for (const mode of ['цвет', 'градиент в соседней вкладке', 'радиус']) await t.test(mode, async () => {
+    const { ctx: a, b, local, writes } = consentTabs();
+    for (const tab of [a, b, local]) tab.settings.ui.bgAutoPaletteEnabled = true;
+    for (const tab of [a, b]) tab.confirmedPanelBase = tab.capturePanelBase(tab.settings);
+    let reader;
+    b.FileReader = class { readAsDataURL() { reader = this; } };
+    run(b, 'content/theme-panel/background-palette-extraction', 'content/theme-panel/background-image-controls');
+    b.samplePixelsFromImageSource = async () => ({ pixels: [80, 60, 140, 255, 195, 120, 25, 255] });
+    b.applyImageBlobAsBackground({ type: 'image/gif' });
+    if (mode === 'цвет') {
+      b.settings.forumTheme = 'custom';
+      b.settings.customTheme.bg = '#314159';
+      assert.ok(await b.saveStorage());
+    } else {
+      if (mode === 'радиус') a.settings.ui.cardRadius = 21;
+      else a.gradient = core.normalizeGradient({ enabled: true, angle: 113 });
+      assert.ok(await a.saveStorage());
+    }
+    reader.result = 'data:image/gif;base64,R0lGODlhAQABAIAAAAUEBA==';
+    reader.onload();
+    await flush();
+    await flush();
+    assert.equal(local.settings.ui.bgImageUrl, reader.result);
+    if (mode === 'цвет') assert.equal(local.settings.customTheme.bg, '#314159');
+    else if (mode === 'радиус') {
+      assert.equal(local.settings.ui.cardRadius, 21);
+      assert.equal(local.settings.forumTheme, 'custom');
+    } else assert.equal(local.gradient.angle, 113);
+    assert.equal(writes.length, mode === 'радиус' ? 3 : 2);
+  });
+});
+
+test('Запоздалый подбор палитры сохраняет свежий фон и ручные цвета (#174)', async t => {
+  for (const mode of ['ручной цвет', 'новый фон до события', 'градиент до события', 'очистка', 'другая настройка']) await t.test(mode, async () => {
+    const { ctx: a, b, local, writes } = consentTabs();
+    const url = 'https://forum.exbo.net/old.png';
+    for (const item of [a, b, local]) Object.assign(item.settings.ui, {
+      bgImageUrl: url, bgImageEnabled: true, bgAutoPaletteEnabled: true
+    });
+    for (const tab of [a, b]) tab.confirmedPanelBase = tab.capturePanelBase(tab.settings);
+    const gate = Promise.withResolvers();
+    run(b, 'content/theme-panel/background-palette-extraction');
+    b.samplePixelsViaBackground = () => gate.promise;
+    let requests = 0;
+    b.window.fetch = async () => { requests++; return { ok: false }; };
+    b.samplePixelsFromImageSource = async () => { requests++; return null; };
+    b.requestExternalImageAccess = () => { requests++; };
+    b.extractPaletteFromImageUrl(url, mode === 'очистка');
+    const changed = mode === 'ручной цвет' || mode === 'очистка' ? b : a;
+    if (mode === 'ручной цвет') {
+      changed.settings.forumTheme = 'custom';
+      changed.settings.customTheme.bg = '#341234';
+    } else if (mode === 'новый фон до события') {
+      changed.settings.ui.bgImageUrl = 'https://forum.exbo.net/new.png';
+    } else if (mode === 'градиент до события') {
+      changed.gradient = core.normalizeGradient({ enabled: true, angle: 113 });
+    } else if (mode === 'очистка') {
+      changed.settings.ui.bgImageUrl = '';
+    } else changed.settings.ui.cardRadius = 21;
+    assert.ok(await changed.saveStorage());
+    const expected = structuredClone(local);
+    gate.resolve(mode === 'очистка' ? null : { pixels: [80, 60, 140, 255, 195, 120, 25, 255] });
+    await flush();
+    await flush();
+    assert.equal(requests, 0);
+    if (mode === 'другая настройка') {
+      assert.equal(local.settings.ui.cardRadius, 21);
+      assert.equal(local.settings.forumTheme, 'custom');
+      assert.equal(writes.length, 2);
+    } else {
+      assert.equal(writes.length, 1);
+      assert.deepEqual(local, expected);
+      assert.equal(b.previousAutoPalette, null);
+    }
+  });
+});
+
+function paletteUndoTabs() {
+  const tabs = consentTabs();
+  const { ctx: a, b, local } = tabs;
+  const url = 'https://forum.exbo.net/palette.png';
+  for (const item of [a, b, local]) Object.assign(item.settings.ui, {
+    bgImageUrl: url, bgImageEnabled: true, bgAutoPaletteEnabled: true
+  });
+  for (const tab of [a, b]) tab.confirmedPanelBase = tab.capturePanelBase(tab.settings);
+  const undo = Object.assign(new EventTarget(), { hidden: true });
+  b.panel.querySelector = s => s === '[data-bg-undo-palette]' ? undo : null;
+  run(b, 'content/theme-panel/background-palette-extraction');
+  b.samplePixelsViaBackground = async () => ({ pixels: [80, 60, 140, 255, 195, 120, 25, 255] });
+  const original = b.backgroundPaletteSignature(b.settings, b.gradient);
+  const click = () => undo.dispatchEvent(new Event('click'));
+  return { ...tabs, url, undo, original, click };
+}
+
+test('Отмена автопалитры ждёт записи, сохраняет ручные цвета и допускает повтор после отказа (#174)', async t => {
+  for (const mode of ['до подтверждения', 'новый цвет', 'после onChanged', 'новый градиент', 'отказ записи', 'другая настройка']) await t.test(mode, async () => {
+    const { ctx: a, b, local, area, second, writes, deliver, url, undo, original, click } = paletteUndoTabs();
+    const grant = delaySettingsLock(b);
+    b.extractPaletteFromImageUrl(url, false);
+    await flush();
+    const first = b.pendingLocalSettingsWrite;
+    if (mode === 'до подтверждения') {
+      a.settings.customTheme.bg = '#341234';
+      assert.ok(await a.saveStorage());
+      assert.ok(undo.hidden || undo.disabled);
+      click();
+      assert.equal(b.pendingLocalSettingsWrite, first);
+      grant();
+      assert.equal(await first, false);
+      assert.equal(local.settings.customTheme.bg, '#341234');
+      assert.equal(undo.hidden, true);
+      return;
+    }
+    grant();
+    assert.ok(await first);
+    await flush();
+    assert.equal(undo.hidden, false);
+    const applied = b.backgroundPaletteSignature(b.settings, b.gradient);
+    assert.notEqual(applied, original);
+    if (mode === 'отказ записи') {
+      area.beforeWrite = async () => { throw Error('QUOTA_BYTES'); };
+      click();
+      assert.equal(await b.pendingLocalSettingsWrite, false);
+      await flush();
+      assert.equal(b.backgroundPaletteSignature(b.settings, b.gradient), applied);
+      assert.equal(undo.hidden || !!undo.disabled, false);
+      assert.match(second.status.at(-1), /Не удалось/);
+      area.beforeWrite = null;
+    } else {
+      if (mode === 'новый цвет' || mode === 'после onChanged') a.settings.customTheme.bg = '#341234';
+      else if (mode === 'новый градиент') a.gradient = core.normalizeGradient({ enabled: true, angle: 113 });
+      else a.settings.ui.cardRadius = 21;
+      assert.ok(await a.saveStorage());
+      if (mode === 'после onChanged') deliver(1);
+    }
+    const before = structuredClone(local);
+    const conflict = mode === 'новый цвет' || mode === 'новый градиент' || mode === 'после onChanged';
+    const count = writes.length;
+    click();
+    const pending = b.pendingLocalSettingsWrite;
+    click();
+    if (mode === 'после onChanged') assert.equal(pending, null);
+    else assert.equal(await pending, !conflict);
+    await flush();
+    assert.equal(writes.length, count + Number(!conflict));
+    assert.equal(undo.hidden, true);
+    if (conflict) {
+      assert.deepEqual(local, before);
+      assert.doesNotMatch(second.status.at(-1), /Прежние цвета восстановлены/);
+    } else {
+      assert.equal(b.backgroundPaletteSignature(local.settings, local.gradient), original);
+      assert.equal(local.settings.ui.cardRadius, before.settings.ui.cardRadius);
+      assert.equal(second.status.at(-1), 'Прежние цвета восстановлены');
+    }
+  });
+});
+
+test('После отказа отмены автопалитры учитывается последняя правка в очереди панели (#174)', async t => {
+  for (const mode of ['радиус', 'два изменения', 'ручной цвет', 'отказ цвета']) await t.test(mode, async () => {
+    const { b, local, area, url, undo, original, click } = paletteUndoTabs();
+    b.extractPaletteFromImageUrl(url, false);
+    await flush();
+    const applied = b.backgroundPaletteSignature(b.settings, b.gradient);
+    const range = Object.assign(new EventTarget(), { dataset: { uiRange: 'cardRadius' }, value: 19 });
+    b.panel.querySelectorAll = s => s === '[data-ui-range]' ? [range] : [];
+    run(b, 'content/theme-panel/panel-ui-settings-controls');
+    const fail = async () => { throw Error('QUOTA_BYTES'); };
+    area.beforeWrite = fail;
+    click();
+    const failedUndo = b.pendingLocalSettingsWrite;
+    const grant = delaySettingsLock(b);
+    range.dispatchEvent(new Event('input'));
+    const radius = b.pendingLocalSettingsWrite;
+    assert.equal(await failedUndo, false);
+    await flush();
+    area.beforeWrite = null;
+    grant();
+    if (mode !== 'радиус') {
+      // Ещё одна правка поступила после отказа, пока радиус не записан.
+      const release = delaySettingsLock(b);
+      if (mode === 'два изменения') {
+        range.value = 21;
+        range.dispatchEvent(new Event('input'));
+      } else {
+        bindColorUndo(b);
+        b.updateColor('accent', '#123456');
+      }
+      const last = b.pendingLocalSettingsWrite;
+      assert.ok(await radius);
+      await flush();
+      if (mode === 'отказ цвета') area.beforeWrite = fail;
+      release();
+      assert.equal(await last, mode !== 'отказ цвета');
+      area.beforeWrite = null;
+    } else assert.ok(await radius);
+    await flush();
+    const expectedRadius = mode === 'два изменения' ? 21 : 19;
+    assert.equal(local.settings.ui.cardRadius, expectedRadius);
+    if (mode === 'ручной цвет') {
+      assert.equal(undo.hidden, true);
+      click();
+      await flush();
+      assert.equal(local.settings.customTheme.accent, '#123456');
+      return;
+    }
+    assert.equal(b.backgroundPaletteSignature(b.settings, b.gradient), applied);
+    assert.ok(!undo.hidden && !undo.disabled);
+    click();
+    assert.ok(await b.pendingLocalSettingsWrite);
+    assert.equal(b.backgroundPaletteSignature(local.settings, local.gradient), original);
+    assert.equal(local.settings.ui.cardRadius, expectedRadius);
+  });
+});
+
+test('Запоздалое чтение файла фона не отменяет более свежий выбор (#174)', async t => {
+  for (const action of ['ссылка', 'очистка', 'другой файл', 'очистка при сжатии', 'другая вкладка']) await t.test(action, async () => {
+    const { ctx: a, b, local, writes, deliver } = consentTabs();
+    const input = new EventTarget(), clear = new EventTarget(), readers = [];
+    let image;
+    const newer = 'data:image/gif;base64,R0lGODlhAQABAIAAAAUEBA==';
+    const old = 'data:image/gif;base64,R0lGODlhAQABAIAAAP///w==';
+    b.FileReader = class { readAsDataURL() { readers.push(this); } };
+    b.Image = class { constructor() { image = this; } };
+    b.panel = Object.assign(new EventTarget(), {
+      querySelector: s => s === '[data-bg-url]' ? input : s === '[data-bg-clear]' ? clear : null
+    });
+    run(b, 'content/theme-panel/background-palette-extraction', 'content/theme-panel/background-image-controls');
+    const compress = action === 'очистка при сжатии';
+    b.applyImageBlobAsBackground({ type: compress ? 'image/png' : 'image/gif' });
+    readers[0].result = compress ? 'data:image/png;base64,' + 'A'.repeat(1200000) : old;
+    if (compress) readers[0].onload();
+    let expected = '';
+    if (action === 'другой файл') {
+      b.applyImageBlobAsBackground({ type: 'image/gif' });
+      readers[1].result = expected = newer;
+      readers[1].onload();
+    } else if (action === 'ссылка') {
+      input.value = expected = 'https://forum.exbo.net/new.png';
+      input.dispatchEvent(new Event('input'));
+    } else if (action === 'другая вкладка') {
+      expected = a.settings.ui.bgImageUrl = 'https://forum.exbo.net/other.png';
+      a.settings.ui.bgImageEnabled = true;
+      assert.ok(await a.saveStorage());
+      deliver(0);
+    } else clear.dispatchEvent(new Event('click'));
+    if (action !== 'другая вкладка') assert.ok(await b.pendingLocalSettingsWrite);
+    if (compress) image.onerror();
+    else readers[0].onload();
+    await flush();
+    for (const tab of [b, local]) {
+      assert.ok(tab.settings.ui.bgImageUrl === expected, action);
+      assert.equal(tab.settings.ui.bgImageEnabled, Boolean(expected));
+    }
+    assert.equal(writes.length, 1);
+  });
+});
+
+test('Выбор и очистка фона до onChanged сохраняют адрес вместе с переключателем (#174)', async t => {
+  const next = 'https://forum.exbo.net/new.png';
+  for (const action of ['ссылка', 'файл', 'очистка', 'пустой адрес']) await t.test(action, async () => {
+    const { ctx: a, b, local, deliver, second, cloud } = consentTabs();
+    const enable = action === 'ссылка' || action === 'файл';
+    Object.assign(local.settings.ui, { bgImageUrl: 'https://forum.exbo.net/old.png', bgImageEnabled: enable });
+    for (const tab of [a, b]) {
+      tab.settings = core.normalizeSettings(local.settings);
+      tab.confirmedPanelBase = tab.capturePanelBase(tab.settings);
+    }
+    a.settings.ui.bgImageEnabled = !enable;
+    a.settings.ui.cardRadius = 19;
+    assert.ok(await a.saveStorage());
+    const input = new EventTarget(), clear = new EventTarget();
+    const data = 'data:image/gif;base64,R0lGODlhAQABAIAAAAUEBA==';
+    b.FileReader = class { readAsDataURL() { this.result = data; this.onload(); } };
+    b.panel = Object.assign(new EventTarget(), {
+      querySelector: s => s === '[data-bg-url]' ? input : s === '[data-bg-clear]' ? clear : null
+    });
+    run(b, 'content/theme-panel/background-palette-extraction', 'content/theme-panel/background-image-controls');
+    if (action === 'очистка') clear.dispatchEvent(new Event('click'));
+    else if (action === 'файл') b.applyImageBlobAsBackground({ type: 'image/gif', size: 20 });
+    else {
+      input.value = enable ? next : '';
+      input.dispatchEvent(new Event('input'));
+    }
+    assert.ok(await b.pendingLocalSettingsWrite);
+    deliver(0);
+    deliver(1);
+    await second.timers.at(-1)();
+    for (const state of [local, b, cloud[0]]) {
+      assert.equal(state.settings.ui.bgImageUrl, action === 'файл' ? data : enable ? next : '');
+      assert.equal(state.settings.ui.bgImageEnabled, enable);
+      assert.equal(state.settings.ui.cardRadius, 19);
+    }
+  });
+});
+
+test('Ручная окраска темы и включение градиента включают свою тему поверх свежих цветов (#174)', async t => {
+  for (const action of ['цвет', 'градиент']) await t.test(action, async () => {
+    const { ctx: a, b, local, deliver, second, cloud } = consentTabs();
+    local.settings.forumTheme = 'custom';
+    for (const tab of [a, b]) {
+      tab.settings = core.normalizeSettings(local.settings);
+      tab.gradient = core.normalizeGradient(local.gradient);
+      tab.confirmedPanelBase = tab.capturePanelBase(tab.settings);
+    }
+    a.settings.forumTheme = 'default';
+    a.settings.customTheme.bg = '#314159';
+    a.gradient.angle = 49;
+    assert.ok(await a.saveStorage());
+    const check = Object.assign(new EventTarget(), { checked: true });
+    b.panel.querySelector = s => s === '[data-gradient]' ? check : null;
+    b.fields = null;
+    b.getTheme = () => structuredClone(b.settings.customTheme);
+    b.syncLauncherAndPanelLayout = () => {};
+    const colors = read('content/theme-panel/color-and-preset-controls.ts');
+    vm.runInContext(colors.slice(0, colors.indexOf('function renderColorControls')), b);
+    if (action === 'цвет') b.updateColor('accent', '#123456', false);
+    else {
+      const picker = read('content/theme-panel/color-picker-popover.ts');
+      vm.runInContext(picker.slice(picker.indexOf('function onPanelControl(')), b);
+      check.dispatchEvent(new Event('change'));
+    }
+    assert.ok(await b.pendingLocalSettingsWrite);
+    deliver(0);
+    deliver(1);
+    await second.timers.at(-1)();
+    for (const state of [local, b, cloud[0]]) {
+      assert.equal(state.settings.forumTheme, 'custom');
+      assert.equal(state.settings.customTheme.bg, '#314159');
+      if (action === 'цвет') assert.equal(state.settings.customTheme.accent, '#123456');
+      assert.equal(state.gradient.enabled, action === 'градиент');
+      assert.equal(state.gradient.angle, 49);
+    }
+  });
+});
+
+function bindColorUndo(b) {
+  const undo = new EventTarget();
+  b.panel.querySelector = s => s === '[data-undo]' ? undo : null;
+  b.fields = null;
+  b.undoStack = [];
+  b.getTheme = () => core.normalizeCustomTheme(b.settings.customTheme);
+  b.syncLauncherAndPanelLayout = () => {};
+  run(b, 'content/theme-panel/color-and-preset-controls');
+  const source = read('content/theme-panel/panel-actions-and-backup.ts');
+  vm.runInContext(source.slice(0, source.indexOf('var backupExportBtn')), b);
+  return undo;
+}
+
+test('Отмена цвета учитывает сбой записи и свежий цвет из другой вкладки (#174)', async t => {
+  for (const mode of ['отказ отмены', 'отказ цвета', 'поздний цвет', 'две правки подряд']) await t.test(mode, async () => {
+    const { ctx: a, b, local, area } = consentTabs();
+    const undo = bindColorUndo(b);
+    const accent = b.getTheme().accent;
+    if (mode === 'две правки подряд') {
+      b.updateColor('accent', '#123456');
+      const first = b.pendingLocalSettingsWrite;
+      const grant = delaySettingsLock(b);
+      b.updateColor('accent', '#345678');
+      const second = b.pendingLocalSettingsWrite;
+      assert.ok(await first);
+      grant();
+      assert.ok(undo.disabled);
+      assert.ok(await second);
+      undo.dispatchEvent(new Event('click'));
+      assert.ok(await b.pendingLocalSettingsWrite);
+      assert.equal(local.settings.customTheme.accent, '#123456');
+      assert.equal(undo.disabled, false);
+    } else if (mode === 'поздний цвет') {
+      a.settings.customTheme.accent = '#234567';
+      assert.ok(await a.saveStorage(null, { activateCustomTheme: true, themeColorKey: 'accent' }));
+    }
+    if (mode !== 'две правки подряд') {
+      b.updateColor('accent', '#123456');
+      assert.ok(await b.pendingLocalSettingsWrite);
+    }
+    if (mode.startsWith('отказ')) {
+      area.beforeWrite = async () => { throw Error('QUOTA_BYTES'); };
+      if (mode === 'отказ отмены') undo.dispatchEvent(new Event('click'));
+      else b.updateColor('accent', '#345678');
+      assert.equal(await b.pendingLocalSettingsWrite, false);
+      assert.equal(local.settings.customTheme.accent, '#123456');
+      assert.equal(undo.disabled, false);
+      area.beforeWrite = null;
+    }
+    undo.dispatchEvent(new Event('click'));
+    assert.ok(await b.pendingLocalSettingsWrite);
+    assert.equal(local.settings.customTheme.accent, mode === 'поздний цвет' ? '#234567' : accent);
+    assert.equal(undo.disabled, true);
+  });
+});
+
+test('Позднее подтверждение после потери порта не переставляет шаги отмены (#174)', async t => {
+  for (const undoFirst of [false, true]) await t.test(undoFirst ? 'отмена' : 'запись', async () => {
+    const { b, local, area } = consentTabs();
+    const undo = bindColorUndo(b);
+    const original = b.getTheme();
+    if (undoFirst) {
+      b.updateColor('accent', '#123456');
+      assert.ok(await b.pendingLocalSettingsWrite);
+    }
+    const delay = delayPanelConfirmation(b, area);
+    if (undoFirst) undo.dispatchEvent(new Event('click'));
+    else b.updateColor('accent', '#123456');
+    const first = b.pendingLocalSettingsWrite;
+    await flush();
+    delay.drop();
+    const key = undoFirst ? 'bg' : 'accent';
+    try {
+      b.updateColor(key, '#345678');
+      assert.ok(await b.pendingLocalSettingsWrite);
+      assert.ok(undo.disabled);
+    } finally { delay.finish(); }
+    assert.ok(await first);
+    assert.equal(undo.disabled, false);
+    undo.dispatchEvent(new Event('click'));
+    assert.ok(await b.pendingLocalSettingsWrite);
+    assert.equal(local.settings.customTheme[key], undoFirst ? original.bg : '#123456');
+    assert.equal(undo.disabled, undoFirst);
+  });
+});
+
+test('Отмена одного цвета не возвращает прежний фон из истории вкладки (#174)', async t => {
+  for (const delayed of [false, true]) await t.test(delayed ? 'до onChanged' : 'после onChanged', async () => {
+    const { ctx: a, b, local, deliver, second, cloud } = consentTabs();
+    const undo = bindColorUndo(b);
+    const accent = b.getTheme().accent;
+    b.updateColor('accent', '#123456');
+    assert.ok(await b.pendingLocalSettingsWrite);
+    deliver(0);
+    a.settings.customTheme.bg = '#314159';
+    a.gradient = core.normalizeGradient({ enabled: true, angle: 113 });
+    assert.ok(await a.saveStorage(null, { activateCustomTheme: true, themeColorKey: 'bg' }));
+    if (!delayed) deliver(1);
+    undo.dispatchEvent(new Event('click'));
+    assert.ok(await b.pendingLocalSettingsWrite);
+    if (delayed) deliver(1);
+    await second.timers.at(-1)();
+    assert.equal(undo.disabled, true);
+    for (const state of [local, b, cloud[0]]) {
+      assert.equal(state.settings.customTheme.bg, '#314159');
+      assert.equal(state.settings.customTheme.accent, accent);
+      assert.equal(state.gradient.angle, 113);
+    }
+  });
+});
+
+test('JSON темы меняет подсветку поста только при явном выборе, в том числе до onChanged (#174)', async t => {
+  for (const [initial, current, imported] of [
+    [false, false, true], [true, true, false],
+    [false, true, false], [true, false, true],
+    [false, true, undefined], [true, false, undefined]
+  ]) await t.test(`панель ${initial}, хранилище ${current}, файл ${imported}`, async () => {
+    const { ctx: a, b, local, deliver, second, cloud } = consentTabs();
+    local.settings.highlightHoveredPost = local.settings.ui.hoverHighlight = initial;
+    for (const tab of [a, b]) {
+      tab.settings = core.normalizeSettings(local.settings);
+      tab.confirmedPanelBase = tab.capturePanelBase(tab.settings);
+    }
+    a.settings.highlightHoveredPost = a.settings.ui.hoverHighlight = current;
+    a.settings.ui.compactFeedEnabled = true;
+    assert.ok(await a.saveStorage());
+    const theme = JSON.parse(core.exportThemeBundle({ ui: { hoverHighlight: imported } }, {}));
+    if (imported === undefined) delete theme.ui.hoverHighlight;
+    const button = new EventTarget(), box = { value: JSON.stringify(theme) };
+    b.panel.querySelector = s => s === '[data-import-json]' ? button : s === '[data-json-box]' ? box : null;
+    const source = read('content/theme-panel/panel-actions-and-backup.ts');
+    vm.runInContext(source.slice(0, source.indexOf('var backupExportBtn')), b);
+    button.dispatchEvent(new Event('click'));
+    assert.ok(await b.pendingLocalSettingsWrite);
+    deliver(0);
+    deliver(1);
+    await second.timers.at(-1)();
+    for (const state of [local, b, cloud[0]]) {
+      assert.equal(state.settings.highlightHoveredPost, imported ?? current);
+      assert.equal(state.settings.ui.hoverHighlight, imported ?? current);
+      assert.equal(state.settings.ui.compactFeedEnabled, true);
+    }
+  });
+});
+
 test('Применение шаблона в очереди заметки заменяет и совпадавшие со старой панелью значения (#174)', async () => {
   const { ctx: a, b, local, deliver, second, cloud } = consentTabs();
   const source = read('content/theme-panel/color-and-preset-controls.ts');
@@ -3093,6 +4038,94 @@ test('Одновременные правки двух панелей объед
   }
 });
 
+function appearanceListTabs(initial) {
+  const tabs = consentTabs();
+  Object.assign(tabs.local.settings.ui, initial);
+  for (const tab of [tabs.ctx, tabs.b]) {
+    tab.settings = core.normalizeSettings(tabs.local.settings);
+    tab.confirmedPanelBase = tab.capturePanelBase(tab.settings);
+    const buttons = new Map();
+    const grid = { appendChild(button) { buttons.set(button.id, button); } };
+    tab.panel.querySelector = s => s === '[data-ambient-effects]' ? grid : null;
+    tab.document = { querySelector: () => null, createElement: () => Object.assign(new EventTarget(), {
+      setAttribute(key, value) { if (key === 'data-ambient-effect') this.id = value; }, appendChild() {}
+    }) };
+    tab.effect = id => buttons.get(id).dispatchEvent(new Event('click'));
+    tab.fontCatalogModal = Object.assign(new EventTarget(), { hidden: true, querySelector: () => null });
+    tab.fontPreviewPopup = Object.assign(new EventTarget(), { hidden: true, querySelector: () => null });
+    tab.localFonts = new Map();
+    tab.loadStoredLocalFonts = tab.ensureCatalogFontLoaded = tab.unloadCatalogFont = tab.schedulePostEnhancements = () => {};
+    run(tab, 'content/theme-panel/font-picker', 'content/theme-panel/font-catalog-modal', 'content/theme-panel/new-year-and-theme-cards');
+    tab.showFontPreviewPopup = () => {};
+  }
+  return tabs;
+}
+
+test('Установка и удаление шрифта до onChanged учитывают актуальный каталог и активный шрифт (#174)', async t => {
+  const x = 'gf-rubik', y = 'gf-montserrat';
+  for (const [name, installed, active, first, second, expected, selected] of [
+    ['две установки', [], 'system', a => a.installCatalogFont(x), b => b.installCatalogFont(y), [x, y], y],
+    ['удаление после смены шрифта', [x], x, a => a.installCatalogFont(y), b => b.removeCatalogFont(x), [y], y],
+    ['удаление нового активного', [x, y], y, a => a.applySelectedFont(x), b => b.removeCatalogFont(x), [y], 'system'],
+    ['выбор после удаления', [x, y], y, a => a.removeCatalogFont(x), b => b.applySelectedFont(x), [y, x], x],
+    ['два удаления', [x, y], y, a => a.removeCatalogFont(x), b => b.removeCatalogFont(y), [], 'system']
+  ]) await t.test(name, async () => {
+    const { ctx: a, b, local, deliver, second: other, cloud } = appearanceListTabs({ installedCatalogFonts: installed, postFontFamily: active });
+    first(a);
+    assert.ok(await a.pendingLocalSettingsWrite);
+    second(b);
+    assert.ok(await b.pendingLocalSettingsWrite);
+    deliver(0);
+    deliver(1);
+    await other.timers.at(-1)();
+    for (const state of [local, b, cloud[0]]) {
+      assert.deepEqual(Array.from(state.settings.ui.installedCatalogFonts), expected);
+      assert.equal(state.settings.ui.postFontFamily, selected);
+    }
+  });
+});
+
+test('Открытый каталог и список шрифтов возвращаются к свежей записи после отказа хранилища (#174)', async () => {
+  const { ctx: a, b, area, local } = appearanceListTabs({});
+  const catalog = [], options = [];
+  b.fontCatalogModal.hidden = false;
+  b.renderFontCatalogCards = () => catalog.push(b.settings.ui.postFontFamily);
+  b.renderFontOptionsList = () => options.push(Array.from(b.settings.ui.installedCatalogFonts));
+  b.syncUiControls = b.syncFontPickerUi;
+  a.installCatalogFont('gf-rubik');
+  assert.ok(await a.pendingLocalSettingsWrite);
+  area.set = async () => { throw new Error('Quota exceeded'); };
+  b.installCatalogFont('gf-montserrat');
+  assert.equal(await b.pendingLocalSettingsWrite, false);
+  b.syncFontPickerUi();
+  assert.deepEqual(catalog, ['gf-montserrat', 'gf-rubik']);
+  assert.deepEqual(options, [['gf-montserrat'], ['gf-rubik']]);
+  assert.deepEqual(local.settings.ui.installedCatalogFonts, ['gf-rubik']);
+});
+
+test('Кнопки эффектов учитывают выбор другой вкладки, лимит и явное выключение до onChanged (#174)', async t => {
+  for (const [initial, first, second, expected] of [
+    [[], 'rain', 'stars', ['rain', 'stars']],
+    [[], 'rain', 'rain', ['rain']],
+    [['snow'], 'rain', 'stars', ['rain', 'stars']],
+    [['rain', 'snow'], 'rain', 'snow', []],
+    [['snow'], 'rain', 'snow', ['rain']],
+    [[], 'rain', 'none', []]
+  ]) await t.test(initial.join('+') + ' / ' + first + ' / ' + second, async () => {
+    const { ctx: a, b, local, deliver } = appearanceListTabs({ ambientEffects: initial });
+    a.effect(first);
+    assert.ok(await a.pendingLocalSettingsWrite);
+    b.effect(second);
+    assert.ok(await b.pendingLocalSettingsWrite);
+    deliver(0);
+    deliver(1);
+    for (const state of [local, b]) {
+      assert.deepEqual(Array.from(state.settings.ui.ambientEffects), expected);
+      assert.equal(state.settings.ui.ambientEffect, expected[0] || 'none');
+    }
+  });
+});
+
 test('Открытая раскладка подхватывает внешнюю правку без потери фокуса и прокрутки (#174)', () => {
   const { b } = consentTabs();
   const layout = read('content/theme-panel/layout-editor.ts');
@@ -3171,6 +4204,43 @@ test('Отдельные элементы одной группы можно с�
   assert.deepEqual(local.settings.ui.panelLayout.quickTabsHidden, ['bookmarks']);
 });
 
+test('Перестановки разных групп с общим списком порядка сохраняются до onChanged (#174)', async t => {
+  const source = read('content/theme-panel/layout-editor.ts');
+  const syncOrder = source.slice(source.indexOf('var syncOrderFromDom'), source.indexOf('var refreshNudges'));
+  for (const [section, key] of [['features', 'featureSectionsOrder'], ['buttons', 'fastButtonsOrder'], ['features', 'postFeaturesOrder']]) {
+    await t.test(key, async () => {
+      const { ctx: a, b, local, cloud, second, deliver } = consentTabs();
+      const expected = Array.from(a.settings.ui.panelLayout[key]);
+      for (const [index, tab] of [a, b].entries()) {
+        Object.assign(tab, {
+          leCloseBtn: null, leResetBtn: null,
+          layoutEditorModal: { querySelectorAll: () => [], addEventListener() {} }
+        });
+        const groups = [['forumShortcutsEnabled', 'dimReadThreadsEnabled'], ['collapseLongPosts', 'collapseOverquotesEnabled']];
+        tab.panel.querySelectorAll = selector => selector === '[data-post-feature-group]' ? groups.map(ids => ({
+          dataset: { panelSection: ids[0] },
+          querySelectorAll: () => ids.map(featureItem => ({ dataset: { featureItem } }))
+        })) : [];
+        run(tab, 'content/theme-panel/layout-editor');
+        tab.grp = tab.LE_GROUPS[section].filter(group => group.orderKey === key)[index];
+        const order = tab.settings.ui.panelLayout[key].filter(id => tab.grp.items.includes(id));
+        const first = expected.indexOf(order[0]), secondIndex = expected.indexOf(order[1]);
+        [expected[first], expected[secondIndex]] = [order[1], order[0]];
+        [order[0], order[1]] = [order[1], order[0]];
+        tab.listEl = { querySelectorAll: () => order.map(leId => ({ dataset: { leId } })) };
+        vm.runInContext(syncOrder + 'syncOrderFromDom();', tab);
+        assert.ok(await tab.pendingLocalSettingsWrite);
+      }
+      deliver(0);
+      deliver(1);
+      await second.timers.at(-1)();
+      for (const state of [b, local, cloud[0]]) {
+        assert.deepEqual(Array.from(state.settings.ui.panelLayout[key]), expected);
+      }
+    });
+  }
+});
+
 test('Разные разделы раскладки объединяются до onChanged, явный сброс восстанавливает все разделы (#174)', async () => {
   const { ctx: a, b, local, cloud, second, deliver, writes } = consentTabs();
   for (const tab of [a, b]) {
@@ -3240,6 +4310,64 @@ test('Отказ чтения при удалении шаблона не пер
   b.settings.ui.cardRadius = 19;
   assert.ok(await b.saveStorage());
   assert.equal(local.presets[0]?.name, 'Прежняя тема');
+});
+
+test('После двух переименований и отказа чтения остаются подтверждённое имя и последний ввод (#174)', async t => {
+  for (const firstSaved of [false, true]) {
+    await t.test(firstSaved ? 'первая запись прошла' : 'обе записи отклонены', async () => {
+      const { b, area, local } = consentTabs();
+      const button = new EventTarget(), input = { value: 'Первое имя' };
+      b.panel.querySelector = s => s === '[data-rename]' ? button : s === '[data-template-name]' ? input : null;
+      const src = read('content/theme-panel/panel-actions-and-backup.ts');
+      vm.runInContext(src.slice(0, src.indexOf('// #40 Short Theme')), b);
+      b.presets = core.normalizePresetsArray(local.presets);
+      b.selectedPreset = 0;
+      const get = area.get;
+      let reads = 0;
+      area.get = async keys => {
+        if (++reads === 1 && firstSaved) return get(keys);
+        throw new Error('Storage unavailable');
+      };
+      button.dispatchEvent(new Event('click'));
+      const first = b.pendingLocalSettingsWrite;
+      const grant = delaySettingsLock(b);
+      input.value = 'Второе имя';
+      button.dispatchEvent(new Event('click'));
+      const second = b.pendingLocalSettingsWrite;
+      assert.equal(await first, firstSaved);
+      grant();
+      assert.equal(await second, false);
+      assert.equal(local.presets[0].name, firstSaved ? 'Первое имя' : 'Прежняя тема');
+      assert.equal(b.presets[0].name, local.presets[0].name);
+      assert.equal(input.value, 'Второе имя');
+    });
+  }
+});
+
+test('Отказ правки шаблона не переносит более поздний выбор к другому слоту (#174)', async () => {
+  for (const deleting of [false, true]) {
+    const { b, local } = consentTabs();
+    const actions = read('content/theme-panel/panel-actions-and-backup.ts');
+    const controls = read('content/theme-panel/color-and-preset-controls.ts');
+    vm.runInContext(actions.slice(0, actions.indexOf('// #40 Short Theme')), b);
+    vm.runInContext(controls.slice(controls.indexOf('function applyPreset(')), b);
+    local.presets = core.normalizePresetsArray([{ name: 'А' }, { name: 'Б', theme: { bg: '#00f100' } }]);
+    b.replacePanelPresets(local.presets.slice());
+    b.selectedPreset = 0;
+    const reject = delaySettingsLock(b);
+    const change = b.savePresetChange(0, deleting ? null : { ...b.presets[0], name: 'А1' }, 'Готово');
+    const allow = delaySettingsLock(b);
+    b.selectedPreset = deleting ? 0 : 1;
+    b.applyPreset(b.presets[b.selectedPreset]);
+    const applied = b.pendingLocalSettingsWrite;
+    reject(false);
+    await change;
+    allow();
+    assert.ok(await applied);
+    assert.equal(local.settings.customTheme.bg, '#00f100');
+    assert.equal(b.presets[b.selectedPreset]?.name, 'Б');
+    assert.equal(b.selectedPreset, 1);
+  }
 });
 
 test('Одинаковое удаление в двух вкладках не возвращает шаблон в панель после конфликта (#174)', async () => {
@@ -3991,6 +5119,25 @@ test('Потеря очереди при чтении избранного от�
   assert.match(status.at(-1), /Импорт прерван/);
 });
 
+test('Потеря блокировки избранного в очереди настроек не затирает новую звёздочку (#174)', async () => {
+  const { ctx, local, key, writes, status, restore } = backupImportContext();
+  let disconnect;
+  ctx.chrome.runtime.connect = options => ({
+    ...sevenTvWritePort(options),
+    onDisconnect: { addListener(fn) { if (options.name === 'FP_EDIT_7TV_FAVORITES') disconnect = fn; } }
+  });
+  const grant = delaySettingsLock(ctx);
+  await restore();
+  disconnect();
+  local[key].push({ id: 'c'.repeat(24), name: 'New' });
+  const before = structuredClone(local);
+  grant();
+  await flush();
+  assert.equal(writes.length, 0);
+  assert.deepEqual(local, before);
+  assert.match(status.at(-1), /Импорт прерван/);
+});
+
 test('Очередь избранного удерживается до записи и прерывает импорт при потере связи до начала (#153)', async () => {
   const { ctx, local, area, status, writes, restore } = backupImportContext();
   const before = structuredClone(local);
@@ -4126,6 +5273,167 @@ test('Отказ импорта не отменяет ожидающую син�
   assert.equal(cloud[0].settings.storageUpdatedAt, ctx.settingsStorageUpdatedAt);
 });
 
+function captureBackupExport(tab) {
+  const button = new EventTarget(), files = [];
+  tab.panel.querySelector = s => s === '[data-backup-export]' ? button : null;
+  tab.window.setTimeout = () => {};
+  tab.document.body = { appendChild() {} };
+  tab.document.createElement = () => ({ click() {}, remove() {} });
+  tab.Blob = Blob;
+  tab.URL = { createObjectURL(blob) { files.push(blob); return 'blob:backup'; } };
+  const source = read('content/theme-panel/panel-actions-and-backup.ts');
+  vm.runInContext(source.slice(source.indexOf('var backupExportBtn')), tab);
+  return { button, files };
+}
+
+test('«Выключить всё» возвращает стандартный счётчик на панели и в хранилище (#178)', async () => {
+  for (const mode of ['number', 'forum-plus']) {
+    const { ctx, local } = starterStorageContext();
+    local.settings.ui.notificationCountMode = mode;
+    ctx.settings = core.normalizeSettings(local.settings);
+    assert.ok(await ctx.applyForumSettingsSelection(core.disableForumEnhancements(ctx.settings), ctx.gradient, []));
+    assert.equal(local.settings.ui.notificationCountMode, 'standard');
+    assert.equal(ctx.settings.ui.notificationCountMode, 'standard');
+  }
+});
+
+test('Экспорт ждёт применения набора и команды «Выключить всё» в очереди модулей (#174, #178)', async t => {
+  for (const mode of ['набор', 'выключение', 'отказ']) await t.test(mode, async () => {
+    const { ctx, local, apply } = starterStorageContext();
+    const gate = Promise.withResolvers(), status = [];
+    ctx.document = {};
+    ctx.setStatus = message => status.push(message);
+    const { button, files } = captureBackupExport(ctx);
+    const starter = mode === 'набор';
+    local.settings.ui.liveDiscussionEnabled = !starter;
+    ctx.settings = core.normalizeSettings(local.settings);
+    ctx.window.__FPP_PLUGIN_SYSTEM__.setModuleSelection = async (_, persist) => {
+      await gate.promise;
+      return mode === 'отказ' ? false : persist({});
+    };
+    const saving = starter ? apply() : ctx.applyForumSettingsSelection(
+      core.disableForumEnhancements(ctx.settings), { ...ctx.gradient, enabled: false }, []
+    );
+    button.dispatchEvent(new Event('click'));
+    await flush();
+    assert.equal(files.length, 0);
+    gate.resolve();
+    assert.equal(await saving, mode !== 'отказ');
+    await flush();
+    assert.equal(files.length, 1);
+    const backup = core.parseFullBackup(await files[0].text()).backup;
+    assert.equal(backup.settings.ui.liveDiscussionEnabled, mode !== 'выключение');
+    if (mode === 'отказ') assert.match(status.at(-1), /не сохранена/);
+    assert.equal(ctx.pendingBackupWrites.size, 0);
+  });
+});
+
+test('Полная копия ждёт сохранения шаблона и избранного из редактора (#174)', async t => {
+  for (const mode of ['шаблон последним', 'избранное последним', 'отказ записи']) await t.test(mode, async () => {
+    const fail = mode === 'отказ записи';
+    const { ctx, area, status } = templateEditorFixture();
+    const { button, files } = captureBackupExport(ctx);
+    const gate = Promise.withResolvers();
+    area.beforeWrite = async () => { await gate.promise; if (fail) throw Error('QUOTA_BYTES'); };
+    const release = delaySettingsLock(ctx);
+    const template = ctx.saveComposerTemplateFromForm();
+    const favorite = ctx.updateSevenTvFavorites(items => items.set('c'.repeat(24), 'Added'));
+    await flush();
+    button.dispatchEvent(new Event('click'));
+    await flush();
+    assert.equal(files.length, 0);
+    const finishTemplate = () => { release(); return template; };
+    const finishFavorite = () => { gate.resolve(); return favorite; };
+    // Задержка избранного не должна задерживать независимую запись шаблона.
+    area.beforeWrite = fail ? area.beforeWrite : null;
+    const [first, last] = mode === 'избранное последним' ? [finishTemplate, finishFavorite] : [finishFavorite, finishTemplate];
+    await first();
+    await flush();
+    assert.equal(files.length, 0);
+    await last();
+    await flush();
+    assert.equal(files.length, 1);
+    const backup = core.parseFullBackup(await files[0].text()).backup;
+    assert.equal(backup.templates.some(item => item.body === 'Текст'), !fail);
+    assert.equal(backup.sevenTvFavorites.some(item => item.name === 'Added'), !fail);
+    if (fail) assert.match(status.at(-1), /не сохранена/);
+    assert.equal(ctx.pendingBackupWrites.size, 0);
+    button.dispatchEvent(new Event('click'));
+    await flush();
+    assert.equal(files.length, 2);
+    assert.match(status.at(-1), /Полная резервная копия скачана/);
+  });
+});
+
+test('Полная копия берёт настройки, градиент и темы из той же записи, что и заметки (#174)', async t => {
+  const modes = ['до onChanged', 'пока сохраняется заметка', 'отказ записи', 'отзыв 7TV', 'отказ отзыва 7TV', 'отказ чтения'];
+  for (const mode of modes) await t.test(mode, async () => {
+    const { ctx: a, b, local, area, second } = consentTabs();
+    const { button, files } = captureBackupExport(b);
+    const gate = Promise.withResolvers();
+    let saving, releaseChoice, choice;
+    if (mode === 'отказ чтения') {
+      area.get = async () => { throw Error('Read failed'); };
+    } else if (mode.endsWith('7TV')) {
+      area.beforeWrite = () => gate.promise;
+      saving = b.saveUserNote('bob', 'Сохранена');
+      await flush();
+      releaseChoice = delaySettingsLock(b);
+      choice = b.saveSevenTvChoice({ checked: false });
+    } else if (mode === 'отказ записи') {
+      area.beforeWrite = async () => { await gate.promise; throw Error('QUOTA_BYTES'); };
+      b.settings.ui.cardRadius = 23;
+      saving = b.saveStorage();
+    } else if (mode === 'пока сохраняется заметка') {
+      area.beforeWrite = () => gate.promise;
+      saving = b.saveUserNote('bob', 'Сохранена');
+    } else {
+      a.settings.ui.cardRadius = 21;
+      a.gradient = core.normalizeGradient({ enabled: true, angle: 113 });
+      const base = core.normalizePresetsArray(a.presets);
+      a.presets = [{ name: 'Свежая тема', theme: { bg: '#314159' } }];
+      assert.ok(await a.saveStorage(null, { presetBase: base, presetIndex: 0, presetTarget: base[0] }));
+    }
+    button.dispatchEvent(new Event('click'));
+    gate.resolve();
+    await saving;
+    await flush();
+    if (mode === 'отказ чтения') {
+      assert.equal(files.length, 0);
+      assert.match(second.status.at(-1), /копия не создана/);
+      return;
+    }
+    if (choice) {
+      assert.equal(files.length, 0);
+      releaseChoice(mode === 'отзыв 7TV');
+      await choice;
+      await flush();
+    }
+    assert.equal(files.length, 1);
+    const backup = core.parseFullBackup(await files[0].text()).backup;
+    if (choice) {
+      assert.equal(backup.settings.ui.sevenTvEnabled, mode !== 'отзыв 7TV');
+      assert.equal(backup.settings.ui.userNotes.bob, 'Сохранена');
+      if (mode !== 'отзыв 7TV') assert.match(second.status.at(-1), /не сохранена/);
+      return;
+    }
+    if (mode === 'отказ записи') {
+      assert.equal(backup.settings.ui.cardRadius, core.DEFAULT_UI_CONFIG.cardRadius);
+      assert.match(second.status.at(-1), /не сохранена/);
+      return;
+    }
+    if (mode === 'пока сохраняется заметка') {
+      assert.equal(local.settings.ui.userNotes.bob, 'Сохранена');
+      assert.equal(backup.settings.ui.userNotes.bob, 'Сохранена');
+      return;
+    }
+    assert.equal(local.settings.ui.cardRadius, 21);
+    assert.equal(backup.settings.ui.cardRadius, 21);
+    assert.equal(backup.gradient.angle, 113);
+    assert.equal(backup.presets[0].name, 'Свежая тема');
+  });
+});
+
 test('Полная копия с большим избранным помещается после уплотнения JSON, слишком большие файлы отклоняются в обе стороны (#119)', async () => {
   const limit = 5 * 1024 * 1024, key = 'fpp_7tv_favorites';
   const bgImageUrl = 'data:image/png;base64,' + 'A'.repeat(4 * 1024 * 1024);
@@ -4137,6 +5445,7 @@ test('Полная копия с большим избранным помеща�
   const ctx = vm.createContext({
     core, Blob, settings: { ui: { bgImageUrl, userNotes: { bob: 'Устаревшая' } } }, gradient: null, presets: [], composerTemplates: [],
     SETTINGS_KEY: 'settings', COMPOSER_TEMPLATES_KEY: 'templates',
+    pendingBackupWrites: new Set(), GRADIENT_KEY: 'gradient', PRESET_KEY: 'presets',
     panel: { querySelector: s => s === '[data-backup-export]' ? button : input },
     document: { body: { appendChild() {} }, createElement: () => ({ click() { clicks++; }, remove() {} }) },
     window: { setTimeout() {} }, URL: { createObjectURL(blob) { files.push(blob); return 'blob:backup'; } },
@@ -5108,4 +6417,111 @@ test('particle motion at 30, 60 and 144 Hz uses elapsed time and bounds a delaye
       }
     }
   }
+});
+
+test('Отказ записи шаблона сохраняет прежний выбор и введённое имя (#174)', async t => {
+  for (const action of ['rename', 'delete', 'save']) {
+    await t.test(action, async () => {
+      const { b, area, local } = consentTabs();
+      const src = read('content/theme-panel/panel-actions-and-backup.ts');
+      vm.runInContext(src.slice(0, src.indexOf('// #40 Short Theme')), b);
+      b.presets = core.normalizePresetsArray(local.presets);
+      b.selectedPreset = 0;
+      const input = { value: 'Моя тема' };
+      area.set = async () => { throw new Error('Quota exceeded'); };
+      const item = action === 'delete' ? null : { ...b.presets[0], name: input.value };
+      await b.savePresetChange(action === 'save' ? 1 : 0, item, 'Готово', item && input);
+      assert.equal(b.presets.length, 1);
+      assert.equal(b.presets[b.selectedPreset]?.name, 'Прежняя тема');
+      assert.equal(input.value, 'Моя тема');
+    });
+  }
+});
+
+test('После конфликта переименования нельзя удалить чужой шаблон с введённым именем (#174)', async () => {
+  const { ctx: a, b, local, writes } = consentTabs();
+  const button = new EventTarget();
+  b.panel.querySelector = s => s === '[data-delete]' ? button : null;
+  const src = read('content/theme-panel/panel-actions-and-backup.ts');
+  vm.runInContext(src.slice(0, src.indexOf('// #40 Short Theme')), b);
+  b.presets = core.normalizePresetsArray(local.presets);
+  b.selectedPreset = 0;
+  a.presets = core.normalizePresetsArray([{ name: 'Замена' }, { name: 'Моя тема' }]);
+  assert.ok(await writeAppearanceSnapshot(a));
+  await b.savePresetChange(0, { ...b.presets[0], name: 'Моя тема' }, 'Готово');
+  button.dispatchEvent(new Event('click'));
+  await flush();
+  assert.equal(writes.length, 1);
+  assert.equal(b.selectedPreset, -1);
+  assert.deepEqual(local.presets.map(p => p.name), ['Замена', 'Моя тема']);
+});
+
+test('Изменения неподтверждённого шаблона не переходят к тёзке из другой вкладки (#174)', async t => {
+  for (const action of ['удаление', 'переименование', 'подтверждённая правка']) {
+    await t.test(action, async () => {
+      const { ctx: a, b, local, writes } = consentTabs();
+      const button = new EventTarget();
+      b.panel.querySelector = s => s === '[data-delete]' ? button : null;
+      const src = read('content/theme-panel/panel-actions-and-backup.ts');
+      vm.runInContext(src.slice(0, src.indexOf('// #40 Short Theme')), b);
+      b.presets = core.normalizePresetsArray(local.presets);
+      b.selectedPreset = 0;
+      const confirmed = action === 'подтверждённая правка';
+      const names = action === 'удаление' ? ['Моя тема', 'Замена'] : ['Замена', 'Моя тема'];
+      if (!confirmed) {
+        a.presets = core.normalizePresetsArray(names.map(name => ({ name })));
+        assert.ok(await writeAppearanceSnapshot(a));
+      }
+      const first = b.savePresetChange(0, { ...b.presets[0], name: 'Моя тема' }, 'Готово');
+      const grant = delaySettingsLock(b);
+      if (action === 'переименование') {
+        void b.savePresetChange(0, { ...b.presets[0], name: 'Второе имя' }, 'Готово');
+      } else {
+        button.dispatchEvent(new Event('click'));
+      }
+      const second = b.pendingLocalSettingsWrite;
+      await first;
+      grant();
+      assert.equal(await second, confirmed);
+      if (confirmed) {
+        assert.equal(local.presets.length, 0);
+        return;
+      }
+      button.dispatchEvent(new Event('click'));
+      await flush();
+      assert.equal(b.selectedPreset, -1);
+      assert.equal(writes.length, 1);
+      assert.deepEqual(local.presets.map(p => p.name), names);
+    });
+  }
+});
+
+test('Отказ повторного чтения возвращает и шаблоны, подтверждённые предыдущей записью (#174, #176)', async () => {
+  const { ctx: a, b, local, area, deliver } = consentTabs();
+  a.presets = core.normalizePresetsArray([{ name: 'Свежая тема' }]);
+  assert.ok(await writeAppearanceSnapshot(a));
+  const first = b.saveUserNote('bob', 'Первая');
+  const release = delaySettingsLock(b);
+  b.settings.ui.compactFeedEnabled = true;
+  const edit = b.saveStorage();
+  deliver(0);
+  await first;
+  area.get = async () => { throw new Error('Storage unavailable'); };
+  release(false);
+  assert.equal(await edit, false);
+  assert.equal(b.settings.ui.userNotes.bob, 'Первая');
+  assert.equal(b.settings.ui.compactFeedEnabled, false);
+  assert.equal(b.presets[0].name, local.presets[0].name);
+  assert.equal(b.selectedPreset, -1);
+});
+
+test('При недоступном контексте расширения панель возвращает последнее сохранённое оформление (#176)', async () => {
+  const { b, local } = consentTabs();
+  b.settings.ui.compactFeedEnabled = true;
+  b.gradient = core.normalizeGradient({ enabled: true });
+  delete b.chrome.runtime.id;
+  assert.equal(await b.saveStorage(), false);
+  assert.equal(b.extensionStorageUnavailable, true);
+  assert.equal(b.settings.ui.compactFeedEnabled, local.settings.ui.compactFeedEnabled);
+  assert.equal(b.gradient.enabled, local.gradient.enabled);
 });

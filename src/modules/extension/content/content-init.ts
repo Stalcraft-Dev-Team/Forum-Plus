@@ -31,7 +31,18 @@ async function restoreStartupSettings(localData, expired) {
   return false;
 }
 
-async function restoreCloudSettings(allowFreshRestore, onStartup) {
+// Две доставки sync могут ждать одну локальную блокировку. Читаем следующую
+// копию после записи предыдущей, иначе проверка исходной метки отклонит её.
+var cloudRestoreQueue = Promise.resolve();
+function restoreCloudSettings(allowFreshRestore, onStartup) {
+  var restoring = cloudRestoreQueue.then(function () {
+    return applyCloudSettings(allowFreshRestore, onStartup);
+  });
+  cloudRestoreQueue = restoring.catch(function () { return false; });
+  return restoring;
+}
+
+async function applyCloudSettings(allowFreshRestore, onStartup) {
   var keys = [SETTINGS_KEY, GRADIENT_KEY, PRESET_KEY];
   // Локальное согласие не меняет облачную метку времени. Пока ждали sync,
   // пользователь мог отозвать его, в том числе в другой вкладке.
@@ -79,13 +90,20 @@ async function restoreCloudSettings(allowFreshRestore, onStartup) {
     if (cloud[GRADIENT_KEY]) restored[GRADIENT_KEY] = core.normalizeGradient(cloud[GRADIENT_KEY]);
     if (Array.isArray(cloud[PRESET_KEY])) restored[PRESET_KEY] = core.normalizePresetsArray(cloud[PRESET_KEY]);
 
-    var saving = safeStorageSet(restored, 'local', cloudTimestamp, undefined, {
+    var restore = {
       fromTimestamp: getSettingsStorageTimestamp(localSettings),
       freshRestore: allowFreshRestore && !localSettings
-    });
+    };
     var timestamp = settingsStorageUpdatedAt;
+    var saving = safeStorageSet(restored, 'local', cloudTimestamp, undefined, restore);
     return saving.then(function (saved) {
-      if (!saved || settingsStorageUpdatedAt !== timestamp) return false;
+      if (!saved) return false;
+      if (restore.reconciled) return true;
+      // Пока ждали блокировку, могло прийти запоздалое событие именно о той
+      // локальной копии, которую мы уже прочитали и заменили под блокировкой.
+      if (settingsStorageUpdatedAt !== timestamp &&
+          (pendingLocalSettingsWrite || settingsStorageUpdatedAt > restore.fromTimestamp)) return false;
+      settingsStorageUpdatedAt = cloudTimestamp;
       settings = next;
       if (restored[GRADIENT_KEY]) gradient = restored[GRADIENT_KEY];
       if (restored[PRESET_KEY]) replacePanelPresets(restored[PRESET_KEY]);
@@ -99,12 +117,59 @@ async function restoreCloudSettings(allowFreshRestore, onStartup) {
   });
 }
 
+// До монтирования панели её слушатель ещё не получает события другой
+// вкладки. Не запускаем 7TV и не открываем обзор по устаревшему снимку.
+async function readBootSettings(keys) {
+  var storage = getExtensionStorage('local');
+  if (!storage) return safeStorageGet(keys, 'local');
+  var pending = new Map();
+  function remember(changes, area) {
+    if (area !== 'local') return;
+    for (var key of keys) {
+      if (changes[key]) pending.set(key, changes[key].newValue);
+    }
+  }
+  var events;
+  try {
+    try {
+      events = chrome.storage.onChanged;
+      events?.addListener(remember);
+    } catch (_error) { /* Контекст расширения мог закрыться. */ }
+    var snapshot;
+    try { snapshot = await storage.get(keys); } catch (_error) { /* Повторяем один раз. */ }
+    // Уведомления могут относиться к более старым записям, чем сам снимок.
+    // При повторном пересечении подтверждаем выбор, паузу и согласия чтением.
+    if (!snapshot || pending.size) {
+      pending.clear();
+      snapshot = await safeStorageGet(keys, 'local');
+    }
+    function choiceChanged() {
+      return pending.has(SETTINGS_KEY) || pending.has(GLOBAL_ENABLED_KEY) || pending.has(ONBOARDING_KEY);
+    }
+    if (snapshot && choiceChanged()) {
+      pending.clear();
+      snapshot = await safeStorageGet(keys, 'local');
+      if (choiceChanged()) {
+        showStorageUnavailable();
+        return null;
+      }
+    }
+    if (!snapshot) return null;
+    pending.forEach(function (value, key) {
+      if (value === undefined) delete snapshot[key];
+      else snapshot[key] = value;
+    });
+    return snapshot;
+  } finally {
+    try { events?.removeListener(remember); } catch (_error) { /* Контекст закрыт. */ }
+  }
+}
+
 // Fast non-blocking boot: apply local settings immediately without awaiting network/sync storage
-safeStorageGet([SETTINGS_KEY, GRADIENT_KEY, PRESET_KEY, ONBOARDING_KEY, THREADS_DATA_KEY, SEEN_BADGES_KEY, GLOBAL_ENABLED_KEY, USER_PROFILE_CACHE_KEY, COMPOSER_TEMPLATES_KEY], 'local').then(function (localData) {
+readBootSettings([SETTINGS_KEY, GRADIENT_KEY, PRESET_KEY, ONBOARDING_KEY, THREADS_DATA_KEY, SEEN_BADGES_KEY, GLOBAL_ENABLED_KEY, USER_PROFILE_CACHE_KEY, COMPOSER_TEMPLATES_KEY]).then(function (localData) {
   var hasLocal = Boolean(localData && localData[SETTINGS_KEY]);
-  globalEnabled = (localData && Object.prototype.hasOwnProperty.call(localData, GLOBAL_ENABLED_KEY))
-    ? localData[GLOBAL_ENABLED_KEY] !== false
-    : true;
+  // Пустая запись при первой установке и отказ чтения — разные состояния.
+  globalEnabled = Boolean(localData && localData[GLOBAL_ENABLED_KEY] !== false);
   settings = core.normalizeSettings(localData && localData[SETTINGS_KEY]);
   settingsStorageUpdatedAt = getSettingsStorageTimestamp(localData && localData[SETTINGS_KEY]);
   settings.enabled = true;

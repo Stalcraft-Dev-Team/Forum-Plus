@@ -3,6 +3,16 @@
 // Часть общей области видимости content-скрипта: имена из других файлов видны без import, порядок файлов задаёт bundles.json.
 
 var pendingLocalSettingsWrite = null;
+// Настройки, шаблоны и избранное пишутся разными очередями. Для экспорта
+// учитываем операции с момента нажатия кнопки сохранения до подтверждения.
+var pendingBackupWrites = new Set();
+function trackBackupWrite(saving) {
+  pendingBackupWrites.add(saving);
+  function done() { pendingBackupWrites.delete(saving); }
+  saving.then(done, done);
+  return saving;
+}
+
 var pendingPanelBase = null;
 var confirmedPanelBase = null;
 var panelAppearanceUpdatedAt = 0;
@@ -88,10 +98,19 @@ function applyStoredConsents(sevenTvEnabled, cloudSyncEnabled) {
   if (typeof syncPanelUiAfterSyncHook === 'function') syncPanelUiAfterSyncHook();
 }
 
+// Несколько групп редактора делят один массив порядка. Меняем только
+// позиции своей группы, в том числе при повторном применении под блокировкой.
+function applyLayoutGroupOrder(current, items, order) {
+  var index = 0;
+  return current.map(function (id) { return items.includes(id) ? order[index++] : id; });
+}
+
 // Видимость каждой кнопки меняется независимо, даже внутри одной группы.
-// Порядок группы при перетаскивании по-прежнему задаётся целиком.
-function mergeQueuedLayout(before, edited, current) {
+function mergeQueuedLayout(before, edited, current, orderGroup) {
   var layout = mergeQueuedSettings(before, edited, current);
+  if (orderGroup && layout[orderGroup.key] !== current[orderGroup.key]) {
+    layout[orderGroup.key] = applyLayoutGroupOrder(current[orderGroup.key], orderGroup.items, orderGroup.order);
+  }
   Object.keys(edited).forEach(function (key) {
     if (!key.endsWith('Hidden') || layout[key] === current[key]) return;
     var hidden = new Set(current[key]);
@@ -103,14 +122,14 @@ function mergeQueuedLayout(before, edited, current) {
 }
 
 // Переносим на свежую копию только изменённые в этой вкладке поля.
-function mergeQueuedSettings(before, edited, current) {
+function mergeQueuedSettings(before, edited, current, orderGroup) {
   var merged = Object.assign({}, current);
   Object.keys(edited).forEach(function (key) {
     var value = edited[key];
     if (key === 'ui' || key === 'customTheme') {
-      merged[key] = mergeQueuedSettings(before[key], value, current?.[key]);
+      merged[key] = mergeQueuedSettings(before[key], value, current?.[key], orderGroup);
     } else if (value !== before[key] && safeJsonSignature(value) !== safeJsonSignature(before[key])) {
-      merged[key] = key === 'panelLayout' ? mergeQueuedLayout(before[key], value, current[key]) : value;
+      merged[key] = key === 'panelLayout' ? mergeQueuedLayout(before[key], value, current[key], orderGroup) : value;
     }
   });
   return merged;
@@ -135,9 +154,15 @@ function capturePanelBase(source, local) {
   return {
     settings: normalizePanelSettings(source),
     gradient: core.normalizeGradient(local ? local[GRADIENT_KEY] : gradient),
+    // Редактор перед правкой копирует массив, поэтому снимок можно хранить по ссылке.
+    presets: local ? local[PRESET_KEY] || [] : presets,
     timestamp: local ? getSettingsStorageTimestamp(local[SETTINGS_KEY]) : settingsStorageUpdatedAt
   };
 }
+
+// Новое имя видно сразу, но до подтверждения записи это ещё не сохранённый
+// шаблон. Сравнение по содержимому не отличит его от совпадения в другой вкладке.
+var unconfirmedPanelPresets = new WeakSet();
 
 // После сдвига слотов одинаковые шаблоны невозможно однозначно различить.
 function findPanelPresetSlot(before, fresh, index) {
@@ -176,16 +201,20 @@ function replacePanelPresets(savedPresets) {
     }
   }
   presets = savedPresets;
+  // Отдельное событие списка может прийти без обновления настроек.
+  if (confirmedPanelBase) confirmedPanelBase.presets = savedPresets;
 }
 
 // Событие предыдущей ревизии панель пропустит. Берём оформление из той же
 // копии, на которой сохранили заметку или следующую за ней правку.
-function applyStoredPanelSettings(stored, local) {
+function applyStoredPanelSettings(stored, local, deferPresetRestore) {
   panelAppearanceUpdatedAt = getSettingsStorageTimestamp(stored);
   var merged = normalizePanelSettings(stored);
   merged.enabled = true;
   var savedGradient = core.normalizeGradient(local[GRADIENT_KEY]);
-  var savedPresets = core.normalizePresetsArray(local[PRESET_KEY]);
+  // При отказе редактор сам восстановит список и выбор по исходному шаблону.
+  // Неподтверждённое имя может совпасть с чужим шаблоном в свежей копии.
+  var savedPresets = deferPresetRestore ? presets : core.normalizePresetsArray(local[PRESET_KEY]);
   // Снимок для следующей правки не должен изменяться вместе с полями панели.
   confirmedPanelBase = capturePanelBase(merged, local);
   var unchanged = merged.ui.bgImageUrl === settings.ui.bgImageUrl &&
@@ -200,7 +229,7 @@ function applyStoredPanelSettings(stored, local) {
     return;
   }
   gradient = savedGradient;
-  replacePanelPresets(savedPresets);
+  if (!deferPresetRestore) replacePanelPresets(savedPresets);
   refreshStoredPanel();
 }
 
@@ -254,24 +283,24 @@ function prepareStorageWritePayload(values, areaName, settingsTimestamp) {
 
 // Все вкладки сохраняют согласие в том же объекте, что и остальные настройки.
 // Между последней проверкой и set другая вкладка не должна успеть его отозвать.
-async function withLocalSettingsLock(storage, write, extraKeys) {
+async function withLocalSettingsLock(storage, write, extraKeys, lock) {
   var port = chrome.runtime.connect({ name: 'FP_EDIT_SETTINGS' });
-  var disconnected = false;
+  lock = lock || {};
   try {
     var ready = await new Promise(function (resolve) {
       port.onMessage.addListener(function (value) { resolve(value === true); });
       port.onDisconnect.addListener(function () {
-        disconnected = true;
+        lock.disconnected = true;
         void chrome.runtime.lastError;
         resolve(false);
       });
     });
     if (!ready) throw new Error('Settings queue closed');
     var local = await storage.get([SETTINGS_KEY].concat(extraKeys || []));
-    if (disconnected || !local) throw new Error('Settings unavailable');
+    if (lock.disconnected || !local) throw new Error('Settings unavailable');
     return await write(local[SETTINGS_KEY], local);
   } finally {
-    if (!disconnected) port.disconnect();
+    if (!lock.disconnected) port.disconnect();
   }
 }
 
@@ -280,7 +309,7 @@ function safeStorageSet(values, areaName, settingsTimestamp, onError, options) {
   // Вкладка могла ещё не получить onChanged. Базой служит последний
   // подтверждённый снимок либо предыдущая правка из той же очереди.
   var queuedBase = localEdit && !options?.reset && !options?.importing && (pendingPanelBase || confirmedPanelBase);
-  var explicitEdit = options?.replaceTheme || options?.themeUi || options?.presetBase;
+  var explicitEdit = options?.replaceTheme || options?.activateCustomTheme || options?.themeUi || options?.presetBase || options?.editList;
   if (localEdit && (options?.noteKey || options?.reset || queuedBase || explicitEdit)) {
     // Пока сброс не подтверждён, пользователь ещё видит прежние настройки.
     pendingPanelBase = capturePanelBase(options?.reset ? settings : values[SETTINGS_KEY]);
@@ -299,7 +328,7 @@ function safeStorageSet(values, areaName, settingsTimestamp, onError, options) {
   var saving = persistStorageWrite(values, areaName, settingsTimestamp, onError, options, queuedBase);
   if (localEdit) {
     var baseForWrite = pendingPanelBase;
-    pendingLocalSettingsWrite = saving;
+    pendingLocalSettingsWrite = trackBackupWrite(saving);
     saving.then(function () {
       if (pendingLocalSettingsWrite === saving) pendingLocalSettingsWrite = null;
       // Тумблер 7TV может уже занять очередь, но он не наследует снимок
@@ -315,23 +344,29 @@ async function persistStorageWrite(values, areaName, settingsTimestamp, onError,
   if (options?.cloudChoice === false || options?.reset) cloudSaveRevision++;
   var cloudRevision = cloudSaveRevision;
   var storage = getExtensionStorage(areaName);
-  if (!storage) {
-    if (onError) onError();
-    else if (areaName !== 'sync') showStorageUnavailable();
-    return false;
-  }
   var previousTimestamp = settingsStorageUpdatedAt;
   // Запоминаем только действие пользователя. Список в панели ещё может
   // измениться, пока вкладка ждёт своей очереди.
   var noteKey = options?.noteKey;
   var noteText = noteKey && values[SETTINGS_KEY]?.ui?.userNotes?.[noteKey];
   var confirmedNotes, panelSnapshot;
+  var lock = {};
   var payload = prepareStorageWritePayload(values, areaName, settingsTimestamp);
   function isLatestPanelWrite() {
     return pendingSelfWriteByKey['local:' + SETTINGS_KEY]?.writeId === payload[WRITE_META_KEY].writeId;
   }
-  if (areaName !== 'sync' && payload[SETTINGS_KEY]) settingsStorageUpdatedAt = payload[SETTINGS_KEY].storageUpdatedAt;
+  function scheduleConfirmedWrite() {
+    if (settingsTimestamp === undefined && scheduleCloudSaveHook && cloudRevision === cloudSaveRevision) {
+      scheduleCloudSaveHook(payload[SETTINGS_KEY]);
+    }
+  }
+  // Метка из sync ещё не подтверждена локально. До конца восстановления
+  // принимаем изменения из соседних вкладок, включая отзыв 7TV без новой метки.
+  if (areaName !== 'sync' && payload[SETTINGS_KEY] && settingsTimestamp === undefined) {
+    settingsStorageUpdatedAt = payload[SETTINGS_KEY].storageUpdatedAt;
+  }
   try {
+    if (!storage) throw new Error('Storage unavailable');
     if (areaName === 'sync' && isCloudPayloadTooLarge(payload, storage)) throw new Error('QUOTA_BYTES_PER_ITEM');
     if (areaName !== 'sync' && payload[SETTINGS_KEY]) {
       var replacingTemplates = options?.importing && Object.hasOwn(payload, COMPOSER_TEMPLATES_KEY);
@@ -343,6 +378,9 @@ async function persistStorageWrite(values, areaName, settingsTimestamp, onError,
         var consent = current?.ui?.sevenTvEnabled === true;
         var cloudEnabled = current?.ui?.cloudSyncEnabled === true;
         if (options?.importing) {
+          // Пока импорт ждал очередь настроек, другая вкладка могла получить
+          // доступ к избранному после разрыва его отдельного соединения.
+          if (options.hasFavoritesLock && !options.hasFavoritesLock()) throw new Error('Favorites lock lost');
           if (consent !== options.sevenTvEnabled) throw new Error('Consent changed');
           if (safeJsonSignature(current) !== options.settingsBefore) throw new Error('Settings changed');
           if (replacingTemplates && safeJsonSignature(local[COMPOSER_TEMPLATES_KEY]) !== options.templatesBefore) {
@@ -397,7 +435,16 @@ async function persistStorageWrite(values, areaName, settingsTimestamp, onError,
             if (settingsTimestamp === undefined) {
               if (queuedBase) {
                 var edited = next;
-                next = payload[SETTINGS_KEY] = mergeQueuedSettings(queuedBase.settings, edited, normalizePanelSettings(current));
+                var currentPanel = normalizePanelSettings(current);
+                // Пока читали картинку, другая вкладка могла сменить фон или
+                // цвета. Проверяем исходные значения под блокировкой до set.
+                if (options?.checkAppearance && !options.checkAppearance(currentPanel, local[GRADIENT_KEY])) {
+                  throw new Error('Settings changed');
+                }
+                next = payload[SETTINGS_KEY] = mergeQueuedSettings(queuedBase.settings, edited, currentPanel, options?.layoutOrderGroup);
+                // Кнопка меняет один элемент и связанные с ним поля. Повторяем
+                // то же действие на свежем списке, даже если локально он не изменился.
+                if (options?.editList) Object.assign(next.ui, options.editList(currentPanel.ui));
                 // Выбранная тема задаёт и те цвета, которые уже были в панели.
                 if (options?.replaceTheme) {
                   next.enabled = edited.enabled;
@@ -406,10 +453,22 @@ async function persistStorageWrite(values, areaName, settingsTimestamp, onError,
                 } else if (payload[GRADIENT_KEY]) {
                   payload[GRADIENT_KEY] = mergeQueuedSettings(queuedBase.gradient, payload[GRADIENT_KEY], core.normalizeGradient(local[GRADIENT_KEY]));
                 }
+                // Выбор одного цвета и включение градиента активируют свою
+                // тему, но остальные цвета берём из свежей записи.
+                if (options?.activateCustomTheme) {
+                  next.forumTheme = 'custom';
+                  var colorKey = options.themeColorKey;
+                  // Соседняя вкладка могла изменить этот же цвет до получения блокировки.
+                  if (options.colorUndoStep) options.colorUndoStep.value = currentPanel.customTheme[colorKey];
+                  if (colorKey && Object.hasOwn(edited.customTheme, colorKey)) next.customTheme[colorKey] = edited.customTheme[colorKey];
+                }
                 Object.keys(options?.themeUi || {}).forEach(function (key) { next.ui[key] = edited.ui[key]; });
+                // При нормализации верхний флаг имеет приоритет над полем темы.
+                if (typeof options?.themeUi?.hoverHighlight === 'boolean') next.highlightHoveredPost = next.ui.hoverHighlight;
                 // Сброс касается всех разделов, даже если в этой вкладке они уже стандартные.
                 if (options?.resetLayout) next.ui.panelLayout = edited.ui.panelLayout;
                 if (options?.presetBase) {
+                  if (unconfirmedPanelPresets.has(options.presetTarget)) throw new Error('Presets changed');
                   payload[PRESET_KEY] = mergeQueuedPresets(options.presetBase, payload[PRESET_KEY], local[PRESET_KEY], options.presetIndex);
                 }
               }
@@ -441,7 +500,7 @@ async function persistStorageWrite(values, areaName, settingsTimestamp, onError,
           });
         }
         return storage.set(payload);
-      }, extraKeys);
+      }, extraKeys, lock);
     } else {
       await storage.set(payload);
     }
@@ -450,8 +509,10 @@ async function persistStorageWrite(values, areaName, settingsTimestamp, onError,
     var meta = payload[WRITE_META_KEY];
     var canRestorePanel = areaName !== 'sync' && payload[SETTINGS_KEY] && settingsTimestamp === undefined &&
       !options?.importing;
-    if (canRestorePanel && !panelSnapshot && isLatestPanelWrite()) {
+    // После потери порта снимок до set уже может предшествовать чужой записи.
+    if (canRestorePanel && (!panelSnapshot || lock.disconnected) && isLatestPanelWrite()) {
       panelSnapshot = await recoverPanelSnapshot([SETTINGS_KEY, GRADIENT_KEY, PRESET_KEY], isLatestPanelWrite);
+      if (!panelSnapshot && lock.disconnected && isLatestPanelWrite()) applyStoredConsents(false, settings.ui.cloudSyncEnabled);
     }
     var restoreCurrentPanel = canRestorePanel && isLatestPanelWrite();
     if (meta) {
@@ -463,19 +524,20 @@ async function persistStorageWrite(values, areaName, settingsTimestamp, onError,
     if (restoreCurrentPanel && panelSnapshot) {
       settingsStorageUpdatedAt = getSettingsStorageTimestamp(panelSnapshot[SETTINGS_KEY]);
       sevenTvConsentRevision++;
-      applyStoredPanelSettings(panelSnapshot[SETTINGS_KEY], panelSnapshot);
+      applyStoredPanelSettings(panelSnapshot[SETTINGS_KEY], panelSnapshot, Boolean(options?.presetBase));
     } else if (restoreCurrentPanel && confirmedPanelBase) {
       // Если не удалось даже перечитать local, убираем неподтверждённый ввод.
-      // Согласия могли обновиться отдельно. Шаблон откатит его обработчик ошибки.
+      // Согласия могли обновиться отдельно. Свою правку шаблона откатит редактор.
       var currentUi = settings.ui;
       settings = normalizePanelSettings(confirmedPanelBase.settings);
       settings.ui.sevenTvEnabled = currentUi.sevenTvEnabled;
       settings.ui.cloudSyncEnabled = currentUi.cloudSyncEnabled;
       gradient = core.normalizeGradient(confirmedPanelBase.gradient);
+      if (!options?.presetBase) replacePanelPresets(core.normalizePresetsArray(confirmedPanelBase.presets));
       settingsStorageUpdatedAt = confirmedPanelBase.timestamp;
       panelAppearanceUpdatedAt = settingsStorageUpdatedAt;
       refreshStoredPanel();
-    } else if (areaName !== 'sync' && payload[SETTINGS_KEY]?.storageUpdatedAt === settingsStorageUpdatedAt) {
+    } else if (areaName !== 'sync' && settingsTimestamp === undefined && payload[SETTINGS_KEY]?.storageUpdatedAt === settingsStorageUpdatedAt) {
       settingsStorageUpdatedAt = previousTimestamp;
     }
     // Не возобновляем отправку и для правок, начатых до сообщения об отказе.
@@ -485,6 +547,30 @@ async function persistStorageWrite(values, areaName, settingsTimestamp, onError,
     return false;
   }
   if (areaName !== 'sync' && payload[SETTINGS_KEY]) {
+    // Браузер мог подтвердить запись уже после выдачи очереди другой вкладке.
+    // Не применяем старый снимок даже на один кадр. Прямое чтение требуется
+    // только при обрыве порта во время set, саму запись не повторяем.
+    if (lock.disconnected) {
+      var keys = [SETTINGS_KEY, GRADIENT_KEY, PRESET_KEY];
+      if (options?.reset) keys.push(ONBOARDING_KEY);
+      var latest = await recoverPanelSnapshot(keys, isLatestPanelWrite);
+      if (options) options.reconciled = true;
+      // Следующая правка ещё может завершиться отказом. Таймер перед
+      // отправкой сверит согласие и идентификатор именно этой записи.
+      scheduleConfirmedWrite();
+      if (!latest?.[SETTINGS_KEY]) {
+        if (isLatestPanelWrite()) {
+          applyStoredConsents(false, settings.ui.cloudSyncEnabled);
+          showStorageUnavailable();
+        }
+        return true;
+      }
+      if (options?.reset) options.stage = latest[ONBOARDING_KEY];
+      settingsStorageUpdatedAt = getSettingsStorageTimestamp(latest[SETTINGS_KEY]);
+      sevenTvConsentRevision++;
+      applyStoredPanelSettings(latest[SETTINGS_KEY], latest);
+      return true;
+    }
     if (payload[GRADIENT_KEY] && payload[PRESET_KEY]) panelAppearanceUpdatedAt = payload[SETTINGS_KEY].storageUpdatedAt;
     // Следующая правка могла уже поменять заметки, но ещё не сохраниться.
     // Согласия читаются под блокировкой и актуальны при каждой успешной записи.
@@ -503,9 +589,7 @@ async function persistStorageWrite(values, areaName, settingsTimestamp, onError,
       // Импорт и восстановление сами применят новый снимок настроек.
       sevenTvConsentRevision++;
     }
-    if (settingsTimestamp === undefined && scheduleCloudSaveHook && cloudRevision === cloudSaveRevision) {
-      scheduleCloudSaveHook(payload[SETTINGS_KEY]);
-    }
+    scheduleConfirmedWrite();
   }
   return true;
 }

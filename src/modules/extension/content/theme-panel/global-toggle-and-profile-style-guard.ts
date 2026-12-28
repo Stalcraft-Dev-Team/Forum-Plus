@@ -22,6 +22,11 @@ function syncGlobalToggleUi() {
 }
 
 function setGlobalEnabled(nextEnabled, shouldPersist, announce) {
+  // Отзыв из другой вкладки может ещё не дойти до нас при снятии паузы.
+  if (nextEnabled && !globalEnabled && settings.ui.sevenTvEnabled) {
+    settings.ui.sevenTvEnabled = false;
+    checkSevenTvBeforeStart(++sevenTvConsentRevision);
+  }
   globalEnabled = Boolean(nextEnabled);
   if (!globalEnabled) {
     if (galleryModal && !galleryModal.hidden) closeThreadGalleryModal();

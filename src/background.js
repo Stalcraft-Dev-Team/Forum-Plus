@@ -22,16 +22,17 @@ function handleModuleSelection(msg, sender, sendResponse) {
   // Все вкладки, включая те, где нет Web Locks, меняют только выбранные ключи в одной очереди.
   moduleSelectionQueue = moduleSelectionQueue.then(async function () {
     var qrKey = 'fpp_mod_exbo-quick-reaction_settings';
+    var previewKey = 'fpp_mod_thread-preview_settings';
     var keys = patch ? [ENABLED_MODULES_KEY] : [];
     if (patch && msg.values.exboQrSettings) keys.push('exboQrSettings', 'forumPlusThemeGradient');
     if (starter) keys.push(ONBOARDING_KEY);
-    if (starter && msg.includesQol) keys.push(qrKey);
+    if (starter && msg.includesQol) keys.push(qrKey, previewKey);
     var local = await chrome.storage.local.get(keys);
     var values = {};
     if (starter) {
       var stage = local[ONBOARDING_KEY];
       // Повторная инструкция меняет набор только после явного подтверждения.
-      if ((stage === 'complete' && !msg.reselect) || stage === 'guide-pending' ||
+      if (((stage === 'complete' || stage === 'guide-pending') && !msg.reselect) ||
           (stage === 'reset-pending' && msg.reselect)) {
         return { stage: stage, applied: false };
       }
@@ -75,6 +76,10 @@ function handleModuleSelection(msg, sender, sendResponse) {
       }
       if (starter && msg.includesQol) {
         values[qrKey] = Object.assign({}, local[qrKey], { enabled: true, showQuickReplyButton: false });
+        // У превью есть отдельный выключатель внутри модуля. Остальные параметры карточки сохраняем.
+        if (patch['thread-preview'] && local[previewKey]?.enabled === false) {
+          values[previewKey] = { ...local[previewKey], enabled: true };
+        }
       }
     }
     await chrome.storage.local.set(values);
@@ -669,6 +674,13 @@ function sevenTvRetryInfo(until) {
   return { retryAt: Date.now() + retryAfterMs, retryAfterMs: retryAfterMs, retryUntil: until };
 }
 
+// Срок по системным часам на момент получения сообщения. У каждого клиента
+// общего запроса своя точка отсчёта. В кэш и в запрос к 7TV она не попадает.
+function sevenTvClientReply(result, initialOffset) {
+  if (!Number.isSafeInteger(result?.retryUntil)) return result;
+  return { ...result, retryAtRequest: result.retryUntil + initialOffset };
+}
+
 // Восстанавливаем один раз: повторное чтение старой записи из параллельного
 // запроса не должно вернуть уже отработанную паузу.
 function restoreSevenTvPause(entry, now) {
@@ -685,7 +697,10 @@ function restoreSevenTvPause(entry, now) {
     // исходный сдвиг может оказаться больше остатка паузы.
     var savedSkew = Math.abs(entry.retryUntil - entry.retryAt);
     var currentSkew = Math.abs(now - wallNow);
-    if (currentSkew < savedSkew && currentSkew <= 1000 &&
+    // До и после перезапуска timeOrigin может округлиться в разные стороны.
+    // Допуск относится к каждому замеру отдельно.
+    var rounding = currentSkew <= 100 && savedSkew <= 100;
+    if ((rounding || (currentSkew < savedSkew && currentSkew <= 1000)) &&
         (left > entry.retryAfterMs || wallLeft > left) && wallLeft <= entry.retryAfterMs) {
       left = wallLeft;
     }
@@ -700,11 +715,19 @@ function restoreSevenTvPause(entry, now) {
   if (sevenTvRetryUntil > now) return saveSevenTvGlobalCache();
 }
 
+// До перезапуска браузера ещё можно перенести точный остаток на новые
+// системные часы. Не переписываем кэш из-за округления таймеров браузером.
+function sevenTvPauseNeedsUpdate(entry, pause) {
+  return entry?.retryUntil === pause.retryUntil && pause.retryAfterMs > 0 &&
+    Math.abs(entry.retryAt - pause.retryAt) > 100;
+}
+
 // Ответ глобального набора и 429 из другой вкладки могут прийти одновременно.
-function saveSevenTvGlobalCache(result) {
+function saveSevenTvGlobalCache(result, refreshPause) {
   sevenTvCacheWrite = sevenTvCacheWrite.then(async function () {
     var entry = result || { ...(await chrome.storage.local.get(sevenTvCacheKey))[sevenTvCacheKey] };
     var pause = sevenTvRetryInfo(sevenTvRetryUntil);
+    if (refreshPause && !sevenTvPauseNeedsUpdate(entry, pause)) return;
     if (pause.retryAfterMs) {
       entry = { ...entry, ...pause };
     } else {
@@ -721,6 +744,22 @@ function isSevenTvEnabled(stored) {
   return stored.fpp_global_enabled !== false && stored.exboQrSettings?.ui?.sevenTvEnabled === true;
 }
 
+// Открытие каталога может обойтись без сети. Срок общей паузы всё равно
+// нужно уточнить до перезапуска браузера, пока доступна прежняя шкала времени.
+function syncSevenTvPause(entry, now) {
+  if (sevenTvRetryUntil === null) {
+    var saving = restoreSevenTvPause(entry, now);
+    if (saving) return saving;
+  }
+  if (sevenTvRetryUntil > now) {
+    var pause = sevenTvRetryInfo(sevenTvRetryUntil);
+    if (sevenTvPauseNeedsUpdate(entry, pause)) return saveSevenTvGlobalCache(null, true);
+  } else if (sevenTvRetryUntil) {
+    sevenTvRetryUntil = 0;
+    return saveSevenTvGlobalCache();
+  }
+}
+
 async function fetchSevenTv(url, options, signal, automatic = false) {
   // В очереди могут оставаться запросы из вкладок, открытых до выключения.
   signal.throwIfAborted();
@@ -728,19 +767,13 @@ async function fetchSevenTv(url, options, signal, automatic = false) {
   if (!isSevenTvEnabled(stored)) return null;
   signal.throwIfAborted();
   var now = sevenTvNow();
-  if (sevenTvRetryUntil === null) {
-    var saving = restoreSevenTvPause(stored[sevenTvCacheKey], now);
-    if (saving) {
-      await saving;
-      signal.throwIfAborted();
-      now = sevenTvNow();
-    }
+  var saving = syncSevenTvPause(stored[sevenTvCacheKey], now);
+  if (saving) {
+    await saving;
+    signal.throwIfAborted();
+    now = sevenTvNow();
   }
   if (sevenTvRetryUntil > now) return sevenTvRetryInfo(sevenTvRetryUntil);
-  if (sevenTvRetryUntil) {
-    sevenTvRetryUntil = 0;
-    saveSevenTvGlobalCache();
-  }
   // Ручной поиск не ждёт фоновой очереди. Считаем каждую страницу, а не только имя.
   if (automatic) {
     while (sevenTvLookupTimes.length && sevenTvLookupTimes[0] + sevenTvLookupWindow <= now) sevenTvLookupTimes.shift();
@@ -748,6 +781,7 @@ async function fetchSevenTv(url, options, signal, automatic = false) {
     sevenTvLookupTimes.push(now);
   }
   var rateLimitGeneration = sevenTvRateLimitGeneration;
+  var wallOffset = Date.now() - now;
   var response = await fetch(url, {
     ...options,
     credentials: 'omit',
@@ -762,10 +796,10 @@ async function fetchSevenTv(url, options, signal, automatic = false) {
   var header = response.headers?.get('Retry-After')?.trim() || '';
   now = sevenTvNow();
   var serverDate = Date.parse(response.headers?.get('Date'));
-  // Без Date сверяем HTTP-дату со шкалой браузера: системные часы
-  // могли перевести, пока шёл запрос.
+  // Без Date берём системное время начала запроса и добавляем длительность
+  // по монотонным часам. Так учитываем коррекцию до запроса и игнорируем её во время загрузки.
   var delay = /^\d+$/.test(header) ? Number(header) * 1000
-    : Date.parse(header) - (Number.isFinite(serverDate) ? serverDate : now);
+    : Date.parse(header) - (Number.isFinite(serverDate) ? serverDate : now + wallOffset);
   if (!Number.isSafeInteger(now + delay) || delay < 0) delay = 60000;
   // Одновременные отказы относятся к одной паузе. Удлиняем только следующую,
   // при этом Retry-After сервиса всегда задаёт нижнюю границу ожидания.
@@ -939,6 +973,7 @@ chrome.runtime.onConnect?.addListener(function (port) {
       port.disconnect();
       return;
     }
+    var initialOffset = Date.now() - sevenTvNow();
     job = sevenTvPendingNames.get(name) || startSevenTvLookup(name, msg.page === 2 ? 2 : 1);
     job.clients.add(port);
     port.onDisconnect.addListener(function () {
@@ -950,7 +985,7 @@ chrome.runtime.onConnect?.addListener(function (port) {
     });
     job.result.then(function (result) {
       if (!job.clients.delete(port)) return;
-      try { port.postMessage(result); } catch (_err) { /* Вкладка уже закрыта. */ }
+      try { port.postMessage(sevenTvClientReply(result, initialOffset)); } catch (_err) { /* Вкладка уже закрыта. */ }
     });
   });
 });
@@ -960,7 +995,14 @@ async function loadSevenTvGlobalEmotes(signal) {
   var cached = readSevenTvGlobalCache(stored[sevenTvCacheKey]);
   var age = cached ? Date.now() - cached.timestamp : Infinity;
   // Пауза других запросов в общем кэше не требует перезагрузки свежего набора.
-  if (age >= 0 && age < sevenTvCacheTtl) return { timestamp: cached.timestamp, emotes: cached.emotes };
+  if (age >= 0 && age < sevenTvCacheTtl) {
+    var entry = stored[sevenTvCacheKey];
+    if (Number.isSafeInteger(entry.retryAt) && !signal.aborted) {
+      var consent = await chrome.storage.local.get(['fpp_global_enabled', 'exboQrSettings']).catch(function () { return {}; });
+      if (!signal.aborted && isSevenTvEnabled(consent)) await syncSevenTvPause(entry, sevenTvNow());
+    }
+    return cached;
+  }
 
   try {
     var response = await fetchSevenTv('https://api.7tv.app/v3/emote-sets/global', {}, signal);
@@ -1018,13 +1060,16 @@ chrome.runtime.onMessage.addListener(function (msg, sender, sendResponse) {
     return handleModuleSelection(msg, sender, sendResponse);
   }
   if (msg.type === 'FP_GET_7TV_GLOBAL_EMOTES') {
+    var initialOffset = Date.now() - sevenTvNow();
     if (!sevenTvRequest) {
       var signal = sevenTvSessionSignal();
       sevenTvRequest = loadSevenTvGlobalEmotes(signal).finally(function () {
         if (!signal.aborted) sevenTvRequest = null;
       });
     }
-    sevenTvRequest.then(sendResponse, function () { sendResponse(null); });
+    sevenTvRequest.then(function (result) {
+      sendResponse(sevenTvClientReply(result, initialOffset));
+    }, function () { sendResponse(null); });
     return true;
   }
   if (msg.type === 'FP_SEARCH_7TV_EMOTES') {
