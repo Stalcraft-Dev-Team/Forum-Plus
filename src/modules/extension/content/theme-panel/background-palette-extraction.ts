@@ -5,31 +5,61 @@
 // #35 Auto-palette extraction from background image (CORS-safe background proxy + GIF/OffscreenCanvas support)
 var paletteExtractSeq = 0;
 var previousAutoPalette = null;
+var pendingPaletteWrite = null;
 var bgUndoPaletteBtn = panel.querySelector('[data-bg-undo-palette]');
 
-function applyBackgroundPalette(palette, checkAppearance) {
+function applyBackgroundPalette(palette, checkAppearance, undoStep) {
   settings = core.normalizeSettings(Object.assign({}, settings, {
     forumTheme: palette.forumTheme,
     enabled: palette.enabled,
     customTheme: palette.customTheme
   }));
   gradient = core.normalizeGradient(palette.gradient);
-  if (bgUndoPaletteBtn) bgUndoPaletteBtn.hidden = !previousAutoPalette;
+  if (undoStep) undoStep.applied = backgroundPaletteSignature(settings, gradient);
+  if (bgUndoPaletteBtn) bgUndoPaletteBtn.disabled = true;
   syncForumThemeRoot();
   syncUiControls();
   syncGradientControls();
   renderColorControls();
-  return saveStorage(null, { replaceTheme: true, checkAppearance: checkAppearance });
+  var saving = saveStorage(null, { replaceTheme: true, checkAppearance: checkAppearance });
+  pendingPaletteWrite = saving;
+  return saving.then(function (saved) {
+    // Поздний ответ после потери порта не должен менять историю нового подбора.
+    if (pendingPaletteWrite !== saving) return saved;
+    pendingPaletteWrite = null;
+    if (saved) previousAutoPalette = undoStep || null;
+    // При отказе записи можно повторить отмену, пока цвета остались прежними.
+    if (previousAutoPalette && previousAutoPalette.applied !== backgroundPaletteSignature(settings, gradient)) {
+      previousAutoPalette = null;
+    }
+    if (bgUndoPaletteBtn) {
+      bgUndoPaletteBtn.hidden = !previousAutoPalette;
+      bgUndoPaletteBtn.disabled = false;
+    }
+    return saved;
+  });
 }
 
 if (bgUndoPaletteBtn) {
-  bgUndoPaletteBtn.addEventListener('click', function () {
-    if (!previousAutoPalette) return;
+  bgUndoPaletteBtn.addEventListener('click', async function () {
+    if (pendingPaletteWrite || !previousAutoPalette) return;
     var palette = previousAutoPalette;
-    previousAutoPalette = null;
-    paletteExtractSeq++;
-    applyBackgroundPalette(palette);
-    setStatus('Прежние цвета восстановлены');
+    function matchesAppliedPalette(current, currentGradient) {
+      return backgroundPaletteSignature(current, currentGradient) === palette.applied;
+    }
+    var changed = 'Цвета уже изменены. Отмена недоступна.';
+    if (!matchesAppliedPalette(settings, gradient)) {
+      previousAutoPalette = null;
+      bgUndoPaletteBtn.hidden = true;
+      setStatus(changed);
+      return;
+    }
+    var seq = ++paletteExtractSeq;
+    // Повторяем проверку под блокировкой до записи, даже если onChanged ещё не пришло.
+    var saved = await applyBackgroundPalette(palette, matchesAppliedPalette);
+    if (seq !== paletteExtractSeq) return;
+    if (saved) setStatus('Прежние цвета восстановлены');
+    else setStatus(previousAutoPalette ? 'Не удалось восстановить цвета. Повторите попытку.' : changed);
   });
 }
 
@@ -43,7 +73,7 @@ function applyDerivedPalettePixels(rgbaData, seq, isManual, checkAppearance) {
   if (!derived || !derived.theme) {
     return false;
   }
-  previousAutoPalette = isManual ? null : {
+  var undoStep = isManual ? null : {
     forumTheme: settings.forumTheme,
     enabled: settings.enabled,
     customTheme: Object.assign({}, settings.customTheme),
@@ -54,11 +84,9 @@ function applyDerivedPalettePixels(rgbaData, seq, isManual, checkAppearance) {
     enabled: true,
     customTheme: derived.theme,
     gradient: derived.gradient
-  }, checkAppearance).then(function (saved) {
+  }, checkAppearance, undoStep).then(function (saved) {
     if (seq !== paletteExtractSeq) return;
     if (!saved) {
-      previousAutoPalette = null;
-      if (bgUndoPaletteBtn) bgUndoPaletteBtn.hidden = true;
       if (isManual) setStatus('Палитру не удалось применить. Проверьте фон и попробуйте ещё раз.');
       return;
     }

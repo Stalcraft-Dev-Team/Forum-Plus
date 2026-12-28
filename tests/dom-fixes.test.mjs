@@ -3551,6 +3551,80 @@ test('Запоздалый подбор палитры сохраняет све
   });
 });
 
+test('Отмена автопалитры ждёт записи, сохраняет ручные цвета и допускает повтор после отказа (#174)', async t => {
+  for (const mode of ['до подтверждения', 'новый цвет', 'после onChanged', 'новый градиент', 'отказ записи', 'другая настройка']) await t.test(mode, async () => {
+    const { ctx: a, b, local, area, second, writes, deliver } = consentTabs();
+    const url = 'https://forum.exbo.net/palette.png';
+    for (const item of [a, b, local]) Object.assign(item.settings.ui, {
+      bgImageUrl: url, bgImageEnabled: true, bgAutoPaletteEnabled: true
+    });
+    for (const tab of [a, b]) tab.confirmedPanelBase = tab.capturePanelBase(tab.settings);
+    const undo = Object.assign(new EventTarget(), { hidden: true });
+    b.panel.querySelector = s => s === '[data-bg-undo-palette]' ? undo : null;
+    run(b, 'content/theme-panel/background-palette-extraction');
+    b.samplePixelsViaBackground = async () => ({ pixels: [80, 60, 140, 255, 195, 120, 25, 255] });
+    const original = b.backgroundPaletteSignature(b.settings, b.gradient);
+    const click = () => undo.dispatchEvent(new Event('click'));
+    const grant = delaySettingsLock(b);
+    b.extractPaletteFromImageUrl(url, false);
+    await flush();
+    const first = b.pendingLocalSettingsWrite;
+    if (mode === 'до подтверждения') {
+      a.settings.customTheme.bg = '#341234';
+      assert.ok(await a.saveStorage());
+      assert.ok(undo.hidden || undo.disabled);
+      click();
+      assert.equal(b.pendingLocalSettingsWrite, first);
+      grant();
+      assert.equal(await first, false);
+      assert.equal(local.settings.customTheme.bg, '#341234');
+      assert.equal(undo.hidden, true);
+      return;
+    }
+    grant();
+    assert.ok(await first);
+    await flush();
+    assert.equal(undo.hidden, false);
+    const applied = b.backgroundPaletteSignature(b.settings, b.gradient);
+    assert.notEqual(applied, original);
+    if (mode === 'отказ записи') {
+      area.beforeWrite = async () => { throw Error('QUOTA_BYTES'); };
+      click();
+      assert.equal(await b.pendingLocalSettingsWrite, false);
+      await flush();
+      assert.equal(b.backgroundPaletteSignature(b.settings, b.gradient), applied);
+      assert.equal(undo.hidden || !!undo.disabled, false);
+      assert.match(second.status.at(-1), /Не удалось/);
+      area.beforeWrite = null;
+    } else {
+      if (mode === 'новый цвет' || mode === 'после onChanged') a.settings.customTheme.bg = '#341234';
+      else if (mode === 'новый градиент') a.gradient = core.normalizeGradient({ enabled: true, angle: 113 });
+      else a.settings.ui.cardRadius = 21;
+      assert.ok(await a.saveStorage());
+      if (mode === 'после onChanged') deliver(1);
+    }
+    const before = structuredClone(local);
+    const conflict = mode === 'новый цвет' || mode === 'новый градиент' || mode === 'после onChanged';
+    const count = writes.length;
+    click();
+    const pending = b.pendingLocalSettingsWrite;
+    click();
+    if (mode === 'после onChanged') assert.equal(pending, null);
+    else assert.equal(await pending, !conflict);
+    await flush();
+    assert.equal(writes.length, count + Number(!conflict));
+    assert.equal(undo.hidden, true);
+    if (conflict) {
+      assert.deepEqual(local, before);
+      assert.doesNotMatch(second.status.at(-1), /Прежние цвета восстановлены/);
+    } else {
+      assert.equal(b.backgroundPaletteSignature(local.settings, local.gradient), original);
+      assert.equal(local.settings.ui.cardRadius, before.settings.ui.cardRadius);
+      assert.equal(second.status.at(-1), 'Прежние цвета восстановлены');
+    }
+  });
+});
+
 test('Запоздалое чтение файла фона не отменяет более свежий выбор (#174)', async t => {
   for (const action of ['ссылка', 'очистка', 'другой файл', 'очистка при сжатии', 'другая вкладка']) await t.test(action, async () => {
     const { ctx: a, b, local, writes, deliver } = consentTabs();
