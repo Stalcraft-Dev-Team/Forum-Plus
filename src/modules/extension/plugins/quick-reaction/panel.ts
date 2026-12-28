@@ -61,14 +61,14 @@ export function createQrPanelRenderer(callbacks: QrPanelCallbacks): {
   let replyDraft: { text: string } | undefined;
   let pendingReply: { quickReplyText: string } | undefined;
 
-  const save = (partial: QrPanelEdit, message = 'Сохранено', onSaved?: () => void) => {
+  const save = (partial: QrPanelEdit, message = 'Сохранено', onResult?: (saved: boolean) => void) => {
     const revision = ++saveRevision;
     status.textContent = 'Сохранение…';
     return callbacks.saveSettings(partial, saved => {
       if (revision === saveRevision) {
         status.textContent = saved ? message : 'Не удалось сохранить настройки. Повторите попытку.';
       }
-      if (saved) onSaved?.();
+      onResult?.(saved);
     });
   };
 
@@ -271,25 +271,21 @@ export function createQrPanelRenderer(callbacks: QrPanelCallbacks): {
     // Обновление звёзд и отказ записи тоже перерисовывают всю панель.
     // Текст до нажатия «Сохранить» не должен попадать в другие правки.
     if (!pendingReply && replyDraft?.text === settings.quickReplyText) replyDraft = undefined;
-    const saveReply = async (quickReplyText: string, message?: string) => {
+    const saveReply = (quickReplyText: string, message?: string) => {
       const change = { quickReplyText };
       const submittedDraft = replyDraft;
       pendingReply = change;
-      try {
-        await save(change, message, () => {
-          // Отказ сброса оставляет черновик. Поздний успех не снимает новую правку.
-          if (pendingReply === change && replyDraft === submittedDraft) replyDraft = undefined;
-        });
-      } finally {
-        if (pendingReply === change) {
-          pendingReply = undefined;
-          if (replyDraft?.text === callbacks.getState().settings.quickReplyText) replyDraft = undefined;
-        }
-      }
+      return save(change, message, saved => {
+        if (pendingReply !== change) return;
+        // До перерисовки вернём сравнение с хранилищем, в том числе при отказе записи.
+        pendingReply = undefined;
+        if (saved && replyDraft === submittedDraft) replyDraft = undefined;
+      });
     };
     main.appendChild(buildQuickReplyCard({
       settings,
       draft: replyDraft?.text,
+      getReplyText: () => pendingReply?.quickReplyText ?? settings.quickReplyText,
       onEdit: value => { replyDraft = !pendingReply && value === settings.quickReplyText ? undefined : { text: value }; },
       onToggle: (v) => save({ showQuickReplyButton: v }),
       onTextInput: saveReply,

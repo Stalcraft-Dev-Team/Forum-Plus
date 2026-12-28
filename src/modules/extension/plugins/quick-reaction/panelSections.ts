@@ -129,6 +129,7 @@ export function buildHotkeyCard(opts: {
 export function buildQuickReplyCard(opts: {
   settings: QrSettings;
   draft?: string;
+  getReplyText: () => string;
   onEdit: (value: string) => void;
   onToggle: (enabled: boolean) => void;
   onTextInput: (text: string) => void;
@@ -168,9 +169,10 @@ export function buildQuickReplyCard(opts: {
   resetBtn.className = 'qr-btn-secondary qr-btn-compact';
   resetBtn.textContent = 'Вернуть исходный текст';
   const updateActions = () => {
-    saveBtn.disabled = input.value.trim() === '' || input.value === opts.settings.quickReplyText;
-    resetBtn.disabled = input.value === DEFAULT_QUICK_REPLY_TEXT
-      && opts.settings.quickReplyText === DEFAULT_QUICK_REPLY_TEXT;
+    // Пока одна правка в очереди, возврат к прежнему тексту тоже требует записи.
+    const current = opts.getReplyText();
+    saveBtn.disabled = input.value.trim() === '' || input.value === current;
+    resetBtn.disabled = input.value === DEFAULT_QUICK_REPLY_TEXT && current === DEFAULT_QUICK_REPLY_TEXT;
   };
   updateActions();
   input.addEventListener('input', () => {
@@ -179,11 +181,15 @@ export function buildQuickReplyCard(opts: {
   });
   form.addEventListener('submit', (e) => {
     e.preventDefault();
-    if (!saveBtn.disabled) opts.onTextInput(input.value);
+    if (!saveBtn.disabled) {
+      opts.onTextInput(input.value);
+      updateActions();
+    }
   });
   resetBtn.addEventListener('click', (e) => {
     e.stopPropagation();
     opts.onResetText();
+    updateActions();
   });
 
   actions.append(saveBtn, resetBtn);

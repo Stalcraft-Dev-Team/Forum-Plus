@@ -1391,6 +1391,41 @@ test('Запоздалый ответ не заменяет текст, испр
   } finally { gate.resolve(); plugin.destroy(); }
 });
 
+test('Быстрый ответ можно вернуть к прежнему тексту, пока сохраняется другой вариант (#178)', async t => {
+  for (const action of ['Enter', 'Вернуть исходный текст']) await t.test(action, async () => {
+    const { storage, body, plugin, data, key, load, panel } = openQrSettingsForTest();
+    const reply = () => body.querySelector('.qr-reply-input');
+    const submit = () => reply().parentElement.dispatchEvent(new Event('submit', { cancelable: true }));
+    const edit = text => {
+      reply().value = text;
+      reply().dispatchEvent(new Event('input'));
+    };
+    const gate = Promise.withResolvers();
+    try {
+      await flush();
+      if (action !== 'Enter') {
+        storage.deliver({ [key]: { ...data[key], quickReplyText: load('quick-reaction/coreLogic').DEFAULT_QUICK_REPLY_TEXT } });
+      }
+      const previous = reply().value;
+      storage.afterRead = () => gate.promise;
+      edit('Промежуточный текст');
+      submit();
+      await flush();
+      edit(previous);
+      if (action === 'Enter') submit();
+      else {
+        panel.render(body);
+        reply().parentElement.querySelectorAll('button')[1].click();
+      }
+      gate.resolve();
+      await flush();
+      assert.equal(data[key].quickReplyText, previous);
+      assert.equal(reply().value, previous);
+      assert.equal(reply().parentElement.querySelector('button').disabled, true);
+    } finally { gate.resolve(); plugin.destroy(); }
+  });
+});
+
 test('Возврат исходного ответа очищает черновик только при успешной записи без более свежего ввода (#178)', async () => {
   const { storage, body, plugin, data, key, load } = openQrSettingsForTest();
   const original = load('quick-reaction/coreLogic').DEFAULT_QUICK_REPLY_TEXT;
