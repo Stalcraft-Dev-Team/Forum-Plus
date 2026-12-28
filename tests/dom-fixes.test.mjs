@@ -2942,6 +2942,55 @@ test('Поздний ответ панели после потери порта 
   });
 });
 
+test('Из двух облачных копий во время ожидания очереди применяется последняя (#174)', async () => {
+  const { ctx, local, writes } = backupImportContext();
+  local.settings.ui.cloudSyncEnabled = true;
+  ctx.settings = core.normalizeSettings(local.settings);
+  const incoming = { settings: { storageUpdatedAt: 200, ui: { cloudSyncEnabled: true, cardRadius: 19 } } };
+  installCloudRestore(ctx, incoming);
+  const waiting = [];
+  ctx.chrome.runtime.connect = options => ({
+    ...sevenTvWritePort(options), onMessage: { addListener(fn) { waiting.push(fn); } }
+  });
+  const first = ctx.restoreCloudSettings(false);
+  await flush();
+  assert.equal(waiting.length, 1);
+  incoming.settings.storageUpdatedAt = 456;
+  incoming.settings.ui.cardRadius = 21;
+  const second = ctx.restoreCloudSettings(false);
+  await flush();
+  // Фоновый процесс последовательно выдаёт доступ двум записям.
+  waiting.shift()(true);
+  assert.equal(await first, true);
+  await flush();
+  waiting.shift()(true);
+  assert.equal(await second, true);
+  assert.deepEqual(writes.map(item => item.settings.storageUpdatedAt), [200, 456]);
+  assert.equal(local.settings.storageUpdatedAt, 456);
+  assert.equal(local.settings.ui.cardRadius, 21);
+  assert.equal(ctx.settings.ui.cardRadius, 21);
+});
+
+test('После отказа восстановления можно получить новую копию без потери локальной правки (#174)', async () => {
+  const { ctx, area, local, writes } = backupImportContext();
+  local.settings.ui.cloudSyncEnabled = true;
+  ctx.settings = core.normalizeSettings(local.settings);
+  const incoming = { settings: { storageUpdatedAt: 200, ui: { cloudSyncEnabled: true, cardRadius: 19 } } };
+  installCloudRestore(ctx, incoming);
+  area.beforeWrite = async () => { throw Error('QUOTA_BYTES'); };
+  ctx.document = { querySelector: () => null };
+  assert.equal(await ctx.restoreCloudSettings(false), false);
+  area.beforeWrite = null;
+  incoming.settings.storageUpdatedAt = 456;
+  assert.equal(await ctx.restoreCloudSettings(false), true);
+  local.settings.cloudWriteId = 'local:pending';
+  local.settings.ui.cardRadius = 21;
+  incoming.settings.storageUpdatedAt = 789;
+  assert.equal(await ctx.restoreCloudSettings(false), false);
+  assert.equal(local.settings.ui.cardRadius, 21);
+  assert.equal(writes.length, 2);
+});
+
 test('Уведомление о предыдущей копии не мешает применить новую в текущей вкладке (#174)', async () => {
   const { ctx: a, b, deliver, local } = consentTabs();
   const version = (storageUpdatedAt, cardRadius) => ({

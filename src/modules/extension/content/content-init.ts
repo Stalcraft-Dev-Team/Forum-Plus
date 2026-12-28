@@ -31,7 +31,18 @@ async function restoreStartupSettings(localData, expired) {
   return false;
 }
 
-async function restoreCloudSettings(allowFreshRestore, onStartup) {
+// Две доставки sync могут ждать одну локальную блокировку. Читаем следующую
+// копию после записи предыдущей, иначе проверка исходной метки отклонит её.
+var cloudRestoreQueue = Promise.resolve();
+function restoreCloudSettings(allowFreshRestore, onStartup) {
+  var restoring = cloudRestoreQueue.then(function () {
+    return applyCloudSettings(allowFreshRestore, onStartup);
+  });
+  cloudRestoreQueue = restoring.catch(function () { return false; });
+  return restoring;
+}
+
+async function applyCloudSettings(allowFreshRestore, onStartup) {
   var keys = [SETTINGS_KEY, GRADIENT_KEY, PRESET_KEY];
   // Локальное согласие не меняет облачную метку времени. Пока ждали sync,
   // пользователь мог отозвать его, в том числе в другой вкладке.
