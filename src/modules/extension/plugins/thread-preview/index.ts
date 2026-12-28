@@ -24,7 +24,8 @@ export const threadPreviewPlugin: ForumPlusPlugin = {
 
     let destroyed = false;
     let cleaned = false;
-    let settings: ThreadPreviewSettings = { ...DEFAULT_PREVIEW_SETTINGS };
+    // До чтения хранилища ещё неизвестно, разрешено ли открывать превью.
+    let settings: ThreadPreviewSettings = { ...DEFAULT_PREVIEW_SETTINGS, enabled: false };
     let settingsRevision = 0;
     let hoverTimer = 0;
     let routeTimer = 0;
@@ -304,9 +305,18 @@ export const threadPreviewPlugin: ForumPlusPlugin = {
       }
     }));
 
-    void ctx.storage.get([KEY_SETTINGS]).then((stored) => {
-      if (!destroyed && !settingsRevision) applySyncedSettings(stored[KEY_SETTINGS]);
-    });
+    const loadSettings = async () => {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const stored = await ctx.storage.getOrNull([KEY_SETTINGS]);
+        if (destroyed || settingsRevision) return;
+        if (stored) {
+          applySyncedSettings(stored[KEY_SETTINGS]);
+          return;
+        }
+      }
+      ctx.notify('Не удалось загрузить настройки превью тем. Обновите страницу форума.');
+    };
+    void loadSettings();
   },
 
   destroy() {

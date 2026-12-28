@@ -676,6 +676,49 @@ test('Переключатели превью не отменяют выбор Q
   });
 });
 
+test('Временный отказ и поздний ответ не включают отключённое превью (#178)', async t => {
+  for (const mode of ['повтор', 'двойной отказ', 'поздний ответ', 'закрытие', 'первая установка']) await t.test(mode, async () => {
+    const { scope, load, cache } = environment();
+    const key = 'fpp_mod_thread-preview_settings';
+    const gate = Promise.withResolvers();
+    let reads = 0, panel, current, changed, notices = 0;
+    const storage = {
+      local: { async get() {
+        reads++;
+        if (mode === 'первая установка') return {};
+        if (reads === 1 || mode === 'двойной отказ') throw Error('Read failed');
+        await gate.promise;
+        return { [key]: { enabled: mode !== 'повтор', showImages: false, showReactions: false } };
+      } },
+      onChanged: { addListener(fn) { changed = fn; }, removeListener() {} },
+    };
+    scope.chrome = { runtime: moduleRuntime(storage), storage };
+    cache.set('thread-preview/panel', { renderThreadPreviewPanel(_container, value) { current = value; } });
+    const plugin = load('thread-preview/index').threadPreviewPlugin;
+    plugin.init({
+      storage: load('pluginStorage').createPluginStorage('thread-preview'),
+      onCleanup() {}, registerStyle() {}, registerPanel(value) { panel = value; }, notify() { notices++; },
+      refreshPanel() { panel.render({}); }, observeDom() { return () => {}; },
+    });
+    try {
+      await flush();
+      if (mode === 'закрытие') plugin.destroy();
+      if (mode === 'поздний ответ') changed({ [key]: { newValue: { enabled: false, hoverDelayMs: 480 } } }, 'local');
+      gate.resolve();
+      await flush();
+      if (mode === 'закрытие') { assert.equal(current, undefined); return; }
+      panel.render({});
+      assert.equal(current.enabled, mode === 'первая установка');
+      assert.equal(notices, mode === 'двойной отказ' ? 1 : 0);
+      if (mode === 'повтор') {
+        assert.equal(current.showImages, false);
+        assert.equal(current.showReactions, false);
+      }
+      if (mode === 'поздний ответ') assert.equal(current.hoverDelayMs, 480);
+    } finally { gate.resolve(); plugin.destroy(); }
+  });
+});
+
 async function previewFixture() {
   const env = environment();
   const { load, document, cache } = env;
@@ -711,7 +754,8 @@ async function previewFixture() {
   });
   const plugin = load('thread-preview/index').threadPreviewPlugin;
   plugin.init({
-    storage: { get: async () => ({}) }, onCleanup() {}, registerStyle() {}, registerPanel() {}, refreshPanel() {},
+    storage: { get: async () => ({}), getOrNull: async () => ({}) },
+    onCleanup() {}, registerStyle() {}, registerPanel() {}, refreshPanel() {},
     observeDom(fn) { mutations = fn; return () => {}; },
   });
   await flush();
