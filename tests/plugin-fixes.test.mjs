@@ -1426,6 +1426,37 @@ test('Быстрый ответ можно вернуть к прежнему т
   });
 });
 
+test('Отмена сброса быстрого ответа без нового ввода сохраняет текст для повтора при ошибке (#178)', async () => {
+  const { storage, body, plugin, data, key, load } = openQrSettingsForTest();
+  const reply = () => body.querySelector('.qr-reply-input');
+  const submit = () => reply().parentElement.dispatchEvent(new Event('submit', { cancelable: true }));
+  const gate = Promise.withResolvers();
+  try {
+    await flush();
+    const previous = reply().value;
+    let reads = 0;
+    storage.afterRead = async () => {
+      if (++reads === 1) await gate.promise;
+      else if (reads === 2) throw Error('Read failed');
+    };
+    reply().parentElement.querySelectorAll('button')[1].click();
+    await flush();
+    assert.equal(reply().value, previous);
+    assert.equal(reply().parentElement.querySelector('button').disabled, false);
+    submit();
+    gate.resolve();
+    await flush();
+    assert.equal(data[key].quickReplyText, load('quick-reaction/coreLogic').DEFAULT_QUICK_REPLY_TEXT);
+    assert.match(body.querySelector('.qr-footer__status').textContent, /Не удалось сохранить/);
+    assert.equal(reply().value, previous);
+    assert.equal(reply().parentElement.querySelector('button').disabled, false);
+    submit();
+    await flush();
+    assert.equal(data[key].quickReplyText, previous);
+    assert.equal(reply().parentElement.querySelector('button').disabled, true);
+  } finally { gate.resolve(); plugin.destroy(); }
+});
+
 test('Возврат исходного ответа очищает черновик только при успешной записи без более свежего ввода (#178)', async () => {
   const { storage, body, plugin, data, key, load } = openQrSettingsForTest();
   const original = load('quick-reaction/coreLogic').DEFAULT_QUICK_REPLY_TEXT;

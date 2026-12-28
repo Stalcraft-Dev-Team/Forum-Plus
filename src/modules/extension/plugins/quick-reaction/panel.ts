@@ -288,7 +288,11 @@ export function createQrPanelRenderer(callbacks: QrPanelCallbacks): {
       getReplyText: () => pendingReply?.quickReplyText ?? settings.quickReplyText,
       onEdit: value => { replyDraft = !pendingReply && value === settings.quickReplyText ? undefined : { text: value }; },
       onToggle: (v) => save({ showQuickReplyButton: v }),
-      onTextInput: saveReply,
+      onTextInput: text => {
+        // Пока сброс в очереди, прежний текст можно отправить без события input.
+        replyDraft = { text };
+        void saveReply(text);
+      },
       onResetText: () => saveReply(DEFAULT_QUICK_REPLY_TEXT, 'Возвращён исходный текст ответа'),
     }));
 
