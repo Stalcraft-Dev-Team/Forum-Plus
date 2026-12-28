@@ -1494,6 +1494,28 @@ test('Позднее подтверждение сброса и старый с�
   });
 });
 
+test('Пауза Quick Reaction не теряет уже отправленный текст при занятой очереди (#178)', async () => {
+  const { storage, body, plugin, data, key, api } = openQrSettingsForTest();
+  const gate = Promise.withResolvers();
+  try {
+    await flush();
+    storage.afterRead = keys => keys.some(k => k === api.prefix + 'counter') ? gate.promise : undefined;
+    const competing = api.update(['counter'], () => undefined);
+    await flush();
+    const reply = body.querySelector('.qr-reply-input');
+    reply.value = 'Сохранить до паузы';
+    reply.dispatchEvent(new Event('input'));
+    reply.parentElement.dispatchEvent(new Event('submit', { cancelable: true }));
+    await flush();
+    assert.equal(body.querySelector('.qr-footer__status').textContent, 'Сохранение…');
+    plugin.destroy();
+    gate.resolve();
+    await competing;
+    await flush();
+    assert.equal(data[key].quickReplyText, 'Сохранить до паузы');
+  } finally { gate.resolve(); plugin.destroy(); }
+});
+
 test('Quick Reaction показывает результат последней отправки при двух сохранениях подряд (#178)', async () => {
   const { storage, body, panel, plugin, data, key } = openQrSettingsForTest();
   const reply = () => body.querySelector('.qr-reply-input');

@@ -198,10 +198,13 @@ export const quickReactionPlugin: ForumPlusPlugin = {
     const panelRenderer = createQrPanelRenderer({
       getState: () => ({ settings, reactions, counter, dailyCounter, reactionStats, snowmanMisses }),
       saveSettings: async (partial, onResult) => {
+        if (destroyed) return;
         let next: QrSettings | undefined;
         let revision: number | undefined;
         const saved = await ctx.storage.updateSettings(current => {
-          if (destroyed) return;
+          // Отправленный текст сохраняем даже при паузе, пока запрос ждал
+          // своей очереди. Закрытая панель не должна менять переключатели.
+          if (destroyed && !('quickReplyText' in partial)) return;
           revision = settingsRevision;
           // До первого чтения enabled: false лишь временно блокирует обработчики.
           const base = current && typeof current === 'object' ? current : settingsLoaded ? settings : DEFAULT_SETTINGS;
