@@ -22,10 +22,11 @@ function handleModuleSelection(msg, sender, sendResponse) {
   // Все вкладки, включая те, где нет Web Locks, меняют только выбранные ключи в одной очереди.
   moduleSelectionQueue = moduleSelectionQueue.then(async function () {
     var qrKey = 'fpp_mod_exbo-quick-reaction_settings';
+    var previewKey = 'fpp_mod_thread-preview_settings';
     var keys = patch ? [ENABLED_MODULES_KEY] : [];
     if (patch && msg.values.exboQrSettings) keys.push('exboQrSettings', 'forumPlusThemeGradient');
     if (starter) keys.push(ONBOARDING_KEY);
-    if (starter && msg.includesQol) keys.push(qrKey);
+    if (starter && msg.includesQol) keys.push(qrKey, previewKey);
     var local = await chrome.storage.local.get(keys);
     var values = {};
     if (starter) {
@@ -75,6 +76,10 @@ function handleModuleSelection(msg, sender, sendResponse) {
       }
       if (starter && msg.includesQol) {
         values[qrKey] = Object.assign({}, local[qrKey], { enabled: true, showQuickReplyButton: false });
+        // У превью есть отдельный выключатель внутри модуля. Остальные параметры карточки сохраняем.
+        if (patch['thread-preview'] && local[previewKey]?.enabled === false) {
+          values[previewKey] = { ...local[previewKey], enabled: true };
+        }
       }
     }
     await chrome.storage.local.set(values);

@@ -606,6 +606,75 @@ test('Мост повторяет запрос после явного отка�
   }
 });
 
+test('Повторный выбор QoL включает превью тем и сохраняет параметры карточки (#178)', async () => {
+  const { runtime, data, writes } = qrSelectionContext();
+  const key = 'fpp_mod_thread-preview_settings';
+  const options = { triggerMode: 'hover', hoverDelayMs: 480, showImages: false, showReactions: false };
+  data[key] = { ...options, enabled: false };
+  const choose = (includesQol, keep = false) => new Promise(resolve => runtime.sendMessage({
+    type: 'FP_SAVE_STARTER_SELECTION', stage: 'complete', includesQol, reselect: true,
+    values: keep ? null : { fpp_enabled_modules: { 'thread-preview': includesQol } },
+  }, resolve));
+  assert.ok((await choose(false, true)).applied);
+  assert.ok((await choose(false)).applied);
+  assert.equal(data[key].enabled, false);
+  assert.ok((await choose(true)).applied);
+  assert.equal(writes.length, 3);
+  assert.deepEqual(data[key], { ...options, enabled: true });
+  assert.equal(writes[2].fpp_enabled_modules['thread-preview'], true);
+});
+
+test('Переключатели превью не отменяют выбор QoL и правки соседней вкладки (#178)', async t => {
+  for (const mode of ['поздняя загрузка', 'правка карточки', 'отказ записи']) await t.test(mode, async () => {
+    const { scope, load, cache } = environment();
+    const read = Promise.withResolvers(), key = 'fpp_mod_thread-preview_settings';
+    let panel, current, save, changed, notices = 0;
+    let data = { enabled: false, hoverDelayMs: 480 };
+    const storage = {
+      local: {
+        async get() { const snapshot = { [key]: data }; await read.promise; return snapshot; },
+        async set(values) {
+          if (mode === 'отказ записи') throw Error('QUOTA_BYTES');
+          data = values[key];
+          changed({ [key]: { newValue: data } }, 'local');
+        },
+      },
+      onChanged: { addListener(fn) { changed = fn; }, removeListener() {} },
+    };
+    scope.chrome = { runtime: moduleRuntime(storage), storage };
+    cache.set('thread-preview/panel', { renderThreadPreviewPanel(_container, value, persist) {
+      current = value;
+      save = persist;
+    } });
+    const plugin = load('thread-preview/index').threadPreviewPlugin;
+    plugin.init({
+      storage: load('pluginStorage').createPluginStorage('thread-preview'),
+      onCleanup() {}, registerStyle() {}, registerPanel(value) { panel = value; }, notify() { notices++; },
+      refreshPanel() { panel.render({}); }, observeDom() { return () => {}; },
+    });
+    try {
+      if (mode === 'поздняя загрузка') {
+        data = { enabled: true, hoverDelayMs: 520 };
+        changed({ [key]: { newValue: data } }, 'local');
+      }
+      read.resolve();
+      await flush();
+      if (mode === 'правка карточки') {
+        // Набор записан в соседней вкладке, уведомление ещё в пути.
+        data = { enabled: true, hoverDelayMs: 520 };
+        await save({ showImages: false });
+        assert.equal(data.showImages, false);
+      }
+      if (mode === 'отказ записи') {
+        await save({ enabled: true });
+        assert.equal(notices, 1);
+      }
+      assert.equal(current.enabled, mode !== 'отказ записи');
+      assert.equal(current.hoverDelayMs, mode === 'отказ записи' ? 480 : 520);
+    } finally { plugin.destroy(); }
+  });
+});
+
 async function previewFixture() {
   const env = environment();
   const { load, document, cache } = env;

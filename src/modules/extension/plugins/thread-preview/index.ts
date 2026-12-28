@@ -25,6 +25,7 @@ export const threadPreviewPlugin: ForumPlusPlugin = {
     let destroyed = false;
     let cleaned = false;
     let settings: ThreadPreviewSettings = { ...DEFAULT_PREVIEW_SETTINGS };
+    let settingsRevision = 0;
     let hoverTimer = 0;
     let routeTimer = 0;
     let hoveredRow: HTMLElement | null = null;
@@ -253,6 +254,7 @@ export const threadPreviewPlugin: ForumPlusPlugin = {
     };
 
     const applySyncedSettings = (nextRaw: unknown) => {
+      settingsRevision++;
       settings = normalizePreviewSettings(nextRaw);
       if (!settings.enabled) {
         clearHoverTimer();
@@ -265,9 +267,18 @@ export const threadPreviewPlugin: ForumPlusPlugin = {
     };
 
     const savePartial = async (partial: Partial<ThreadPreviewSettings>) => {
-      const next = normalizePreviewSettings({ ...settings, ...partial });
-      applySyncedSettings(next);
-      await ctx.storage.set({ [KEY_SETTINGS]: next });
+      // Применяем только выбранное поле к свежим настройкам в очереди наборов.
+      const revision = settingsRevision;
+      let next: ThreadPreviewSettings | undefined;
+      const saved = await ctx.storage.updateSettings(current => {
+        next = normalizePreviewSettings({ ...normalizePreviewSettings(current), ...partial });
+        return next;
+      });
+      if (destroyed) return;
+      if (!saved) {
+        ctx.refreshPanel();
+        ctx.notify('Не удалось сохранить настройки превью тем.');
+      } else if (revision === settingsRevision && next) applySyncedSettings(next);
     };
 
     ctx.registerStyle(THREAD_PREVIEW_CSS);
@@ -294,7 +305,7 @@ export const threadPreviewPlugin: ForumPlusPlugin = {
     }));
 
     void ctx.storage.get([KEY_SETTINGS]).then((stored) => {
-      if (!destroyed) applySyncedSettings(stored[KEY_SETTINGS]);
+      if (!destroyed && !settingsRevision) applySyncedSettings(stored[KEY_SETTINGS]);
     });
   },
 
