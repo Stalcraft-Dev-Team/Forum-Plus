@@ -61,15 +61,23 @@ function sevenTvWaitMs(result: { retryAt: number; retryAfterMs?: number; retryUn
   // Пока системные часы шли ровно, они общие для вкладки и фона. Разницу
   // timeOrigin иначе можно принять за часть времени доставки долгого запроса.
   const elapsed = Math.max(0, now.mono - started.mono);
+  const earliestDelay = remaining - elapsed;
   const wallElapsed = now.wall - started.wall;
   const elapsedSkew = Math.abs(wallElapsed - elapsed);
   for (const delay of elapsedSkew > 1 ? [left, wallLeft] : [wallLeft, left]) {
-    if (delay <= remaining && delay >= remaining - elapsed) return Math.max(0, delay);
+    if (delay <= remaining && delay >= earliestDelay) return Math.max(0, delay);
   }
   // Округление performance.now() может укоротить время доставки. Даже
   // одна потерянная миллисекунда не должна запускать всю паузу заново.
   if (elapsedSkew <= 100 && wallLeft <= remaining && wallLeft >= remaining - wallElapsed) {
     return Math.max(0, wallLeft);
+  }
+  // После перевода часов системный срок не годится для сверки. Если из-за
+  // округления timeOrigin доставка выглядит чуть длиннее всего запроса,
+  // вычитаем не больше времени, которое вкладка действительно ждала ответ.
+  if (elapsedSkew > 100 && Number.isSafeInteger(result.retryUntil) &&
+      left < earliestDelay && earliestDelay - left <= 100) {
+    return Math.max(0, earliestDelay);
   }
   return remaining;
 }

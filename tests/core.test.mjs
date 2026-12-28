@@ -1023,7 +1023,11 @@ test('Открытие панели во время паузы самого ка
 });
 
 test('Вкладка 7TV сохраняет приоритет каталога при переводе часов в момент получения чужой паузы (#177)', async () => {
-  for (const [shift, elapsed] of [[3600000, 0], [3600000, 2500], [-3600000, 2500], [0, 2500], [-3600000, 12000]]) {
+  for (const [shift, elapsed, offset = 0] of [
+    [3600000, 0], [3600000, 2500], [-3600000, 2500], [0, 2500], [-3600000, 12000],
+    // Разное округление timeOrigin вкладки и фона.
+    [-3600000, 12000, 1], [3600000, 2500, 1], [3600000, 10000, 100],
+  ]) {
     const start = Date.UTC(2026, 0, 1);
     const clock = { now: start, mono: start };
     const globalId = 'a'.repeat(24), otherId = 'b'.repeat(24);
@@ -1033,14 +1037,17 @@ test('Вкладка 7TV сохраняет приоритет каталога 
         : sevenTvPage([{ defaultName: query, id: otherId }]);
     }, {}, clock);
     assert.equal((await worker.search('Other')).rateLimited, true);
-    const tab = sevenTvTab(worker, ['Cat'], { async loadCatalog() {
-      const response = await worker.globals();
-      if (response.retryAt) {
-        clock.now += shift + elapsed;
-        clock.mono += elapsed;
-      }
-      return response;
-    } });
+    const tab = sevenTvTab(worker, ['Cat'], {
+      performance: { timeOrigin: start + offset, now: worker.performance.now },
+      async loadCatalog() {
+        const response = await worker.globals();
+        if (response.retryAt) {
+          clock.now += shift + elapsed;
+          clock.mono += elapsed;
+        }
+        return response;
+      },
+    });
     await new Promise(setImmediate);
     tab.observe(true);
     await tab.drain();
