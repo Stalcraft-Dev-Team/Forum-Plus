@@ -18,7 +18,7 @@ function updateSevenTvFavorites(...args: Parameters<typeof writeSevenTvFavorites
 
 async function writeSevenTvFavorites(
   change: (items: Map<string, string>) => void,
-  persist: (favorites: SevenTvEmote[], data: Record<string, unknown>) => Promise<boolean> =
+  persist: (favorites: SevenTvEmote[], data: Record<string, unknown>, hasLock: () => boolean) => Promise<boolean> =
     favorites => safeStorageSet({ [sevenTvFavoritesKey]: favorites }, 'local'),
   extraKeys: string[] = []
 ) {
@@ -41,7 +41,7 @@ async function writeSevenTvFavorites(
     if (!data || disconnected) return false;
     const items = readSevenTvFavorites(data[sevenTvFavoritesKey]);
     change(items);
-    return await persist(Array.from(items, ([id, name]) => ({ id, name })), data);
+    return await persist(Array.from(items, ([id, name]) => ({ id, name })), data, () => !disconnected);
   } catch {
     return false;
   } finally {

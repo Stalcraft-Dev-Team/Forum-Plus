@@ -4828,6 +4828,25 @@ test('Потеря очереди при чтении избранного от�
   assert.match(status.at(-1), /Импорт прерван/);
 });
 
+test('Потеря блокировки избранного в очереди настроек не затирает новую звёздочку (#174)', async () => {
+  const { ctx, local, key, writes, status, restore } = backupImportContext();
+  let disconnect;
+  ctx.chrome.runtime.connect = options => ({
+    ...sevenTvWritePort(options),
+    onDisconnect: { addListener(fn) { if (options.name === 'FP_EDIT_7TV_FAVORITES') disconnect = fn; } }
+  });
+  const grant = delaySettingsLock(ctx);
+  await restore();
+  disconnect();
+  local[key].push({ id: 'c'.repeat(24), name: 'New' });
+  const before = structuredClone(local);
+  grant();
+  await flush();
+  assert.equal(writes.length, 0);
+  assert.deepEqual(local, before);
+  assert.match(status.at(-1), /Импорт прерван/);
+});
+
 test('Очередь избранного удерживается до записи и прерывает импорт при потере связи до начала (#153)', async () => {
   const { ctx, local, area, status, writes, restore } = backupImportContext();
   const before = structuredClone(local);
@@ -4975,6 +4994,37 @@ function captureBackupExport(tab) {
   vm.runInContext(source.slice(source.indexOf('var backupExportBtn')), tab);
   return { button, files };
 }
+
+test('Экспорт ждёт применения набора и команды «Выключить всё» в очереди модулей (#174, #178)', async t => {
+  for (const mode of ['набор', 'выключение', 'отказ']) await t.test(mode, async () => {
+    const { ctx, local, apply } = starterStorageContext();
+    const gate = Promise.withResolvers(), status = [];
+    ctx.document = {};
+    ctx.setStatus = message => status.push(message);
+    const { button, files } = captureBackupExport(ctx);
+    const starter = mode === 'набор';
+    local.settings.ui.liveDiscussionEnabled = !starter;
+    ctx.settings = core.normalizeSettings(local.settings);
+    ctx.window.__FPP_PLUGIN_SYSTEM__.setModuleSelection = async (_, persist) => {
+      await gate.promise;
+      return mode === 'отказ' ? false : persist({});
+    };
+    const saving = starter ? apply() : ctx.applyForumSettingsSelection(
+      core.disableForumEnhancements(ctx.settings), { ...ctx.gradient, enabled: false }, []
+    );
+    button.dispatchEvent(new Event('click'));
+    await flush();
+    assert.equal(files.length, 0);
+    gate.resolve();
+    assert.equal(await saving, mode !== 'отказ');
+    await flush();
+    assert.equal(files.length, 1);
+    const backup = core.parseFullBackup(await files[0].text()).backup;
+    assert.equal(backup.settings.ui.liveDiscussionEnabled, mode !== 'выключение');
+    if (mode === 'отказ') assert.match(status.at(-1), /не сохранена/);
+    assert.equal(ctx.pendingBackupWrites.size, 0);
+  });
+});
 
 test('Полная копия ждёт сохранения шаблона и избранного из редактора (#174)', async t => {
   for (const mode of ['шаблон последним', 'избранное последним', 'отказ записи']) await t.test(mode, async () => {

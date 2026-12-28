@@ -378,6 +378,9 @@ async function persistStorageWrite(values, areaName, settingsTimestamp, onError,
         var consent = current?.ui?.sevenTvEnabled === true;
         var cloudEnabled = current?.ui?.cloudSyncEnabled === true;
         if (options?.importing) {
+          // Пока импорт ждал очередь настроек, другая вкладка могла получить
+          // доступ к избранному после разрыва его отдельного соединения.
+          if (options.hasFavoritesLock && !options.hasFavoritesLock()) throw new Error('Favorites lock lost');
           if (consent !== options.sevenTvEnabled) throw new Error('Consent changed');
           if (safeJsonSignature(current) !== options.settingsBefore) throw new Error('Settings changed');
           if (replacingTemplates && safeJsonSignature(local[COMPOSER_TEMPLATES_KEY]) !== options.templatesBefore) {

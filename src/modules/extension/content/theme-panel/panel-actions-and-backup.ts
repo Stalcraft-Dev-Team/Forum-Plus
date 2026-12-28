@@ -48,7 +48,9 @@ async function applyForumSettingsSelection(nextSettings, nextGradient, moduleIds
   // Запоминаем состояние до ожидания очереди модулей. Сохранение уже
   // действующего согласия не должно отменять его более поздний отзыв.
   var retainSevenTv = nextSettings.ui.sevenTvEnabled && settings.ui.sevenTvEnabled;
-  var saved = await pluginApi.setModuleSelection(moduleIds, async function (modulePatch) {
+  // Набор и «Выключить всё» сохраняют настройки через очередь модулей.
+  // Для экспорта учитываем и ожидание этой очереди до отправки в фон.
+  var saved = await trackBackupWrite(pluginApi.setModuleSelection(moduleIds, async function (modulePatch) {
     var values = {
       [SETTINGS_KEY]: nextSettings,
       [GRADIENT_KEY]: nextGradient,
@@ -56,7 +58,7 @@ async function applyForumSettingsSelection(nextSettings, nextGradient, moduleIds
       [pluginApi.STORAGE_KEY]: modulePatch
     };
     return persistSelection ? persistSelection(values, retainSevenTv) : (await saveForumModuleSelection(values))?.ok === true;
-  });
+  }));
   if (!saved) return false;
   // Пока ждали ответ, другая вкладка могла изменить списки или отозвать 7TV.
   // Берём подтверждённую копию без повторной записи настроек.
@@ -448,7 +450,7 @@ async function restoreFullBackup(backup, raw, before, keys) {
   var errorMessage = 'Не удалось сохранить данные. Импорт прерван.';
   var importTimestamp, previousTemplates;
   var importOptions;
-  function persistBackup(favorites, local) {
+  function persistBackup(favorites, local, hasFavoritesLock) {
     if (!local) return false;
     // Проверяем хранилище уже под блокировкой избранного. Событие onChanged
     // другой вкладки может прийти позже, а время двух записей может совпасть.
@@ -484,11 +486,14 @@ async function restoreFullBackup(backup, raw, before, keys) {
     if (favorites) payload[sevenTvFavoritesKey] = favorites;
     previousTemplates = composerTemplates;
     importOptions = {
-      importing: true, sevenTvEnabled: beforeUi?.sevenTvEnabled === true,
+      importing: true, hasFavoritesLock: hasFavoritesLock, sevenTvEnabled: beforeUi?.sevenTvEnabled === true,
       settingsBefore: safeJsonSignature(local[SETTINGS_KEY]),
       templatesBefore: backup.hasTemplates ? safeJsonSignature(local[COMPOSER_TEMPLATES_KEY]) : undefined
     };
     var saving = savePanelStorage(payload, function (error) {
+      if (error?.message === 'Favorites lock lost') {
+        errorMessage = 'Не удалось проверить избранное 7TV. Импорт прерван. Выберите файл ещё раз.';
+      }
       if (error?.message === 'Consent changed') {
         errorMessage = 'Выбор 7TV изменился в другой вкладке. Проверьте настройки и выберите файл ещё раз.';
       }
