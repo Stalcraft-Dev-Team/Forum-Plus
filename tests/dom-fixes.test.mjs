@@ -4882,6 +4882,57 @@ test('Отказ импорта не отменяет ожидающую син�
   assert.equal(cloud[0].settings.storageUpdatedAt, ctx.settingsStorageUpdatedAt);
 });
 
+test('Полная копия берёт настройки, градиент и темы из той же записи, что и заметки (#174)', async t => {
+  for (const mode of ['до onChanged', 'пока сохраняется заметка', 'отказ записи']) await t.test(mode, async () => {
+    const { ctx: a, b, local, area, second } = consentTabs();
+    const button = new EventTarget(), files = [];
+    b.panel.querySelector = s => s === '[data-backup-export]' ? button : null;
+    b.window.setTimeout = () => {};
+    b.document.body = { appendChild() {} };
+    b.document.createElement = () => ({ click() {}, remove() {} });
+    b.Blob = Blob;
+    b.URL = { createObjectURL(blob) { files.push(blob); return 'blob:backup'; } };
+    const source = read('content/theme-panel/panel-actions-and-backup.ts');
+    vm.runInContext(source.slice(source.indexOf('var backupExportBtn')), b);
+    const gate = Promise.withResolvers();
+    let saving;
+    if (mode === 'отказ записи') {
+      area.beforeWrite = async () => { await gate.promise; throw Error('QUOTA_BYTES'); };
+      b.settings.ui.cardRadius = 23;
+      saving = b.saveStorage();
+    } else if (mode === 'пока сохраняется заметка') {
+      area.beforeWrite = () => gate.promise;
+      saving = b.saveUserNote('bob', 'Сохранена');
+    } else {
+      a.settings.ui.cardRadius = 21;
+      a.gradient = core.normalizeGradient({ enabled: true, angle: 113 });
+      const base = core.normalizePresetsArray(a.presets);
+      a.presets = [{ name: 'Свежая тема', theme: { bg: '#314159' } }];
+      assert.ok(await a.saveStorage(null, { presetBase: base, presetIndex: 0, presetTarget: base[0] }));
+    }
+    button.dispatchEvent(new Event('click'));
+    gate.resolve();
+    await saving;
+    await flush();
+    assert.equal(files.length, 1);
+    const backup = core.parseFullBackup(await files[0].text()).backup;
+    if (mode === 'отказ записи') {
+      assert.equal(backup.settings.ui.cardRadius, core.DEFAULT_UI_CONFIG.cardRadius);
+      assert.match(second.status.at(-1), /не сохранена/);
+      return;
+    }
+    if (mode === 'пока сохраняется заметка') {
+      assert.equal(local.settings.ui.userNotes.bob, 'Сохранена');
+      assert.equal(backup.settings.ui.userNotes.bob, 'Сохранена');
+      return;
+    }
+    assert.equal(local.settings.ui.cardRadius, 21);
+    assert.equal(backup.settings.ui.cardRadius, 21);
+    assert.equal(backup.gradient.angle, 113);
+    assert.equal(backup.presets[0].name, 'Свежая тема');
+  });
+});
+
 test('Полная копия с большим избранным помещается после уплотнения JSON, слишком большие файлы отклоняются в обе стороны (#119)', async () => {
   const limit = 5 * 1024 * 1024, key = 'fpp_7tv_favorites';
   const bgImageUrl = 'data:image/png;base64,' + 'A'.repeat(4 * 1024 * 1024);
@@ -4893,6 +4944,7 @@ test('Полная копия с большим избранным помеща�
   const ctx = vm.createContext({
     core, Blob, settings: { ui: { bgImageUrl, userNotes: { bob: 'Устаревшая' } } }, gradient: null, presets: [], composerTemplates: [],
     SETTINGS_KEY: 'settings', COMPOSER_TEMPLATES_KEY: 'templates',
+    pendingLocalSettingsWrite: null, GRADIENT_KEY: 'gradient', PRESET_KEY: 'presets',
     panel: { querySelector: s => s === '[data-backup-export]' ? button : input },
     document: { body: { appendChild() {} }, createElement: () => ({ click() { clicks++; }, remove() {} }) },
     window: { setTimeout() {} }, URL: { createObjectURL(blob) { files.push(blob); return 'blob:backup'; } },

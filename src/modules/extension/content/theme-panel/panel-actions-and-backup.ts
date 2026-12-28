@@ -378,16 +378,17 @@ var backupMaxBytes = 5 * 1024 * 1024;
 
 if (backupExportBtn) {
   backupExportBtn.addEventListener('click', async function () {
-    var data = await safeStorageGet([sevenTvFavoritesKey, COMPOSER_TEMPLATES_KEY, SETTINGS_KEY], 'local');
+    // В панели может быть ещё не сохранённая правка или устаревшие поля
+    // из другой вкладки. Для всех разделов нужен один снимок хранилища.
+    var writeFailed = pendingLocalSettingsWrite && !(await pendingLocalSettingsWrite);
+    var data = await safeStorageGet([SETTINGS_KEY, GRADIENT_KEY, PRESET_KEY, COMPOSER_TEMPLATES_KEY, sevenTvFavoritesKey], 'local');
     if (!data) {
       setStatus('Не удалось прочитать данные расширения. Резервная копия не создана.');
       return;
     }
-    var exportSettings = Object.assign({}, settings, {
-      ui: Object.assign({}, settings.ui, { userNotes: core.normalizeUserNotesMap(data[SETTINGS_KEY]?.ui?.userNotes) })
-    });
     var makeBlob = function (compact) {
-      var json = core.exportFullBackup(exportSettings, gradient, presets, data[COMPOSER_TEMPLATES_KEY], data[sevenTvFavoritesKey], compact);
+      var json = core.exportFullBackup(data[SETTINGS_KEY], data[GRADIENT_KEY], data[PRESET_KEY],
+        data[COMPOSER_TEMPLATES_KEY], data[sevenTvFavoritesKey], compact);
       return new Blob([json], { type: 'application/json;charset=utf-8' });
     };
     var blob = makeBlob(false);
@@ -405,7 +406,9 @@ if (backupExportBtn) {
     a.click();
     a.remove();
     window.setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
-    setStatus('Полная резервная копия скачана');
+    setStatus(writeFailed
+      ? 'Последняя правка не сохранена. Скачана копия без этой правки.'
+      : 'Полная резервная копия скачана');
   });
 }
 
