@@ -161,6 +161,7 @@ function openProfileEditorModal() {
 }
 
 function closeProfileEditorModal() {
+  cancelProfileMusicInfo();
   stopMusicPreview();
   profileEditorModal.hidden = true;
   setProfileEditorStatus('', false);

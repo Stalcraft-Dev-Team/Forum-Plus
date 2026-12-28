@@ -490,7 +490,11 @@ async function loadProfileMusic(player, previousError) {
       player.configEnd = player.end;
       player.start = player.end = 0;
       mountProfileAlbum(player, player.bar?.parentElement);
-      if (!nextProfileTrack(player, false)) failProfileMusic(player, 'track');
+      var selected = player.trackId ? stream.tracks.findIndex(function (item) {
+        return item.id === player.trackId && item.url;
+      }) : -1;
+      if (selected >= 0) selectProfileTrack(player, selected);
+      else if (!nextProfileTrack(player, false)) failProfileMusic(player, 'track');
       return;
     }
     if (!stream?.url) return failProfileMusic(player, previousError || stream?.error);
@@ -536,9 +540,10 @@ function syncProfileMusic(card, popoverUser) {
   if (profileMusic?.transferTimer && profileMusic.user === user && !card?._fpAppliedProfile) return;
   var url = user && card?._fpAppliedProfile?.musicUrl;
   if (!url) return stopProfileMusic();
+  var trackId = card._fpAppliedProfile.musicTrackId || 0;
   var start = card._fpAppliedProfile.musicStart || 0;
   var end = card._fpAppliedProfile.musicEnd || 0;
-  if (profileMusic && profileMusic.popover === popover && profileMusic.user === user && profileMusic.url === url &&
+  if (profileMusic && profileMusic.popover === popover && profileMusic.user === user && profileMusic.url === url && profileMusic.trackId === trackId &&
       (profileMusic.configStart ?? profileMusic.start) === start && (profileMusic.configEnd ?? profileMusic.end) === end) {
     clearTimeout(profileMusic.transferTimer);
     profileMusic.transferTimer = null;
@@ -550,7 +555,7 @@ function syncProfileMusic(card, popoverUser) {
     return;
   }
   stopProfileMusic();
-  var player = profileMusic = { user: user, url: url, start: start, end: end, attempt: 0 };
+  var player = profileMusic = { user: user, url: url, trackId: trackId, start: start, end: end, attempt: 0 };
   player.popover = popover;
   mountProfileMusicBar(player, card);
   player.button.addEventListener('click', function (event) {

@@ -124,6 +124,7 @@
 - `content/theme-panel/gif-avatar-freeze.ts` — Декодер GIF-кадров и стоп-кадр аватара при наведении (`fpGifDecodeTool`).
 - `content/theme-panel/dev-badges.ts` — Значок forum+ dev и проверка ID пользователей (`syncDevBadgesInDom`).
 - `content/theme-panel/profile-page-enhancements.ts` — Страница профиля Flarum: карточка, превью и кнопка заметки (`syncProfilePageEnhancements`).
+- `content/theme-panel/profile-clip-picker.ts` — выбор границ и начальной записи альбома.
 - `content/theme-panel/profile-editor-links-and-fields.ts` — Редактор профиля: поля и кнопки ссылок (`renderProfileLinksInputs`).
 - `content/theme-panel/profile-editor-import-and-banner.ts` — Редактор профиля: импорт кода, перетаскивание баннера, открытие и закрытие (`openProfileEditorModal`).
 - `content/theme-panel/profile-editor-avatar-crop.ts` — Редактор профиля: обрезка аватара и выбор стоп-кадра GIF (`syncAvatarCropLive`).

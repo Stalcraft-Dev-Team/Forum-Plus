@@ -143,6 +143,7 @@
           "content/theme-panel/dev-badges.ts",
           "content/theme-panel/profile-page-enhancements.ts",
           "content/theme-panel/profile-editor-links-and-fields.ts",
+          "content/theme-panel/profile-clip-picker.ts",
           "content/theme-panel/profile-editor-import-and-banner.ts",
           "content/theme-panel/profile-editor-avatar-crop.ts",
           "content/theme-panel/profile-editor-close-handlers.ts",

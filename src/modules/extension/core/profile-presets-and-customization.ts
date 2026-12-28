@@ -6,6 +6,7 @@ var VALID_PROFILE_FRAME_STYLES = new Set(['none', 'glow', 'gradient', 'dashed'])
 
 var DEFAULT_PROFILE_THEME = {
   musicUrl: '',
+  musicTrackId: 0,
   musicStart: 0,
   musicEnd: 0,
   bannerUrl: '',
@@ -161,6 +162,8 @@ function normalizeProfileCustomization(raw) {
     src.musicStart >= 0 && src.musicEnd > src.musicStart && src.musicEnd <= 86400;
   return {
     musicUrl: musicUrl,
+    musicTrackId: musicUrl && !musicUrl.startsWith('https://youtu.be/') &&
+      Number.isSafeInteger(src.musicTrackId) && src.musicTrackId > 0 ? src.musicTrackId : 0,
     musicStart: clip ? src.musicStart : 0,
     musicEnd: clip ? src.musicEnd : 0,
     bannerUrl: sanitizeProfileUrl(src.bannerUrl, 512),

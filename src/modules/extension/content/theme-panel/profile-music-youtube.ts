@@ -121,6 +121,7 @@ function mountProfileYouTube(player, link) {
     }
     if (Number.isFinite(info?.duration) && info.duration > 0) {
       widget.duration = info.duration;
+      if (player === profileMusicPreview && typeof setProfileClipDuration === 'function') setProfileClipDuration(info.duration);
       if (start >= widget.duration) return failProfileMusic(player, 'clip');
     }
     if (!ready) return;

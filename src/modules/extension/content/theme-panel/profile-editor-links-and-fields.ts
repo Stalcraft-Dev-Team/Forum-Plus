@@ -109,7 +109,7 @@ musicPreviewButton.addEventListener('click', function () {
   var draft = core.normalizeProfileCustomization(profileDraft);
   if (!draft.musicUrl || !isForumPlusActive()) return;
   var preview = profileMusicPreview = {
-    button: musicPreviewButton, url: draft.musicUrl, start: draft.musicStart,
+    button: musicPreviewButton, url: draft.musicUrl, trackId: draft.musicTrackId, start: draft.musicStart,
     end: draft.musicEnd, path: location.pathname, attempt: 0
   };
   if (profileMusic?.playing) setProfileMusicGain(profileMusic, 0, 0.08);
@@ -139,11 +139,12 @@ function readProfileClip() {
   var clip = musicModeField.value === 'clip';
   var start = musicTimeSeconds(musicStartField.value);
   var end = musicTimeSeconds(musicEndField.value);
-  var valid = start >= 0 && end > start && end <= 86400;
+  var valid = start >= 0 && end > start && end <= (clipDuration || 86400);
   profileEditorModal.querySelector('#fp-pe-clip').hidden = !clip;
   profileEditorModal.querySelector('#fp-pe-time-error').hidden = !clip || valid;
   profileDraft.musicStart = clip && valid ? start : 0;
   profileDraft.musicEnd = clip && valid ? end : 0;
+  drawProfileClip();
   stopMusicPreview();
 }
 
@@ -159,11 +160,7 @@ musicEndField.addEventListener('input', changeProfileClip);
 function validateProfileMusicField(input) {
   var normalized = core.normalizeProfileMusicUrl(input.value);
   var invalid = Boolean(input.value.trim() && !normalized);
-  musicModeField.disabled = normalized.includes('/sets/');
-  if (musicModeField.disabled && musicModeField.value === 'clip') {
-    musicModeField.value = 'full';
-    readProfileClip();
-  }
+  loadProfileMusicInfo(normalized);
   var error = profileEditorModal.querySelector('#fp-pe-music-error');
   error.hidden = !invalid;
   input.setCustomValidity(invalid ? error.textContent : '');
@@ -172,6 +169,7 @@ function validateProfileMusicField(input) {
 
 function syncProfileEditorFieldsFromDraft() {
   profileDraft = core.normalizeProfileCustomization(profileDraft);
+  clipDuration = 0;
   musicModeField.value = profileDraft.musicEnd ? 'clip' : 'full';
   musicStartField.value = musicTimeText(profileDraft.musicStart);
   musicEndField.value = musicTimeText(profileDraft.musicEnd || 30);
@@ -239,6 +237,7 @@ profileEditorModal.querySelectorAll('[data-pe-field]').forEach(function (input) 
     } else {
       profileDraft[key] = input.value;
       if (key === 'musicUrl') {
+        profileDraft.musicTrackId = 0;
         validateProfileMusicField(input);
         readProfileClip();
       }
