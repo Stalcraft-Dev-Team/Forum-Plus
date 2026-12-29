@@ -558,6 +558,7 @@ html.fp-ambient-liquid-glass:not(.fp-ambient-liquid-glass-light) .fp-music-album
 .fp-music-album strong { font-size: 15px; }
 .fp-music-album small { font-size: 12px; opacity: .75; margin-top: 3px; }
 .fp-album-list {
+  flex: 1 1 auto;
   position: relative;
   overflow-y: auto;
   overflow-x: hidden;
@@ -682,3 +683,40 @@ html.fp-ambient-liquid-glass:not(.fp-ambient-liquid-glass-light) .fp-music-album
 .fp-clip-rail input:focus-visible::-moz-range-thumb { outline: 2px solid #ad89d8; }
 #fp-pe-music-info:empty, #fp-pe-album[hidden], #fp-pe-clip[hidden] { display: none; }
 #fp-pe-album { margin-bottom: 10px; }
+
+.fp-music-album nav {
+  display: flex;
+  flex: none;
+  gap: 6px;
+  margin: 8px 0 0;
+  justify-content: center;
+}
+.fp-music-album nav button, .fp-listens button {
+  background: color-mix(in srgb, currentColor 8%, transparent);
+  color: inherit;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  padding: 6px 11px;
+  cursor: pointer;
+}
+.fp-music-album nav button[aria-pressed="true"] {
+  border-color: var(--fp-album-accent);
+  background: color-mix(in srgb, var(--fp-album-accent) 28%, transparent);
+}
+.fp-music-album nav button:hover, .fp-listens button:hover { border-color: currentColor; }
+.fp-music-album nav button:disabled { opacity: .4; cursor: default; }
+#exbo-qr-theme-panel .fp-seg.fp-music-styles { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-flow: row; }
+.fp-listens { margin: 10px 0; }
+.fp-listens summary { cursor: pointer; font-weight: 600; }
+.fp-listens > div { max-height: 240px; overflow: auto; margin: 8px 0; }
+.fp-listens > div > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  padding: 8px 4px;
+  gap: 3px 8px;
+  border-bottom: 1px solid color-mix(in srgb, currentColor 14%, transparent);
+}
+.fp-listens a { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: inherit; }
+.fp-listens a:hover { text-decoration: underline; }
+.fp-listens a:first-child { grid-column: 1 / -1; font-weight: 600; }
+.fp-listens time { opacity: .75; font-size: 12px; }

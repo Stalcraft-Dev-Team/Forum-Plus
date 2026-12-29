@@ -106,6 +106,17 @@ function paintProfileMusic(player) {
   ctx.setTransform(scale, 0, 0, scale, 0, 0);
   ctx.clearRect(0, 0, width, height);
   ctx.fillStyle = player.ink;
+  var style = settings.ui.profileMusicStyle;
+  if (style === 'minimal') {
+    ctx.globalAlpha = 0.32;
+    ctx.fillRect(0, height / 2 - 1, width, 2);
+    ctx.globalAlpha = 1;
+    ctx.fillRect(0, height / 2 - 1, width * progress, 2);
+    ctx.beginPath();
+    ctx.arc(Math.max(3, Math.min(width - 3, width * progress)), height / 2, 3, 0, 2 * Math.PI);
+    ctx.fill();
+    return;
+  }
   var bins = player.spectrum;
   var samples = player.waveform;
   var intensity = settings.ui.profileMusicIntensity / 100;
@@ -126,6 +137,27 @@ function paintProfileMusic(player) {
   // Спектр добавляет форму в пределах музыкального диапазона до 12 кГц.
   var lastBin = player.widget ? 0 : Math.min(bins.length - 1, Math.floor(12000 * samples.length / player.context.sampleRate));
   var cursor = progress * width;
+  if (style === 'wave') {
+    ctx.beginPath();
+    ctx.strokeStyle = player.ink;
+    ctx.lineWidth = 2;
+    for (var px = 0; px <= width; px += 2) {
+      var sample = player.widget ? 0.45 * Math.sin(px * 0.11 - elapsed * 6) * Math.cos(px * 0.035 + elapsed)
+        : samples[Math.floor(px / width * (samples.length - 1))];
+      var amplitude = animate ? Math.tanh(sample * intensity * 4) : 0;
+      ctx.lineTo(px, height / 2 + amplitude * (height / 2 - 2));
+    }
+    ctx.globalAlpha = 0.45;
+    ctx.stroke();
+    ctx.save();
+    ctx.clip(new Path2D('M0 0 H' + cursor + ' V' + height + ' H0 Z'));
+    ctx.globalAlpha = 1;
+    ctx.stroke();
+    ctx.restore();
+    ctx.globalAlpha = 1;
+    ctx.fillRect(Math.min(width - 2, cursor), 1, 2, height - 2);
+    return;
+  }
   var count = Math.ceil(width / 4);
   if (player.heights?.length !== count) player.heights = new Float32Array(count);
   // Огибающая по времени, чтобы скорость движения не зависела от частоты экрана.
@@ -157,7 +189,7 @@ function paintProfileMusic(player) {
         peak = Math.max(peak, Math.abs(samples[j]));
       }
       var frequency = Math.pow(band / 255, 1.65);
-      var signal = 0.62 * frequency + 0.22 * Math.min(1, peak * 3) + 0.16 * pulse;
+      var signal = style === 'spectrum' ? frequency : 0.62 * frequency + 0.22 * Math.min(1, peak * 3) + 0.16 * pulse;
       // На высокой интенсивности усиливаем тихие детали без срезания пиков.
       level = 1 - Math.pow(1 - signal, strength);
     }
@@ -167,8 +199,12 @@ function paintProfileMusic(player) {
     player.heights[x / 4] = smooth;
     var size = 3 + smooth * (height - 5);
     ctx.globalAlpha = x < cursor ? 1 : 0.58;
-    ctx.fillRect(x, (height - size) / 2, 2.5, size);
+    if (style === 'spectrum') {
+      ctx.fillStyle = 'hsl(' + (190 + x / width * 110) + ' 85% 72%)';
+      ctx.fillRect(x, height - size, 3, size);
+    } else ctx.fillRect(x, (height - size) / 2, 2.5, size);
   }
+  ctx.fillStyle = player.ink;
   ctx.globalAlpha = 1;
   ctx.fillRect(Math.min(width - 2, cursor), 1, 2, height - 2);
 }
@@ -178,7 +214,7 @@ function refreshProfileMusicBar(player) {
   var last = -Infinity;
   function draw(now) {
     if (!(player.audio || player.widget) || player !== profileMusic) return;
-    if (now - last >= (player.reducedMotion.matches || !settings.ui.profileMusicIntensity ? 250 : 16)) {
+    if (now - last >= (settings.ui.profileMusicStyle === 'minimal' || player.reducedMotion.matches || !settings.ui.profileMusicIntensity ? 250 : 16)) {
       paintProfileMusic(player);
       last = now;
     }

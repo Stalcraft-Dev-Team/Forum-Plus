@@ -12,7 +12,8 @@ function removeProfileAlbum(player) {
 
 function updateProfileAlbum(player) {
   if (!player.albumPanel) return;
-  var list = player.albumPanel.lastElementChild;
+  var list = player.albumPanel.querySelector('.fp-album-list');
+  player.albumPanel.querySelector('nav button').disabled = !!player.queue && !player.queuePos;
   var row = list.children[player.trackIndex];
   if (!row) return;
   if (row !== player.albumRow) {
@@ -56,6 +57,37 @@ function mountProfileAlbum(player, card) {
   add(meta, 'small', album.artist).title = album.artist;
   var list = add(panel, 'div');
   list.className = 'fp-album-list';
+  var controls = add(panel, 'nav');
+  controls.setAttribute('aria-label', 'Управление альбомом');
+  function control(label, text, action) {
+    var button = add(controls, 'button', text);
+    button.type = 'button';
+    button.setAttribute('aria-label', label);
+    button.title = label;
+    button.addEventListener('click', function () {
+      if (player === profileMusic) action();
+    });
+    return button;
+  }
+  control('Предыдущая песня', '⏮', function () {
+    if (player.queue) {
+      if (player.queuePos > 0) selectProfileTrack(player, player.queue[--player.queuePos]);
+      return;
+    }
+    var index = player.trackIndex;
+    for (var i = 0; i < album.tracks.length; i++) {
+      index = (index + album.tracks.length - 1) % album.tracks.length;
+      if (album.tracks[index].url) return selectProfileTrack(player, index);
+    }
+  });
+  var shuffle = control('Перемешать', 'Перемешать', function () {
+    player.queue = player.queue ? null : shuffledAlbumOrder(player);
+    player.queuePos = 0;
+    shuffle.setAttribute('aria-pressed', String(!!player.queue));
+    updateProfileAlbum(player);
+  });
+  shuffle.setAttribute('aria-pressed', String(!!player.queue));
+  control('Следующая песня', '⏭', function () { nextProfileTrack(player, true); });
   album.tracks.forEach(function (track, index) {
     var row = add(list, 'button');
     row.type = 'button';
@@ -72,7 +104,15 @@ function mountProfileAlbum(player, card) {
     var index = Array.prototype.indexOf.call(list.children, row);
     if (index === player.trackIndex && !player.failed) {
       if (!player.button.disabled) toggleProfileAudio(player);
-    } else selectProfileTrack(player, index);
+    } else {
+      if (player.queue) {
+        var old = player.queue.indexOf(index);
+        player.queue.splice(old, 1);
+        if (old <= player.queuePos) player.queuePos--;
+        player.queue.splice(++player.queuePos, 0, index);
+      }
+      selectProfileTrack(player, index);
+    }
   });
   card.after(panel);
   // Панель расположена за пределами UserCard и не наследует её локальные переменные.
@@ -118,7 +158,31 @@ function mountProfileAlbum(player, card) {
   syncSize();
 }
 
+function shuffledAlbumOrder(player) {
+  var order = [];
+  player.album.tracks.forEach(function (track, index) {
+    if (track.url && index !== player.trackIndex) order.push(index);
+  });
+  for (var i = order.length - 1; i > 0; i--) {
+    var j = Math.floor(Math.random() * (i + 1));
+    var temp = order[i];
+    order[i] = order[j];
+    order[j] = temp;
+  }
+  return [player.trackIndex].concat(order);
+}
+
 function nextProfileTrack(player, wrap) {
+  if (player.queue) {
+    if (player.queuePos + 1 >= player.queue.length) {
+      if (!wrap) return false;
+      player.queue = shuffledAlbumOrder(player);
+      player.queuePos = 0;
+    }
+    if (player.queue.length > 1) player.queuePos++;
+    selectProfileTrack(player, player.queue[player.queuePos]);
+    return true;
+  }
   var tracks = player.album.tracks;
   var index = player.trackIndex + 1;
   while (index < tracks.length && !tracks[index].url) index++;
@@ -141,6 +205,7 @@ function selectProfileTrack(player, index) {
   player.end = useClip ? player.configEnd : 0;
   player.trackIndex = index;
   player.trackUrl = track.url;
+  player.logged = false;
   player.title = track.title;
   player.skipped = [];
   player.streamUrl = player.hlsFailure = null;

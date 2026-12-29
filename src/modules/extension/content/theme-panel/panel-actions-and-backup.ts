@@ -388,14 +388,14 @@ if (backupExportBtn) {
     // один снимок хранилища, даже если в панели ещё видна старая копия.
     var pending = await Promise.allSettled(pendingBackupWrites);
     var writeFailed = pending.some(function (result) { return result.status === 'rejected' || !result.value; });
-    var data = await safeStorageGet([SETTINGS_KEY, GRADIENT_KEY, PRESET_KEY, COMPOSER_TEMPLATES_KEY, sevenTvFavoritesKey], 'local');
+    var data = await safeStorageGet([SETTINGS_KEY, GRADIENT_KEY, PRESET_KEY, COMPOSER_TEMPLATES_KEY, sevenTvFavoritesKey, 'fpMusicHistory'], 'local');
     if (!data) {
       setStatus('Не удалось прочитать данные расширения. Резервная копия не создана.');
       return;
     }
     var makeBlob = function (compact) {
       var json = core.exportFullBackup(data[SETTINGS_KEY], data[GRADIENT_KEY], data[PRESET_KEY],
-        data[COMPOSER_TEMPLATES_KEY], data[sevenTvFavoritesKey], compact);
+        data[COMPOSER_TEMPLATES_KEY], data[sevenTvFavoritesKey], compact, data.fpMusicHistory);
       return new Blob([json], { type: 'application/json;charset=utf-8' });
     };
     var blob = makeBlob(false);
@@ -495,6 +495,7 @@ async function restoreFullBackup(backup, raw, before, keys) {
       [PRESET_KEY]: backup.presets
     };
     if (backup.hasTemplates) payload[COMPOSER_TEMPLATES_KEY] = backup.templates;
+    if (backup.musicHistory) payload.fpMusicHistory = backup.musicHistory;
     if (favorites) payload[sevenTvFavoritesKey] = favorites;
     previousTemplates = composerTemplates;
     importOptions = {

@@ -35,6 +35,8 @@ var DEFAULT_UI_CONFIG = {
   profileBannerDim: 40,
   profileMusicVolume: 20,
   profileMusicIntensity: 50,
+  profileMusicStyle: 'bars',
+  profileMusicHistory: true,
   profileThemesEnabled: true,
   profileEditButtonVisible: true,
   hideProfileBioChip: false,

@@ -103,7 +103,27 @@ function stopProfileMusic() {
   if (!previous) return;
   removeProfileAlbum(previous);
   previous.bar.remove();
-  releaseProfileAudio(previous);
+  if (!previous.playing || !previous.volume || (!previous.widget && !previous.gain)) {
+    return releaseProfileAudio(previous);
+  }
+  // Новый плеер уже независим. Завершаем только старый источник.
+  previous.visibility?.disconnect();
+  previous.resize?.disconnect();
+  cancelAnimationFrame(previous.frame);
+  clearTimeout(previous.clipTimer);
+  var timer;
+  if (previous.widget) {
+    var level = profileMusicLevel(previous);
+    var started = performance.now();
+    timer = setInterval(function () {
+      var remaining = Math.max(0, 1 - (performance.now() - started) / 320);
+      previous.widget?.volume(level * remaining);
+    }, 32);
+  } else setProfileMusicGain(previous, 0, 0.32);
+  setTimeout(function () {
+    clearInterval(timer);
+    releaseProfileAudio(previous);
+  }, 340);
 }
 
 function checkProfileMusicRoute() {
@@ -149,6 +169,10 @@ function showProfileMusicButton(player, playing) {
     player.button.disabled = false;
     musicPreviewStatus.textContent = player.title;
     return;
+  }
+  if (playing && !player.logged && settings.ui.profileMusicHistory) {
+    player.logged = true;
+    saveMusicListen({ user: player.user, title: player.title, url: player.trackUrl || player.url, time: Date.now() });
   }
   var action = playing ? 'Пауза' : 'Включить трек';
   player.button.disabled = false;

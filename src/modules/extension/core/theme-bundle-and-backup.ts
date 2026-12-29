@@ -153,7 +153,7 @@ function normalizeSevenTvFavorites(value) {
   return Array.from(items.values());
 }
 
-function exportFullBackup(settingsObj, gradientObj, presetsArr, templatesArr, sevenTvFavorites, compact) {
+function exportFullBackup(settingsObj, gradientObj, presetsArr, templatesArr, sevenTvFavorites, compact, musicHistory) {
   var backedUpSettings = normalizeSettings(settingsObj);
   if (isLocalFontId(backedUpSettings.ui.postFontFamily)) backedUpSettings.ui.postFontFamily = 'system';
   return JSON.stringify({
@@ -164,6 +164,7 @@ function exportFullBackup(settingsObj, gradientObj, presetsArr, templatesArr, se
     gradient: normalizeGradient(gradientObj),
     presets: normalizePresetsArray(presetsArr),
     templates: normalizeComposerTemplates(templatesArr),
+    musicHistory: normalizeMusicHistory(musicHistory),
     sevenTvFavorites: normalizeSevenTvFavorites(sevenTvFavorites)
   }, null, compact ? 0 : 2);
 }
@@ -195,7 +196,7 @@ function isBackupSection(value, defaults, complete, optional) {
 function isBackupSettings(value, version) {
   // Формат 2 использовался с 1.0.0 по 1.0.6. Часть переключателей появилась позже.
   var optional = version < 4 ? ['hideProfileBioChip', 'hideProfileControls', 'sevenTvEnabled'] : [];
-  optional.push('profileBannerDim', 'profileMusicEnabled', 'profileMusicLoop', 'profileMusicVolume', 'profileMusicIntensity');
+  optional.push('profileBannerDim', 'profileMusicEnabled', 'profileMusicLoop', 'profileMusicVolume', 'profileMusicIntensity', 'profileMusicStyle', 'profileMusicHistory');
   if (version === 2) optional.push(
     'customPostFontSizeEnabled', 'customPostLineHeightEnabled', 'showDevBadges', 'profileThemesEnabled',
     'profileEditButtonVisible', 'vipHighlightEnabled', 'threadStatsEnabled', 'forumShortcutsEnabled',
@@ -302,6 +303,7 @@ function parseFullBackup(rawText, current) {
       presets: normalizePresetsArray(parsed.presets),
       hasTemplates: parsed.templates !== undefined,
       templates: normalizeComposerTemplates(parsed.templates),
+      musicHistory: Array.isArray(parsed.musicHistory) ? normalizeMusicHistory(parsed.musicHistory) : null,
       sevenTvFavorites: normalizeSevenTvFavorites(parsed.sevenTvFavorites)
     }
   };

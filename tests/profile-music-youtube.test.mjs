@@ -18,7 +18,7 @@ function setup(preview = false) {
   const clear = fn => timers.delete(fn);
   let observe, finishes = 0;
   const ctx = {
-    profileMusic: preview ? null : player, musicPreviewStatus: preview ? anchor : null,
+    profileMusic: preview ? null : player, profileMusicPreview: preview ? player : null, musicPreviewStatus: preview ? anchor : null,
     window: events, location: { origin: 'https://forum.test' }, navigator: {},
     settings: { ui: { profileMusicVolume: 42 } },
     setInterval: schedule, setTimeout: schedule, clearInterval: clear, clearTimeout: clear,

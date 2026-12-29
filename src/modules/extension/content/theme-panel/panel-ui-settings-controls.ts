@@ -189,7 +189,10 @@ panel.querySelectorAll('[data-ui-seg]').forEach(function (group) {
       syncForumThemeRoot();
       syncUiControls();
       saveStorage();
-      setStatus(key === 'rainFps' || key === 'liquidGlassMode' ? 'Настройка эффекта сохранена' : 'Расположение обновлено');
+      if (key === 'profileMusicStyle' && profileMusic && (profileMusic.audio || profileMusic.widget)) {
+        refreshProfileMusicBar(profileMusic);
+      }
+      setStatus(key === 'profileMusicStyle' || key === 'rainFps' || key === 'liquidGlassMode' ? 'Настройка эффекта сохранена' : 'Расположение обновлено');
     });
   });
 });
@@ -270,5 +273,54 @@ if (randomThemeBtn) {
   saveStorage(null, { replaceTheme: true });
   renderColorControls();
   setStatus('Случайная тема создана');
+  });
+}
+
+var listensPanel = panel.querySelector('.fp-listens');
+var listensClear = listensPanel?.querySelector('button');
+listensPanel?.addEventListener('toggle', renderMusicHistory);
+listensClear?.addEventListener('click', function () {
+  if (window.confirm('Очистить историю прослушивания на этом устройстве?')) saveMusicListen(null);
+});
+
+async function saveMusicListen(entry) {
+  try {
+    var storage = getExtensionStorage('local');
+    await withLocalSettingsLock(storage, function (current, local) {
+      if (entry && current?.ui?.profileMusicHistory === false) return;
+      var rows = core.normalizeMusicHistory(local.fpMusicHistory);
+      return storage.set({ fpMusicHistory: entry ? core.normalizeMusicHistory([entry].concat(rows)) : [] });
+    }, ['fpMusicHistory']);
+    renderMusicHistory();
+  } catch (_) {
+    showStorageUnavailable();
+  }
+}
+
+async function renderMusicHistory() {
+  var list = listensPanel.querySelector('div');
+  list.replaceChildren();
+  listensClear.hidden = true;
+  if (!listensPanel.open) return;
+  var data = await safeStorageGet('fpMusicHistory', 'local');
+  if (!data || !listensPanel.open) return;
+  var rows = core.normalizeMusicHistory(data.fpMusicHistory);
+  list.replaceChildren();
+  if (!rows.length) list.textContent = 'Здесь появятся треки из прослушанных профилей.';
+  listensClear.hidden = !rows.length;
+  rows.forEach(function (item) {
+    var row = document.createElement('div');
+    var track = document.createElement('a');
+    track.textContent = item.title || 'Открыть трек';
+    track.href = item.url;
+    track.target = '_blank';
+    track.rel = 'noopener noreferrer';
+    var user = document.createElement('a');
+    user.textContent = '@' + item.user;
+    user.href = '/u/' + encodeURIComponent(item.user.toWellFormed());
+    var time = document.createElement('time');
+    time.textContent = new Date(item.time).toLocaleString('ru-RU', { dateStyle: 'short', timeStyle: 'short' });
+    row.append(track, user, time);
+    list.appendChild(row);
   });
 }

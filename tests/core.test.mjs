@@ -2710,6 +2710,8 @@ test('normalizeSettings applies 8-color defaults and clamps extended UI config c
     profileBannerDim: 40,
     profileMusicVolume: 20,
     profileMusicIntensity: 50,
+    profileMusicStyle: 'bars',
+    profileMusicHistory: true,
     profileThemesEnabled: true,
     profileEditButtonVisible: true,
     hideProfileBioChip: false,
@@ -5922,4 +5924,23 @@ test('profile music clips round-trip in seconds and invalid intervals revert to 
   for (const pair of [[-1, 10], [2, 2], [6, 5], [0, 86401], ['1', 5], [1.5, 6]]) {
     assert.deepEqual(roundTrip(...pair), [0, 0]);
   }
+});
+
+test('Profile music styles and local listening history survive backup', () => {
+  for (const style of ['bars', 'wave', 'minimal', 'spectrum']) {
+    assert.equal(core.normalizeUiConfig({ profileMusicStyle: style }).profileMusicStyle, style);
+  }
+  assert.equal(core.normalizeUiConfig({ profileMusicStyle: 'other' }).profileMusicStyle, 'bars');
+  assert.equal(core.normalizeUiConfig({ profileMusicHistory: false }).profileMusicHistory, false);
+  const a = { user: 'user', url: 'https://soundcloud.com/user/song', title: 'Track', time: 123 };
+  const rows = core.normalizeMusicHistory([null, { ...a, url: 'javascript:1' }, a, a, { ...a, user: 'other' }]);
+  assert.equal(rows.length, 2);
+  assert.equal(core.normalizeMusicHistory(Array.from({ length: 60 }, (_, i) => ({ ...a, user: String(i) }))).length, 50);
+  const backup = core.exportFullBackup({}, {}, [], [], [], false, rows);
+  assert.deepEqual(core.parseFullBackup(backup).backup.musicHistory, rows);
+  const old = JSON.parse(backup);
+  delete old.musicHistory;
+  delete old.settings.ui.profileMusicStyle;
+  delete old.settings.ui.profileMusicHistory;
+  assert.equal(core.parseFullBackup(JSON.stringify(old)).backup.musicHistory, null);
 });

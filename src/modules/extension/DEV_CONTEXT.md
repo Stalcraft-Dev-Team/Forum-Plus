@@ -132,3 +132,6 @@
 ## Музыка профиля
 
 musicUrl хранится в FPP1 как m и наследуется FPP2. mt = [musicStart, musicEnd] задаёт границы в секундах. mi = musicTrackId задаёт ID стартовой песни альбома без фильтрации очереди. Без mt играет полная запись. Настройки ui.profileMusicEnabled, ui.profileMusicLoop (по умолчанию false) и ui.profileMusicVolume входят в бэкап. fpSoundCloudClient — временный кэш публичного client_id на сутки, не переносится в бэкапе. FP_RESOLVE_PROFILE_MUSIC возвращает url, title и признак hls, widget или youtube либо error. Временные ссылки повторно используются 90 секунд. Для альбома возвращаются playlist, title, artist, artwork и tracks (duration в секундах). Очередь запрашивает поток только при выборе записи. Пустой url означает недоступный трек.
+
+### Музыка профиля
+В ui хранятся profileMusicStyle (bars, wave, spectrum, minimal) и profileMusicHistory (по умолчанию true). Локальный ключ fpMusicHistory содержит до 50 пар трек/профиль с полями url, title, user, time. Входит в полный JSON-бэкап как musicHistory, не передаётся в sync. Восстановление старого файла без musicHistory сохраняет список.

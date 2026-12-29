@@ -153,6 +153,10 @@ function normalizeUiConfig(raw, legacyHighlight) {
       ? input.profileMusicLoop : DEFAULT_UI_CONFIG.profileMusicLoop,
     profileBannerDim: Number.isFinite(input.profileBannerDim)
       ? clampNumber(input.profileBannerDim, 0, 100, DEFAULT_UI_CONFIG.profileBannerDim) : DEFAULT_UI_CONFIG.profileBannerDim,
+    profileMusicStyle: ['bars', 'wave', 'spectrum', 'minimal'].includes(input.profileMusicStyle)
+      ? input.profileMusicStyle : DEFAULT_UI_CONFIG.profileMusicStyle,
+    profileMusicHistory: typeof input.profileMusicHistory === 'boolean'
+      ? input.profileMusicHistory : DEFAULT_UI_CONFIG.profileMusicHistory,
     profileMusicIntensity: Number.isFinite(input.profileMusicIntensity)
       ? clampNumber(input.profileMusicIntensity, 0, 100, DEFAULT_UI_CONFIG.profileMusicIntensity)
       : DEFAULT_UI_CONFIG.profileMusicIntensity,

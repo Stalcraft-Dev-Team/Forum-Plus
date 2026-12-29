@@ -288,3 +288,39 @@ test('YouTube returns only a canonical embed link without network requests', asy
   assert.deepEqual({ ...await resolve(url + '?si=test') }, { youtube: true, url, title: 'YouTube' });
   await assert.rejects(resolve('https://youtu.be/invalid'), /youtubeEmbed/);
 });
+
+test('Shuffle plays each available song once and avoids immediate repetition on wrap', () => {
+  const ctx = {};
+  vm.runInNewContext(fs.readFileSync(new URL('../src/modules/extension/content/theme-panel/profile-music-album.ts', import.meta.url), 'utf8'), ctx);
+  ctx.selectProfileTrack = (player, index) => { player.trackIndex = index; };
+  const player = { trackIndex: 2, queuePos: 0, album: { tracks: [{ url: 'a' }, {}, { url: 'b' }, { url: 'c' }] } };
+  player.queue = ctx.shuffledAlbumOrder(player);
+  const played = [2];
+  for (let i = 0; i < 2; i++) {
+    assert.equal(ctx.nextProfileTrack(player, false), true);
+    played.push(player.trackIndex);
+  }
+  assert.deepEqual(played.sort(), [0, 2, 3]);
+  assert.equal(ctx.nextProfileTrack(player, false), false);
+  const last = player.trackIndex;
+  assert.equal(ctx.nextProfileTrack(player, true), true);
+  assert.notEqual(player.trackIndex, last);
+});
+
+test('Closing a playing profile fades the old source and leaves a new player alone', () => {
+  const ctx = musicPlayer();
+  let cleanup, released, ramp;
+  const old = ctx.profileMusic = { bar: { remove() {} }, playing: true, volume: 20, gain: {} };
+  ctx.removeProfileAlbum = ctx.cancelAnimationFrame = () => {};
+  ctx.clearInterval = () => {};
+  ctx.setTimeout = cb => { cleanup = cb; };
+  ctx.setProfileMusicGain = (...args) => { ramp = args; };
+  ctx.releaseProfileAudio = p => { released = p; };
+  ctx.stopProfileMusic();
+  assert.deepEqual(ramp, [old, 0, 0.32]);
+  assert.equal(released, undefined);
+  const next = ctx.profileMusic = {};
+  cleanup();
+  assert.equal(released, old);
+  assert.equal(ctx.profileMusic, next);
+});
