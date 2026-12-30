@@ -76,11 +76,14 @@ function addComposerStripRanges(text, ranges) {
   }
   for (var url of text.matchAll(/<https?:\/\/[^\s<>]+>|https?:\/\/[^\s<>\[\]]+/gi)) {
     var end = url.index + url[0].length;
-    // У обычной ссылки закрывающая пара может оказаться в конце адреса.
+    // У обычной ссылки закрывающая пара может стоять перед пунктуацией.
+    // Сам адрес (включая его параметры) оставляем без изменений.
+    var closeAt = end;
+    while (closeAt > url.index && /[.,!?;:…»”]/.test(text[closeAt - 1])) closeAt--;
     var marker = text.slice(Math.max(0, url.index - 2), url.index);
-    if (/^(?:~~|__|\*\*)$/.test(marker) && url[0].endsWith(marker)) end -= 2;
-    else if (marker.endsWith('*') && url[0].endsWith('*')) end--;
-    else if ((marker === '~(' || marker === '^(') && url[0].endsWith(')')) end--;
+    if (/^(?:~~|__|\*\*)$/.test(marker) && text.endsWith(marker, closeAt)) end = closeAt - 2;
+    else if (marker.endsWith('*') && text[closeAt - 1] === '*') end = closeAt - 1;
+    else if ((marker === '~(' || marker === '^(') && text[closeAt - 1] === ')') end = closeAt - 1;
     ranges.push([url.index, end]);
   }
   ranges.sort(function (a, b) { return a[0] - b[0] || b[1] - a[1]; });

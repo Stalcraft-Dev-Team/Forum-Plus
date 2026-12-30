@@ -415,6 +415,20 @@ test('Снятие оформления сохраняет буквальный 
   assert.equal(strip('~~\x60~x~\x60 и :cat_JAM:~~'), '\x60~x~\x60 и :cat_JAM:');
 });
 
+test('Знаки препинания после ссылки не мешают снять её оформление и сохранить адрес (#175)', () => {
+  for (const [open, close] of [['**', '**'], ['__', '__'], ['~~', '~~'], ['*', '*'], ['~(', ')'], ['^(', ')']]) {
+    for (const url of ['https://ex.bo/~~abc~~', 'https://ex.bo/a_(b)?q=__abc__', 'https://ex.bo/**a**?v=1.2']) {
+      for (const suffix of ['.', '?!', ', далее', ';']) {
+        const marked = open + url + close;
+        const text = 'до ' + marked + suffix;
+        assert.equal(core.stripComposerFormatting(text), 'до ' + url + suffix, text);
+        assert.equal(core.stripComposerFormatting(text, 3, 3 + marked.length), url, text);
+        assert.equal(core.stripComposerFormatting(text, 3 + open.length, 3 + open.length + url.length), url);
+      }
+    }
+  }
+});
+
 test('Выделение от обычного текста до середины адреса или кода не портит их (#175)', () => {
   for (const fragment of ['[ссылка](https://ex.bo/~~x~~/abc)', '[code]~~x~~[/code]', '\x60~~x~~\x60']) {
     const text = 'a **до** ' + fragment + ' ~~после~~ b';
