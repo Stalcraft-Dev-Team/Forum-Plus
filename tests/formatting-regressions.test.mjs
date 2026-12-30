@@ -487,6 +487,43 @@ test('Одна пара маркеров охватывает несколько
   assert.equal(core.stripComposerFormatting(rows), rows);
 });
 
+test('Скобка в пути ссылки внутри спойлера не закрывает внешний индекс (#192)', () => {
+  for (const [open, close] of [['[spoiler]', '[/spoiler]'], ['>!', '!<'], ['||', '||'], ['[b]', '[/b]']]) {
+    for (const address of ['https://ex.bo/a(b)', 'https://ex.bo/a(b(c))', 'https://ex.bo/~(5)']) {
+      for (const index of ['~', '^']) {
+        const inner = open + address + close;
+        const text = index + '(' + inner + ')';
+        assert.equal(core.stripComposerFormatting(text), open === '[b]' ? address : inner, text);
+        assert.equal(core.stripComposerFormatting(text, 2, 2 + inner.length), open === '[b]' ? address : inner);
+        assert.ok(render(text).includes(address), text);
+      }
+    }
+  }
+});
+
+test('Вложенные внешние пары охватывают адрес целиком и не забирают знаки из параметров (#175)', () => {
+  for (const wrapper of ['~(^(X))', '^(~(X))', '****X****', '***X***', '**(X)**']) {
+    const url = 'https://ex.bo/a(b)';
+    assert.equal(render(wrapper.replace('X', url)), render(wrapper).replace('X', url));
+    assert.equal(core.stripComposerFormatting(wrapper.replace('X', url)), core.stripComposerFormatting(wrapper).replace('X', url));
+  }
+  for (const [open, close, left, right] of [
+    ['**~~', '~~**', '<strong><del>', '</del></strong>'],
+    ['~~**', '**~~', '<del><strong>', '</strong></del>'],
+    ['__*', '*__', '<strong><em>', '</em></strong>'],
+    ['***', '***', '<em><strong>', '</strong></em>'],
+    ['~(~~', '~~)', '<sub><del>', '</del></sub>'],
+    ['**^(', ')**', '<strong><sup>', '</sup></strong>']
+  ]) {
+    for (const url of ['https://ex.bo', 'https://ex.bo/a(b)', 'https://ex.bo/?tag[]=~~x~~']) {
+      const source = open + url + close + '.';
+      assert.equal(render(source), left + url + right + '.', source);
+      assert.equal(core.stripComposerFormatting(source), url + '.', source);
+      assert.equal(render(solid(source)), render(source));
+    }
+  }
+});
+
 test('Знаки препинания после ссылки не мешают снять её оформление и сохранить адрес (#175)', () => {
   for (const [open, close] of [['**', '**'], ['__', '__'], ['~~', '~~'], ['*', '*'], ['~(', ')'], ['^(', ')']]) {
     for (const url of ['https://ex.bo/~~abc~~', 'https://ex.bo/a_(b)?q=__abc__', 'https://ex.bo/**a**?v=1.2']) {

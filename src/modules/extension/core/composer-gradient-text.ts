@@ -209,26 +209,42 @@ var composerUploadTag = new RegExp('\\[upl-image-preview\\b((?:' + composerUrlBr
 // Одна пара может охватывать несколько ссылок. Смотрим только текст
 // между ними, чтобы не перечитывать целую строку для каждого адреса.
 function createComposerUrlBoundary(text) {
-  var open = new Set(), offset = 0;
+  var open = new Set(), offset = 0, parens = 0;
   return function (url, index) {
-    for (var match of text.slice(offset, index).matchAll(/[\r\n]|\*\*?|_{1,3}|~~|[~^]\(|\)/g)) {
+    for (var match of text.slice(offset, index).matchAll(/[\r\n()]|\*{1,4}|_{1,3}|~~/g)) {
       var token = match[0];
-      if (token === '\r' || token === '\n') open.clear();
-      else if (token === ')') open.delete(')');
-      else if (token.endsWith('(')) open.add(')');
+      if (token === '\r' || token === '\n') {
+        open.clear();
+        parens = 0;
+      } else if (token === '(') parens++;
+      else if (token === ')') parens = Math.max(0, parens - 1);
       else if (!open.delete(token) && !/\s/.test(text[offset + match.index + token.length])) open.add(token);
     }
     offset = index + url.length;
+    if (!open.size && !parens) return url.length;
     var end = url.length;
     while (end && /[.,!?;:…»”]/.test(url[end - 1])) end--;
-    for (var marker of open) {
-      if (!url.endsWith(marker, end)) continue;
-      // Парные знаки внутри параметра (?tag[]=~~abc~~) принадлежат адресу.
-      if (marker.length > 1 && url.slice(0, end).split(marker).length % 2 !== 0) continue;
-      offset = index + end - marker.length;
-      return offset - index;
+    // У **~~адрес~~** обе пары внешние. Каждую снимаем не более одного
+    // раза, а парные знаки пути a(b) или параметра ?tag[]=~~x~~ оставляем.
+    var pending = new Set(open);
+    var close = parens && Math.min(parens, url.split(')').length - url.split('(').length);
+    while (pending.size || close > 0) {
+      var previous = end;
+      while (close > 0 && url[end - 1] === ')') {
+        end--;
+        close--;
+      }
+      for (var marker of pending) {
+        if (!url.endsWith(marker, end)) continue;
+        if (marker.length > 1 && url.slice(0, end).split(marker).length % 2 !== 0) continue;
+        pending.delete(marker);
+        end -= marker.length;
+        break;
+      }
+      if (previous === end) break;
+      offset = index + end;
     }
-    return url.length;
+    return offset - index;
   };
 }
 
