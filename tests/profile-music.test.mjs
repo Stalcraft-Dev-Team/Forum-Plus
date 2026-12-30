@@ -117,6 +117,67 @@ test('Отключение музыки при открытом редактор
   assert.equal(d.previews.length, 1);
 });
 
+function musicGlobalToggle(enabled) {
+  const d = musicDraft(true);
+  const { ctx } = d, started = [], writes = [], statuses = [];
+  Object.assign(ctx, {
+    globalEnabled: enabled, isForumPlusActive: () => ctx.globalEnabled,
+    GLOBAL_ENABLED_KEY: 'global', galleryModal: null, mediaLightbox: null,
+    clearHoveredPostHighlight() {}, document: { getElementById() {} },
+    syncGlobalToggleUi() {}, syncForumThemeRoot() {}, syncLauncherAndPanelLayout() {},
+    applyPostEnhancements() {}, setStatus(text) { statuses.push(text); },
+    syncProfileEnhancementsHook() { if (ctx.canLoadProfileMusic()) started.push(writes.length); },
+    safeStorageSet(values, area) {
+      assert.equal(area, 'local');
+      return new Promise(resolve => writes.push({ enabled: values.global, resolve }));
+    }
+  });
+  const file = new URL('../src/modules/extension/content/theme-panel/global-toggle-and-profile-style-guard.ts', import.meta.url);
+  const source = fs.readFileSync(file, 'utf8');
+  vm.runInNewContext(source.slice(source.indexOf('function setGlobalEnabled'), source.indexOf('syncGlobalToggleUiHook =')), ctx);
+  return { ...d, started, writes, statuses };
+}
+
+test('На открытом профиле общий переключатель запускает музыку только после подтверждения записи (#190)', async () => {
+  for (const result of ['saved', 'rejected', 'cancelled', 'another-tab']) {
+    const { ctx, writes, started, statuses } = musicGlobalToggle(false);
+    const pending = ctx.setGlobalEnabled(true, true, true);
+    assert.equal(writes[0].enabled, true);
+    assert.equal(ctx.globalEnabled, false);
+    assert.equal(statuses.length + started.length, 0);
+    if (result === 'cancelled' || result === 'another-tab') {
+      ctx.setGlobalEnabled(false, result === 'cancelled', false);
+      if (result === 'cancelled') {
+        assert.equal(writes[1].enabled, false);
+        writes[1].resolve(true);
+      } else assert.equal(writes.length, 1);
+    }
+    writes[0].resolve(result !== 'rejected');
+    await pending;
+    assert.equal(ctx.globalEnabled, result === 'saved');
+    assert.deepEqual(started, result === 'saved' ? [1] : []);
+    if (result === 'rejected') assert.match(statuses.at(-1), /не удалось/i);
+    if (result === 'cancelled' || result === 'another-tab') assert.equal(statuses.length, 0);
+  }
+});
+
+test('Переключение Forum+ в другой вкладке возвращает предпрослушивание без изменения ссылки (#175)', () => {
+  const d = musicGlobalToggle(true);
+  const listen = d.element('[data-pe-listen]'), load = d.element('[data-pe-load-music]');
+  d.type('https://soundcloud.com/user/song');
+  listen.click();
+  assert.equal(d.previews.length, 1);
+  d.ctx.setGlobalEnabled(false, false, false);
+  assert.equal(d.ctx.profileMusicPreview, null);
+  assert.equal(listen.disabled && load.disabled, true);
+  d.ctx.setGlobalEnabled(true, false, false);
+  assert.equal(listen.disabled || load.disabled, false);
+  assert.equal(d.previews.length, 1);
+  listen.click();
+  assert.equal(d.previews.length, 2);
+  assert.equal(d.writes.length + d.sent.length, 0);
+});
+
 test('Явная загрузка альбома возвращает выбор и шкалу без автозапуска (#183)', async () => {
   const track = { id: 8, title: 'Test', url: 'https://soundcloud.com/user/song', duration: 67 };
   const d = musicDraft(true, async msg => msg.url.startsWith('https://on.soundcloud.com/')
@@ -487,6 +548,7 @@ test('Widget accepts only its own messages, respects activation, loops clips and
     emit('playProgress', { currentPosition: 5100 });
     assert.equal(sent.at(-1).method, 'play');
     emit('play');
+    emit('isPaused', false);
     assert.equal(player.playing, true);
     player.widget.pause();
     emit('playProgress', { currentPosition: 2400 });
@@ -497,6 +559,46 @@ test('Widget accepts only its own messages, respects activation, loops clips and
   } finally { player.widget.destroy(); }
   assert.equal(removed(), true);
   assert.equal(receiver(), null);
+});
+
+test('Пауза SoundCloud не снимается поздним прогрессом, перемоткой или ответом предыдущего запуска (#190)', () => {
+  const { player, emit, sent } = soundCloudWidget();
+  try {
+    emit('ready');
+    emit('getDuration', 8000);
+    player.widget.play();
+    emit('playProgress', { currentPosition: 2000 });
+    assert.equal(player.playing, false);
+    emit('play', { currentPosition: 2000 });
+    emit('pause', { currentPosition: 2000 });
+    emit('pause', { currentPosition: 2000 });
+    emit('isPaused', false);
+    emit('playProgress', { currentPosition: 2000 });
+    emit('getPosition', 5001);
+    assert.equal(player.playing, false);
+    assert.equal(player.started, undefined);
+    assert.equal(sent.filter(m => m.method === 'play').length, 1);
+    player.widget.play();
+    emit('play', { currentPosition: 2000 });
+    assert.equal(sent.at(-1).method, 'isPaused');
+    emit('isPaused', false);
+    emit('playProgress', { currentPosition: 2400 });
+    assert.equal(player.playing, true);
+    emit('pause');
+    emit('playProgress', { currentPosition: 2450 });
+    assert.equal(player.playing, false);
+    player.widget.play();
+    emit('play');
+    emit('isPaused', true);
+    assert.equal(player.playing, false);
+    emit('playProgress', { currentPosition: 2520 });
+    assert.equal(player.playing, true);
+    player.widget.pause();
+    emit('play');
+    emit('isPaused', false);
+    assert.equal(player.playing, false);
+    assert.equal(sent.at(-1).method, 'pause');
+  } finally { player.widget.destroy(); }
 });
 
 test('Виджет учитывает начало и конец предпрослушивания между запросом и фактическим стартом (#189)', () => {
@@ -512,6 +614,7 @@ test('Виджет учитывает начало и конец предпро�
       assert.equal(level(), before ? 0 : 42);
       ctx.profileMusicPreview = before ? null : {};
       emit('play');
+      emit('isPaused', false);
       assert.equal(level(), before ? 42 : 0);
       assert.equal(player.playing, true);
     } finally { player.widget.destroy(); }

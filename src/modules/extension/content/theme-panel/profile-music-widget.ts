@@ -12,6 +12,7 @@ function mountProfileWidget(player, link) {
   console.debug(logTag, 'iframe.src', frame.src);
   // Вне карточки, иначе при переносе из мини-профиля iframe перезагрузится.
   var ready = false, wanted = false, timer, boundary;
+  var pausedByWidget = false, checkingPlay = false;
   var widget = player.widget = {
     duration: 0, currentTime: player.start || 0,
     seek: seek, play: play, pause: pause, destroy: destroy,
@@ -49,6 +50,7 @@ function mountProfileWidget(player, link) {
   function play() {
     if (!ready) return;
     wanted = true;
+    pausedByWidget = checkingPlay = false;
     player.blocked = false;
     player.button.disabled = true;
     syncWidgetVolume();
@@ -63,6 +65,7 @@ function mountProfileWidget(player, link) {
   }
   function pause() {
     wanted = false;
+    checkingPlay = false;
     clearTimeout(timer);
     clearTimeout(boundary);
     send('pause');
@@ -106,27 +109,46 @@ function mountProfileWidget(player, link) {
         } else play();
         break;
       case 'play':
+        if (!wanted) return send('pause');
+        pausedByWidget = false;
+        if (!player.playing) {
+          // При запрете автозапуска даже play может прийти перед парой
+          // pause и последним playProgress на прежней позиции.
+          syncWidgetVolume();
+          checkingPlay = true;
+          send('isPaused');
+        }
+        break;
+      case 'isPaused':
       case 'playProgress':
       case 'getPosition':
-        if (!wanted) {
-          if (msg.method === 'play') send('pause');
-          return;
+        if (!wanted || pausedByWidget) return;
+        var ms = msg.method === 'getPosition' ? value : value?.currentPosition;
+        if (msg.method === 'isPaused') {
+          if (!checkingPlay) return;
+          checkingPlay = false;
+          if (value !== false) return;
         }
-        if (!player.playing && msg.method !== 'getPosition') {
+        if (!player.playing) {
+          if (msg.method !== 'isPaused' &&
+              (msg.method !== 'playProgress' || !Number.isFinite(ms) || ms <= Math.round(widget.currentTime * 1000))) return;
+          checkingPlay = false;
           clearTimeout(timer);
           // Пока виджет запускался, пользователь мог включить или остановить предпрослушивание.
           syncWidgetVolume();
           player.started = true;
           showProfileMusicButton(player, true);
         }
-        var ms = msg.method === 'getPosition' ? value : value?.currentPosition;
         if (Number.isFinite(ms)) widget.currentTime = ms / 1000;
         if (player.end && widget.currentTime >= player.end) finishProfileMusic(player);
         else if (player.start && widget.currentTime < player.start - 0.1) seek(player.start);
         else scheduleBoundary();
         break;
       case 'pause':
-        if (player.playing && wanted) {
+        if (wanted && !pausedByWidget) {
+          pausedByWidget = true;
+          checkingPlay = false;
+          clearTimeout(timer);
           clearTimeout(boundary);
           showProfileMusicButton(player, false);
         }
