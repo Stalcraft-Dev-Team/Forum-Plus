@@ -8,6 +8,8 @@ var nyCountdownEl = panel.querySelector('[data-ny-countdown]');
 var nyCountdownLblEl = panel.querySelector('[data-ny-countdown-lbl]');
 var catalogCountEl = panel.querySelector('[data-catalog-count]');
 var nyCountdownInterval = null;
+var pendingNewYearMode = null;
+var newYearRetryAfter = 0;
 
 function renderExtensionThemeCards() {
   if (!extThemesGrid) return;
@@ -70,6 +72,9 @@ function checkJan11AutoStop(cd) {
   }
   var info = cd || core.getNewYearCountdown();
   if (!info.isHolidaySeason || info.remainingMs <= 0) {
+    // Восстановление панели при отказе записи тоже обновляет отсчёт.
+    // Следующую попытку оставляем обычному обновлению таймера или панели.
+    if (pendingNewYearMode || performance.now() < newYearRetryAfter) return false;
     toggleNewYearMode(false, true);
     return true;
   }
@@ -104,15 +109,19 @@ function syncCountdownTimerState() {
   }
 }
 
-function toggleNewYearMode(enable, silentAutoStop) {
+async function toggleNewYearMode(enable, silentAutoStop) {
   var replaceTheme = enable || Boolean(preNewYearSnapshot);
+  var change = {};
+  pendingNewYearMode = change;
   if (enable) {
-    preNewYearSnapshot = {
-      forumTheme: settings.forumTheme,
-      customTheme: clone(settings.customTheme),
-      gradient: clone(gradient),
-      extensionTheme: settings.ui.extensionTheme
-    };
+    if (!settings.ui.newYearMode) {
+      preNewYearSnapshot = {
+        forumTheme: settings.forumTheme,
+        customTheme: clone(settings.customTheme),
+        gradient: clone(gradient),
+        extensionTheme: settings.ui.extensionTheme
+      };
+    }
     var nyForum = core.NEW_YEAR_FORUM_THEME ? clone(core.NEW_YEAR_FORUM_THEME) : clone(settings.customTheme);
     var nyGrad = core.NEW_YEAR_GRADIENT ? clone(core.NEW_YEAR_GRADIENT) : gradient;
     settings = core.normalizeSettings(Object.assign({}, settings, {
@@ -134,7 +143,6 @@ function toggleNewYearMode(enable, silentAutoStop) {
       nextCustom = clone(preNewYearSnapshot.customTheme);
       gradient = core.normalizeGradient(preNewYearSnapshot.gradient);
       restoreExt = preNewYearSnapshot.extensionTheme || 'classic';
-      preNewYearSnapshot = null;
     }
     settings = core.normalizeSettings(Object.assign({}, settings, {
       forumTheme: nextForumTheme,
@@ -150,7 +158,17 @@ function toggleNewYearMode(enable, silentAutoStop) {
   syncUiControls();
   syncGradientControls();
   renderColorControls();
-  saveStorage(null, { replaceTheme: replaceTheme, themeUi: { newYearMode: enable, extensionTheme: settings.ui.extensionTheme } });
+  var saved = await saveStorage(null, { replaceTheme: replaceTheme, themeUi: { newYearMode: enable, extensionTheme: settings.ui.extensionTheme } });
+  if (pendingNewYearMode !== change) return;
+  pendingNewYearMode = null;
+  // Снимок нужен и при повторном выключении после неудачной записи.
+  if (!settings.ui.newYearMode) preNewYearSnapshot = null;
+  newYearRetryAfter = saved ? 0 : performance.now() + 60000;
+  if (!saved) {
+    setStatus('Не удалось сохранить новогодний режим. Повторите попытку.');
+    return;
+  }
+  if (settings.ui.newYearMode !== enable || (enable && checkJan11AutoStop())) return;
   if (silentAutoStop) {
     setStatus('Новогодний режим автоматически выключен (11 января)');
   } else {

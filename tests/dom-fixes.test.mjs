@@ -4092,6 +4092,94 @@ test('Одновременные правки двух панелей объед
   }
 });
 
+function winterPanel() {
+  const fixture = backupImportContext();
+  const { ctx, local } = fixture;
+  let time = 0;
+  local.settings = core.normalizeSettings({
+    forumTheme: 'custom', customTheme: { bg: '#123456' },
+    ui: { newYearAutoStopJan11: true, extensionTheme: 'amber' }
+  });
+  local.gradient = core.normalizeGradient({ enabled: true, angle: 150 });
+  ctx.settings = core.normalizeSettings(local.settings);
+  ctx.gradient = core.normalizeGradient(local.gradient);
+  ctx.confirmedPanelBase = ctx.capturePanelBase(ctx.settings);
+  ctx.preNewYearSnapshot = null;
+  ctx.panel.querySelectorAll = () => [];
+  ctx.fontCatalogModal = ctx.document = { querySelector: () => null };
+  ctx.performance = { now: () => time };
+  ctx.core = { ...core, getNewYearCountdown: () => core.getNewYearCountdown('2026-12-30T12:00:00') };
+  run(ctx, 'content/theme-panel/new-year-and-theme-cards');
+  ctx.syncPanelUiAfterSyncHook = ctx.syncUiControls = ctx.syncNewYearAndSettingsUi;
+  return { ...fixture, advance(ms) { time += ms; } };
+}
+
+test('Окончание сезона не зацикливает отклонённую запись при восстановлении панели (#188)', async () => {
+  const { ctx, local, writes, status, advance } = winterPanel();
+  await ctx.toggleNewYearMode(true, false);
+  await flush();
+  assert.equal(local.settings.ui.newYearMode, true);
+  const before = writes.length;
+  ctx.chrome.storage.local.beforeWrite = () => {
+    // Ограничиваем воспроизведение исходного цикла при регрессии.
+    if (writes.length < before + 5) throw Error('QUOTA_BYTES');
+  };
+  ctx.core.getNewYearCountdown = () => core.getNewYearCountdown('2027-01-11T00:00:01');
+  ctx.updateNewYearCountdownUi();
+  await flush();
+  assert.equal(writes.length, before + 1);
+  assert.equal(ctx.settings.ui.newYearMode, true);
+  assert.doesNotMatch(status.at(-1), /автоматически выключен/);
+  advance(1000);
+  ctx.updateNewYearCountdownUi();
+  await flush();
+  assert.equal(writes.length, before + 1);
+  delete ctx.chrome.storage.local.beforeWrite;
+  advance(60000);
+  ctx.updateNewYearCountdownUi();
+  await flush();
+  assert.equal(writes.length, before + 2);
+  assert.equal(local.settings.ui.newYearMode, false);
+  assert.equal(local.settings.customTheme.bg, '#123456');
+  assert.match(status.at(-1), /автоматически выключен/);
+});
+
+test('Окончание сезона во время включения не сохраняет промежуточную палитру последней (#188)', async () => {
+  const { ctx, local, writes } = winterPanel();
+  const grant = delaySettingsLock(ctx);
+  const enabling = ctx.toggleNewYearMode(true, false);
+  ctx.core.getNewYearCountdown = () => core.getNewYearCountdown('2027-01-11T00:00:01');
+  ctx.updateNewYearCountdownUi();
+  assert.equal(writes.length, 0);
+  grant();
+  await enabling;
+  await flush();
+  assert.deepEqual(writes.map(item => item.settings.ui.newYearMode), [true, false]);
+  assert.equal(local.settings.customTheme.bg, '#123456');
+  assert.equal(ctx.preNewYearSnapshot, null);
+});
+
+test('Повтор отключения после отказа возвращает исходную тему и градиент (#188)', async () => {
+  const { ctx, local } = winterPanel();
+  const before = structuredClone(local.settings), grad = structuredClone(local.gradient);
+  await ctx.toggleNewYearMode(true, false);
+  await ctx.toggleNewYearMode(true, false);
+  await flush();
+  assert.equal(local.settings.ui.newYearMode, true);
+  ctx.chrome.storage.local.beforeWrite = () => { throw Error('QUOTA_BYTES'); };
+  await ctx.toggleNewYearMode(false, false);
+  await flush();
+  assert.equal(ctx.settings.ui.newYearMode, true);
+  delete ctx.chrome.storage.local.beforeWrite;
+  await ctx.toggleNewYearMode(false, false);
+  await flush();
+  assert.equal(local.settings.ui.newYearMode, false);
+  assert.equal(local.settings.ui.extensionTheme, before.ui.extensionTheme);
+  assert.deepEqual(local.settings.customTheme, before.customTheme);
+  assert.deepEqual(local.gradient, grad);
+  assert.equal(ctx.preNewYearSnapshot, null);
+});
+
 function appearanceListTabs(initial) {
   const tabs = consentTabs();
   Object.assign(tabs.local.settings.ui, initial);
