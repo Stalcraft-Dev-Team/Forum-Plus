@@ -73,6 +73,23 @@ function setup(preview = false) {
   return { ctx, player, commands, errors, frames, timers, listeners, emit, show, finishes: () => finishes };
 }
 
+test('Короткое видео использует исправленное начало предпрослушивания и до, и после готовности (#191)', () => {
+  for (const early of [false, true]) {
+    const { ctx, player, commands, errors, emit, show } = setup(true);
+    ctx.setProfileClipDuration = () => { player.start = 0; player.end = 4; };
+    show();
+    if (!early) emit('onReady');
+    emit(early ? 'initialDelivery' : 'infoDelivery', { duration: 4.5 });
+    if (early && !errors.length) emit('onReady');
+    assert.deepEqual(errors, []);
+    assert.equal(player.widget.currentTime, 0);
+    assert.deepEqual(commands.filter(c => c.func === 'seekTo').map(c => c.args[0]), [0]);
+    emit('onStateChange', 1);
+    emit('infoDelivery', { currentTime: 1, duration: 4.5 });
+    assert.equal(player.widget.currentTime, 1);
+  }
+});
+
 test('visible embed waits for visibility, honours Forum+ controls and finishes a clip once', () => {
   const { player, frames, commands, emit, show, finishes, timers, listeners } = setup();
   assert.equal(frames.length, 1);

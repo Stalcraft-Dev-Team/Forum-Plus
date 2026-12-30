@@ -101,6 +101,10 @@ function mountProfileWidget(player, link) {
         if (widget.duration || !Number.isFinite(value) || value <= 0) return;
         clearTimeout(timer);
         widget.duration = value / 1000;
+        if (player === profileMusicPreview && player.end) {
+          setProfileClipDuration(widget.duration);
+          widget.currentTime = player.start;
+        }
         if (player.start >= widget.duration) return failProfileMusic(player, 'clip');
         if (player.start) seek(player.start);
         if (player === profileMusic && navigator.userActivation?.hasBeenActive === false) {

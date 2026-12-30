@@ -50,13 +50,25 @@ function setProfileClipDuration(seconds) {
   if (musicTimeSeconds(musicEndField.value) > next) {
     musicEndField.value = musicTimeText(next);
     if (musicTimeSeconds(musicStartField.value) >= next) musicStartField.value = '0:00';
-    if (musicModeField.value === 'clip') {
-      profileDraft.musicStart = musicTimeSeconds(musicStartField.value);
-      profileDraft.musicEnd = next;
-      renderProfilePreviewAndCode();
+  }
+  if (musicModeField.value !== 'clip') return;
+  var oldStart = profileDraft.musicStart, oldEnd = profileDraft.musicEnd;
+  syncProfileClipFields();
+  var preview = profileMusicPreview;
+  if (!preview) syncMusicPreviewButton();
+  else if (profileDraft.musicEnd) {
+    // Метаданные могут прийти во время запуска. У следующей песни или
+    // замены недоступного трека end = 0, ей границы первой песни не нужны.
+    if (preview.album) {
+      preview.configStart = profileDraft.musicStart;
+      preview.configEnd = profileDraft.musicEnd;
+    }
+    if (preview.end) {
+      preview.start = profileDraft.musicStart;
+      preview.end = profileDraft.musicEnd;
     }
   }
-  drawProfileClip();
+  if (oldStart !== profileDraft.musicStart || oldEnd !== profileDraft.musicEnd) renderProfilePreviewAndCode();
 }
 
 function moveProfileClip(handle, seconds) {

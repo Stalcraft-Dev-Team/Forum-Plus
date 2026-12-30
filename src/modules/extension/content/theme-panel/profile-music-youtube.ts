@@ -7,6 +7,7 @@ function mountProfileYouTube(player, link) {
   var frame, dock, handshake, timeout, ready, visible, requested, finishing;
   var compactButton, compactTimer;
   var start = player.start || 0;
+  var seekOnReady = false;
   var observer = new IntersectionObserver(function (entries) {
     var entry = entries[entries.length - 1];
     // При SPA-переходе удаление старой карточки не является ручной паузой.
@@ -102,6 +103,10 @@ function mountProfileYouTube(player, link) {
         command('addEventListener', name);
       });
       syncYouTubeVolume();
+      if (seekOnReady) {
+        seekOnReady = false;
+        seek(start);
+      }
       player.blocked = false;
       showProfileMusicButton(player, false);
       if (requested) play();
@@ -129,7 +134,17 @@ function mountProfileYouTube(player, link) {
     }
     if (Number.isFinite(info?.duration) && info.duration > 0) {
       widget.duration = info.duration;
-      if (player === profileMusicPreview && typeof setProfileClipDuration === 'function') setProfileClipDuration(info.duration);
+      if (player === profileMusicPreview) {
+        setProfileClipDuration(info.duration);
+        // Адрес iframe уже сформирован со старым началом. Длительность
+        // приходит как до onReady, так и после него.
+        if (start !== player.start) {
+          start = player.start;
+          if (ready) seek(start);
+          else seekOnReady = true;
+          return;
+        }
+      }
       if (start >= widget.duration) return failProfileMusic(player, 'clip');
     }
     if (!ready) return;

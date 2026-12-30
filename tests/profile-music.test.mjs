@@ -195,6 +195,49 @@ test('Явная загрузка альбома возвращает выбор
   assert.equal(d.sent.length, 2);
 });
 
+function draftWithClip(url, start, end) {
+  const d = musicDraft(true, async () => ({ duration: 8.5, samples: [] }));
+  const { ctx } = d;
+  ctx.clipRail.style = { setProperty() {} };
+  ctx.clipRail.querySelector = () => ({ getContext: () => ({ clearRect() {}, fillRect() {} }) });
+  ctx.profileDraft = { musicUrl: url, musicStart: start, musicEnd: end };
+  ctx.syncProfileEditorFieldsFromDraft();
+  return d;
+}
+
+test('После уточнения длительности проверяем исправленный интервал, не принимаем незавершённый ввод (#191)', async () => {
+  for (const [start, valid] of [['0:21', true], ['0:', false]]) {
+    const { ctx, element } = draftWithClip('https://soundcloud.com/user/song', 1, 19);
+    const field = element('#fp-pe-start');
+    field.value = start;
+    field.fire('input');
+    const listen = element('[data-pe-listen]');
+    assert.equal(listen.disabled, true);
+    await element('[data-pe-load-music]').click();
+    assert.equal(element('#fp-pe-end').value, '0:08');
+    assert.equal(field.value, valid ? '0:00' : start);
+    assert.equal(element('#fp-pe-time-error').hidden, valid);
+    assert.equal(listen.disabled, !valid);
+    assert.deepEqual([ctx.profileDraft.musicStart, ctx.profileDraft.musicEnd], [0, valid ? 8 : 0]);
+  }
+});
+
+test('Первое предпрослушивание альбома получает уточнённый отрезок, следующие песни его не наследуют (#191)', async () => {
+  const { ctx, element } = draftWithClip('https://soundcloud.com/user/sets/list', 20, 30);
+  element('[data-pe-listen]').click();
+  const preview = ctx.profileMusicPreview;
+  const track = { id: 8, title: 'First', url: 'https://soundcloud.com/user/song', duration: 8.5 };
+  preview.album = { playlist: true, tracks: [track] };
+  ctx.showAlbumTrackPicker(preview.album);
+  await new Promise(setImmediate);
+  assert.equal(ctx.profileMusicPreview, preview);
+  assert.deepEqual([preview.start, preview.end], [0, 8]);
+  assert.deepEqual([ctx.profileDraft.musicStart, ctx.profileDraft.musicEnd], [0, 8]);
+  Object.assign(preview, { trackIndex: 1, albumStartIndex: 0, start: 0, end: 0, configStart: 0, configEnd: 8 });
+  ctx.setProfileClipDuration(6);
+  assert.deepEqual([preview.start, preview.end, preview.configStart, preview.configEnd], [0, 0, 0, 6]);
+});
+
 test('Недоступная стартовая запись не заменяет границы черновика длительностью другой песни (#191)', async () => {
   const album = 'https://soundcloud.com/user/sets/list';
   const first = { id: 8, title: 'First', url: 'https://soundcloud.com/user/song', duration: 8 };
@@ -523,6 +566,35 @@ function soundCloudWidget() {
     receive({ origin: from, source, data: JSON.stringify({ method, value }) });
   return { ctx, player, frame, link, origin, sent, debug, emit, removed: () => removed, receiver: () => receive };
 }
+
+test('Прямой поток и виджет проверяют начало после пересчёта, только для предпрослушивания (#191)', () => {
+  for (const preview of [true, false]) {
+    for (const widget of [false, true]) {
+      const fixture = widget && soundCloudWidget();
+      const ctx = widget ? fixture.ctx : musicPlayer();
+      const player = widget ? fixture.player : { start: 2, end: 5 };
+      ctx.profileMusic = preview ? null : player;
+      ctx.profileMusicPreview = preview ? player : null;
+      const errors = [], durations = [];
+      ctx.failProfileMusic = (_p, reason) => errors.push(reason);
+      ctx.setProfileClipDuration = seconds => { durations.push(seconds); player.start = 0; player.end = 1; };
+      try {
+        if (widget) {
+          fixture.emit('ready');
+          fixture.emit('getDuration', 1500);
+          if (preview) assert.equal(player.widget.currentTime, 0);
+        } else {
+          player.audio = { duration: 1.5 };
+          ctx.configureProfileClip(player, player.audio);
+          player.audio.onloadedmetadata();
+          if (preview) assert.equal(player.audio.currentTime, 0);
+        }
+        assert.deepEqual(errors, preview ? [] : ['clip']);
+        assert.deepEqual(durations, preview ? [1.5] : []);
+      } finally { player.widget?.destroy(); }
+    }
+  }
+});
 
 test('Widget accepts only its own messages, respects activation, loops clips and cleans up', () => {
   const { ctx, player, frame, link, origin, sent, debug, emit, removed, receiver } = soundCloudWidget();

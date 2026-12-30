@@ -105,10 +105,14 @@ function stopMusicPreview() {
     }
   }
   musicPreviewButton.textContent = '▶ Предпрослушать';
-  musicPreviewButton.disabled = !canLoadProfileMusic() || !core.normalizeProfileMusicUrl(profileDraft.musicUrl) ||
-    !profileEditorModal.querySelector('#fp-pe-time-error').hidden;
+  syncMusicPreviewButton();
   musicStopButton.disabled = true;
   musicPreviewStatus.textContent = '';
+}
+
+function syncMusicPreviewButton() {
+  musicPreviewButton.disabled = !canLoadProfileMusic() || !core.normalizeProfileMusicUrl(profileDraft.musicUrl) ||
+    !profileEditorModal.querySelector('#fp-pe-time-error').hidden;
 }
 
 musicStopButton.addEventListener('click', stopMusicPreview);
@@ -145,7 +149,7 @@ function musicTimeSeconds(value) {
   return match ? Number(match[1]) * 60 + Number(match[2]) : NaN;
 }
 
-function readProfileClip() {
+function syncProfileClipFields() {
   var clip = musicModeField.value === 'clip';
   var start = musicTimeSeconds(musicStartField.value);
   var end = musicTimeSeconds(musicEndField.value);
@@ -155,6 +159,10 @@ function readProfileClip() {
   profileDraft.musicStart = clip && valid ? start : 0;
   profileDraft.musicEnd = clip && valid ? end : 0;
   drawProfileClip();
+}
+
+function readProfileClip() {
+  syncProfileClipFields();
   stopMusicPreview();
 }
 

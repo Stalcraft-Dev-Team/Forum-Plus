@@ -402,6 +402,7 @@ function configureProfileClip(player, audio) {
   };
   if (!player.end) return;
   audio.onloadedmetadata = function () {
+    if (player === profileMusicPreview && player.audio === audio) setProfileClipDuration(audio.duration);
     if (player.start >= audio.duration) return failProfileMusic(player, 'clip');
     audio.currentTime = player.start;
   };
