@@ -65,7 +65,8 @@ async function applyForumSettingsSelection(nextSettings, nextGradient, moduleIds
   // Запоминаем состояние до ожидания очереди модулей. Сохранение уже
   // действующего согласия не должно отменять его более поздний отзыв.
   var retainSevenTv = nextSettings.ui.sevenTvEnabled && settings.ui.sevenTvEnabled;
-  var autoGradBeforeSelection = getComposerAutoGradState(true);
+  var autoGradRead = {};
+  var autoGradBeforeSelection = getComposerAutoGradState(true, autoGradRead);
   // Набор и «Выключить всё» сохраняют настройки через очередь модулей.
   // Для экспорта учитываем и ожидание этой очереди до отправки в фон.
   var saved = await trackBackupWrite(pluginApi.setModuleSelection(moduleIds, async function (modulePatch) {
@@ -78,10 +79,13 @@ async function applyForumSettingsSelection(nextSettings, nextGradient, moduleIds
     return persistSelection ? persistSelection(values, retainSevenTv) : (await saveForumModuleSelection(values))?.ok === true;
   }));
   if (!saved) return false;
-  // Автоокраска хранится отдельно от набора. Её правки и событие storage
-  // меняют объект состояния, поэтому более поздний выбор оставляем в силе.
-  if (autoGradBeforeSelection.enabled && getComposerAutoGradState(true) === autoGradBeforeSelection) {
-    saveComposerAutoGradState({ enabled: false });
+  // Автоцвет хранится отдельно. Не затираем более позднюю правку или
+  // палитру, которую не удалось прочитать. Сам набор к этому моменту записан.
+  var result = true;
+  var currentAutoGrad = getComposerAutoGradState(true, autoGradRead);
+  if (autoGradRead.failed || (autoGradBeforeSelection.enabled && currentAutoGrad === autoGradBeforeSelection &&
+      !saveComposerAutoGradState({ enabled: false }))) {
+    result = { autoColorWarning: 'Настройки сохранены. Не удалось подтвердить отключение автоцвета и градиента. Проверьте их в студии редактора после перезагрузки.' };
   }
   // Пока ждали ответ, другая вкладка могла изменить списки или отозвать 7TV.
   // Берём подтверждённую копию без повторной записи настроек.
@@ -98,7 +102,7 @@ async function applyForumSettingsSelection(nextSettings, nextGradient, moduleIds
     applyStoredConsents(false, settings.ui.cloudSyncEnabled);
     showStorageUnavailable();
     if (typeof syncComposerHelpersHook === 'function') syncComposerHelpersHook();
-    return true;
+    return result;
   }
   sevenTvConsentRevision++;
   settingsStorageUpdatedAt = getSettingsStorageTimestamp(local[SETTINGS_KEY]);
@@ -114,7 +118,7 @@ async function applyForumSettingsSelection(nextSettings, nextGradient, moduleIds
   syncGradientControls();
   renderColorControls();
   renderModulesTab();
-  return true;
+  return result;
 }
 
 var disableEnhancementsButton = panel.querySelector('[data-disable-enhancements]');
@@ -140,6 +144,7 @@ onPanelClick('[data-disable-enhancements-apply]', async function (event) {
       []
     );
     if (saved) showDisableEnhancementsConfirm(false);
+    if (saved?.autoColorWarning) return setStatus(saved.autoColorWarning);
     if (extensionStorageUnavailable) return;
     setStatus(saved ? 'Функции и модули выключены. Включите нужные в панели Forum+.' : 'Не удалось сохранить настройки');
   } catch (_error) {

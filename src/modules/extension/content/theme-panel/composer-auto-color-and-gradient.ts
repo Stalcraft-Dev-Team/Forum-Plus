@@ -7,8 +7,9 @@ var composerAutoGradState = null;
 var composerAutoGradRaw = null;
 
 window.addEventListener('storage', function (event) {
-  if (event.key !== COMPOSER_AUTO_GRAD_STORAGE_KEY) return;
-  composerAutoGradState = null;
+  if (event.key !== COMPOSER_AUTO_GRAD_STORAGE_KEY && event.key !== null) return;
+  // Событие может относиться к правке, которую мы уже прочитали перед выбором набора.
+  getComposerAutoGradState(true);
   var side = document.getElementById('forumplus-composer-side');
   if (side && side.isConnected) syncComposerAutoGradToolbarBtn(side);
 });
@@ -20,17 +21,16 @@ function normalizeAutoGradColorsList(colorsInput, c1Fallback, c2Fallback) {
   return ['#38bdf8', '#f472b6'];
 }
 
-function getComposerAutoGradState(refresh) {
+function getComposerAutoGradState(refresh, readStatus) {
   if (composerAutoGradState && !refresh) return composerAutoGradState;
   var colors = ['#38bdf8', '#f472b6'];
   var solidColor = '#38bdf8';
   var mode = 'gradient';
   var enabled = false;
   try {
-    var raw = window.localStorage ? window.localStorage.getItem(COMPOSER_AUTO_GRAD_STORAGE_KEY) : '';
+    var raw = window.localStorage.getItem(COMPOSER_AUTO_GRAD_STORAGE_KEY);
     // При смене набора сверяемся с диском на случай запаздывающего события storage.
     if (composerAutoGradState && raw === composerAutoGradRaw) return composerAutoGradState;
-    composerAutoGradRaw = raw;
     if (raw) {
       var parsed = JSON.parse(raw);
       if (parsed && typeof parsed === 'object') {
@@ -46,7 +46,9 @@ function getComposerAutoGradState(refresh) {
         }
       }
     }
+    composerAutoGradRaw = raw;
   } catch (_err) {
+    if (readStatus) readStatus.failed = true;
     if (composerAutoGradState) return composerAutoGradState;
   }
   composerAutoGradState = {
@@ -86,13 +88,14 @@ function saveComposerAutoGradState(patch) {
     c2: nextColors[nextColors.length - 1]
   };
   try {
-    if (window.localStorage) {
-      var raw = JSON.stringify(composerAutoGradState);
-      window.localStorage.setItem(COMPOSER_AUTO_GRAD_STORAGE_KEY, raw);
-      composerAutoGradRaw = raw;
-    }
+    var raw = JSON.stringify(composerAutoGradState);
+    window.localStorage.setItem(COMPOSER_AUTO_GRAD_STORAGE_KEY, raw);
+    composerAutoGradRaw = raw;
   } catch (_err) {
-    // ignore storage errors
+    // В этой вкладке сохраняем выбор. При следующей попытке перечитаем
+    // фактическое значение, даже если на диске осталась прежняя строка.
+    composerAutoGradRaw = undefined;
+    return null;
   }
   return composerAutoGradState;
 }

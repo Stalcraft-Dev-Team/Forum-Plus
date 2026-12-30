@@ -194,7 +194,7 @@ async function applyStarterSettings(preset, sevenTvOptIn) {
           return Boolean(response?.applied);
         }
       );
-      await Promise.race([selection, timeout]);
+      var saved = await Promise.race([selection, timeout]);
     }
     if (starterSaveInProgress !== request) return;
     if (request.dismissed) {
@@ -207,6 +207,21 @@ async function applyStarterSettings(preset, sevenTvOptIn) {
     var result = response?.stage;
     if (!result) throw new Error('Starter settings write failed');
     if (preset !== 'keep' || !starterReselect) starterStageChanged = true;
+    if (result === 'complete' && saved?.autoColorWarning) {
+      // Набор уже записан. Оставляем только подтверждение предупреждения.
+      starterChoiceRequired = false;
+      starterReselect = true;
+      starterConfirmScreen.hidden = true;
+      starterChoiceScreen.hidden = true;
+      starterWait.hidden = true;
+      starterError.textContent = saved.autoColorWarning;
+      starterError.hidden = false;
+      starterFallback.textContent = 'Понятно';
+      starterFallback.hidden = false;
+      starterFallback.disabled = false;
+      starterFallback.focus();
+      return;
+    }
     syncStarterSettingsChoice(result);
     if (result === 'complete') launch.focus();
   } catch (_error) {

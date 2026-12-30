@@ -947,6 +947,9 @@ function composerColorContext(mode) {
   const fixture = starterStorageContext();
   const { ctx } = fixture;
   const store = new Map();
+  ctx.window.addEventListener = (name, handler) => {
+    if (name === 'storage') fixture.deliverColor = () => handler({ key: ctx.COMPOSER_AUTO_GRAD_STORAGE_KEY });
+  };
   ctx.window.localStorage = { getItem: key => store.get(key), setItem: (key, value) => store.set(key, value) };
   ctx.document = { querySelector: () => null, getElementById: () => null };
   ctx.isForumPlusActive = () => true;
@@ -995,6 +998,78 @@ test('Отказ записи и позднее изменение цвета с
     ctx.composerAutoGradState = null;
     assert.equal(ctx.formatComposerBodyForPreview('hi'), '[color=' + (failed ? '#123456' : '#abcdef') + ']hi[/color]');
   });
+});
+
+test('Запоздалое событие автоцвета не отменяет набор, новую правку из другой вкладки сохраняем (#175)', async () => {
+  for (const later of [false, true]) {
+    const { ctx, apply, deliverColor } = composerColorContext('solid');
+    const change = solidColor => ctx.window.localStorage.setItem(ctx.COMPOSER_AUTO_GRAD_STORAGE_KEY,
+      JSON.stringify({ ...ctx.getComposerAutoGradState(), solidColor }));
+    change('#456789');
+    const saving = apply('off');
+    if (later) change('#abcdef');
+    deliverColor();
+    assert.equal(await saving, true);
+    ctx.composerAutoGradState = null;
+    assert.equal(ctx.getComposerAutoGradState().enabled, later);
+    assert.equal(ctx.getComposerAutoGradState().solidColor, later ? '#abcdef' : '#456789');
+  }
+});
+
+test('Частичный отказ хранилища автоцвета виден после сохранения набора и допускает повтор (#175)', async () => {
+  for (const method of ['setItem', 'getItem']) {
+    const { ctx, local, apply } = composerColorContext('solid');
+    const storage = ctx.window.localStorage, original = storage[method];
+    storage[method] = () => { throw new Error('Storage unavailable'); };
+    const result = await apply('off');
+    assert.match(result.autoColorWarning, /автоцвет/i);
+    assert.equal(local.settings.ui.composerPreviewEnabled, false);
+    storage[method] = original;
+    assert.equal(JSON.parse(storage.getItem(ctx.COMPOSER_AUTO_GRAD_STORAGE_KEY)).enabled, true);
+    assert.equal(await apply('off'), true);
+    ctx.composerAutoGradState = null;
+    assert.equal(ctx.getComposerAutoGradState().enabled, false);
+    assert.equal(ctx.getComposerAutoGradState().solidColor, '#123456');
+  }
+});
+
+test('При отказе автоцвета диалог показывает предупреждение и не предлагает повторную запись набора (#175)', async () => {
+  const ctx = onboardingContext();
+  const warning = 'Не удалось отключить автоцвет';
+  let writes = 0;
+  ctx.saveForumModuleSelection = async (_, stage) => { writes++; return { applied: true, stage }; };
+  ctx.applyForumSettingsSelection = async (_s, _g, _m, commit) => {
+    await commit({});
+    return { autoColorWarning: warning };
+  };
+  ctx.syncStarterSettingsChoice('reset-pending');
+  ctx.showStarterSettingsConfirmation('off', 'Всё выключено');
+  await ctx.applyStarterSettings('off');
+  assert.equal(ctx.starterError.textContent, warning);
+  assert.ok(!ctx.starterError.hidden && ctx.starterConfirmScreen.hidden && ctx.onboardingOverlay.open);
+  assert.ok(!ctx.starterFallback.hidden && !ctx.starterFallback.disabled);
+  assert.equal(ctx.starterChoiceRequired, false);
+  ctx.starterFallback.dispatchEvent(new Event('click'));
+  assert.equal(ctx.onboardingOverlay.open, false);
+  ctx.openStarterChoice(true);
+  assert.equal(ctx.starterError.hidden, true);
+  await ctx.applyStarterSettings('keep');
+  assert.equal(writes, 1);
+});
+
+test('Кнопка «Выключить всё» предупреждает об ошибке автоцвета вместо сообщения об успехе (#175)', async () => {
+  const { ctx } = composerColorContext('gradient');
+  const messages = [];
+  const source = read('content/theme-panel/panel-actions-and-backup.ts');
+  ctx.onPanelClick = (_, fn) => { ctx.submitAllOff = fn; };
+  ctx.setStatus = msg => messages.push(msg);
+  ctx.showDisableEnhancementsConfirm = () => {};
+  ctx.window.localStorage.setItem = () => { throw new Error('QUOTA_EXCEEDED_ERR'); };
+  vm.runInContext(source.slice(source.indexOf("onPanelClick('[data-disable-enhancements-apply]'"),
+    source.indexOf("onPanelClick('[data-builtins-toggle]'")), ctx);
+  await ctx.submitAllOff({ currentTarget: {} });
+  assert.match(messages.at(-1), /автоцвет/i);
+  assert.doesNotMatch(messages.at(-1), /Функции и модули выключены/);
 });
 
 test('Потерянный ответ фона при смене набора проверяется по своей записи без повтора (#178)', async t => {
