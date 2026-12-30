@@ -370,8 +370,10 @@ async function persistStorageWrite(values, areaName, settingsTimestamp, onError,
     if (areaName === 'sync' && isCloudPayloadTooLarge(payload, storage)) throw new Error('QUOTA_BYTES_PER_ITEM');
     if (areaName !== 'sync' && payload[SETTINGS_KEY]) {
       var replacingTemplates = options?.importing && Object.hasOwn(payload, COMPOSER_TEMPLATES_KEY);
+      var replacingMusicHistory = options?.importing && Object.hasOwn(payload, 'fpMusicHistory');
       var readAppearance = noteKey || queuedBase || options?.reset;
       var extraKeys = replacingTemplates ? [COMPOSER_TEMPLATES_KEY] : readAppearance ? [GRADIENT_KEY, PRESET_KEY] : [];
+      if (replacingMusicHistory) extraKeys.push('fpMusicHistory');
       await withLocalSettingsLock(storage, function (current, local) {
         if (readAppearance) panelSnapshot = local;
         var next = payload[SETTINGS_KEY];
@@ -385,6 +387,10 @@ async function persistStorageWrite(values, areaName, settingsTimestamp, onError,
           if (safeJsonSignature(current) !== options.settingsBefore) throw new Error('Settings changed');
           if (replacingTemplates && safeJsonSignature(local[COMPOSER_TEMPLATES_KEY]) !== options.templatesBefore) {
             throw new Error('Templates changed');
+          }
+          // Запись трека и очистка истории используют эту же очередь. Сравниваем со снимком до диалога.
+          if (replacingMusicHistory && safeJsonSignature(local.fpMusicHistory) !== options.musicHistoryBefore) {
+            throw new Error('Music history changed');
           }
         } else if (typeof options?.cloudChoice === 'boolean') {
           // Переключатель меняет одно поле в свежей копии. В другой вкладке

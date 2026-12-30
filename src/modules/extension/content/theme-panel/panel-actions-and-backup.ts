@@ -444,6 +444,11 @@ async function confirmBackupImport(backup, beforeUi) {
       : backup.hasTemplates
       ? 'Настройки, заметки, темы и шаблоны будут заменены данными из файла.'
       : 'Настройки, заметки и темы будут заменены данными из файла. Текущие шаблоны сохранятся.') +
+    (backup.musicHistory === null
+      ? ' История прослушивания сохранится.'
+      : backup.musicHistory.length
+      ? ' История прослушивания будет заменена данными из файла.'
+      : ' История прослушивания будет очищена, так как в копии она пуста.') +
     ' Избранные смайлы из копии добавятся к вашим.';
   // Escape при повторном открытии не должен повторять предыдущее решение.
   dialog.returnValue = '';
@@ -495,12 +500,13 @@ async function restoreFullBackup(backup, raw, before, keys) {
       [PRESET_KEY]: backup.presets
     };
     if (backup.hasTemplates) payload[COMPOSER_TEMPLATES_KEY] = backup.templates;
-    if (backup.musicHistory) payload.fpMusicHistory = backup.musicHistory;
+    if (backup.musicHistory !== null) payload.fpMusicHistory = backup.musicHistory;
     if (favorites) payload[sevenTvFavoritesKey] = favorites;
     previousTemplates = composerTemplates;
     importOptions = {
       importing: true, hasFavoritesLock: hasFavoritesLock, sevenTvEnabled: beforeUi?.sevenTvEnabled === true,
       settingsBefore: safeJsonSignature(local[SETTINGS_KEY]),
+      musicHistoryBefore: safeJsonSignature(before.fpMusicHistory),
       templatesBefore: backup.hasTemplates ? safeJsonSignature(local[COMPOSER_TEMPLATES_KEY]) : undefined
     };
     var saving = savePanelStorage(payload, function (error) {
@@ -515,6 +521,9 @@ async function restoreFullBackup(backup, raw, before, keys) {
       }
       if (error?.message === 'Templates changed') {
         errorMessage = 'Шаблоны изменились в другой вкладке. Импорт прерван. Проверьте шаблоны и выберите файл ещё раз.';
+      }
+      if (error?.message === 'Music history changed') {
+        errorMessage = 'История прослушивания изменилась. Импорт прерван. Проверьте историю и выберите файл ещё раз.';
       }
       if (/quota|disk full|out of space/i.test(String(error))) {
         errorMessage = 'Недостаточно места в хранилище расширения. Импорт прерван, прежние данные сохранены.';
@@ -594,7 +603,7 @@ if (backupImportBtn && backupFileInput) {
     try {
       var raw = await file.text();
       var keys = [SETTINGS_KEY, GRADIENT_KEY, PRESET_KEY, COMPOSER_TEMPLATES_KEY];
-      var before = await safeStorageGet(keys, 'local');
+      var before = await safeStorageGet(keys.concat('fpMusicHistory'), 'local');
       if (!before) {
         setStatus('Не удалось прочитать текущие настройки. Импорт прерван.');
         return;

@@ -274,6 +274,15 @@ function parseFullBackup(rawText, current) {
   if ((tagged && parsed.version >= 4) || parsed.sevenTvFavorites !== undefined) {
     if (!Array.isArray(parsed.sevenTvFavorites)) return invalid;
   }
+  var musicHistory = null;
+  if (parsed.musicHistory !== undefined) {
+    // При замене локальной истории нельзя молча отбросить записи или обрезать названия.
+    musicHistory = normalizeMusicHistory(parsed.musicHistory);
+    if (!Array.isArray(parsed.musicHistory) || musicHistory.length !== parsed.musicHistory.length ||
+        musicHistory.some(function (item, i) { return item.title !== parsed.musicHistory[i].title; })) {
+      return { ok: false, error: 'В резервной копии повреждена история прослушивания. Импорт отменён.' };
+    }
+  }
 
   // В старых файлах без метки могли быть только отдельные настройки.
   // Отсутствующий раздел сохраняем, явно переданный пустой список применяем.
@@ -305,7 +314,7 @@ function parseFullBackup(rawText, current) {
       presets: normalizePresetsArray(parsed.presets),
       hasTemplates: parsed.templates !== undefined,
       templates: normalizeComposerTemplates(parsed.templates),
-      musicHistory: Array.isArray(parsed.musicHistory) ? normalizeMusicHistory(parsed.musicHistory) : null,
+      musicHistory: musicHistory,
       sevenTvFavorites: normalizeSevenTvFavorites(parsed.sevenTvFavorites)
     }
   };

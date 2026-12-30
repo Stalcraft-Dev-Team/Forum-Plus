@@ -5969,6 +5969,24 @@ test('profile music clips round-trip in seconds and invalid intervals revert to 
   }
 });
 
+test('Импорт истории прослушивания отклоняет повреждённые полные и частичные копии (#182)', () => {
+  const track = { user: 'user', url: 'https://soundcloud.com/user/song', title: 'Track', time: 123 };
+  const full = JSON.parse(core.exportFullBackup({}));
+  for (const file of [{ settings: { ui: { compactFeedEnabled: true } } }, ...[2, 3, 4].map(version => ({ ...full, version }))]) {
+    const parse = musicHistory => core.parseFullBackup(JSON.stringify({ ...file, musicHistory }));
+    assert.equal(parse(undefined).backup.musicHistory, null);
+    assert.deepEqual(structuredClone(parse([]).backup.musicHistory), []);
+    assert.deepEqual(structuredClone(parse([track]).backup.musicHistory), [track]);
+    for (const broken of [
+      [null], null, {}, 'oops', [track, null], [track, { ...track, url: 'javascript:1' }],
+      [{ ...track, user: '' }], [{ ...track, title: 'x'.repeat(161) }], [{ ...track, time: 0 }],
+      [track, track], Array.from({ length: 51 }, (_, i) => ({ ...track, user: String(i) }))
+    ]) {
+      assert.equal(parse(broken).ok, false);
+    }
+  }
+});
+
 test('Profile music styles and local listening history survive backup', () => {
   for (const style of ['bars', 'wave', 'minimal', 'spectrum']) {
     assert.equal(core.normalizeUiConfig({ profileMusicStyle: style }).profileMusicStyle, style);

@@ -5087,6 +5087,64 @@ test('Запоздалый ответ sync не подтверждает бол�
   assert.equal(local.settings.ui.userNotes.alice, 'Новее');
 });
 
+test('Импорт истории прослушивания с повреждёнными записями не стирает локальные данные (#182)', async () => {
+  const { local, file, dialog, writes, status, restore } = backupImportContext();
+  const track = { user: 'user', url: 'https://soundcloud.com/user/song', title: 'Track', time: 123 };
+  local.fpMusicHistory = [track];
+  const before = structuredClone(local);
+  for (const musicHistory of [[null], [track, null], null]) {
+    await restore({ ...file, musicHistory });
+    assert.deepEqual(local.fpMusicHistory, before.fpMusicHistory);
+    assert.match(status.at(-1), /повреждена история прослушивания/);
+  }
+  assert.deepEqual(local, before);
+  assert.deepEqual([dialog.opens, writes.length], [0, 0]);
+});
+
+test('Импорт истории прослушивания предупреждает о замене или очистке, без раздела сохраняет историю (#182)', async () => {
+  const { local, file, dialog, writes, restore } = backupImportContext();
+  const track = { user: 'user', url: 'https://soundcloud.com/user/song', title: 'Track', time: 123 };
+  local.fpMusicHistory = [track];
+  await restore();
+  assert.match(dialog.summary.textContent, /история прослушивания сохранится/i);
+  assert.equal('fpMusicHistory' in writes[0], false);
+  file.musicHistory = [{ ...track, user: 'other' }];
+  await restore();
+  assert.match(dialog.summary.textContent, /история прослушивания будет заменена/i);
+  assert.deepEqual(local.fpMusicHistory, file.musicHistory);
+  dialog.choice = 'cancel';
+  await restore({ ...file, musicHistory: [] });
+  assert.match(dialog.summary.textContent, /история прослушивания будет очищена/i);
+  assert.deepEqual(local.fpMusicHistory, file.musicHistory);
+  dialog.choice = 'restore';
+  await restore({ ...file, musicHistory: [] });
+  assert.deepEqual(local.fpMusicHistory, []);
+});
+
+test('Импорт истории прослушивания учитывает изменения за время подтверждения и ожидания очереди (#182)', async () => {
+  const fresh = [{ user: 'user', url: 'https://soundcloud.com/user/song', title: 'Track', time: 123 }];
+  for (const queued of [false, true]) {
+    for (const replace of [false, true]) {
+      const { ctx, local, dialog, status, writes, restore } = backupImportContext();
+      const file = queued
+        ? JSON.parse(core.exportFullBackup({}))
+        : { settings: { ui: { compactFeedEnabled: true } }, musicHistory: [] };
+      if (!replace) delete file.musicHistory;
+      const grant = queued && delaySettingsLock(ctx);
+      if (!queued) dialog.addEventListener('close', () => { local.fpMusicHistory = fresh; });
+      await restore(file);
+      if (queued) {
+        local.fpMusicHistory = fresh;
+        grant();
+        await flush();
+      }
+      assert.deepEqual(local.fpMusicHistory, fresh);
+      assert.equal(writes.length, replace ? 0 : 1);
+      if (replace) assert.match(status.at(-1), /История прослушивания изменилась. Импорт прерван/);
+    }
+  }
+});
+
 test('Копия без раздела шаблонов не стирает локальные шаблоны, пустой список заменяет их (#153)', async () => {
   const { ctx, file, local, dialog, writes, restore } = backupImportContext();
   delete file.templates;

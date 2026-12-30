@@ -13,7 +13,7 @@ Forum+ работает на форуме EXBO (forum.exbo.net). У расшир
 - сохранённая подпись Студии редактора. Она хранится на этом устройстве. После вставки подписи в черновик она становится частью текста сообщения;
 - шаблоны сообщений редактора — фрагменты текста, которые вы сохранили кнопкой «Шаблоны». Они хранятся только на этом устройстве и входят в вашу резервную копию настроек;
 - закладки, личные заметки об игроках, списки VIP, мута и стоп-слов;
-- история музыки профилей (по умолчанию до 50 записей, название и публичная ссылка на трек, ник и время). Она хранится локально, входит в полный файл резервной копии и не синхронизируется. Отключение и очистка доступны в «Профилях»;
+- история музыки профилей (по умолчанию до 50 записей, название и публичная ссылка на трек, ник и время). Она хранится локально, входит в полный файл резервной копии и не синхронизируется. Отключение и очистка доступны в «Профилях». Forum+ предупреждает перед заменой или очисткой списка. Копия без раздела истории сохраняет локальный список, а повреждённый раздел отменяет импорт;
 - история последних открытых тем (до 25) и статистика реакций;
 - копия вашего списка игнорирования с форума для модуля True Ignore;
 - кэши аватаров, кодов профилей и базы предметов.
@@ -63,7 +63,7 @@ Forum+ works on the EXBO forum (forum.exbo.net). It has no server of its own. It
 - font files you import, stored only in this browser profile and removable from the Appearance tab;
 - the saved editor signature, stored on this device. Inserting a signature into a draft adds it to the message text;
 - bookmarks and personal notes about players;
-- profile music history (enabled by default, up to 50 entries with the public track link, title, username and playback time). It stays local and is included in full backup files. You can disable or clear it in Profiles.
+- profile music history (enabled by default, up to 50 entries with the public track link, title, username and playback time). It stays local and is included in full backup files. You can disable or clear it in Profiles. Forum+ warns you before replacing or clearing the list. A backup without this section preserves your local list. An invalid section cancels the import.
 - the last 25 opened topics and reaction statistics;
 - a copy of your forum ignore list;
 - caches.
