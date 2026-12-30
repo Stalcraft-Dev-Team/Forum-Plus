@@ -65,6 +65,7 @@ async function applyForumSettingsSelection(nextSettings, nextGradient, moduleIds
   // Запоминаем состояние до ожидания очереди модулей. Сохранение уже
   // действующего согласия не должно отменять его более поздний отзыв.
   var retainSevenTv = nextSettings.ui.sevenTvEnabled && settings.ui.sevenTvEnabled;
+  var autoGradBeforeSelection = getComposerAutoGradState(true);
   // Набор и «Выключить всё» сохраняют настройки через очередь модулей.
   // Для экспорта учитываем и ожидание этой очереди до отправки в фон.
   var saved = await trackBackupWrite(pluginApi.setModuleSelection(moduleIds, async function (modulePatch) {
@@ -77,6 +78,11 @@ async function applyForumSettingsSelection(nextSettings, nextGradient, moduleIds
     return persistSelection ? persistSelection(values, retainSevenTv) : (await saveForumModuleSelection(values))?.ok === true;
   }));
   if (!saved) return false;
+  // Автоокраска хранится отдельно от набора. Её правки и событие storage
+  // меняют объект состояния, поэтому более поздний выбор оставляем в силе.
+  if (autoGradBeforeSelection.enabled && getComposerAutoGradState(true) === autoGradBeforeSelection) {
+    saveComposerAutoGradState({ enabled: false });
+  }
   // Пока ждали ответ, другая вкладка могла изменить списки или отозвать 7TV.
   // Берём подтверждённую копию без повторной записи настроек.
   var local;
@@ -91,6 +97,7 @@ async function applyForumSettingsSelection(nextSettings, nextGradient, moduleIds
   if (!local?.[SETTINGS_KEY]) {
     applyStoredConsents(false, settings.ui.cloudSyncEnabled);
     showStorageUnavailable();
+    if (typeof syncComposerHelpersHook === 'function') syncComposerHelpersHook();
     return true;
   }
   sevenTvConsentRevision++;
@@ -101,7 +108,6 @@ async function applyForumSettingsSelection(nextSettings, nextGradient, moduleIds
   replacePanelPresets(core.normalizePresetsArray(local[PRESET_KEY]));
   confirmedPanelBase = capturePanelBase(settings);
   refreshPresets();
-  if (getComposerAutoGradState().enabled) saveComposerAutoGradState({ enabled: false });
   if (!settings.ui.showUserNotes) closeNotePopover();
   setGlobalEnabled(local[GLOBAL_ENABLED_KEY] !== false, false, false);
   syncUiControls();

@@ -935,13 +935,67 @@ function starterStorageContext() {
   });
   ctx.window.__FPP_PLUGIN_SYSTEM__ = { STORAGE_KEY: 'modules', setModuleSelection: (_, persist) => persist({}) };
   vm.runInContext(read('content/theme-panel/panel-actions-and-backup.ts').split('var disableEnhancementsButton')[0], ctx);
-  const apply = () => ctx.applyForumSettingsSelection(
-    core.buildStarterForumSettings(ctx.settings, 'qol-visual', true),
+  const apply = (preset = 'qol-visual') => ctx.applyForumSettingsSelection(
+    core.buildStarterForumSettings(ctx.settings, preset, true),
     { ...ctx.gradient, enabled: false }, [], async (values, retainSevenTv) =>
-      (await ctx.saveForumModuleSelection(values, 'complete', true, true, retainSevenTv)).applied
+      (await ctx.saveForumModuleSelection(values, 'complete', preset !== 'off', true, retainSevenTv)).applied
   );
   return { ctx, local, writes, cloud, timers, deliver, apply };
 }
+
+function composerColorContext(mode) {
+  const fixture = starterStorageContext();
+  const { ctx } = fixture;
+  const store = new Map();
+  ctx.window.localStorage = { getItem: key => store.get(key), setItem: (key, value) => store.set(key, value) };
+  ctx.document = { querySelector: () => null, getElementById: () => null };
+  ctx.isForumPlusActive = () => true;
+  ctx.setNativeFieldValue = (field, value) => { field.value = value; };
+  run(ctx, 'content/theme-panel/composer-auto-color-and-gradient');
+  ctx.saveComposerAutoGradState({ enabled: true, mode, solidColor: '#123456' });
+  return fixture;
+}
+
+test('Отключение функций и стартовый набор снимают автоокраску даже при сбое обоих чтений (#187)', async t => {
+  for (const action of ['Выключить всё', 'Всё выключено', 'qol-visual']) await t.test(action, async () => {
+    const { ctx, local, apply } = composerColorContext(action === 'Всё выключено' ? 'gradient' : 'solid');
+    const send = ctx.sendBgMessage;
+    let reads = 0;
+    ctx.sendBgMessage = async msg => {
+      const result = await send(msg);
+      ctx.chrome.storage.local.get = async () => { reads++; throw new Error('Storage unavailable'); };
+      return result;
+    };
+    assert.notEqual(ctx.formatComposerBodyForPreview('hi'), 'hi');
+    const saved = action === 'Выключить всё'
+      ? await ctx.applyForumSettingsSelection(core.disableForumEnhancements(ctx.settings), ctx.gradient, [])
+      : await apply(action === 'Всё выключено' ? 'off' : action);
+    assert.ok(saved && ctx.extensionStorageUnavailable);
+    assert.equal(reads, 2);
+    assert.equal(local.settings.ui.composerPreviewEnabled, action === 'qol-visual');
+    assert.equal(ctx.formatComposerBodyForPreview('hi'), 'hi');
+    ctx.composerAutoGradState = null;
+    const field = { value: 'hi' };
+    assert.equal(ctx.applyAutoGradientToTextareaBeforeSubmit(field), false);
+    assert.equal(field.value, 'hi');
+    assert.equal(ctx.getComposerAutoGradState().solidColor, '#123456');
+  });
+});
+
+test('Отказ записи и позднее изменение цвета сохраняют автоокраску (#187)', async t => {
+  for (const mode of ['отказ', 'в этой вкладке', 'в другой вкладке до события storage']) await t.test(mode, async () => {
+    const { ctx, apply } = composerColorContext('solid');
+    const failed = mode === 'отказ';
+    if (failed) ctx.sendBgMessage = async () => ({ applied: false });
+    const saving = apply('off');
+    if (mode === 'в этой вкладке') ctx.saveComposerAutoGradState({ enabled: true, solidColor: '#abcdef' });
+    else if (!failed) ctx.window.localStorage.setItem(ctx.COMPOSER_AUTO_GRAD_STORAGE_KEY,
+      JSON.stringify({ ...ctx.getComposerAutoGradState(), solidColor: '#abcdef' }));
+    assert.equal(await saving, !failed);
+    ctx.composerAutoGradState = null;
+    assert.equal(ctx.formatComposerBodyForPreview('hi'), '[color=' + (failed ? '#123456' : '#abcdef') + ']hi[/color]');
+  });
+});
 
 test('Потерянный ответ фона при смене набора проверяется по своей записи без повтора (#178)', async t => {
   for (const mode of ['сохранено', 'сохранено до значка', 'сохранено без облака', 'отказ', 'чужая запись']) await t.test(mode, async () => {

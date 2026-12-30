@@ -4,6 +4,7 @@
 
 var COMPOSER_AUTO_GRAD_STORAGE_KEY = 'forumplus_composer_grad_v1';
 var composerAutoGradState = null;
+var composerAutoGradRaw = null;
 
 window.addEventListener('storage', function (event) {
   if (event.key !== COMPOSER_AUTO_GRAD_STORAGE_KEY) return;
@@ -19,14 +20,17 @@ function normalizeAutoGradColorsList(colorsInput, c1Fallback, c2Fallback) {
   return ['#38bdf8', '#f472b6'];
 }
 
-function getComposerAutoGradState() {
-  if (composerAutoGradState) return composerAutoGradState;
+function getComposerAutoGradState(refresh) {
+  if (composerAutoGradState && !refresh) return composerAutoGradState;
   var colors = ['#38bdf8', '#f472b6'];
   var solidColor = '#38bdf8';
   var mode = 'gradient';
   var enabled = false;
   try {
     var raw = window.localStorage ? window.localStorage.getItem(COMPOSER_AUTO_GRAD_STORAGE_KEY) : '';
+    // При смене набора сверяемся с диском на случай запаздывающего события storage.
+    if (composerAutoGradState && raw === composerAutoGradRaw) return composerAutoGradState;
+    composerAutoGradRaw = raw;
     if (raw) {
       var parsed = JSON.parse(raw);
       if (parsed && typeof parsed === 'object') {
@@ -43,7 +47,7 @@ function getComposerAutoGradState() {
       }
     }
   } catch (_err) {
-    // ignore storage errors
+    if (composerAutoGradState) return composerAutoGradState;
   }
   composerAutoGradState = {
     enabled: enabled,
@@ -83,14 +87,9 @@ function saveComposerAutoGradState(patch) {
   };
   try {
     if (window.localStorage) {
-      window.localStorage.setItem(COMPOSER_AUTO_GRAD_STORAGE_KEY, JSON.stringify({
-        enabled: composerAutoGradState.enabled,
-        mode: composerAutoGradState.mode,
-        solidColor: composerAutoGradState.solidColor,
-        colors: composerAutoGradState.colors,
-        c1: composerAutoGradState.c1,
-        c2: composerAutoGradState.c2
-      }));
+      var raw = JSON.stringify(composerAutoGradState);
+      window.localStorage.setItem(COMPOSER_AUTO_GRAD_STORAGE_KEY, raw);
+      composerAutoGradRaw = raw;
     }
   } catch (_err) {
     // ignore storage errors
