@@ -25,7 +25,7 @@ function worker() {
   let handler, removed;
   const changes = [];
   const state = {
-    granted: [], checks: [], tabs: [], calls: [],
+    granted: [], checks: [], tabs: [], calls: [], messages: [],
     local: { exboQrSettings: { ui: { profileMusicEnabled: true } },
       fpSoundCloudClient: { id: '0'.repeat(32), until: Date.now() + 60000 } }
   };
@@ -38,7 +38,15 @@ function worker() {
       local: { async get() { return state.local; } },
       onChanged: { addListener(fn) { changes.push(fn); } }
     },
-    tabs: { create({ url }, done) { state.tabs.push(url); done({ id: 1 }); } },
+    tabs: {
+      create({ url }, done) { state.tabs.push(url); done({ id: 1 }); },
+      async query(filter) { state.filter = filter.url; return [{ id: 1 }, { id: 2 }]; },
+      async sendMessage(id, message) {
+        state.messages.push([id, message.type]);
+        if (id === 1) throw new Error('Вкладка закрыта');
+        state.receive?.(message, { id: forum.id });
+      }
+    },
     permissions: {
       contains({ origins }, done) {
         state.checks.push([...origins]);
@@ -122,6 +130,100 @@ test('Removing access cancels an active SoundCloud request and blocks a late res
   assert.deepEqual(await state.send(resolve), { error: 'permission' });
   assert.equal(signal.aborted, true);
   assert.equal(state.calls.length, 1);
+});
+
+function forumPlayer(state, url = track) {
+  const ctx = {
+    chrome: { runtime: {
+      id: forum.id, onMessage: { addListener(fn) { state.receive = fn; } },
+      sendMessage: msg => state.send(msg.type, msg.url)
+    } },
+    window: new EventTarget(), document: new EventTarget(), location: new URL(forum.url),
+    navigator: { userActivation: { hasBeenActive: false } },
+    core: { normalizeProfileMusicUrl: value => value }, settings: { ui: { profileMusicVolume: 20 } },
+    profileEditorModal: { hidden: true }, clearTimeout, setTimeout, cancelAnimationFrame() {},
+    refreshProfileMusicBar() {}, setProfileMusicGain() {}
+  };
+  vm.runInNewContext(read('src/modules/extension/content/theme-panel/profile-music.ts'), ctx);
+  const cls = { add() {}, remove() {}, toggle() {} };
+  ctx.profileMusic = {
+    attempt: 0, url, user: 'example', bar: { classList: cls, contains: () => false },
+    button: { classList: cls, setAttribute() {}, removeAttribute() {} }, seek: {}
+  };
+  ctx.createProfileAudio = player => {
+    player.context = { state: 'running', async close() {} };
+    player.audio = { pause() {}, async play() {}, removeAttribute() {}, load() {} };
+  };
+  state.attached = [];
+  ctx.attachProfileStream = (_player, stream) => state.attached.push(stream.url);
+  return ctx;
+}
+
+test('Отложенный запуск заново проверяет доступ до подключения источника даже до события отзыва (#185)', async () => {
+  for (const granted of [false, true]) {
+    const state = worker();
+    state.granted = origins;
+    const ctx = forumPlayer(state), player = ctx.profileMusic;
+    const stream = { title: 'Test', url: 'https://test.invalid/audio' };
+    ctx.chrome.runtime.sendMessage = async msg => {
+      const result = await state.send(msg.type, msg.url);
+      return result?.error ? result : stream;
+    };
+    await ctx.loadProfileMusic(player);
+    assert.equal(player.blocked, true);
+    assert.deepEqual(state.attached, []);
+    if (!granted) state.granted = [];
+    ctx.navigator.userActivation.hasBeenActive = true;
+    ctx.retryBlockedProfileMusic({ isTrusted: true, target: {} });
+    await new Promise(setImmediate);
+    assert.deepEqual(state.attached, granted ? [stream.url] : []);
+    assert.equal(state.calls.length, 1, 'при подтверждённом доступе используем кэш фона');
+    if (!granted) {
+      assert.equal(player.button.textContent, 'Нет доступа к SoundCloud');
+      state.granted = origins;
+      player.failed = false;
+      await ctx.loadProfileMusic(player);
+      assert.deepEqual(state.attached, [stream.url]);
+    }
+  }
+});
+
+test('Отзыв SoundCloud после перезапуска фона останавливает вкладки, не затрагивая YouTube (#185)', async () => {
+  for (const youtube of [false, true]) {
+    const state = worker();
+    const ctx = forumPlayer(state, youtube ? 'https://youtu.be/0123456789A' : track);
+    const player = ctx.profileMusic;
+    let stopped = 0;
+    player.widget = { destroy() { stopped++; } };
+    player.playing = true;
+    state.revoke();
+    await new Promise(setImmediate);
+    assert.equal(state.filter, 'https://forum.exbo.net/*');
+    assert.deepEqual(state.messages.map(([id]) => id), [1, 2]);
+    assert.equal(stopped, youtube ? 0 : 1);
+    assert.equal(player.playing, youtube);
+    assert.equal(state.calls.length, 0);
+  }
+});
+
+test('Отзыв доступа исключает запоздалый результат в плеере и освобождает прямой поток (#185)', async () => {
+  const state = worker();
+  const ctx = forumPlayer(state), player = ctx.profileMusic;
+  const pending = Promise.withResolvers();
+  ctx.chrome.runtime.sendMessage = () => pending.promise;
+  const loading = ctx.loadProfileMusic(player);
+  ctx.createProfileAudio(player);
+  let paused = false;
+  player.audio.pause = () => { paused = true; };
+  state.revoke();
+  await new Promise(setImmediate);
+  pending.resolve({ title: 'Late', url: 'https://test.invalid/stale' });
+  await loading;
+  assert.equal(paused, true);
+  assert.equal(player.audio, null);
+  assert.equal(player.failed, true);
+  assert.equal(player.button.textContent, 'Нет доступа к SoundCloud');
+  assert.deepEqual(state.attached, []);
 });
 
 test('Music info respects a delayed permission event and disabling Forum+ in flight', async () => {

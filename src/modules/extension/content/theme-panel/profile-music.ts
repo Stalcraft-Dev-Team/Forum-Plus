@@ -71,7 +71,8 @@ function releaseProfileAudio(player) {
 // При смене записи сохраняем панель, наблюдатели и очередь.
 function releaseProfileTrack(player) {
   player.attempt++;
-  player.stream = null;
+  player.stream = player.streamUrl = null;
+  player.pendingSource = player.blocked = false;
   clearTimeout(player.startTimer);
   cancelAnimationFrame(player.frame);
   player.widget?.destroy();
@@ -211,6 +212,19 @@ function isMusicAccessError(reason) {
   return reason === 'permission' || reason === 'disabled';
 }
 
+if (typeof chrome !== 'undefined') {
+  chrome.runtime?.onMessage?.addListener(function (message, sender) {
+    if (message?.type !== 'FP_SOUNDCLOUD_ACCESS_REMOVED' || sender.id !== chrome.runtime.id) return;
+    [profileMusic, profileMusicPreview].forEach(function (player) {
+      if (player && !player.url.startsWith('https://youtu.be/')) failProfileMusic(player, 'permission');
+    });
+    if (!profileEditorModal.hidden) {
+      var url = core.normalizeProfileMusicUrl(profileDraft.musicUrl);
+      if (url && !url.startsWith('https://youtu.be/')) resetProfileMusicInfo(url);
+    }
+  });
+}
+
 function failProfileMusic(player, reason) {
   if (!isCurrentMusicPlayer(player) || player.failed) return;
   var service = player.url.startsWith('https://youtu.be/') ? 'YouTube' : 'SoundCloud';
@@ -312,9 +326,8 @@ async function startProfileAudio(player) {
         player.button.removeAttribute('aria-label');
       }
       player.pendingSource = false;
-      if (Date.now() - player.resolvedAt >= 90000) {
-        return loadProfileMusic(player);
-      }
+      // После ожидания клика доступ мог измениться. Даже для кэша фон заново проверяет права.
+      if (!player.stream) return loadProfileMusic(player);
       attachProfileStream(player, player.stream);
       if (attempt !== player.attempt) return;
     }
@@ -541,17 +554,16 @@ async function loadProfileMusic(player, previousError) {
       return mountProfileYouTube(player, stream.url);
     }
     if (stream.widget) return useProfileWidget(player, stream.url);
-    player.stream = stream;
     player.hlsFailure = null;
     player.pendingSource = true;
-    player.resolvedAt = Date.now();
-    player.streamUrl = stream.url;
-    // В новой вкладке не создаём и не возобновляем контекст до жеста.
+    // До первого жеста не сохраняем адрес потока во вкладке и не создаём контекст.
     if (player === profileMusic && !player.context && navigator.userActivation?.hasBeenActive === false) {
       player.blocked = true;
       showProfileMusicButton(player, false);
       return;
     }
+    player.stream = stream;
+    player.streamUrl = stream.url;
     startProfileAudio(player);
   } catch (_) {
     if (request === player.attempt) failProfileMusic(player, previousError || 'network');

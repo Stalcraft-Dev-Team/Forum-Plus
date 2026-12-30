@@ -660,10 +660,16 @@ function cancelSoundCloudRequests(reason) {
 }
 
 chrome.permissions?.onRemoved?.addListener(function (removed) {
-  const active = profileMusicController;
-  if (!removed.origins?.length || !active) return;
-  hasSoundCloudAccess().then(function (granted) {
-    if (!granted && active === profileMusicController) cancelSoundCloudRequests('permission');
+  if (!removed.origins?.length) return;
+  // После пробуждения worker контроллера уже нет, но во вкладках ещё могут играть треки.
+  hasSoundCloudAccess().then(async function (granted) {
+    if (granted) return;
+    cancelSoundCloudRequests('permission');
+    const tabs = await chrome.tabs.query({ url: FORUM_HOME_URL + '*' });
+    await Promise.allSettled(tabs.map(tab =>
+      chrome.tabs.sendMessage(tab.id, { type: 'FP_SOUNDCLOUD_ACCESS_REMOVED' })));
+  }).catch(function () {
+    // Вкладка могла закрыться. Отложенный запуск отдельно проверяет доступ через фон.
   });
 });
 
