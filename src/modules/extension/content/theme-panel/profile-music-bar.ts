@@ -28,21 +28,20 @@ function mountProfileMusicBar(player, card) {
   bar.hidden = true;
   bar.setAttribute('role', 'group');
   bar.setAttribute('aria-label', 'Музыка профиля');
-  bar.innerHTML = [
-    '<button type="button" class="fp-music-play"></button>',
-    '<div class="fp-music-timeline">',
-      '<canvas aria-hidden="true"></canvas>',
-      '<input type="range" min="0" max="1000" value="0" aria-label="Перемотка">',
-    '</div>',
-    '<span class="fp-music-time"></span>',
-    '<label class="fp-music-level">',
-      '<svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true">',
-        '<path fill="currentColor" d="M3 9h4l6-5v16l-6-5H3z"/>',
-        '<path d="M16 8q4 4 0 8m3-11q7 7 0 14" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round"/>',
-      '</svg>',
-      '<input type="range" min="0" max="100" aria-label="Громкость музыки в профилях">',
-    '</label>'
-  ].join('');
+  bar.innerHTML =
+    '<button type="button" class="fp-music-play"></button>' +
+    '<div class="fp-music-timeline">' +
+      '<canvas aria-hidden="true"></canvas>' +
+      '<input type="range" min="0" max="1000" value="0" aria-label="Перемотка">' +
+    '</div>' +
+    '<span class="fp-music-time"></span>' +
+    '<label class="fp-music-level">' +
+      '<svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true">' +
+        '<path fill="currentColor" d="M3 9h4l6-5v16l-6-5H3z"/>' +
+        '<path d="M16 8q4 4 0 8m3-11q7 7 0 14" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round"/>' +
+      '</svg>' +
+      '<input type="range" min="0" max="100" aria-label="Громкость музыки в профилях">' +
+    '</label>';
   player.button = bar.querySelector('button');
   player.canvas = bar.querySelector('canvas');
   player.clock = bar.querySelector('.fp-music-time');

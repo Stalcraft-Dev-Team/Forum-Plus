@@ -5976,6 +5976,15 @@ test('Музыка и история после обновления выклю�
   assert.equal(restored.musicHistory, null);
 });
 
+test('Панель музыки попадает в сборку как статическая разметка с доступными регуляторами (#175)', () => {
+  const content = bundleSource('src/content.js');
+  const literal = content.match(/bar\.innerHTML\s*=\s*'([^'\r\n]+)';/);
+  assert.ok(literal, 'Ожидается одна строковая константа без вычислений и подстановок в innerHTML');
+  assert.match(literal[1], /<button type="button" class="fp-music-play">/);
+  assert.match(literal[1], /<input type="range" min="0" max="1000" value="0" aria-label="Перемотка">/);
+  assert.match(literal[1], /<input type="range" min="0" max="100" aria-label="Громкость музыки в профилях">/);
+});
+
 test('profile music links are canonical, optional and survive FPP1', () => {
   const ui = core.normalizeUiConfig({});
   assert.equal(ui.profileMusicEnabled, false);

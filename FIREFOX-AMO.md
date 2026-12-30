@@ -118,6 +118,6 @@ git -c core.autocrlf=false archive --format=zip -o forum-plus-v1.0.10-source.zip
 ## Перед отправкой
 
 - [ ] Пункты из раздела «Перед отправкой на проверку» в `CHROMEWEBSTORE.md`, они общие.
-- [x] `web-ext lint -s build-firefox --ignore-files '*.zip'` для 1.0.10 от 2026-12-28. Ошибок нет, 32 предупреждения `UNSAFE_VAR_ASSIGNMENT` о присваивании `innerHTML`. Ревьюер может попросить пояснения.
+- [x] `web-ext lint -s build-firefox --ignore-files '*.zip'` для 1.0.10 с `web-ext` 8.10.0, повторная проверка 2026-12-31. Ошибок нет, 32 предупреждения `UNSAFE_VAR_ASSIGNMENT` о присваивании `innerHTML`. Ревьюер может попросить пояснения.
 - [x] Проверить ZIP 1.0.10 временной установкой в Firefox 162.0.2 и обновлением с 1.0.9. Проверить мобильный интерфейс в Firefox 162.0.1 для Android 15 в эмуляторе Android Studio.
 - [ ] Собрать архив исходников из проверенного тега командой выше и сравнить результат чистой сборки с пакетом для AMO.
