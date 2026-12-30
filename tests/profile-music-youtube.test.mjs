@@ -102,6 +102,40 @@ test('visible embed waits for visibility, honours Forum+ controls and finishes a
   assert.equal(timers.size + listeners.size, 0);
 });
 
+test('Позднее название видео уточняет исходное прослушивание даже на паузе, без повторов (#175)', () => {
+  for (const timing of ['before', 'playing', 'paused', 'disabled']) {
+    const { ctx, player, emit, show } = setup();
+    const writes = [];
+    Object.assign(ctx, {
+      saveMusicListen: (...args) => { writes.push(structuredClone(args)); }, refreshProfileMusicBar() {}
+    });
+    vm.runInNewContext(playback.slice(playback.indexOf('function showProfileMusicButton'),
+      playback.indexOf('function profileHlsFailure')), ctx);
+    ctx.settings.ui.profileMusicHistory = true;
+    Object.assign(player, {
+      title: 'YouTube', user: 'example', url: 'https://youtu.be/0123456789A',
+      button: { classList: { toggle() {} }, setAttribute() {} }, seek: {}
+    });
+    const metadata = { videoData: { title: '   Пример   ' } };
+    if (timing === 'before') emit('initialDelivery', metadata);
+    show();
+    emit('onReady');
+    emit('onStateChange', 1);
+    const initial = writes[0][0];
+    assert.equal(initial.title, timing === 'before' ? 'Пример' : 'YouTube');
+    if (timing === 'paused') emit('onStateChange', 2);
+    if (timing === 'disabled') ctx.settings.ui.profileMusicHistory = false;
+    emit('infoDelivery', metadata);
+    emit('infoDelivery', metadata);
+    assert.equal(player.title, 'Пример');
+    assert.equal(player.playing, timing !== 'paused');
+    if (timing === 'playing' || timing === 'paused') {
+      assert.deepEqual(writes, [[initial], [{ ...initial, title: 'Пример' }, initial]]);
+    } else assert.equal(writes.length, 1);
+    player.widget.destroy();
+  }
+});
+
 test('closing and reopening resumes from last position and rejects stale or foreign errors', () => {
   const { player, frames, emit, errors, show } = setup();
   show();

@@ -118,6 +118,12 @@ function mountProfileYouTube(player, link) {
       var title = info.videoData.title.trim();
       if (player.title !== title.slice(0, 160)) {
         player.title = title.slice(0, 160);
+        // Состояние «играет» может прийти раньше названия видео.
+        if (player.logged?.title === 'YouTube' && settings.ui.profileMusicHistory) {
+          var previous = player.logged;
+          player.logged = Object.assign({}, previous, { title: player.title });
+          saveMusicListen(player.logged, previous);
+        }
         if (ready) showProfileMusicButton(player, !!player.playing);
       }
     }

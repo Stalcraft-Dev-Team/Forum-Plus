@@ -5384,6 +5384,39 @@ test('Запись прослушивания учитывает выключе�
   assert.deepEqual(structuredClone(saved[0].fpMusicHistory), [row]);
 });
 
+test('Поздние данные YouTube не возвращают удалённое прослушивание и не меняют порядок или чужую запись (#175)', async () => {
+  const first = { user: 'example', url: 'https://youtu.be/0123456789A', title: 'YouTube', time: 123 };
+  const other = { ...first, user: 'other', title: 'Видео', time: 124 };
+  const next = { ...first, title: 'Новое название' };
+  const saved = [], ui = { profileMusicEnabled: true, profileMusicHistory: true };
+  let rows;
+  const ctx = vm.createContext({
+    core, panel: { querySelectorAll: () => [], querySelector: () => null },
+    getExtensionStorage: () => ({ set(data) { saved.push(structuredClone(data.fpMusicHistory)); } }),
+    withLocalSettingsLock: (_area, callback) => callback({ ui }, { fpMusicHistory: rows }),
+    trackBackupWrite: saving => saving
+  });
+  run(ctx, 'content/theme-panel/panel-ui-settings-controls');
+  for (const state of [[], [other], [{ ...first, time: 125 }], [{ ...first, title: 'Из копии' }],
+    [{ ...first, url: 'https://youtu.be/0123456789B' }]]) {
+    rows = state;
+    await ctx.saveMusicListen(next, first);
+    assert.equal(saved.length, 0);
+  }
+  rows = [other, first];
+  for (const key of Object.keys(ui)) {
+    ui[key] = false;
+    await ctx.saveMusicListen(next, first);
+    assert.equal(saved.length, 0);
+    ui[key] = true;
+  }
+  await ctx.saveMusicListen(next, first);
+  assert.deepEqual(saved, [[other, next]]);
+  rows = saved[0];
+  await ctx.saveMusicListen(next, first);
+  assert.equal(saved.length, 1);
+});
+
 test('Экспорт ждёт очистки и записи истории под блокировкой, при отказе очистки файл не создаётся (#186)', async t => {
   for (const mode of ['очистка', 'запись', 'отказ очистки', 'отказ записи']) await t.test(mode, async () => {
     const { ctx, local, area, status } = backupImportContext();

@@ -179,8 +179,8 @@ function showProfileMusicButton(player, playing) {
     return;
   }
   if (playing && !player.logged && settings.ui.profileMusicHistory) {
-    player.logged = true;
-    saveMusicListen({ user: player.user, title: player.title, url: player.trackUrl || player.url, time: Date.now() });
+    player.logged = { user: player.user, title: player.title, url: player.trackUrl || player.url, time: Date.now() };
+    saveMusicListen(player.logged);
   }
   var action = playing ? 'Пауза' : 'Включить трек';
   player.button.disabled = false;

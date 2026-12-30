@@ -324,16 +324,27 @@ listensClear?.addEventListener('click', function () {
   if (window.confirm('Очистить историю прослушивания на этом устройстве?')) saveMusicListen(null);
 });
 
-function saveMusicListen(entry) {
-  return trackBackupWrite(persistMusicListen(entry));
+function saveMusicListen(entry, previous) {
+  return trackBackupWrite(persistMusicListen(entry, previous));
 }
 
-async function persistMusicListen(entry) {
+async function persistMusicListen(entry, previous) {
   try {
     var storage = getExtensionStorage('local');
     await withLocalSettingsLock(storage, function (current, local) {
       if (entry && (current?.ui?.profileMusicHistory !== true || current.ui.profileMusicEnabled !== true)) return;
       var rows = core.normalizeMusicHistory(local.fpMusicHistory);
+      if (previous) {
+        // После очистки, импорта или нового прослушивания не воссоздаём
+        // запись и не сдвигаем её вверх в истории.
+        var row = rows.find(function (item) {
+          return item.url === previous.url && item.user === previous.user &&
+            item.time === previous.time && item.title === previous.title;
+        });
+        if (!row) return;
+        row.title = entry.title;
+        return storage.set({ fpMusicHistory: rows });
+      }
       return storage.set({ fpMusicHistory: entry ? core.normalizeMusicHistory([entry].concat(rows)) : [] });
     }, ['fpMusicHistory']);
     return true;
