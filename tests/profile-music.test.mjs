@@ -428,7 +428,7 @@ test('Пауза у границы отрезка останавливает а�
   }
 });
 
-test('Widget accepts only its own messages, respects activation, loops clips and cleans up', () => {
+function soundCloudWidget() {
   const origin = 'https://w.soundcloud.com';
   const player = { button: {}, start: 2, end: 5 };
   const sent = [], debug = [];
@@ -449,16 +449,22 @@ test('Widget accepts only its own messages, respects activation, loops clips and
       addEventListener(_, fn) { receive = fn; },
       removeEventListener(_, fn) { assert.equal(receive, fn); receive = null; }
     },
-    profileMusicLevel: p => p.volume / 100, isCurrentMusicPlayer: p => p === player,
+    profileMusicPreview: null,
     showProfileMusicButton(p, playing) { p.playing = playing; }
   };
   vm.runInNewContext(fs.readFileSync(new URL('../src/modules/extension/content/theme-panel/profile-music-widget.ts', import.meta.url), 'utf8'), ctx);
   const source = fs.readFileSync(new URL('../src/modules/extension/content/theme-panel/profile-music.ts', import.meta.url), 'utf8');
+  vm.runInNewContext(source.slice(source.indexOf('function isCurrentMusicPlayer'), source.indexOf('function profileMusicUser')), ctx);
   vm.runInNewContext(source.slice(source.indexOf('function finishProfileMusic'), source.indexOf('function configureProfileClip')), ctx);
   const link = 'https://soundcloud.com/user/title';
   ctx.mountProfileWidget(player, link);
   const emit = (method, value, from = origin, source = frame.contentWindow) =>
     receive({ origin: from, source, data: JSON.stringify({ method, value }) });
+  return { ctx, player, frame, link, origin, sent, debug, emit, removed: () => removed, receiver: () => receive };
+}
+
+test('Widget accepts only its own messages, respects activation, loops clips and cleans up', () => {
+  const { ctx, player, frame, link, origin, sent, debug, emit, removed, receiver } = soundCloudWidget();
   try {
     assert.equal(frame.allow, 'autoplay; encrypted-media; fullscreen');
     assert.equal(debug[0][2], frame.src);
@@ -489,8 +495,74 @@ test('Widget accepts only its own messages, respects activation, loops clips and
     assert.equal(debug.at(-1)[2].status, 400);
     assert.equal(debug.at(-1)[2].message, 'Bad Request [URL]');
   } finally { player.widget.destroy(); }
-  assert.equal(removed, true);
-  assert.equal(receive, null);
+  assert.equal(removed(), true);
+  assert.equal(receiver(), null);
+});
+
+test('Виджет учитывает начало и конец предпрослушивания между запросом и фактическим стартом (#189)', () => {
+  for (const before of [false, true]) {
+    const { ctx, player, emit, sent } = soundCloudWidget();
+    try {
+      ctx.settings.ui.profileMusicVolume = 42;
+      ctx.profileMusicPreview = before ? {} : null;
+      emit('ready');
+      emit('getDuration', 8000);
+      player.widget.play();
+      const level = () => sent.findLast(m => m.method === 'setVolume').value;
+      assert.equal(level(), before ? 0 : 42);
+      ctx.profileMusicPreview = before ? null : {};
+      emit('play');
+      assert.equal(level(), before ? 42 : 0);
+      assert.equal(player.playing, true);
+    } finally { player.widget.destroy(); }
+  }
+});
+
+test('Громкость предпрослушивания из другой вкладки обновляется и без основного трека (#189)', () => {
+  const ctx = musicPlayer(), levels = [];
+  Object.assign(ctx, {
+    location: { pathname: '/u/example' }, isProfileThemesActive: () => true, canLoadProfileMusic: () => true,
+    settings: { ui: { profileMusicVolume: 0 } },
+    profileMusicPreview: { playing: true, volume: 42, widget: { volume: level => levels.push(level) } }
+  });
+  ctx.syncProfileMusic(null);
+  ctx.syncProfileMusic(null);
+  assert.deepEqual(levels, [0]);
+  ctx.settings.ui.profileMusicVolume = 25;
+  ctx.isProfileThemesActive = () => false;
+  ctx.syncProfileMusic(null);
+  assert.deepEqual(levels, [0, 0.25]);
+});
+
+test('При уходе со страницы во время предпрослушивания плеер не получает команду вернуть звук (#189)', () => {
+  for (const exit of ['route', 'pagehide', 'disable', 'stop-preview']) {
+    const { ctx } = musicDraft(true);
+    const levels = [], released = [];
+    Object.assign(ctx, {
+      window: new EventTarget(), document: new EventTarget(), cancelAnimationFrame() {},
+      performance, removeProfileAlbum() {}, setInterval() { levels.push('fade'); }
+    });
+    vm.runInNewContext(fs.readFileSync(new URL('../src/modules/extension/content/theme-panel/profile-music.ts', import.meta.url), 'utf8'), ctx);
+    ctx.releaseProfileAudio = p => released.push(p);
+    ctx.settings.ui.profileMusicVolume = 42;
+    const player = ctx.profileMusic = {
+      user: 'example', bar: { remove() {} }, playing: true, volume: 42,
+      widget: { volume: value => levels.push(value) }
+    };
+    const preview = ctx.profileMusicPreview = { path: '/u/example' };
+    if (exit === 'route') {
+      ctx.location.pathname = '/';
+      ctx.checkProfileMusicRoute();
+    } else if (exit === 'pagehide') ctx.window.dispatchEvent(new Event('pagehide'));
+    else if (exit === 'disable') {
+      ctx.settings.ui.profileMusicEnabled = false;
+      ctx.syncMusicEditorAccess();
+      ctx.syncProfileMusic(null);
+    } else ctx.stopMusicPreview();
+    assert.deepEqual(levels, exit === 'stop-preview' ? [0.42] : [], exit);
+    assert.ok(released.includes(preview), exit);
+    assert.equal(released.includes(player), exit !== 'stop-preview', exit);
+  }
 });
 
 test('HLS diagnostics identify the stage without exposing signed links', () => {

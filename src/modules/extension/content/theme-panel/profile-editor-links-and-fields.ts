@@ -95,10 +95,14 @@ function canLoadProfileMusic() {
 
 function stopMusicPreview() {
   var preview = profileMusicPreview;
+  if (preview && profileMusic && !canLoadProfileMusic()) stopProfileMusic();
   profileMusicPreview = null;
   if (preview) {
     releaseProfileAudio(preview);
-    if (profileMusic?.playing) setProfileMusicGain(profileMusic, profileMusicLevel(profileMusic), 0.25);
+    if (profileMusic?.playing || profileMusic?.widget) {
+      profileMusic.volume = settings.ui.profileMusicVolume;
+      setProfileMusicGain(profileMusic, profileMusicLevel(profileMusic), 0.25);
+    }
   }
   musicPreviewButton.textContent = '▶ Предпрослушать';
   musicPreviewButton.disabled = !canLoadProfileMusic() || !core.normalizeProfileMusicUrl(profileDraft.musicUrl) ||
@@ -118,7 +122,7 @@ function toggleProfileMusicPreview(event) {
     button: musicPreviewButton, url: draft.musicUrl, trackId: draft.musicTrackId, start: draft.musicStart,
     end: draft.musicEnd, path: location.pathname, attempt: 0
   };
-  if (profileMusic?.playing) setProfileMusicGain(profileMusic, 0, 0.08);
+  if (profileMusic?.playing || profileMusic?.widget) setProfileMusicGain(profileMusic, 0, 0.08);
   musicPreviewButton.disabled = true;
   musicStopButton.disabled = false;
   musicPreviewStatus.textContent = 'Загрузка трека…';

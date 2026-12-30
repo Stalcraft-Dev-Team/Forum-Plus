@@ -42,13 +42,16 @@ function mountProfileWidget(player, link) {
     player.hlsFailure = { label: 'Виджет SoundCloud недоступен', detail: 'SoundCloud Widget' };
     failProfileMusic(player, 'widget');
   }
+  function syncWidgetVolume() {
+    player.volume = settings.ui.profileMusicVolume;
+    widget.volume(profileMusicLevel(player));
+  }
   function play() {
     if (!ready) return;
     wanted = true;
     player.blocked = false;
     player.button.disabled = true;
-    player.volume = settings.ui.profileMusicVolume;
-    widget.volume(profileMusicLevel(player));
+    syncWidgetVolume();
     send('play');
     clearTimeout(timer);
     timer = setTimeout(function () {
@@ -111,6 +114,8 @@ function mountProfileWidget(player, link) {
         }
         if (!player.playing && msg.method !== 'getPosition') {
           clearTimeout(timer);
+          // Пока виджет запускался, пользователь мог включить или остановить предпрослушивание.
+          syncWidgetVolume();
           player.started = true;
           showProfileMusicButton(player, true);
         }

@@ -105,7 +105,9 @@ function stopProfileMusic() {
   if (!previous) return;
   removeProfileAlbum(previous);
   previous.bar.remove();
-  if (!previous.playing || !previous.volume || (!previous.widget && !previous.gain)) {
+  // При предпрослушивании основной трек уже приглушён. Затухание с
+  // выбранной в настройках громкости на мгновение вернуло бы ему звук.
+  if (profileMusicPreview || !previous.playing || !previous.volume || (!previous.widget && !previous.gain)) {
     return releaseProfileAudio(previous);
   }
   // Новый плеер уже независим. Завершаем только старый источник.
@@ -129,9 +131,9 @@ function stopProfileMusic() {
 }
 
 function checkProfileMusicRoute() {
-  if (profileMusicPreview && profileMusicPreview.path !== location.pathname) stopMusicPreview();
   transferProfileMusic(profileMusic);
   if (profileMusic && !isMusicTargetActive(profileMusic)) stopProfileMusic();
+  if (profileMusicPreview && profileMusicPreview.path !== location.pathname) stopMusicPreview();
 }
 
 window.navigation?.addEventListener('currententrychange', checkProfileMusicRoute);
@@ -153,14 +155,17 @@ function setProfileMusicGain(player, value, duration) {
   param.linearRampToValueAtTime(value, now + duration);
 }
 
+function syncProfilePlayerVolume(player) {
+  // Встроенное видео можно запустить прямо в iframe, минуя startProfileAudio.
+  if (!player || (!player.playing && !player.widget) || player.volume === settings.ui.profileMusicVolume) return;
+  player.volume = settings.ui.profileMusicVolume;
+  setProfileMusicGain(player, profileMusicLevel(player), 0.06);
+}
+
 function updateProfileMusicVolume() {
   if (profileMusic) syncProfileBarLevel(profileMusic);
-  [profileMusic, profileMusicPreview].forEach(function (player) {
-    // Встроенное видео можно запустить прямо в iframe, минуя startProfileAudio.
-    if (!player || (!player.playing && !player.widget) || player.volume === settings.ui.profileMusicVolume) return;
-    player.volume = settings.ui.profileMusicVolume;
-    setProfileMusicGain(player, profileMusicLevel(player), 0.06);
-  });
+  syncProfilePlayerVolume(profileMusic);
+  syncProfilePlayerVolume(profileMusicPreview);
 }
 
 function showProfileMusicButton(player, playing) {
@@ -585,10 +590,16 @@ function toggleProfileAudio(player) {
 }
 
 function syncProfileMusic(card, popoverUser) {
-  if (profileMusicPreview && !canLoadProfileMusic()) stopMusicPreview();
+  if (!canLoadProfileMusic()) {
+    stopProfileMusic();
+    if (profileMusicPreview) stopMusicPreview();
+    return;
+  }
+  // Настройки из другой вкладки приходят и в редактор на странице без трека.
+  if (profileMusicPreview) syncProfilePlayerVolume(profileMusicPreview);
   var user = popoverUser || profileMusicUser();
   var popover = popoverUser ? card : null;
-  if (!isProfileThemesActive() || !canLoadProfileMusic()) return stopProfileMusic();
+  if (!isProfileThemesActive()) return stopProfileMusic();
   transferProfileMusic(profileMusic);
   if (profileMusic?.linkTimer && !card && isMusicTargetActive(profileMusic)) return;
   if (profileMusic?.transferTimer && profileMusic.user === user && !card?._fpAppliedProfile) return;
