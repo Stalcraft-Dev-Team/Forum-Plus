@@ -601,8 +601,12 @@ function syncProfileMusic(card, popoverUser) {
   var popover = popoverUser ? card : null;
   if (!isProfileThemesActive()) return stopProfileMusic();
   transferProfileMusic(profileMusic);
-  if (profileMusic?.linkTimer && !card && isMusicTargetActive(profileMusic)) return;
-  if (profileMusic?.transferTimer && profileMusic.user === user && !card?._fpAppliedProfile) return;
+  if ((profileMusic?.linkTimer && !card && isMusicTargetActive(profileMusic)) ||
+      (profileMusic?.transferTimer && profileMusic.user === user && !card?._fpAppliedProfile)) {
+    // Панель временно снята, источник продолжает играть до появления карточки.
+    syncProfilePlayerVolume(profileMusic);
+    return;
+  }
   var url = user && card?._fpAppliedProfile?.musicUrl;
   if (!url) return stopProfileMusic();
   var trackId = card._fpAppliedProfile.musicTrackId || 0;

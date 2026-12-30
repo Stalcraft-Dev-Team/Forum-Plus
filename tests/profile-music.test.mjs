@@ -637,6 +637,29 @@ test('Громкость предпрослушивания из другой в
   assert.deepEqual(levels, [0, 0.25]);
 });
 
+test('Громкость меняется и между закрытием мини-профиля и появлением основной карточки (#189)', () => {
+  for (const phase of ['link', 'transfer']) {
+    const ctx = musicPlayer(), levels = [];
+    Object.assign(ctx, {
+      location: { pathname: phase === 'link' ? '/d/123-topic' : '/u/example' },
+      settings: { ui: { profileMusicVolume: 0 } },
+      canLoadProfileMusic: () => true, isProfileThemesActive: () => true,
+      profileMusic: {
+        user: 'example', thread: '123-topic', playing: true, volume: 42, widget: { volume: level => levels.push(level) },
+        ...(phase === 'link' ? { linkTimer: 1, popover: {} } : { transferTimer: 1 })
+      }
+    });
+    const player = ctx.profileMusic;
+    ctx.syncProfileMusic(null);
+    ctx.syncProfileMusic(null);
+    assert.equal(ctx.profileMusic, player);
+    assert.deepEqual(levels, [0]);
+    ctx.settings.ui.profileMusicVolume = 20;
+    ctx.syncProfileMusic(null);
+    assert.deepEqual(levels, [0, 0.2]);
+  }
+});
+
 test('При уходе со страницы во время предпрослушивания плеер не получает команду вернуть звук (#189)', () => {
   for (const exit of ['route', 'pagehide', 'disable', 'stop-preview']) {
     const { ctx } = musicDraft(true);

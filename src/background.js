@@ -682,13 +682,17 @@ chrome.storage?.onChanged?.addListener(function (changes, area) {
 });
 
 async function handleProfileMusic(link, skipped, infoOnly) {
+  // Отмена должна охватывать и чтение настроек. Устаревший ответ get
+  // может прийти уже после отключения музыки или всего расширения.
+  const youtube = link.startsWith('https://youtu.be/');
+  if (!youtube && !profileMusicController) profileMusicController = new AbortController();
+  const session = profileMusicController?.signal;
   const stored = await chrome.storage.local.get(['fpp_global_enabled', 'exboQrSettings']).catch(() => ({}));
   if (stored.fpp_global_enabled === false || stored.exboQrSettings?.ui?.profileMusicEnabled !== true) {
     return { error: 'disabled' };
   }
-  if (link.startsWith('https://youtu.be/')) return resolveYouTube(link);
-  if (!profileMusicController) profileMusicController = new AbortController();
-  const session = profileMusicController.signal;
+  if (youtube) return resolveYouTube(link);
+  session.throwIfAborted();
   if (!await hasSoundCloudAccess()) return { error: 'permission' };
   session.throwIfAborted();
   const signal = AbortSignal.any([session, AbortSignal.timeout(18000)]);

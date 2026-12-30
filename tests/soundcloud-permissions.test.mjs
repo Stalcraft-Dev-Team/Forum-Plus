@@ -35,7 +35,11 @@ function worker() {
       getURL: path => 'chrome-extension://forum-plus/' + path
     },
     storage: {
-      local: { async get() { return state.local; } },
+      local: { async get() {
+        const snapshot = structuredClone(state.local);
+        if (state.readDelay) await state.readDelay;
+        return snapshot;
+      } },
       onChanged: { addListener(fn) { changes.push(fn); } }
     },
     tabs: {
@@ -62,7 +66,12 @@ function worker() {
     state.granted = origins.slice(1);
     removed?.({ origins: origins.slice(0, 1) });
   };
-  state.disable = () => {
+  state.disable = (musicOnly = false) => {
+    if (musicOnly) {
+      state.local.exboQrSettings.ui.profileMusicEnabled = false;
+      for (const listener of changes) listener({ exboQrSettings: { newValue: state.local.exboQrSettings } }, 'local');
+      return;
+    }
     state.local.fpp_global_enabled = false;
     for (const listener of changes) listener({ fpp_global_enabled: { newValue: false } }, 'local');
   };
@@ -96,6 +105,24 @@ test('Music info and playback never prompt or fetch without complete access and 
   for (const type of [resolve, info]) assert.deepEqual(await state.send(type), { error: 'disabled' });
   assert.deepEqual(state.calls, []);
   assert.deepEqual(state.tabs, []);
+});
+
+test('Отключение до ответа хранилища отменяет запрос SoundCloud даже после нового включения (#185)', async () => {
+  for (const type of [resolve, info]) for (const musicOnly of [true, false]) {
+    const state = worker();
+    state.granted = origins;
+    const gate = Promise.withResolvers();
+    state.readDelay = gate.promise;
+    const pending = state.send(type);
+    state.disable(musicOnly);
+    state.local.exboQrSettings.ui.profileMusicEnabled = true;
+    state.local.fpp_global_enabled = true;
+    gate.resolve();
+    assert.deepEqual(await pending, { error: 'disabled' });
+    assert.equal(state.calls.length, 0);
+    assert.equal((await state.send(type)).error, undefined);
+    assert.equal(state.calls.length, 1);
+  }
 });
 
 test('YouTube needs no SoundCloud access', async () => {
