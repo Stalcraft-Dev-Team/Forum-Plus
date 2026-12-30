@@ -419,7 +419,9 @@ test('Скобки в параметрах и IPv6 не обрывают адр�
   for (const url of [
     'https://ex.bo/?tag[]=~~abc~~', 'https://ex.bo/?filter[name]=**A**&group[id][]=__B__',
     'http://[::1]:8080/~~foo~~', 'https://[2001:db8::1]/?фильтр[имя]=__ABC__',
-    'https://ex.bo/path?list[0]=~~a~~&list[1]=b'
+    'https://ex.bo/path?list[0]=~~a~~&list[1]=b',
+    'https://ex.bo/?post[filter][tags][]=~~id~~',
+    'https://[::1]:8080/?m[][tags][0][name]=**A**&group[id][]=__B__'
   ]) {
     const safe = url.replaceAll('&', '&amp;');
     const link = '<a class="fp-prev-link" href="' + safe + '" target="_blank" rel="noopener noreferrer">';
@@ -447,6 +449,20 @@ test('Скобки в параметрах и IPv6 не обрывают адр�
     assert.equal(core.stripComposerFormatting(adjacent), url + 'текст');
     assert.equal(solid(adjacent), url + '[b]' + solid('текст') + '[/b]');
   }
+});
+
+test('Глубину ключей в ссылке определяет знак равенства, за адресом остаётся BBCode (#192)', () => {
+  for (const key of ['[a][b][c]', '[id]'.repeat(800), '[a:b]'.repeat(80) + '[x][y][]']) {
+    const url = 'https://ex.bo/?item' + key + '=~~значение~~';
+    const text = url + '[b]текст[/b]';
+    assert.equal(render(text), url + '<strong>текст</strong>');
+    assert.equal(core.stripComposerFormatting(text), url + 'текст');
+    assert.equal(solid(text), url + '[b]' + solid('текст') + '[/b]');
+    assert.equal(gradient(url), url);
+  }
+  const normal = 'https://[::1][b][i][u]текст[/u][/i][/b]';
+  assert.equal(core.stripComposerFormatting(normal), 'https://[::1]текст');
+  assert.equal(render(normal), 'https://[::1]<strong><em><u>текст</u></em></strong>');
 });
 
 test('Оформление фразы с адресом в конце снимается до знаков препинания (#175)', () => {

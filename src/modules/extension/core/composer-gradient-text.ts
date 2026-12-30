@@ -199,9 +199,11 @@ function replaceComposerMarkdownTargets(text, links, replace) {
   return before + text.slice(offset);
 }
 
-// Скобки хоста IPv6 и ключей вида tag[]=, filter[name]= или group[id][]=
-// относятся к адресу. Следующий [b] или [текст](...) уже начинается за ним.
-var composerUrlBrackets = /\[[a-f\d.]*:[a-f\d.:]+\]|\[[^\s<>\[\]&=]*\](?==|\[[^\s<>\[\]&=]*\]=)/.source;
+// В ключе post[filter][tags][]= читаем всю цепочку скобок до знака равенства.
+// Не разбираем скобки IPv6 повторно как начало ключа. Следующий [b] или
+// [текст](...) без знака равенства остаётся за пределами адреса.
+var composerIpv6Host = /\[[a-f\d.]*:[a-f\d.:]+\]/.source;
+var composerUrlBrackets = composerIpv6Host + '|(?!' + composerIpv6Host + ')' + /(?:\[[^\s<>\[\]&=]*\])+(?==)/.source;
 var composerUrlChar = '(?:' + composerUrlBrackets + '|' + /[^\s<>\[\]]/.source + ')';
 var composerHttpUrl = /https?:\/\//.source + composerUrlChar + '+';
 var composerUploadTag = new RegExp('\\[upl-image-preview\\b((?:' + composerUrlBrackets + '|[^\\[\\]])*)\\]', 'gi');
