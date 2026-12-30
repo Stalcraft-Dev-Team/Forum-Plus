@@ -201,9 +201,10 @@ function replaceComposerMarkdownTargets(text, links, replace) {
 
 // Черты в адресе или атрибутах картинки не разделяют спойлер и ячейки таблицы.
 // У [url=…] скрываем только открывающий тег, в подписи может быть свой спойлер.
+var composerBbcodeTargetPattern = /\[url=https?:\/\/[^\s\]]+\]|\[(img|url)\]https?:\/\/[^\s\[]+\[\/\1\]|\[upl-image-preview\b[^\]]*\]/gi;
 function maskComposerBbcodePipes(text, replacement) {
   if (!text.includes('|') || !text.includes('[') || !text.includes(']')) return text;
-  return text.replace(/\[url=https?:\/\/[^\s\]]+\]|\[(img|url)\]https?:\/\/[^\s\[]+\[\/\1\]|\[upl-image-preview\b[^\]]*\]/gi, function (target) {
+  return text.replace(composerBbcodeTargetPattern, function (target) {
     return target.replace(/\|/g, replacement);
   });
 }

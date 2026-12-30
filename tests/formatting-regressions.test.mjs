@@ -389,6 +389,41 @@ test('Одиночная тильда внутри зачёркивания со
   }
 });
 
+test('Снятие оформления сохраняет буквальный код и адрес, очищает подпись и окружающий текст (#175)', () => {
+  const strip = core.stripComposerFormatting;
+  for (const literal of [
+    '[code]~~Цена ~500~~[/code]', '[CODE][color=red]**x**[/color] ~~~(1)~~[/CODE]',
+    '\x60~~пример~~ ~(1)\x60', '\x60\x60\x60js\n**x**\n~~Цена ~500~~\n\x60\x60\x60', '~~~\n[b]~~Путь~~[/b]\n~~~',
+    '[Ссылка](https://ex.bo/~~old~new~~)', '[Фото](<https://ex.bo/(~~id~~> "~~подсказка~~")',
+    '![Карта](https://ex.bo/a_(b)/__файл__.png)', '[url]https://ex.bo/~~old~new~~[/url]',
+    '[img]https://ex.bo/**x**.png[/img]', '<https://ex.bo/~~a~b~~>', 'https://ex.bo/~~a~b~~',
+    '[upl-image-preview url=https://ex.bo/~~x~~]', '\uE0000\uE001'
+  ]) {
+    assert.equal(strip(literal), literal);
+    assert.equal(strip('~~до~~ [b]' + literal + '[/b] **после**'), 'до ' + literal + ' после');
+    const start = literal.indexOf('~~'), end = literal.lastIndexOf('~~') + 2;
+    if (start >= 0 && end > start + 2) assert.equal(strip(literal, start, end), literal.slice(start, end));
+  }
+  assert.equal(strip('[~~Карта~~ [**метка**]](https://ex.bo/(~~x~~) "a)")'),
+    '[Карта [метка]](https://ex.bo/(~~x~~) "a)")');
+  assert.equal(strip('[url=https://ex.bo/~~x~~]~~цена ~500~~[/url]'), '[url=https://ex.bo/~~x~~]цена ~500[/url]');
+  assert.equal(strip('~~[x](https://ex.bo/~~y~~)~~'), '[x](https://ex.bo/~~y~~)');
+  assert.equal(strip('**https://ex.bo**'), 'https://ex.bo');
+  assert.equal(strip('*https://ex.bo*'), 'https://ex.bo');
+  assert.equal(strip('~(https://ex.bo/a)'), 'https://ex.bo/a');
+  assert.equal(strip('[b](~~текст~~)[/b]'), '(текст)');
+  assert.equal(strip('~~\x60~x~\x60 и :cat_JAM:~~'), '\x60~x~\x60 и :cat_JAM:');
+});
+
+test('Выделение от обычного текста до середины адреса или кода не портит их (#175)', () => {
+  for (const fragment of ['[ссылка](https://ex.bo/~~x~~/abc)', '[code]~~x~~[/code]', '\x60~~x~~\x60']) {
+    const text = 'a **до** ' + fragment + ' ~~после~~ b';
+    const start = text.indexOf('~~x~~'), end = start + 5;
+    assert.equal(core.stripComposerFormatting(text, 2, end), 'до ' + text.slice(9, end));
+    assert.equal(core.stripComposerFormatting(text, start, text.length - 2), text.slice(start, text.indexOf(' ~~после')) + ' после');
+  }
+});
+
 test('Снятие оформления отличает скобки в зачёркивании от нижнего индекса (#175)', () => {
   for (const [raw, plain] of [
     ['~~(пример)~~', '(пример)'],

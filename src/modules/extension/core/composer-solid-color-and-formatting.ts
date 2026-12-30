@@ -61,20 +61,55 @@ function getComposerMentionPatterns() {
   ];
 }
 
-function withProtectedComposerTokens(rawText, transformFn, selectionStart, selectionEnd) {
+// Разбираем весь черновик, даже если выделен только фрагмент кода или адреса.
+// Подпись ссылки остаётся доступной для удаления оформления.
+function addComposerStripRanges(text, ranges) {
+  for (var pattern of [composerCodePattern, composerBbcodeTargetPattern]) {
+    for (var token of text.matchAll(pattern)) ranges.push([token.index, token.index + token[0].length]);
+  }
+  for (var link of scanComposerMarkdownLinks(text).values()) {
+    // У цветного текста в скобках [color=…]([/color]… тоже есть последовательность «](».
+    var label = text.slice(link.labelStart, link.labelEnd);
+    if (!link.image && /^\/?(?:color|size|b|i|u|s|sub|sup|center)(?:=[^\]]*)?$/i.test(label) &&
+        !sanitizePreviewHref(link.angleUrl ?? text.slice(link.labelEnd + 2, link.urlEnd ?? link.end - 1))) continue;
+    ranges.push([link.labelEnd + 1, link.end]);
+  }
+  for (var url of text.matchAll(/<https?:\/\/[^\s<>]+>|https?:\/\/[^\s<>\[\]]+/gi)) {
+    var end = url.index + url[0].length;
+    // У обычной ссылки закрывающая пара может оказаться в конце адреса.
+    var marker = text.slice(Math.max(0, url.index - 2), url.index);
+    if (/^(?:~~|__|\*\*)$/.test(marker) && url[0].endsWith(marker)) end -= 2;
+    else if (marker.endsWith('*') && url[0].endsWith('*')) end--;
+    else if ((marker === '~(' || marker === '^(') && url[0].endsWith(')')) end--;
+    ranges.push([url.index, end]);
+  }
+  ranges.sort(function (a, b) { return a[0] - b[0] || b[1] - a[1]; });
+}
+
+function withProtectedComposerTokens(rawText, transformFn, selectionStart, selectionEnd, protectMarkup) {
   var text = String(rawText == null ? '' : rawText);
   if (!text || typeof transformFn !== 'function') return text;
   var cursor = selectionStart == null ? 0 : selectionStart;
   var end = selectionEnd == null ? text.length : selectionEnd;
   // Метка без букв переживает смену регистра. Такую же метку из текста тоже сохраняем.
   var tokenRx = new RegExp(getComposerMentionPatterns().concat(composerEmotePattern.source, '\uE000').join('|'), 'gu');
-  var saved = [];
-  var stashed = '';
+  var ranges = [];
   for (var match of text.matchAll(tokenRx)) {
     if (match.index >= end) break;
-    var tokenEnd = Math.min(end, match.index + match[0].length);
+    ranges.push([match.index, match.index + match[0].length]);
+  }
+  if (protectMarkup) addComposerStripRanges(text, ranges);
+  var saved = [];
+  var stashed = '';
+  var covered = 0;
+  for (var range of ranges) {
+    if (range[0] >= end) break;
+    // Вложенный URL не должен захватить разметку после закрывающей скобки ссылки.
+    if (range[0] < covered) continue;
+    covered = range[1];
+    var tokenEnd = Math.min(end, range[1]);
     if (tokenEnd <= cursor) continue;
-    var tokenStart = Math.max(cursor, match.index);
+    var tokenStart = Math.max(cursor, range[0]);
     stashed += text.slice(cursor, tokenStart) + '\uE000' + saved.length + '\uE001';
     saved.push(text.slice(tokenStart, tokenEnd));
     cursor = tokenEnd;
@@ -83,7 +118,7 @@ function withProtectedComposerTokens(rawText, transformFn, selectionStart, selec
   return result.replace(/\uE000(\d+)\uE001/g, function (_m, idx) { return saved[idx]; });
 }
 
-function stripComposerFormatting(rawText) {
+function stripComposerFormatting(rawText, selectionStart, selectionEnd) {
   var text = String(rawText == null ? '' : rawText);
   if (!text) return '';
   return withProtectedComposerTokens(text, function (safeText) {
@@ -104,7 +139,7 @@ function stripComposerFormatting(rawText) {
       .replace(/__([^_\n]+)__/g, '$1')
       .replace(composerStrikePattern, '$1')
       .replace(/(^|[\s(])\*([^*\n]+)\*(?=[\s).,!?:;]|$)/g, '$1$2');
-  });
+  }, selectionStart, selectionEnd, true);
 }
 
 function formatComposerListLines(rawText, mode) {
