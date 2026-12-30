@@ -5121,6 +5121,52 @@ test('Импорт истории прослушивания предупреж�
   assert.deepEqual(local.fpMusicHistory, []);
 });
 
+test('Перед включением музыки и записи истории из копии показано предупреждение (#183)', async () => {
+  const { local, file, dialog, restore } = backupImportContext();
+  Object.assign(file.settings.ui, { profileMusicEnabled: true, profileMusicHistory: true });
+  dialog.choice = 'cancel';
+  await restore();
+  assert.match(dialog.summary.textContent, /Включится музыка в профилях/);
+  assert.match(dialog.summary.textContent, /Включится запись истории/);
+  assert.equal(local.settings.ui.profileMusicEnabled, undefined);
+  dialog.choice = 'restore';
+  await restore();
+  assert.equal(local.settings.ui.profileMusicEnabled, true);
+  assert.equal(local.settings.ui.profileMusicHistory, true);
+});
+
+test('Смена настроек музыки в другой вкладке отменяет устаревшее подтверждение частичной копии (#183)', async () => {
+  for (const key of ['profileMusicEnabled', 'profileMusicHistory']) {
+    const { local, dialog, writes, restore } = backupImportContext();
+    local.settings.ui[key] = true;
+    dialog.addEventListener('close', () => { local.settings.ui[key] = false; });
+    await restore({ settings: { ui: { [key]: true } } });
+    assert.equal(writes.length, 0);
+    assert.equal(local.settings.ui[key], false);
+  }
+});
+
+test('Запись прослушивания учитывает выключение музыки или истории до получения блокировки (#183)', async () => {
+  const saved = [];
+  const ui = { profileMusicEnabled: true, profileMusicHistory: true };
+  const ctx = vm.createContext({
+    core, panel: { querySelectorAll: () => [], querySelector: () => null },
+    getExtensionStorage: () => ({ set(data) { saved.push(data); } }),
+    withLocalSettingsLock: (_area, callback) => callback({ ui }, {})
+  });
+  run(ctx, 'content/theme-panel/panel-ui-settings-controls');
+  ctx.renderMusicHistory = () => {};
+  const row = { user: 'user', url: 'https://soundcloud.com/user/song', title: 'Track', time: 123 };
+  for (const key of Object.keys(ui)) {
+    ui[key] = false;
+    await ctx.saveMusicListen(row);
+    assert.equal(saved.length, 0);
+    ui[key] = true;
+  }
+  await ctx.saveMusicListen(row);
+  assert.deepEqual(structuredClone(saved[0].fpMusicHistory), [row]);
+});
+
 test('Импорт истории прослушивания учитывает изменения за время подтверждения и ожидания очереди (#182)', async () => {
   const fresh = [{ user: 'user', url: 'https://soundcloud.com/user/song', title: 'Track', time: 123 }];
   for (const queued of [false, true]) {

@@ -9,12 +9,7 @@
     "https://forum-cdn.exbo.net/*",
     "https://dpaste.org/*",
     "https://bpa.st/*",
-    "https://paste.rs/*",
-    "https://on.soundcloud.com/*",
-    "https://soundcloud.com/*",
-    "https://api-v2.soundcloud.com/*",
-    "https://*.sndcdn.com/*",
-    "https://*.media-streaming.soundcloud.cloud/*"
+    "https://paste.rs/*"
   ],
   "optional_host_permissions": [
     "https://*/*",

@@ -2748,13 +2748,13 @@ test('normalizeSettings applies 8-color defaults and clamps extended UI config c
     inlineBadgesEnabled: false,
     showDevBadges: true,
     hideRegionBadges: false,
-    profileMusicEnabled: true,
+    profileMusicEnabled: false,
     profileMusicLoop: false,
     profileBannerDim: 40,
     profileMusicVolume: 20,
     profileMusicIntensity: 50,
     profileMusicStyle: 'bars',
-    profileMusicHistory: true,
+    profileMusicHistory: false,
     profileThemesEnabled: true,
     profileEditButtonVisible: true,
     hideProfileBioChip: false,
@@ -5921,9 +5921,29 @@ test('profile banner dimming defaults to 40 percent and allows an undimmed banne
   }
 });
 
+test('Музыка и история после обновления выключены, явный выбор сохраняется (#183)', () => {
+  for (const enabled of [undefined, 'true', false, true]) {
+    for (const history of [undefined, false, true]) {
+      const ui = { profileMusicEnabled: enabled, profileMusicHistory: history, profileMusicVolume: 31 };
+      const next = core.normalizeSettings({ ui }).ui;
+      assert.equal(next.profileMusicEnabled, enabled === true);
+      assert.equal(next.profileMusicHistory, history === true);
+      assert.equal(next.profileMusicVolume, 31);
+    }
+  }
+  const file = JSON.parse(core.exportFullBackup({}, null, [], []));
+  delete file.settings.ui.profileMusicEnabled;
+  delete file.settings.ui.profileMusicHistory;
+  delete file.musicHistory;
+  const restored = core.parseFullBackup(JSON.stringify(file)).backup;
+  assert.equal(restored.settings.ui.profileMusicEnabled, false);
+  assert.equal(restored.settings.ui.profileMusicHistory, false);
+  assert.equal(restored.musicHistory, null);
+});
+
 test('profile music links are canonical, optional and survive FPP1', () => {
   const ui = core.normalizeUiConfig({});
-  assert.equal(ui.profileMusicEnabled, true);
+  assert.equal(ui.profileMusicEnabled, false);
   assert.equal(ui.profileMusicLoop, false);
   assert.equal(core.normalizeUiConfig({ profileMusicLoop: true }).profileMusicLoop, true);
   assert.equal(core.normalizeUiConfig({ profileMusicLoop: 'false' }).profileMusicLoop, false);

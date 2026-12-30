@@ -205,10 +205,16 @@ function profileHlsFailure(data) {
   return { label: label, detail: /^[a-zA-Z0-9]{1,60}$/.test(detail) ? detail : 'HLS' };
 }
 
+function isMusicAccessError(reason) {
+  return reason === 'permission' || reason === 'disabled';
+}
+
 function failProfileMusic(player, reason) {
   if (!isCurrentMusicPlayer(player) || player.failed) return;
   var service = player.url.startsWith('https://youtu.be/') ? 'YouTube' : 'SoundCloud';
   var messages = {
+    permission: 'Откройте «Профили» → «Доступ к SoundCloud» и разрешите подключение.',
+    disabled: 'Включите «Музыка в профилях» на вкладке «Профили».',
     youtubeEmbed: 'Не удалось воспроизвести видео YouTube в профиле.',
     login: 'YouTube требует входа. Прямой поток недоступен.',
     format: service + ' не предоставил поддерживаемый аудиопоток.',
@@ -225,7 +231,7 @@ function failProfileMusic(player, reason) {
     media: 'Браузер не смог воспроизвести аудиопоток ' + service + '.'
   };
   var message = messages[reason] || 'Запись недоступна на ' + service + '.';
-  var diagnostic = player.hlsFailure;
+  var diagnostic = isMusicAccessError(reason) ? null : player.hlsFailure;
   if (diagnostic) message = diagnostic.label + ' (' + diagnostic.detail + ').';
   if (['hls', 'media', 'decode', 'source', 'network', 'timeout'].includes(reason) && player.streamUrl) {
     // При повторном нажатии запросить свежую ссылку вместо сбойной из кэша.
@@ -233,7 +239,7 @@ function failProfileMusic(player, reason) {
       type: 'FP_PROFILE_MUSIC_FAILED', url: player.trackUrl || player.url, streamUrl: player.streamUrl
     }).catch(function () {});
   }
-  if (player.album && !player.started && reason !== 'audioContext' && nextProfileTrack(player, false)) return;
+  if (player.album && !player.started && reason !== 'audioContext' && !isMusicAccessError(reason) && nextProfileTrack(player, false)) return;
   var publicUrl = core.normalizeProfileMusicUrl(player.trackUrl || player.url);
   var link;
   if (publicUrl && (player === profileMusicPreview || diagnostic || reason === 'youtubeEmbed')) {
@@ -259,6 +265,7 @@ function failProfileMusic(player, reason) {
   player.button.classList.remove('is-playing');
   player.button.removeAttribute('aria-label');
   var labels = {
+    permission: 'Нет доступа к SoundCloud', disabled: 'Музыка выключена',
     youtubeEmbed: 'Видео недоступно для встраивания',
     login: 'YouTube требует входа', format: 'Нет подходящего формата',
     hls: 'Ошибка загрузки HLS', media: 'Ошибка воспроизведения',
@@ -523,6 +530,7 @@ async function loadProfileMusic(player, previousError) {
       else failProfileMusic(player, 'track');
       return;
     }
+    if (isMusicAccessError(stream?.error)) return failProfileMusic(player, stream.error);
     if (!stream?.url) return failProfileMusic(player, previousError || stream?.error);
     player.title = stream.title;
     if (stream.youtube) {
@@ -557,7 +565,7 @@ function toggleProfileAudio(player) {
 }
 
 function syncProfileMusic(card, popoverUser) {
-  if (profileMusicPreview && !isForumPlusActive()) stopMusicPreview();
+  if (profileMusicPreview && !canLoadProfileMusic()) stopMusicPreview();
   var user = popoverUser || profileMusicUser();
   var popover = popoverUser ? card : null;
   if (!isProfileThemesActive() || !settings.ui.profileMusicEnabled) return stopProfileMusic();

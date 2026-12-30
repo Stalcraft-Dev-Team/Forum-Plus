@@ -132,6 +132,25 @@ async function saveCloudSyncChoice(input) {
   }
 }
 
+// Доступ запрашивается отдельно от включения музыки и открытия профиля.
+var soundCloudAccessButton = panel.querySelector('[data-sc-access]');
+soundCloudAccessButton?.addEventListener('click', async function (event) {
+  if (!event.isTrusted || soundCloudAccessButton.disabled) return;
+  var status = panel.querySelector('[data-sc-status]');
+  soundCloudAccessButton.disabled = true;
+  try {
+    var result = await chrome.runtime.sendMessage({ type: 'FP_REQUEST_SOUNDCLOUD_ACCESS' });
+    if (!result?.ok) throw new Error('access');
+    status.textContent = result.granted
+      ? 'Доступ к SoundCloud уже есть.'
+      : 'Подтвердите доступ в открывшемся окне, затем повторите действие на форуме.';
+  } catch (_) {
+    status.textContent = 'Не удалось проверить доступ. Обновите страницу форума и попробуйте ещё раз.';
+  } finally {
+    soundCloudAccessButton.disabled = false;
+  }
+});
+
 // Appearance & Feature toggles / ranges / segmented controls
 panel.querySelectorAll('[data-ui-toggle]').forEach(function (input) {
   input.addEventListener('change', function () {
@@ -287,7 +306,7 @@ async function saveMusicListen(entry) {
   try {
     var storage = getExtensionStorage('local');
     await withLocalSettingsLock(storage, function (current, local) {
-      if (entry && current?.ui?.profileMusicHistory === false) return;
+      if (entry && (current?.ui?.profileMusicHistory !== true || current.ui.profileMusicEnabled !== true)) return;
       var rows = core.normalizeMusicHistory(local.fpMusicHistory);
       return storage.set({ fpMusicHistory: entry ? core.normalizeMusicHistory([entry].concat(rows)) : [] });
     }, ['fpMusicHistory']);

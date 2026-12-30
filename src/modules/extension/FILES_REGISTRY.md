@@ -2,9 +2,9 @@
 > Файлы core, content и page-bridge — не ES-модули, а подряд идущие куски одной области видимости; порядок задаёт `bundles.json`. Новый файл нужно внести в `bundles.json`, иначе сборка остановится.
 
 ## Background & Pages (`src/`)
-- `src/background.js` — фоновый скрипт MV3. Выполняет онбординг и обновление, согласует выбор модулей между вкладками, управляет правилом DNR `9001`, публикует и разрешает коды `FPP2`, открывает `help.html` и `permissions.html`, запрашивает доступ к внешним картинкам.
+- `src/background.js` — фоновый скрипт MV3. Выполняет онбординг и обновление, согласует выбор модулей между вкладками, управляет правилом DNR `9001`, публикует и разрешает коды `FPP2`, открывает `help.html` и `permissions.html`, проверяет доступ к SoundCloud и получает данные треков и альбомов.
 - `src/pages/profile-reader.html` / `profile-reader.js` — резервное чтение одного публичного кода FPP2 при недоступности фонового процесса.
-- `src/pages/help.html` / `help.js` / `permissions.html` / `permissions.js` / `whats-new.html` — справка Forum+, окно запроса необязательного доступа к картинкам с других сайтов, страница обновлений.
+- `src/pages/help.html` / `help.js` / `permissions.html` / `permissions.js` / `whats-new.html` — справка Forum+, окно запроса необязательного доступа к картинкам с других сайтов или к пяти HTTPS-хостам SoundCloud, страница обновлений.
 - `src/setting-examples/` — скриншоты, стоп-кадры и GIF для примеров в панели настроек. Сняты с интерфейса Flarum с нейтральными названиями, именами и текстом. Webpack копирует их в Chrome и Firefox.
 - `content/theme-panel/setting-examples.ts` — раскрытие примеров у настроек и воспроизведение GIF по кнопке.
 - `globals.d.ts` — только для IDE: объявления имён, которые создаёт сборщик (`mountThemeEditor`, `global`).
@@ -192,7 +192,7 @@
 - `plugins/zone-anonymizer/{types,catalog,callsigns,gearQuotes,namesAndFactions,styles,domRenderer,domEngine,panel,index}.ts` — Модуль `Сталкерская анонимизация` (`Med0nt · Forum+`, `v1.0.0`, единый сид позывных по аккаунту).
 - `page-bridge/forum-search-and-live-thread.ts` — Поиск тем, ников и сообщений по тексту и вложениям, обновление ленты и чтение дат тем из загруженных моделей Flarum (`feed-discussion-dates`).
 
-- `core/profile-music-url.ts` — проверка ссылок в core и background.
+- `core/profile-music-url.ts` — проверка ссылок в core и background, нормализация истории музыки.
 - `content/theme-panel/profile-music-album.ts` — очередь и список треков альбома SoundCloud.
 - `content/theme-panel/profile-music-widget.ts` — управление официальным виджетом SoundCloud.
 - `content/theme-panel/profile-music-youtube.ts` — видимый плеер YouTube для профиля, мини-профиля и предпрослушивания.

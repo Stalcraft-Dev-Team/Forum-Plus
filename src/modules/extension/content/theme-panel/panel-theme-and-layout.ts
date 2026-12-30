@@ -176,6 +176,7 @@ function syncLauncherAndPanelLayout() {
 var lastProfileBannerDim;
 function syncUiControls() {
   var ui = settings.ui;
+  syncMusicEditorAccess();
   if (lastProfileBannerDim !== ui.profileBannerDim) {
     lastProfileBannerDim = ui.profileBannerDim;
     document.querySelectorAll('.UserCard.fp-has-profile-banner').forEach(function (card) {

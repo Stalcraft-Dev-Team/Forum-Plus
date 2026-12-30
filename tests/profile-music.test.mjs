@@ -4,6 +4,145 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 
 const worker = fs.readFileSync(new URL('../src/background.js', import.meta.url), 'utf8');
+
+function musicDraft(enabled, reply = async () => ({ duration: 123 })) {
+  const elements = new Map(), sent = [], timers = new Set(), previews = [];
+  function element(selector) {
+    if (selector === '[data-pe-links-list]') return null;
+    if (!elements.has(selector)) {
+      const handlers = {};
+      elements.set(selector, {
+        value: '', tagName: 'INPUT', disabled: false,
+        getAttribute: key => key === 'data-pe-field' ? 'musicUrl' : null,
+        setAttribute() {}, setCustomValidity() {}, replaceChildren() {}, add() {},
+        addEventListener(name, fn) { handlers[name] = fn; },
+        fire(name, isTrusted = true) { return handlers[name]?.({ isTrusted }); },
+        click() { if (!this.disabled) return this.fire('click'); }
+      });
+    }
+    return elements.get(selector);
+  }
+  const input = element('#fp-pe-music');
+  const ctx = {
+    URL, location: { pathname: '/u/example' }, core: { normalizeProfileCustomization: x => ({ ...x }) },
+    profileEditorModal: {
+      hidden: false, querySelector: element,
+      querySelectorAll: s => s === '[data-pe-field]' ? [input] : []
+    },
+    settings: { ui: { profileMusicEnabled: enabled } }, isForumPlusActive: () => true,
+    profileDraft: { musicUrl: '' }, profileMusicPreview: null, profileMusic: null,
+    renderProfilePreviewAndCode() {}, releaseProfileAudio() {},
+    loadProfileMusic: player => previews.push(player.url),
+    Option: class {}, MutationObserver: class { observe() {} },
+    AudioContext: class { async resume() {} },
+    chrome: { runtime: { sendMessage(msg) { sent.push(msg); return reply(msg); } } },
+    setTimeout(fn) { timers.add(fn); return fn; }, clearTimeout(fn) { timers.delete(fn); }
+  };
+  const run = name => vm.runInNewContext(fs.readFileSync(new URL('../src/modules/extension/' + name + '.ts', import.meta.url), 'utf8'), ctx);
+  run('core/profile-music-url');
+  ctx.core.normalizeProfileMusicUrl = ctx.normalizeProfileMusicUrl;
+  run('content/theme-panel/profile-editor-links-and-fields');
+  run('content/theme-panel/profile-clip-picker');
+  ctx.syncProfileEditorFieldsFromDraft();
+  return {
+    ctx, element, sent, previews,
+    type(url) { input.value = url; input.fire('input'); },
+    async flush() { for (const fn of timers) { timers.delete(fn); await fn(); } }
+  };
+}
+
+test('Ввод и восстановление черновика не запрашивают данные SoundCloud (#183)', async () => {
+  for (const enabled of [false, true]) {
+    const d = musicDraft(enabled);
+    for (const url of ['https://soundcloud.com/user/song', 'https://on.soundcloud.com/test123', 'https://soundcloud.com/user/sets/list']) {
+      d.type(url);
+      await d.flush();
+      d.ctx.syncProfileEditorFieldsFromDraft();
+      await d.flush();
+      assert.equal(d.sent.length, 0);
+      assert.equal(d.element('[data-pe-listen]').disabled, !enabled);
+      if (!enabled) {
+        await d.element('[data-pe-load-music]').click();
+        d.element('[data-pe-listen]').click();
+        assert.equal(d.sent.length + d.previews.length, 0);
+      }
+    }
+  }
+});
+
+test('Запрос шкалы только по кнопке, после смены ссылки и закрытия устаревшие ответы игнорируются (#183)', async () => {
+  let finish;
+  const d = musicDraft(true, () => new Promise(resolve => { finish = resolve; }));
+  const load = d.element('[data-pe-load-music]');
+  d.type('https://soundcloud.com/user/song?si=discard');
+  const pending = load.click();
+  assert.equal(d.sent[0]?.type, 'FP_PROFILE_MUSIC_INFO');
+  assert.equal(d.sent[0].url, 'https://soundcloud.com/user/song');
+  d.type('https://soundcloud.com/user/sets/list');
+  finish({ duration: 99 });
+  await pending;
+  assert.equal(d.ctx.clipDuration, 0);
+  const album = load.click();
+  assert.equal(d.sent[1].type, 'FP_PROFILE_MUSIC_INFO');
+  d.ctx.cancelProfileMusicInfo();
+  d.ctx.profileEditorModal.hidden = true;
+  finish({ playlist: true, tracks: [{ id: 8, url: 'https://soundcloud.com/user/song' }] });
+  await album;
+  assert.equal(d.ctx.editorAlbum, null);
+  assert.equal(d.sent.length, 2);
+});
+
+test('Отключение музыки при открытом редакторе блокирует загрузку и отбрасывает запоздалый ответ (#183)', async () => {
+  let finish;
+  const d = musicDraft(true, () => new Promise(resolve => { finish = resolve; }));
+  const load = d.element('[data-pe-load-music]');
+  d.type('https://soundcloud.com/user/song');
+  for (const selector of ['[data-pe-load-music]', '[data-pe-listen]', '.fp-clip-play']) {
+    await d.element(selector).fire('click', false);
+  }
+  assert.equal(d.previews.length + d.sent.length, 0);
+  const pending = load.click();
+  d.ctx.settings.ui.profileMusicEnabled = false;
+  d.ctx.syncMusicEditorAccess();
+  finish({ duration: 54 });
+  await pending;
+  assert.equal(d.ctx.clipDuration, 0);
+  assert.equal(load.disabled, true);
+  assert.equal(d.element('[data-pe-listen]').disabled, true);
+  d.ctx.settings.ui.profileMusicEnabled = true;
+  d.ctx.syncMusicEditorAccess();
+  assert.equal(load.disabled, false);
+  assert.equal(d.sent.length, 1);
+  d.element('.fp-clip-play').click();
+  assert.equal(d.previews.length, 1);
+});
+
+test('Явная загрузка альбома возвращает выбор и шкалу без автозапуска (#183)', async () => {
+  const track = { id: 8, title: 'Test', url: 'https://soundcloud.com/user/song', duration: 67 };
+  const d = musicDraft(true, async msg => msg.url.startsWith('https://on.soundcloud.com/')
+    ? { playlist: true, tracks: [track] } : { duration: 67, samples: [0.5] });
+  d.type('https://on.soundcloud.com/test123');
+  await d.element('[data-pe-load-music]').click();
+  assert.equal(d.element('#fp-pe-album').hidden, false);
+  assert.equal(d.ctx.clipDuration, 67);
+  assert.deepEqual(d.sent.map(m => m.type), ['FP_PROFILE_MUSIC_INFO', 'FP_PROFILE_MUSIC_INFO']);
+  assert.equal(d.previews.length, 0);
+  d.element('[data-pe-listen]').click();
+  assert.equal(d.previews.length, 1);
+  d.type('https://youtu.be/0123456789a');
+  assert.equal(d.element('[data-pe-load-music]').hidden, true);
+  assert.equal(d.sent.length, 2);
+});
+
+test('Отказ в доступе не открывает окно и позволяет повторить загрузку вручную (#183)', async () => {
+  const d = musicDraft(true, async () => ({ error: 'permission' }));
+  d.type('https://soundcloud.com/user/song');
+  await d.element('[data-pe-load-music]').click();
+  assert.equal(d.sent.length, 1);
+  assert.match(d.element('#fp-pe-music-info').textContent, /Доступ к SoundCloud/);
+  assert.equal(d.element('[data-pe-load-music]').disabled, false);
+});
+
 function resolver(fetch) {
   const storage = {};
   const local = { get: async () => storage, set: async value => Object.assign(storage, value) };
@@ -165,6 +304,24 @@ test('SoundCloud prefers plain HLS and falls back to the cached official widget'
   const widget = await resolve(url, [first.variant, next.variant]);
   assert.equal(widget.widget, true);
   assert.equal(await resolve(url), widget);
+});
+
+test('Отзыв доступа при повторном запросе формата важнее ошибки потока и не переключает трек (#183)', async () => {
+  for (const reason of ['permission', 'disabled']) {
+    const ctx = musicPlayer();
+    const player = ctx.profileMusicPreview = {
+      album: {}, attempt: 1, url: 'https://soundcloud.com/user/song', hlsFailure: { label: 'HLS', detail: 'сеть' }
+    };
+    let skips = 0;
+    ctx.chrome = { runtime: { sendMessage: async () => ({ error: reason }) } };
+    ctx.core = { normalizeProfileMusicUrl: () => '' };
+    ctx.stopMusicPreview = () => {};
+    ctx.musicPreviewStatus = {};
+    ctx.nextProfileTrack = () => { skips++; return true; };
+    await ctx.loadProfileMusic(player, 'hls');
+    assert.equal(skips, 0);
+    assert.match(ctx.musicPreviewStatus.textContent, reason === 'permission' ? /Доступ к SoundCloud/ : /Включите/);
+  }
 });
 
 function musicPlayer() {

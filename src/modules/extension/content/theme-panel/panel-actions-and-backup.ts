@@ -449,6 +449,10 @@ async function confirmBackupImport(backup, beforeUi) {
       : backup.musicHistory.length
       ? ' История прослушивания будет заменена данными из файла.'
       : ' История прослушивания будет очищена, так как в копии она пуста.') +
+    (backup.settings.ui.profileMusicEnabled && !beforeUi.profileMusicEnabled
+      ? ' Включится музыка в профилях. Возможны автозапуск и запросы к YouTube или к SoundCloud при наличии доступа.' : '') +
+    (backup.settings.ui.profileMusicHistory && !beforeUi.profileMusicHistory
+      ? ' Включится запись истории прослушивания на этом устройстве.' : '') +
     ' Избранные смайлы из копии добавятся к вашим.';
   // Escape при повторном открытии не должен повторять предыдущее решение.
   dialog.returnValue = '';
@@ -473,7 +477,7 @@ async function restoreFullBackup(backup, raw, before, keys) {
     // другой вкладки может прийти позже, а время двух записей может совпасть.
     var beforeUi = before[SETTINGS_KEY]?.ui;
     var currentUi = local[SETTINGS_KEY]?.ui;
-    var consentChanged = ['cloudSyncEnabled', 'sevenTvEnabled'].some(function (key) {
+    var consentChanged = ['cloudSyncEnabled', 'sevenTvEnabled', 'profileMusicEnabled', 'profileMusicHistory'].some(function (key) {
       return (beforeUi?.[key] === true) !== (currentUi?.[key] === true);
     });
     var templatesChanged = backup.hasTemplates &&

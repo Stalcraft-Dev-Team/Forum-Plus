@@ -1,12 +1,17 @@
 'use strict';
 
-// Asks for the optional access to images on other sites. permissions.request() needs a user
+// Asks for optional access to SoundCloud or images on other sites. permissions.request() needs a user
 // gesture in an extension page, so it is called directly from the click handler.
 // There is deliberately no revoke button: in Chrome, permissions.remove() with the broad
 // patterns also withholds the required hosts (forum-cdn, dpaste), even when the broad access
 // was never granted. Revoking is left to the browser's extension settings.
 (function () {
-  var ORIGINS = ['https://*/*', 'http://*/*'];
+  var reason = new URLSearchParams(window.location.search).get('reason') || '';
+  var soundCloud = reason === 'soundcloud';
+  var ORIGINS = soundCloud ? [
+    'https://on.soundcloud.com/*', 'https://soundcloud.com/*', 'https://api-v2.soundcloud.com/*',
+    'https://a-v2.sndcdn.com/*', 'https://wave.sndcdn.com/*'
+  ] : ['https://*/*', 'http://*/*'];
   var REASONS = {
     palette: 'Картинку на фоне не удалось загрузить, поэтому цвета темы подобрать не получилось.',
     png: 'Часть картинок не попала в PNG-снимок поста: их сайт не отдаёт картинки без этого разрешения.',
@@ -18,7 +23,19 @@
   var grantBtn = document.getElementById('grant');
   var closeBtn = document.getElementById('close');
 
-  var reason = new URLSearchParams(window.location.search).get('reason') || '';
+  var heading = soundCloud ? 'Доступ к SoundCloud' : 'Доступ к картинкам с других сайтов';
+  document.title = 'Forum+ — ' + heading;
+  document.getElementById('heading').textContent = heading;
+  document.getElementById('images').hidden = soundCloud;
+  document.getElementById('soundcloud').hidden = !soundCloud;
+  if (soundCloud) {
+    var hosts = document.getElementById('hosts');
+    ORIGINS.forEach(function (origin) {
+      var item = document.createElement('li');
+      item.textContent = new URL(origin).hostname;
+      hosts.appendChild(item);
+    });
+  }
   reasonEl.textContent = REASONS[reason] || '';
   reasonEl.hidden = !REASONS[reason];
 

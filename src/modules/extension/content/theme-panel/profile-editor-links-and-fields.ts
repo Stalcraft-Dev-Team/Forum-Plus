@@ -89,6 +89,10 @@ var musicPreviewButton = profileEditorModal.querySelector('[data-pe-listen]');
 var musicStopButton = profileEditorModal.querySelector('[data-pe-stop]');
 var musicPreviewStatus = profileEditorModal.querySelector('[data-pe-track-status]');
 
+function canLoadProfileMusic() {
+  return isForumPlusActive() && settings.ui.profileMusicEnabled === true;
+}
+
 function stopMusicPreview() {
   var preview = profileMusicPreview;
   profileMusicPreview = null;
@@ -97,17 +101,19 @@ function stopMusicPreview() {
     if (profileMusic?.playing) setProfileMusicGain(profileMusic, profileMusicLevel(profileMusic), 0.25);
   }
   musicPreviewButton.textContent = '▶ Предпрослушать';
-  musicPreviewButton.disabled = !core.normalizeProfileMusicUrl(profileDraft.musicUrl) ||
+  musicPreviewButton.disabled = !canLoadProfileMusic() || !core.normalizeProfileMusicUrl(profileDraft.musicUrl) ||
     !profileEditorModal.querySelector('#fp-pe-time-error').hidden;
   musicStopButton.disabled = true;
   musicPreviewStatus.textContent = '';
 }
 
 musicStopButton.addEventListener('click', stopMusicPreview);
-musicPreviewButton.addEventListener('click', function () {
+musicPreviewButton.addEventListener('click', toggleProfileMusicPreview);
+function toggleProfileMusicPreview(event) {
+  if (!event.isTrusted || musicPreviewButton.disabled || profileEditorModal.hidden || !canLoadProfileMusic()) return;
   if (profileMusicPreview) return toggleProfileAudio(profileMusicPreview);
   var draft = core.normalizeProfileCustomization(profileDraft);
-  if (!draft.musicUrl || !isForumPlusActive()) return;
+  if (!draft.musicUrl) return;
   var preview = profileMusicPreview = {
     button: musicPreviewButton, url: draft.musicUrl, trackId: draft.musicTrackId, start: draft.musicStart,
     end: draft.musicEnd, path: location.pathname, attempt: 0
@@ -124,7 +130,7 @@ musicPreviewButton.addEventListener('click', function () {
     }
     loadProfileMusic(preview);
   } catch (_) { failProfileMusic(preview); }
-});
+}
 
 function musicTimeText(seconds) {
   return Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
@@ -160,7 +166,7 @@ musicEndField.addEventListener('input', changeProfileClip);
 function validateProfileMusicField(input) {
   var normalized = core.normalizeProfileMusicUrl(input.value);
   var invalid = Boolean(input.value.trim() && !normalized);
-  loadProfileMusicInfo(normalized);
+  resetProfileMusicInfo(normalized);
   var error = profileEditorModal.querySelector('#fp-pe-music-error');
   error.hidden = !invalid;
   input.setCustomValidity(invalid ? error.textContent : '');

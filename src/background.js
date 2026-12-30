@@ -629,6 +629,72 @@ function handleHostAccessRequest(msg, sendResponse) {
   return true;
 }
 
+// Страница SoundCloud открывается отдельно от окна картинок с доступом ко всем сайтам.
+const SOUND_CLOUD_ORIGINS = [
+  'https://on.soundcloud.com/*', 'https://soundcloud.com/*', 'https://api-v2.soundcloud.com/*',
+  'https://a-v2.sndcdn.com/*', 'https://wave.sndcdn.com/*'
+];
+
+function hasSoundCloudAccess() {
+  return new Promise(function (resolve) {
+    chrome.permissions.contains({ origins: SOUND_CLOUD_ORIGINS }, function (granted) {
+      resolve(!chrome.runtime.lastError && granted === true);
+    });
+  }).catch(() => false);
+}
+
+async function requestSoundCloudAccess() {
+  if (await hasSoundCloudAccess()) return { ok: true, granted: true };
+  return new Promise(function (resolve) {
+    chrome.tabs.create({ url: chrome.runtime.getURL(HOST_ACCESS_PAGE) + '?reason=soundcloud' }, function (tab) {
+      resolve(chrome.runtime.lastError || !tab ? { ok: false } : { ok: true, opened: true });
+    });
+  });
+}
+
+let profileMusicController;
+function cancelSoundCloudRequests(reason) {
+  profileMusicController?.abort(new Error(reason));
+  profileMusicController = null;
+  profileMusicCache.clear();
+}
+
+chrome.permissions?.onRemoved?.addListener(function (removed) {
+  const active = profileMusicController;
+  if (!removed.origins?.length || !active) return;
+  hasSoundCloudAccess().then(function (granted) {
+    if (!granted && active === profileMusicController) cancelSoundCloudRequests('permission');
+  });
+});
+
+chrome.storage?.onChanged?.addListener(function (changes, area) {
+  if (area !== 'local') return;
+  if (changes.fpp_global_enabled?.newValue === false ||
+      (changes.exboQrSettings && changes.exboQrSettings.newValue?.ui?.profileMusicEnabled !== true)) {
+    cancelSoundCloudRequests('disabled');
+  }
+});
+
+async function handleProfileMusic(link, skipped, infoOnly) {
+  const stored = await chrome.storage.local.get(['fpp_global_enabled', 'exboQrSettings']).catch(() => ({}));
+  if (stored.fpp_global_enabled === false || stored.exboQrSettings?.ui?.profileMusicEnabled !== true) {
+    return { error: 'disabled' };
+  }
+  if (link.startsWith('https://youtu.be/')) return resolveYouTube(link);
+  if (!profileMusicController) profileMusicController = new AbortController();
+  const session = profileMusicController.signal;
+  if (!await hasSoundCloudAccess()) return { error: 'permission' };
+  session.throwIfAborted();
+  const signal = AbortSignal.any([session, AbortSignal.timeout(18000)]);
+  const result = await (infoOnly
+    ? resolveSoundCloud(link, signal, false, [], true)
+    : resolveProfileMusic(link, skipped, signal));
+  // Событие onRemoved иногда приходит уже после ответа или чтения кэша.
+  if (!await hasSoundCloudAccess()) return { error: 'permission' };
+  session.throwIfAborted();
+  return result;
+}
+
 var sevenTvCacheKey = 'fpp_mod_seven-tv_globalEmotes';
 var sevenTvCacheTtl = 12 * 60 * 60 * 1000;
 var sevenTvRequest = null;
@@ -1030,6 +1096,14 @@ chrome.runtime.onMessage.addListener(function (msg, sender, sendResponse) {
   if (!msg || typeof msg.type !== 'string') {
     return false;
   }
+  if (msg.type === 'FP_REQUEST_SOUNDCLOUD_ACCESS') {
+    if (sender.id !== chrome.runtime.id || !sender.url?.startsWith(FORUM_HOME_URL)) {
+      sendResponse({ ok: false });
+      return false;
+    }
+    requestSoundCloudAccess().then(sendResponse, () => sendResponse({ ok: false }));
+    return true;
+  }
   if (msg.type === 'FP_PROFILE_MUSIC_FAILED') {
     if (sender.id !== chrome.runtime.id || !sender.url?.startsWith(FORUM_HOME_URL)) return false;
     const link = normalizeProfileMusicUrl(msg.url);
@@ -1046,11 +1120,9 @@ chrome.runtime.onMessage.addListener(function (msg, sender, sendResponse) {
     if (!link) return false;
     const skipped = Array.isArray(msg.skipped)
       ? msg.skipped.filter(n => Number.isSafeInteger(n) && n >= 0).slice(0, 2) : [];
-    const request = msg.type === 'FP_PROFILE_MUSIC_INFO' && !link.startsWith('https://youtu.be/')
-      ? resolveSoundCloud(link, AbortSignal.timeout(18000), false, [], true)
-      : resolveProfileMusic(link, skipped);
+    const request = handleProfileMusic(link, skipped, msg.type === 'FP_PROFILE_MUSIC_INFO');
     request.then(sendResponse, error => {
-      const known = ['login', 'unavailable', 'format', 'share', 'track', 'client'];
+      const known = ['login', 'unavailable', 'format', 'share', 'track', 'client', 'permission', 'disabled'];
       const code = error.name === 'TimeoutError' ? 'timeout' : error.message;
       sendResponse({ error: known.includes(code) || code === 'timeout' ? code : 'network' });
     });
@@ -1201,13 +1273,14 @@ async function soundCloudPlaylist(playlist, api, signal) {
   };
 }
 
-async function profileTrackInfo(track) {
+async function profileTrackInfo(track, signal) {
   const duration = Math.max(0, Math.floor(Number(track.duration) / 1000) || 0);
   const info = { duration, samples: [] };
   // Публичные амплитуды для шкалы, без запроса аудиопотока.
   if (!/^https:\/\/wave\.sndcdn\.com\/[\w.-]+\.json$/.test(track.waveform_url || '')) return info;
   try {
-    const data = await (await musicRequest(track.waveform_url, AbortSignal.timeout(4000))).json();
+    const waveSignal = AbortSignal.any([signal, AbortSignal.timeout(4000)]);
+    const data = await (await musicRequest(track.waveform_url, waveSignal)).json();
     if (Array.isArray(data.samples)) {
       info.samples = data.samples.slice(0, 4096).map(v => Math.min(1, Math.max(0, Number(v) / (data.height || 140) || 0)));
     }
@@ -1236,7 +1309,7 @@ async function resolveSoundCloud(link, signal, refresh = false, skipped = [], in
     const track = await api(endpoint);
     if (track.kind === 'playlist' && track.policy !== 'BLOCK') return await soundCloudPlaylist(track, api, signal);
     if (track.kind !== 'track' || track.policy === 'BLOCK') throw new Error('track');
-    if (infoOnly) return profileTrackInfo(track);
+    if (infoOnly) return profileTrackInfo(track, signal);
     const title = soundCloudTrackTitle(track);
     const permalink = normalizeProfileMusicUrl(track.permalink_url);
     const publicUrl = permalink.startsWith('https://soundcloud.com/') ? permalink : link;
@@ -1290,10 +1363,9 @@ async function resolveYouTube(link) {
   return { youtube: true, url, title: 'YouTube' };
 }
 
-function resolveProfileMusic(link, skipped = []) {
+function resolveProfileMusic(link, skipped = [], signal = AbortSignal.timeout(18000)) {
   const cached = profileMusicCache.get(link);
   if (!skipped.length && cached?.until > Date.now()) return cached.request;
-  const signal = AbortSignal.timeout(18000);
   const source = link.startsWith('https://youtu.be/')
     ? resolveYouTube(link) : resolveSoundCloud(link, signal, false, skipped);
   const request = source.then(stream => ({
