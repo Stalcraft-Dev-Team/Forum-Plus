@@ -74,17 +74,9 @@ function addComposerStripRanges(text, ranges) {
         !sanitizePreviewHref(link.angleUrl ?? text.slice(link.labelEnd + 2, link.urlEnd ?? link.end - 1))) continue;
     ranges.push([link.labelEnd + 1, link.end]);
   }
-  for (var url of text.matchAll(/<https?:\/\/[^\s<>]+>|https?:\/\/[^\s<>\[\]]+/gi)) {
-    var end = url.index + url[0].length;
-    // У обычной ссылки закрывающая пара может стоять перед пунктуацией.
-    // Сам адрес (включая его параметры) оставляем без изменений.
-    var closeAt = end;
-    while (closeAt > url.index && /[.,!?;:…»”]/.test(text[closeAt - 1])) closeAt--;
-    var marker = text.slice(Math.max(0, url.index - 2), url.index);
-    if (/^(?:~~|__|\*\*)$/.test(marker) && text.endsWith(marker, closeAt)) end = closeAt - 2;
-    else if (marker.endsWith('*') && text[closeAt - 1] === '*') end = closeAt - 1;
-    else if ((marker === '~(' || marker === '^(') && text[closeAt - 1] === ')') end = closeAt - 1;
-    ranges.push([url.index, end]);
+  var contentLength = createComposerUrlBoundary(text);
+  for (var url of text.matchAll(new RegExp(/<https?:\/\/[^\s<>]+>/.source + '|' + composerHttpUrl, 'gi'))) {
+    ranges.push([url.index, url.index + contentLength(url[0], url.index)]);
   }
   ranges.sort(function (a, b) { return a[0] - b[0] || b[1] - a[1]; });
 }
@@ -141,7 +133,7 @@ function stripComposerFormatting(rawText, selectionStart, selectionEnd) {
       .replace(/\*\*([^*\n]+)\*\*/g, '$1')
       .replace(/__([^_\n]+)__/g, '$1')
       .replace(composerStrikePattern, '$1')
-      .replace(/(^|[\s(])\*([^*\n]+)\*(?=[\s).,!?:;]|$)/g, '$1$2');
+      .replace(/(^|[\s(«…–—„“”])\*([^*\n]+)\*(?=[\s).,!?:;»…–—„“”]|$)/g, '$1$2');
   }, selectionStart, selectionEnd, true);
 }
 

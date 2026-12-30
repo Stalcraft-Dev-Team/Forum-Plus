@@ -415,6 +415,78 @@ test('Снятие оформления сохраняет буквальный 
   assert.equal(strip('~~\x60~x~\x60 и :cat_JAM:~~'), '\x60~x~\x60 и :cat_JAM:');
 });
 
+test('Скобки в параметрах и IPv6 не обрывают адрес при окраске, снятии оформления и в предпросмотре (#192)', () => {
+  for (const url of [
+    'https://ex.bo/?tag[]=~~abc~~', 'https://ex.bo/?filter[name]=**A**&group[id][]=__B__',
+    'http://[::1]:8080/~~foo~~', 'https://[2001:db8::1]/?фильтр[имя]=__ABC__',
+    'https://ex.bo/path?list[0]=~~a~~&list[1]=b'
+  ]) {
+    const safe = url.replaceAll('&', '&amp;');
+    const link = '<a class="fp-prev-link" href="' + safe + '" target="_blank" rel="noopener noreferrer">';
+    const image = '<img class="fp-prev-img" src="' + safe + '" alt="';
+    for (const [source, html] of [
+      [url, safe],
+      ['[url]' + url + '[/url]', link + safe + '</a>'],
+      ['[url=' + url + ']Подпись[/url]', link + 'Подпись</a>'],
+      ['[img]' + url + '[/img]', image + 'Изображение" referrerpolicy="no-referrer">'],
+      ['[upl-image-preview url="' + url + '" alt="Фото"]', image + 'Фото" referrerpolicy="no-referrer">'],
+      ['[Подпись](' + url + ')', link + 'Подпись</a>'],
+      ['![Фото](' + url + ')', image + 'Фото" referrerpolicy="no-referrer">']
+    ]) {
+      assert.equal(core.stripComposerFormatting(source), source);
+      assert.equal(render(source), html, source);
+      const start = source.indexOf(url) + 4, end = source.indexOf(url) + url.length;
+      assert.equal(core.buildComposerGradientBbcode(source, stops, undefined, start, end), source.slice(start, end));
+      for (const format of [solid, gradient]) {
+        const colored = format('до ' + source + ' после');
+        assert.ok(colored.includes(url), colored);
+        assert.equal(core.stripComposerFormatting(colored), 'до ' + source + ' после');
+      }
+    }
+    const adjacent = url + '[b]текст[/b]';
+    assert.equal(core.stripComposerFormatting(adjacent), url + 'текст');
+    assert.equal(solid(adjacent), url + '[b]' + solid('текст') + '[/b]');
+  }
+});
+
+test('Оформление фразы с адресом в конце снимается до знаков препинания (#175)', () => {
+  for (const [open, close, tag] of [['**', '**', 'strong'], ['__', '__', 'strong'], ['~~', '~~', 'del'],
+    ['*', '*', 'em'], ['~(', ')', 'sub'], ['^(', ')', 'sup']]) {
+    const url = 'https://ex.bo/?tag[]=~~abc~~';
+    const plain = 'текст ' + url;
+    for (const suffix of ['.', '?!', '…']) {
+      const marked = open + plain + close;
+      const text = 'до ' + marked + suffix;
+      assert.equal(core.stripComposerFormatting(text), 'до ' + plain + suffix, text);
+      assert.equal(core.stripComposerFormatting(text, 3, 3 + marked.length), plain);
+      assert.equal(render(text), 'до <' + tag + '>' + plain + '</' + tag + '>' + suffix);
+    }
+    const adjacent = open + 'текст' + close + ' ' + url;
+    assert.equal(core.stripComposerFormatting(adjacent), plain);
+  }
+});
+
+test('Одна пара маркеров охватывает несколько ссылок и не затрагивает параметры (#175, #192)', () => {
+  for (const [open, close, tag] of [['**', '**', 'strong'], ['__', '__', 'strong'], ['~~', '~~', 'del'],
+    ['*', '*', 'em'], ['~(', ')', 'sub'], ['^(', ')', 'sup']]) {
+    for (const url of ['https://ex.bo/?tag[]=__abc__', 'https://ex.bo/?tag[]=~~abc~~', 'https://ex.bo/a*(b)']) {
+      const body = 'https://ex.bo/a и ' + url;
+      const text = open + body + close + '.';
+      for (const format of [s => s, solid, gradient]) {
+        const output = format(text);
+        assert.equal(core.stripComposerFormatting(output), body + '.');
+        assert.equal(render(output).replace(/<span style="color:#[a-f0-9]{6}">([^<]*)<\/span>/gi, '$1'),
+          '<' + tag + '>' + body + '</' + tag + '>.');
+      }
+    }
+  }
+  const many = 'https://ex.bo/?tag[]=~~abc~~ '.repeat(1200);
+  assert.equal(core.stripComposerFormatting(many), many);
+  assert.equal(gradient(many), many);
+  const rows = '__первая строка\nhttps://ex.bo/?q=__вторая__';
+  assert.equal(core.stripComposerFormatting(rows), rows);
+});
+
 test('Знаки препинания после ссылки не мешают снять её оформление и сохранить адрес (#175)', () => {
   for (const [open, close] of [['**', '**'], ['__', '__'], ['~~', '~~'], ['*', '*'], ['~(', ')'], ['^(', ')']]) {
     for (const url of ['https://ex.bo/~~abc~~', 'https://ex.bo/a_(b)?q=__abc__', 'https://ex.bo/**a**?v=1.2']) {

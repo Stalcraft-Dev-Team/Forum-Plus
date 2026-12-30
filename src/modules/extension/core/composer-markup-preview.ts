@@ -224,12 +224,12 @@ function renderComposerMarkupPreview(rawText) {
     return out + value.slice(offset);
   }
   html = markdownLinks(html, true);
-  html = html.replace(/\[img\](https?:\/\/[^\s\[]+)\[\/img\]/gi, function (_m, url) {
+  html = html.replace(new RegExp('\\[img\\](' + composerHttpUrl + ')\\[\\/img\\]', 'gi'), function (_m, url) {
     var safe = sanitizePreviewHref(url);
     if (!safe) return '';
     return previewImage(safe, 'Изображение');
   });
-  html = html.replace(/\[upl-image-preview\b([^\]]*)\]/gi, function (_m, attrs) {
+  html = html.replace(composerUploadTag, function (_m, attrs) {
     var values = {};
     var attr = /(?:^|\s)(url|alt)=(?:&quot;([\s\S]*?)&quot;|&#39;([\s\S]*?)&#39;|([\s\S]*?)(?=\s+[\w-]+=|$))/gi;
     var part;
@@ -239,27 +239,32 @@ function renderComposerMarkupPreview(rawText) {
     return previewImage(safe, values.alt && values.alt !== '{TEXT?}' ? values.alt : 'Изображение');
   });
   html = markdownLinks(html, false);
-  html = html.replace(/\[url=(https?:\/\/[^\s\]]+)\]([\s\S]*?)\[\/url\]/gi, function (_m, url, label) {
+  html = html.replace(new RegExp('\\[url=(' + composerHttpUrl + ')\\]([\\s\\S]*?)\\[\\/url\\]', 'gi'), function (_m, url, label) {
     var safe = sanitizePreviewHref(url);
     if (!safe) return label;
     return previewLink(safe, label);
   });
-  html = html.replace(/\[url\](https?:\/\/[^\s\[]+)\[\/url\]/gi, function (_m, url) {
+  html = html.replace(new RegExp('\\[url\\](' + composerHttpUrl + ')\\[\\/url\\]', 'gi'), function (_m, url) {
     var safe = sanitizePreviewHref(url);
     if (!safe) return url;
     return previewLink(safe, stashPreviewInline(safe));
   });
 
+  // В обычном адресе символы Markdown остаются частью адреса. Оставляем
+  // за его пределами внешнее выделение и служебные метки предпросмотра.
+  var contentLength = createComposerUrlBoundary(html);
+  var plainUrl = new RegExp(/&lt;https?:\/\/(?:(?!&[lg]t;)[^\s<>])+&gt;/.source + '|' + composerHttpUrl, 'gi');
+  html = html.replace(plainUrl, function (address, index) {
+    var url = address.startsWith('&lt;') ? address : address.split(/&(?:[lg]t;|quot;|#39;|#FP)/, 1)[0];
+    var length = contentLength(url, index);
+    return stashPreviewInline(url.slice(0, length)) + address.slice(length);
+  });
   // Inline BBCode + Markdown emphasis
   // Внутри выделения встречаются и короткие имена (:cat_:), и коды каталога (:7tv~ID~имя:).
   html = html.replace(composerEmotePattern, function (code) {
     return code.replace(/[_~*^]/g, protectPreviewChar);
   });
   html = html.replace(/\*(?=\uFE0F?\u20E3)/g, protectPreviewChar);
-  // Скобки внутри <адреса> относятся к URL даже в середине индекса.
-  html = html.replace(/&lt;https?:\/\/(?:(?!&[lg]t;)[^\s<>])+&gt;/gi, function (url) {
-    return url.replace(/[()]/g, protectPreviewChar);
-  });
   // После экранирования \" занимает семь символов. Считываем их целиком.
   var quotedPreviewName = /&quot;(?:\\(?:&quot;|(?!&quot;)[^\n])|(?!&quot;)[^\\\n])+&quot;|"[^"\n]+"/.source;
   var previewMentionPattern = new RegExp(

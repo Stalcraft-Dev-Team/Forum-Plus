@@ -199,9 +199,43 @@ function replaceComposerMarkdownTargets(text, links, replace) {
   return before + text.slice(offset);
 }
 
+// Скобки хоста IPv6 и ключей вида tag[]=, filter[name]= или group[id][]=
+// относятся к адресу. Следующий [b] или [текст](...) уже начинается за ним.
+var composerUrlBrackets = /\[[a-f\d.]*:[a-f\d.:]+\]|\[[^\s<>\[\]&=]*\](?==|\[[^\s<>\[\]&=]*\]=)/.source;
+var composerUrlChar = '(?:' + composerUrlBrackets + '|' + /[^\s<>\[\]]/.source + ')';
+var composerHttpUrl = /https?:\/\//.source + composerUrlChar + '+';
+var composerUploadTag = new RegExp('\\[upl-image-preview\\b((?:' + composerUrlBrackets + '|[^\\[\\]])*)\\]', 'gi');
+
+// Одна пара может охватывать несколько ссылок. Смотрим только текст
+// между ними, чтобы не перечитывать целую строку для каждого адреса.
+function createComposerUrlBoundary(text) {
+  var open = new Set(), offset = 0;
+  return function (url, index) {
+    for (var match of text.slice(offset, index).matchAll(/[\r\n]|\*\*?|_{1,3}|~~|[~^]\(|\)/g)) {
+      var token = match[0];
+      if (token === '\r' || token === '\n') open.clear();
+      else if (token === ')') open.delete(')');
+      else if (token.endsWith('(')) open.add(')');
+      else if (!open.delete(token) && !/\s/.test(text[offset + match.index + token.length])) open.add(token);
+    }
+    offset = index + url.length;
+    var end = url.length;
+    while (end && /[.,!?;:…»”]/.test(url[end - 1])) end--;
+    for (var marker of open) {
+      if (!url.endsWith(marker, end)) continue;
+      // Парные знаки внутри параметра (?tag[]=~~abc~~) принадлежат адресу.
+      if (marker.length > 1 && url.slice(0, end).split(marker).length % 2 !== 0) continue;
+      offset = index + end - marker.length;
+      return offset - index;
+    }
+    return url.length;
+  };
+}
+
 // Черты в адресе или атрибутах картинки не разделяют спойлер и ячейки таблицы.
 // У [url=…] скрываем только открывающий тег, в подписи может быть свой спойлер.
-var composerBbcodeTargetPattern = /\[url=https?:\/\/[^\s\]]+\]|\[(img|url)\]https?:\/\/[^\s\[]+\[\/\1\]|\[upl-image-preview\b[^\]]*\]/gi;
+var composerBbcodeTargetPattern = new RegExp(
+  '\\[url=' + composerHttpUrl + '\\]|\\[(img|url)\\]' + composerHttpUrl + '\\[\\/\\1\\]|' + composerUploadTag.source, 'gi');
 function maskComposerBbcodePipes(text, replacement) {
   if (!text.includes('|') || !text.includes('[') || !text.includes(']')) return text;
   return text.replace(composerBbcodeTargetPattern, function (target) {
@@ -246,8 +280,8 @@ function splitComposerGradientParts(rawText, selectionStart, selectionEnd, forGr
   var colors = collectComposerColorBlocks(text);
   var tokenRx = new RegExp([
     composerCodePattern.source,
-    '\\[upl-[a-z0-9-]+(?:\\s+[^\\]]*)?\\](?:[^\\[\\]]*\\[\\/upl-[a-z0-9-]+\\])?',
-    '\\[url=[^\\]]+\\](?<urlLabel>[\\s\\S]*?)\\[\\/url\\]',
+    '(?:' + composerUploadTag.source + '|\\[upl-[a-z0-9-]+(?:\\s+[^\\]]*)?\\])(?:[^\\[\\]]*\\[\\/upl-[a-z0-9-]+\\])?',
+    '\\[url=(?:' + composerHttpUrl + '|[^\\]]+)\\](?<urlLabel>[\\s\\S]*?)\\[\\/url\\]',
     '\\[url\\][\\s\\S]*?\\[\\/url\\]',
     '\\[img(?:=[^\\]]*|\\s+[^\\]]*)?\\][\\s\\S]*?\\[\\/img\\]',
     '\\[media(?:=[^\\]]*|\\s+[^\\]]*)?\\][\\s\\S]*?\\[\\/media\\]',
@@ -264,7 +298,7 @@ function splitComposerGradientParts(rawText, selectionStart, selectionEnd, forGr
     '^[ \\t]*[-*+][ \\t]+',
     '^[ \\t]*\\d+[.)][ \\t]+',
     '<https?:\\/\\/[^\\s<>]+>',
-    '(?<bareUrl>https?:\\/\\/(?=[^\\s<>\\[\\]]))'
+    '(?<bareUrl>https?:\\/\\/(?=' + composerUrlChar + '))'
   ].concat(getComposerMentionPatterns(), [
     composerEmotePattern.source,
     '\\\\[\\\\`*_{}\\[\\]()#+\\-.!>|~]',
@@ -311,8 +345,8 @@ function splitComposerGradientParts(rawText, selectionStart, selectionEnd, forGr
   var indexSpoilerText;
   // После адреса без пробела может начинаться ||спойлер||. Ищем пару до первой
   // следующей «|» или переноса строки. В запросе и фрагменте сохраняем «||» как часть URL.
-  var urlTail = /(?:(?!\|\|[^|\r\n]+\|\|)[^\s<>\[\]?#])*(?:[?#][^\s<>\[\]]*)?/y;
-  var pipeUrlTail = /(?:(?!\|\|)[^\s<>\[\]])+/y;
+  var urlTail = new RegExp('(?:(?!\\|\\|[^|\\r\\n]+\\|\\||[?#])' + composerUrlChar + ')*(?:[?#]' + composerUrlChar + '*)?', 'iy');
+  var pipeUrlTail = new RegExp('(?:(?!\\|\\|)' + composerUrlChar + ')+', 'iy');
   var match;
   while ((match = tokenRx.exec(text)) !== null) {
     if (match.index >= end && !pendingIndex) break;
