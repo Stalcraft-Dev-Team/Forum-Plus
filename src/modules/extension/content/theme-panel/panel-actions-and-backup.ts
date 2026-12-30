@@ -387,6 +387,11 @@ if (backupExportBtn) {
     // Ждём только операции, начатые до нажатия. Для всех разделов берём
     // один снимок хранилища, даже если в панели ещё видна старая копия.
     var pending = await Promise.allSettled(pendingBackupWrites);
+    // После отказа очистки сохранённая копия всё ещё содержит удаляемые ссылки.
+    if (pending.some(function (result) { return result.value?.musicClearFailed; })) {
+      setStatus('Не удалось очистить историю прослушивания. Резервная копия не создана.');
+      return;
+    }
     var writeFailed = pending.some(function (result) { return result.status === 'rejected' || !result.value; });
     var data = await safeStorageGet([SETTINGS_KEY, GRADIENT_KEY, PRESET_KEY, COMPOSER_TEMPLATES_KEY, sevenTvFavoritesKey, 'fpMusicHistory'], 'local');
     if (!data) {

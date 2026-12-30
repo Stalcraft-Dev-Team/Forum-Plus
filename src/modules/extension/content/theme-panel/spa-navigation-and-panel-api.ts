@@ -40,6 +40,7 @@ try {
         restoreCloudSettings(false).catch(function () {});
       }
       if (area !== 'local') return;
+      if (changes.fpMusicHistory && listensPanel?.open) renderMusicHistory();
       if (changes[CLOUD_ACK_KEY] && showCloudStatusHook && !isSelfStorageWrite(area, CLOUD_ACK_KEY, changes)) {
         showCloudStatusHook('');
       }

@@ -5152,10 +5152,10 @@ test('Запись прослушивания учитывает выключе�
   const ctx = vm.createContext({
     core, panel: { querySelectorAll: () => [], querySelector: () => null },
     getExtensionStorage: () => ({ set(data) { saved.push(data); } }),
-    withLocalSettingsLock: (_area, callback) => callback({ ui }, {})
+    withLocalSettingsLock: (_area, callback) => callback({ ui }, {}),
+    trackBackupWrite: saving => saving
   });
   run(ctx, 'content/theme-panel/panel-ui-settings-controls');
-  ctx.renderMusicHistory = () => {};
   const row = { user: 'user', url: 'https://soundcloud.com/user/song', title: 'Track', time: 123 };
   for (const key of Object.keys(ui)) {
     ui[key] = false;
@@ -5165,6 +5165,75 @@ test('Запись прослушивания учитывает выключе�
   }
   await ctx.saveMusicListen(row);
   assert.deepEqual(structuredClone(saved[0].fpMusicHistory), [row]);
+});
+
+test('Экспорт ждёт очистки и записи истории под блокировкой, при отказе очистки файл не создаётся (#186)', async t => {
+  for (const mode of ['очистка', 'запись', 'отказ очистки', 'отказ записи']) await t.test(mode, async () => {
+    const { ctx, local, area, status } = backupImportContext();
+    const track = { user: 'user', url: 'https://soundcloud.com/user/song', title: 'Track', time: 123 };
+    const clear = mode.includes('очист');
+    const fail = mode.startsWith('отказ');
+    Object.assign(local.settings.ui, { profileMusicEnabled: true, profileMusicHistory: true });
+    local.fpMusicHistory = clear ? [track] : [];
+    const reset = new EventTarget();
+    const details = Object.assign(new EventTarget(), { querySelector: () => reset });
+    ctx.panel.querySelector = s => s === '.fp-listens' ? details : null;
+    ctx.panel.querySelectorAll = () => [];
+    ctx.window = { confirm: () => true };
+    ctx.document = {};
+    run(ctx, 'content/theme-panel/panel-ui-settings-controls');
+    const { button, files } = captureBackupExport(ctx);
+    const grant = delaySettingsLock(ctx);
+    if (fail) area.beforeWrite = () => { throw Error('quota'); };
+    if (clear) reset.dispatchEvent(new Event('click'));
+    else ctx.saveMusicListen(track);
+    button.dispatchEvent(new Event('click'));
+    await flush();
+    assert.equal(files.length, 0);
+    grant();
+    await flush();
+    assert.equal(ctx.pendingBackupWrites.size, 0);
+    if (clear && fail) {
+      assert.equal(files.length, 0);
+      assert.match(status.at(-1), /очистить историю.*копия не создана/);
+      assert.deepEqual(local.fpMusicHistory, [track]);
+      return;
+    }
+    assert.equal(files.length, 1);
+    const backup = core.parseFullBackup(await files[0].text()).backup;
+    assert.deepEqual(structuredClone(backup.musicHistory), clear || fail ? [] : [track]);
+    assert.match(status.at(-1), fail ? /не сохранена/ : /Полная резервная копия скачана/);
+  });
+});
+
+test('Открытая история подхватывает запись и очистку из другой вкладки, старое чтение не возвращает ссылки (#186)', async () => {
+  const { ctx, local, area } = backupImportContext();
+  const reset = new EventTarget(), rows = [];
+  const list = { replaceChildren() { rows.length = 0; }, appendChild(row) { rows.push(row); } };
+  const details = Object.assign(new EventTarget(), { open: true, querySelector: s => s === 'button' ? reset : list });
+  ctx.panel.querySelector = s => s === '.fp-listens' ? details : null;
+  ctx.panel.querySelectorAll = () => [];
+  ctx.document = { createElement: () => ({ append(track) { this.track = track; } }) };
+  run(ctx, 'content/theme-panel/panel-ui-settings-controls');
+  const notify = listenForLocalWrites(ctx);
+  const track = { user: 'user', url: 'https://soundcloud.com/user/song', title: 'Track', time: 123 };
+  local.fpMusicHistory = [track];
+  notify({ fpMusicHistory: local.fpMusicHistory });
+  await flush();
+  assert.equal(rows[0].track.href, track.url);
+  assert.equal(reset.hidden, false);
+  const stale = Promise.withResolvers(), get = area.get;
+  area.get = () => stale.promise;
+  const reading = ctx.renderMusicHistory();
+  area.get = get;
+  delete local.fpMusicHistory;
+  notify({ fpMusicHistory: undefined });
+  await flush();
+  assert.match(list.textContent, /Здесь появятся треки/);
+  stale.resolve({ fpMusicHistory: [track] });
+  await reading;
+  assert.equal(rows.length, 0);
+  assert.equal(reset.hidden, true);
 });
 
 test('Первое включение музыки в открытом профиле ждёт сохранения и учитывает отмену (#184)', async t => {

@@ -318,12 +318,17 @@ if (randomThemeBtn) {
 
 var listensPanel = panel.querySelector('.fp-listens');
 var listensClear = listensPanel?.querySelector('button');
+var musicHistoryRenderRevision = 0;
 listensPanel?.addEventListener('toggle', renderMusicHistory);
 listensClear?.addEventListener('click', function () {
   if (window.confirm('Очистить историю прослушивания на этом устройстве?')) saveMusicListen(null);
 });
 
-async function saveMusicListen(entry) {
+function saveMusicListen(entry) {
+  return trackBackupWrite(persistMusicListen(entry));
+}
+
+async function persistMusicListen(entry) {
   try {
     var storage = getExtensionStorage('local');
     await withLocalSettingsLock(storage, function (current, local) {
@@ -331,21 +336,22 @@ async function saveMusicListen(entry) {
       var rows = core.normalizeMusicHistory(local.fpMusicHistory);
       return storage.set({ fpMusicHistory: entry ? core.normalizeMusicHistory([entry].concat(rows)) : [] });
     }, ['fpMusicHistory']);
-    renderMusicHistory();
+    return true;
   } catch (_) {
-    showStorageUnavailable();
+    setStatus(entry ? 'Не удалось сохранить прослушивание.' : 'Не удалось очистить историю прослушивания.');
+    return entry ? false : { musicClearFailed: true };
   }
 }
 
 async function renderMusicHistory() {
+  var revision = ++musicHistoryRenderRevision;
   var list = listensPanel.querySelector('div');
   list.replaceChildren();
   listensClear.hidden = true;
   if (!listensPanel.open) return;
-  var data = await safeStorageGet('fpMusicHistory', 'local');
-  if (!data || !listensPanel.open) return;
+  var data = await safeStorageGet(['fpMusicHistory'], 'local');
+  if (!data || !listensPanel.open || revision !== musicHistoryRenderRevision) return;
   var rows = core.normalizeMusicHistory(data.fpMusicHistory);
-  list.replaceChildren();
   if (!rows.length) list.textContent = 'Здесь появятся треки из прослушанных профилей.';
   listensClear.hidden = !rows.length;
   rows.forEach(function (item) {
