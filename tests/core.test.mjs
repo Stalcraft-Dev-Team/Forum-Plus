@@ -5619,6 +5619,21 @@ test('dev and region badges and the profile edit button can be hidden; all are s
   assert.ok(markup.includes('data-new-badge="f-forum-search"'));
 });
 
+test('Кнопки предпрослушивания могут переходить на новую строку независимо от полей времени (#175)', () => {
+  const markup = profileModule('popups-and-modals-markup');
+  const actions = markup.match(/<div class="fp-pe-listen-actions">([\s\S]*?)<\/div>/)?.[1];
+  assert.ok(actions && actions.includes('data-pe-listen') && actions.includes('data-pe-stop'));
+  assert.doesNotMatch(actions, /id="fp-pe-(?:start|end)"/);
+  const css = profileModule('panel-styles');
+  const row = css.match(/\.fp-pe-listen-actions\{([^}]+)\}/)?.[1] || '';
+  assert.match(row, /display:flex;/);
+  assert.match(row, /flex-wrap:wrap;/);
+  const button = css.match(/\.fp-pe-listen-actions \.fp-pe-btn\{([^}]+)\}/)?.[1] || '';
+  assert.match(button, /max-width:100%;/);
+  assert.match(button, /white-space:normal;/);
+  assert.match(button, /overflow-wrap:anywhere;/);
+});
+
 test('Профили сохраняют два независимых переключателя скрытия и показывают новинки (#133, #134)', () => {
   const markup = profileModule('launcher-and-panel-markup');
   const profiles = markup.split('data-view="profiles"')[1].split('data-view=')[0];

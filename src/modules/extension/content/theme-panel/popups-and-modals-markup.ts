@@ -241,7 +241,7 @@ profileEditorModal.innerHTML = [
   '          </div>',
   '        </div>',
   '        <div class="fp-pe-field">',
-  '          <div class="fp-pe-row-2">',
+  '          <div class="fp-pe-listen-actions">',
   '            <button type="button" class="fp-pe-btn" data-pe-listen disabled>▶ Предпрослушать</button>',
   '            <button type="button" class="fp-pe-btn" data-pe-stop disabled>■ Остановить</button>',
   '          </div>',

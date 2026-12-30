@@ -659,6 +659,8 @@ style.textContent = [
   '#forumplus-profile-editor-modal select.fp-pe-input option{background:var(--fp-ext-popover,#13111d);color:var(--fp-ext-text,#f3eff8);}',
   '#forumplus-profile-editor-modal .fp-pe-input:focus{outline:none;border-color:var(--fp-ext-accent);}',
   '#forumplus-profile-editor-modal .fp-pe-row-2{min-width:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;}',
+  '#forumplus-profile-editor-modal .fp-pe-listen-actions{display:flex;flex-wrap:wrap;gap:8px;}',
+  '#forumplus-profile-editor-modal .fp-pe-listen-actions .fp-pe-btn{flex:1 0 auto;max-width:100%;height:auto;min-height:30px;white-space:normal;overflow-wrap:anywhere;}',
   '#forumplus-profile-editor-modal .fp-pe-row-3{min-width:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;}',
   '#forumplus-profile-editor-modal .fp-pe-color-row{min-width:0;display:flex;align-items:center;gap:6px;}',
   '#forumplus-profile-editor-modal .fp-pe-color-row input[type="color"]{width:30px;height:30px;padding:2px;border-radius:7px;border:1px solid var(--fp-ext-border);background:var(--fp-ext-input);cursor:pointer;flex-shrink:0;}',
