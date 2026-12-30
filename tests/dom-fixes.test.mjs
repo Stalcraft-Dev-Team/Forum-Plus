@@ -4173,7 +4173,7 @@ function winterPanel() {
   let time = 0;
   local.settings = core.normalizeSettings({
     forumTheme: 'custom', customTheme: { bg: '#123456' },
-    ui: { newYearAutoStopJan11: true, extensionTheme: 'amber' }
+    ui: { newYearAutoStopJan11: true, extensionTheme: 'sunset' }
   });
   local.gradient = core.normalizeGradient({ enabled: true, angle: 150 });
   ctx.settings = core.normalizeSettings(local.settings);
@@ -4253,6 +4253,55 @@ test('Повтор отключения после отказа возвраща
   assert.deepEqual(local.settings.customTheme, before.customTheme);
   assert.deepEqual(local.gradient, grad);
   assert.equal(ctx.preNewYearSnapshot, null);
+});
+
+test('Отключение зимнего режима в другой вкладке возвращает предшествующую палитру (#188)', async () => {
+  const { ctx, local } = winterPanel();
+  const notify = listenForLocalWrites(ctx);
+  const original = structuredClone(local.settings), grad = structuredClone(local.gradient);
+  const other = winterPanel();
+  await other.ctx.toggleNewYearMode(true, false);
+  const winter = structuredClone(other.local.settings);
+  local.settings = structuredClone(winter);
+  local.gradient = structuredClone(other.local.gradient);
+  notify({ settings: local.settings, gradient: local.gradient }, original);
+  assert.equal(ctx.settings.ui.newYearMode, true);
+  // Правки при уже включённом режиме не должны подменить исходную тему.
+  local.settings.ui.newYearAutoStopJan11 = false;
+  notify({ settings: local.settings }, winter);
+  await ctx.toggleNewYearMode(false, false);
+  await flush();
+  assert.equal(local.settings.ui.extensionTheme, original.ui.extensionTheme);
+  assert.deepEqual(local.settings.customTheme, original.customTheme);
+  assert.deepEqual(local.gradient, grad);
+});
+
+test('Соседняя вкладка может выключить режим и начать новый сезон с другими цветами (#188)', async () => {
+  const { ctx, local } = winterPanel();
+  const notify = listenForLocalWrites(ctx);
+  const original = structuredClone(local.settings);
+  await ctx.toggleNewYearMode(true, false);
+  await flush();
+  const winter = structuredClone(local.settings);
+  const next = core.normalizeSettings({
+    ...original, customTheme: { bg: '#229944' }, ui: { ...original.ui, extensionTheme: 'cyberpunk' }
+  });
+  const grad = core.normalizeGradient({ enabled: true, angle: 90 });
+  const foreign = { tabId: 'other', keys: ['settings', 'gradient'] };
+  next.storageUpdatedAt = winter.storageUpdatedAt + 1;
+  local.settings = structuredClone(next);
+  local.gradient = structuredClone(grad);
+  notify({ settings: local.settings, gradient: local.gradient, [ctx.WRITE_META_KEY]: foreign }, winter);
+  assert.equal(ctx.preNewYearSnapshot, null);
+  local.settings = structuredClone(winter);
+  local.settings.storageUpdatedAt = next.storageUpdatedAt + 1;
+  local.gradient = core.normalizeGradient(core.NEW_YEAR_GRADIENT);
+  notify({ settings: local.settings, gradient: local.gradient, [ctx.WRITE_META_KEY]: foreign }, next);
+  await ctx.toggleNewYearMode(false, false);
+  await flush();
+  assert.equal(local.settings.ui.extensionTheme, 'cyberpunk');
+  assert.deepEqual(local.settings.customTheme, structuredClone(next.customTheme));
+  assert.deepEqual(local.gradient, structuredClone(grad));
 });
 
 function appearanceListTabs(initial) {

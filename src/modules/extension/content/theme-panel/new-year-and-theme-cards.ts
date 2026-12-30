@@ -109,19 +109,21 @@ function syncCountdownTimerState() {
   }
 }
 
+function captureNewYearSnapshot(source, sourceGradient) {
+  preNewYearSnapshot = {
+    forumTheme: source.forumTheme,
+    customTheme: clone(source.customTheme),
+    gradient: clone(sourceGradient),
+    extensionTheme: source.ui.extensionTheme
+  };
+}
+
 async function toggleNewYearMode(enable, silentAutoStop) {
   var replaceTheme = enable || Boolean(preNewYearSnapshot);
   var change = {};
   pendingNewYearMode = change;
   if (enable) {
-    if (!settings.ui.newYearMode) {
-      preNewYearSnapshot = {
-        forumTheme: settings.forumTheme,
-        customTheme: clone(settings.customTheme),
-        gradient: clone(gradient),
-        extensionTheme: settings.ui.extensionTheme
-      };
-    }
+    if (!settings.ui.newYearMode) captureNewYearSnapshot(settings, gradient);
     var nyForum = core.NEW_YEAR_FORUM_THEME ? clone(core.NEW_YEAR_FORUM_THEME) : clone(settings.customTheme);
     var nyGrad = core.NEW_YEAR_GRADIENT ? clone(core.NEW_YEAR_GRADIENT) : gradient;
     settings = core.normalizeSettings(Object.assign({}, settings, {
@@ -178,6 +180,7 @@ async function toggleNewYearMode(enable, silentAutoStop) {
 
 function syncNewYearAndSettingsUi() {
   var ui = settings.ui;
+  if (!ui.newYearMode && !pendingNewYearMode) preNewYearSnapshot = null;
   panel.querySelectorAll('[data-ny-toggle]').forEach(function (inp) {
     var k = inp.dataset.nyToggle;
     if (k && Object.prototype.hasOwnProperty.call(ui, k)) {

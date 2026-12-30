@@ -129,6 +129,13 @@ try {
         if (!settings.ui.cloudSyncEnabled && showCloudStatusHook) showCloudStatusHook('');
       } else if (settingChange && !sevenTvChoiceOnly && !isSelfStorageWrite(area, SETTINGS_KEY, changes)) {
         if (!pendingLocalSettingsWrite) settingsStorageUpdatedAt = incomingSettingsTimestamp;
+        // Режим могут выключить в любой ранее открытой вкладке. Запоминаем
+        // палитру до замены настроек и градиента одним событием хранилища.
+        if (storedSettings?.ui?.newYearMode === true && !settings.ui.newYearMode &&
+            !settingChange.oldValue?.ui?.newYearMode && !pendingNewYearMode) {
+          captureNewYearSnapshot(settingChange.oldValue ? core.normalizeSettings(settingChange.oldValue) : settings,
+            changes[GRADIENT_KEY]?.oldValue ? core.normalizeGradient(changes[GRADIENT_KEY].oldValue) : gradient);
+        }
         settings = core.normalizeSettings(storedSettings);
         if (!storedSettings?.cloudWriteId && showCloudStatusHook) showCloudStatusHook('');
         settings.enabled = true;
