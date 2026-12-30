@@ -119,20 +119,27 @@ function showAlbumTrackPicker(info) {
   var first = info.tracks.find(function (track) { return !!track.url; });
   var initial = new Option(first ? 'Первый доступный · ' + first.title : 'Нет доступных треков', '0');
   albumStartSelect.add(initial);
-  var chosen = null;
+  var chosen = null, listed = false;
   info.tracks.forEach(function (track, index) {
     var option = new Option((index + 1) + '. ' + track.title, String(track.id));
     option.disabled = !track.url || !track.id;
-    if (!option.disabled && track.id === profileDraft.musicTrackId) {
+    if (track.id && track.id === profileDraft.musicTrackId) {
+      listed = true;
       option.selected = true;
-      chosen = track;
+      if (!option.disabled) chosen = track;
     }
     albumStartSelect.add(option);
   });
   albumStartSelect.disabled = !first;
+  if (profileDraft.musicTrackId && !listed) {
+    var missing = new Option('Выбранная запись недоступна', String(profileDraft.musicTrackId));
+    missing.disabled = missing.selected = true;
+    albumStartSelect.add(missing);
+  }
   clipInfo.textContent = profileDraft.musicTrackId && !chosen
-    ? 'Выбранная запись недоступна. Альбом начнётся с первого доступного трека.' : '';
-  loadAlbumClipInfo(chosen || first);
+    ? 'Выбранная запись недоступна. Её отрезок сохранён.' + (first ? ' Альбом начнётся с первого доступного трека.' : '') : '';
+  // Плеер может пропустить недоступную песню, но отрезок принадлежит её ID.
+  loadAlbumClipInfo(profileDraft.musicTrackId ? chosen : first);
 }
 
 function loadAlbumClipInfo(track) {

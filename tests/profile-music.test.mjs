@@ -134,6 +134,58 @@ test('Явная загрузка альбома возвращает выбор
   assert.equal(d.sent.length, 2);
 });
 
+test('Недоступная стартовая запись не заменяет границы черновика длительностью другой песни (#191)', async () => {
+  const album = 'https://soundcloud.com/user/sets/list';
+  const first = { id: 8, title: 'First', url: 'https://soundcloud.com/user/song', duration: 8 };
+  const chosen = { id: 9, title: 'Chosen', url: 'https://soundcloud.com/user/chosen', duration: 150 };
+  let tracks = [first, chosen], finishWave;
+  const d = musicDraft(true, async msg => {
+    if (msg.url === album) return { playlist: true, tracks };
+    if (msg.url === chosen.url) return new Promise(resolve => { finishWave = resolve; });
+    return { duration: 8 };
+  });
+  const { ctx, element } = d;
+  ctx.clipRail.style = { setProperty() {} };
+  ctx.clipRail.querySelector = () => ({ getContext: () => ({ clearRect() {}, fillRect() {} }) });
+  const select = element('#fp-pe-first');
+  ctx.Option = class { constructor(text, value) { this.text = text; this.value = value; } };
+  select.add = option => { if (option.selected) select.value = option.value; };
+  const load = () => element('[data-pe-load-music]').click();
+  const clip = () => [ctx.profileDraft.musicTrackId, ctx.profileDraft.musicStart, ctx.profileDraft.musicEnd];
+  const saved = [];
+  ctx.renderProfilePreviewAndCode = () => saved.push(clip());
+  ctx.profileDraft = { musicUrl: album, musicTrackId: 9, musicStart: 60, musicEnd: 120 };
+  ctx.syncProfileEditorFieldsFromDraft();
+  await load();
+  assert.equal(ctx.clipDuration, 150);
+  tracks = [first, { ...chosen, url: '' }];
+  await load();
+  finishWave({ duration: 5, samples: [0.2] });
+  await new Promise(setImmediate);
+  assert.deepEqual(clip(), [9, 60, 120]);
+  assert.equal(ctx.clipDuration, 0);
+  assert.equal(d.sent.length, 3);
+  assert.equal(element('#fp-pe-start').value, '1:00');
+  assert.equal(element('#fp-pe-end').value, '2:00');
+  ctx.syncProfileEditorFieldsFromDraft();
+  tracks = [first];
+  await load();
+  assert.equal(select.value, '9');
+  assert.equal(ctx.clipDuration, 0);
+  assert.deepEqual(saved.at(-1), [9, 60, 120]);
+  assert.match(element('#fp-pe-music-info').textContent, /недоступна/);
+  element('[data-pe-listen]').click();
+  assert.equal(ctx.profileMusicPreview.trackId, 9);
+  assert.equal(ctx.profileMusicPreview.start, 60);
+  assert.equal(ctx.profileMusicPreview.end, 120);
+  select.value = '0';
+  select.fire('change');
+  await new Promise(setImmediate);
+  assert.equal(ctx.clipDuration, 8);
+  assert.deepEqual(clip(), [0, 0, 8]);
+  assert.deepEqual(saved.at(-1), [0, 0, 8]);
+});
+
 test('Отказ в доступе не открывает окно и позволяет повторить загрузку вручную (#183)', async () => {
   const d = musicDraft(true, async () => ({ error: 'permission' }));
   d.type('https://soundcloud.com/user/song');
