@@ -90,7 +90,7 @@ var musicStopButton = profileEditorModal.querySelector('[data-pe-stop]');
 var musicPreviewStatus = profileEditorModal.querySelector('[data-pe-track-status]');
 
 function canLoadProfileMusic() {
-  return isForumPlusActive() && settings.ui.profileMusicEnabled === true;
+  return isForumPlusActive() && settings.ui.profileMusicEnabled === true && !pendingProfileMusicEnable;
 }
 
 function stopMusicPreview() {

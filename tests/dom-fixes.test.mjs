@@ -5167,6 +5167,61 @@ test('Запись прослушивания учитывает выключе�
   assert.deepEqual(structuredClone(saved[0].fpMusicHistory), [row]);
 });
 
+test('Первое включение музыки в открытом профиле ждёт сохранения и учитывает отмену (#184)', async t => {
+  for (const mode of ['включение', 'отказ', 'быстрое выключение', 'повторное включение']) await t.test(mode, async () => {
+    const { ctx, local, area } = backupImportContext();
+    const input = Object.assign(new EventTarget(), { dataset: { uiToggle: 'profileMusicEnabled' } });
+    const card = { _fpAppliedProfile: { musicUrl: 'https://soundcloud.com/user/song' } };
+    const requests = [];
+    ctx.settings = core.normalizeSettings(local.settings);
+    ctx.confirmedPanelBase = ctx.capturePanelBase(ctx.settings);
+    ctx.panel.querySelectorAll = s => s === '[data-ui-toggle]' ? [input] : [];
+    Object.assign(ctx, {
+      document: { querySelector: () => null }, profileMusicPreview: null, profileMusic: null,
+      isForumPlusActive: () => true, isProfileThemesActive: () => true, profileMusicUser: () => 'user',
+      transferProfileMusic() {}, stopProfileMusic() { ctx.profileMusic = null; },
+      mountProfileMusicBar(player) { player.button = new EventTarget(); player.bar = { parentElement: card }; },
+      mountProfileAlbum() {}, updateProfileMusicVolume() {},
+      loadProfileMusic() { requests.push(local.settings.ui.profileMusicEnabled); },
+      syncUiControls() { input.checked = ctx.settings.ui.profileMusicEnabled; },
+      syncProfilePageEnhancements() { ctx.syncProfileMusic(card); },
+      applyPostEnhancements() { ctx.syncProfileMusic(card); }
+    });
+    const editor = read('content/theme-panel/profile-editor-links-and-fields.ts');
+    vm.runInContext(editor.slice(editor.indexOf('function canLoadProfileMusic()'), editor.indexOf('function stopMusicPreview()')), ctx);
+    const music = read('content/theme-panel/profile-music.ts');
+    vm.runInContext(music.slice(music.indexOf('function syncProfileMusic(')), ctx);
+    run(ctx, 'content/theme-panel/panel-ui-settings-controls');
+    const gates = [];
+    area.beforeWrite = () => {
+      const gate = Promise.withResolvers();
+      gates.push(gate);
+      return gate.promise;
+    };
+    const toggle = async value => {
+      input.checked = value;
+      input.dispatchEvent(new Event('change'));
+      await flush();
+      ctx.syncProfilePageEnhancements();
+      assert.deepEqual(requests, []);
+    };
+    await toggle(true);
+    if (mode === 'быстрое выключение' || mode === 'повторное включение') await toggle(false);
+    if (mode === 'повторное включение') await toggle(true);
+    for (const gate of gates) {
+      assert.deepEqual(requests, []);
+      if (mode === 'отказ') gate.reject(new Error('quota'));
+      else gate.resolve();
+      await flush();
+    }
+    const enabled = mode === 'включение' || mode === 'повторное включение';
+    assert.equal(input.checked, enabled);
+    assert.deepEqual(requests, enabled ? [true] : []);
+    ctx.syncProfilePageEnhancements();
+    assert.deepEqual(requests, enabled ? [true] : []);
+  });
+});
+
 test('Импорт истории прослушивания учитывает изменения за время подтверждения и ожидания очереди (#182)', async () => {
   const fresh = [{ user: 'user', url: 'https://soundcloud.com/user/song', title: 'Track', time: 123 }];
   for (const queued of [false, true]) {

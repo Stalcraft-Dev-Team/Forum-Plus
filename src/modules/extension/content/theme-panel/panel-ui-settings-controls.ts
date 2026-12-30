@@ -151,6 +151,23 @@ soundCloudAccessButton?.addEventListener('click', async function (event) {
   }
 });
 
+// Профиль обновляют также наблюдатель DOM и общий проход по постам.
+// До подтверждения записи фоновый процесс ещё видит музыку выключенной.
+var pendingProfileMusicEnable = null;
+async function saveProfileMusicEnable() {
+  var saving = saveStorage();
+  pendingProfileMusicEnable = saving;
+  var saved = await saving;
+  if (pendingProfileMusicEnable !== saving) return;
+  pendingProfileMusicEnable = null;
+  if (!saved) settings.ui.profileMusicEnabled = false;
+  syncUiControls();
+  if (saved && settings.ui.profileMusicEnabled) {
+    syncProfilePageEnhancements(false);
+    setStatus('Настройка обновлена');
+  }
+}
+
 // Appearance & Feature toggles / ranges / segmented controls
 panel.querySelectorAll('[data-ui-toggle]').forEach(function (input) {
   input.addEventListener('change', function () {
@@ -162,6 +179,10 @@ panel.querySelectorAll('[data-ui-toggle]').forEach(function (input) {
       ui: nextUi,
       highlightHoveredPost: key === 'hoverHighlight' ? input.checked : settings.highlightHoveredPost
     }));
+    if (key === 'profileMusicEnabled') {
+      if (input.checked) return saveProfileMusicEnable();
+      pendingProfileMusicEnable = null;
+    }
     syncForumThemeRoot();
     syncUiControls();
     if ((key === 'gifAvatarFreezeOnHover' || key === 'profileThemesEnabled') && !input.checked && typeof clearHoveredGifAvatarFreezeHook === 'function') {

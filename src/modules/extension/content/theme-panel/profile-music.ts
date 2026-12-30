@@ -83,6 +83,7 @@ function releaseDirectAudio(player) {
   player.analyser = player.spectrum = player.waveform = null;
   clearTimeout(player.clipTimer);
   clearTimeout(player.pauseTimer);
+  player.pauseRequested = false;
   if (player.audio) {
     player.audio.onloadedmetadata = player.audio.ontimeupdate = null;
     player.audio.onended = player.audio.onplaying = player.audio.onseeked = null;
@@ -154,7 +155,8 @@ function setProfileMusicGain(player, value, duration) {
 function updateProfileMusicVolume() {
   if (profileMusic) syncProfileBarLevel(profileMusic);
   [profileMusic, profileMusicPreview].forEach(function (player) {
-    if (!player || !player.playing || player.volume === settings.ui.profileMusicVolume) return;
+    // Встроенное видео можно запустить прямо в iframe, минуя startProfileAudio.
+    if (!player || (!player.playing && !player.widget) || player.volume === settings.ui.profileMusicVolume) return;
     player.volume = settings.ui.profileMusicVolume;
     setProfileMusicGain(player, profileMusicLevel(player), 0.06);
   });
@@ -296,6 +298,7 @@ async function startProfileAudio(player) {
   if (player.widget) return player.widget.play();
   player.blocked = false;
   clearTimeout(player.pauseTimer);
+  player.pauseRequested = false;
   var attempt = ++player.attempt;
   try {
     // Оба вызова должны попасть в тот же пользовательский жест. resume иногда остаётся pending.
@@ -353,7 +356,7 @@ async function startProfileAudio(player) {
 
 // Общий конец записи и отрезка. Настройку читаем в момент окончания.
 function finishProfileMusic(player) {
-  if (!isCurrentMusicPlayer(player) || player.failed) return;
+  if (!isCurrentMusicPlayer(player) || player.failed || player.pauseRequested) return;
   var start = player.start || 0;
   if (player.album && nextProfileTrack(player, settings.ui.profileMusicLoop)) return;
   var repeat = settings.ui.profileMusicLoop && !player.album;
@@ -559,8 +562,13 @@ function toggleProfileAudio(player) {
   if (!player.playing) return startProfileAudio(player);
   if (player.widget?.close && player === profileMusic) return player.widget.close();
   if (player.widget) return player.widget.pause();
+  // Пока затихает звук, таймер отрезка, timeupdate и ended ещё могут сработать.
+  player.pauseRequested = true;
   showProfileMusicButton(player, false);
   setProfileMusicGain(player, 0, 0.08);
+  var audio = player.audio;
+  var end = Math.min(player.end || Infinity, audio.duration || Infinity);
+  if (end - audio.currentTime <= 0.1) return audio.pause();
   player.pauseTimer = setTimeout(function () { player.audio?.pause(); }, 90);
 }
 
@@ -568,7 +576,7 @@ function syncProfileMusic(card, popoverUser) {
   if (profileMusicPreview && !canLoadProfileMusic()) stopMusicPreview();
   var user = popoverUser || profileMusicUser();
   var popover = popoverUser ? card : null;
-  if (!isProfileThemesActive() || !settings.ui.profileMusicEnabled) return stopProfileMusic();
+  if (!isProfileThemesActive() || !canLoadProfileMusic()) return stopProfileMusic();
   transferProfileMusic(profileMusic);
   if (profileMusic?.linkTimer && !card && isMusicTargetActive(profileMusic)) return;
   if (profileMusic?.transferTimer && profileMusic.user === user && !card?._fpAppliedProfile) return;

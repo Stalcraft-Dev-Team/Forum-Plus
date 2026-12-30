@@ -37,6 +37,10 @@ function mountProfileYouTube(player, link) {
   function volume(level) {
     command('setVolume', Math.round(Math.max(0, Math.min(1, level)) * 100));
   }
+  function syncYouTubeVolume() {
+    player.volume = settings.ui.profileMusicVolume;
+    volume(profileMusicLevel(player));
+  }
   function seek(seconds) {
     widget.currentTime = seconds;
     command('seekTo', seconds, true);
@@ -51,8 +55,7 @@ function mountProfileYouTube(player, link) {
     if (!ready || !visible || document.hidden) return;
     requested = false;
     player.blocked = false;
-    player.volume = settings.ui.profileMusicVolume;
-    volume(profileMusicLevel(player));
+    syncYouTubeVolume();
     command('playVideo');
   }
   function setCompact(compact) {
@@ -98,8 +101,7 @@ function mountProfileYouTube(player, link) {
       ['onStateChange', 'onError', 'onAutoplayBlocked'].forEach(function (name) {
         command('addEventListener', name);
       });
-      player.volume = settings.ui.profileMusicVolume;
-      volume(profileMusicLevel(player));
+      syncYouTubeVolume();
       player.blocked = false;
       showProfileMusicButton(player, false);
       if (requested) play();
@@ -133,6 +135,8 @@ function mountProfileYouTube(player, link) {
     }
     if (state === 1 && !player.playing) {
       if (document.hidden || !visible) return pause();
+      // Запуск из интерфейса YouTube обходит play(). Не отменяем выключение звука в самом видео.
+      syncYouTubeVolume();
       player.blocked = false;
       player.started = true;
       showProfileMusicButton(player, true);

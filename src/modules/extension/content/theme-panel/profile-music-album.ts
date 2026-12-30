@@ -104,15 +104,7 @@ function mountProfileAlbum(player, card) {
     var index = Array.prototype.indexOf.call(list.children, row);
     if (index === player.trackIndex && !player.failed) {
       if (!player.button.disabled) toggleProfileAudio(player);
-    } else {
-      if (player.queue) {
-        var old = player.queue.indexOf(index);
-        player.queue.splice(old, 1);
-        if (old <= player.queuePos) player.queuePos--;
-        player.queue.splice(++player.queuePos, 0, index);
-      }
-      selectProfileTrack(player, index);
-    }
+    } else selectProfileTrack(player, index);
   });
   card.after(panel);
   // Панель расположена за пределами UserCard и не наследует её локальные переменные.
@@ -158,10 +150,10 @@ function mountProfileAlbum(player, card) {
   syncSize();
 }
 
-function shuffledAlbumOrder(player) {
+function shuffledAlbumOrder(player, newCycle) {
   var order = [];
   player.album.tracks.forEach(function (track, index) {
-    if (track.url && index !== player.trackIndex) order.push(index);
+    if (track.url && index !== player.trackIndex && !player.playedAlbumTracks?.has(index)) order.push(index);
   });
   for (var i = order.length - 1; i > 0; i--) {
     var j = Math.floor(Math.random() * (i + 1));
@@ -169,24 +161,30 @@ function shuffledAlbumOrder(player) {
     order[i] = order[j];
     order[j] = temp;
   }
-  return [player.trackIndex].concat(order);
+  // В новом круге последняя песня тоже участвует, но не идёт дважды подряд.
+  var position = newCycle && order.length ? 1 + Math.floor(Math.random() * order.length) : 0;
+  order.splice(position, 0, player.trackIndex);
+  return order;
 }
 
 function nextProfileTrack(player, wrap) {
   if (player.queue) {
     if (player.queuePos + 1 >= player.queue.length) {
       if (!wrap) return false;
-      player.queue = shuffledAlbumOrder(player);
+      player.playedAlbumTracks?.clear();
+      player.queue = shuffledAlbumOrder(player, true);
       player.queuePos = 0;
-    }
-    if (player.queue.length > 1) player.queuePos++;
+    } else player.queuePos++;
     selectProfileTrack(player, player.queue[player.queuePos]);
     return true;
   }
   var tracks = player.album.tracks;
   var index = player.trackIndex + 1;
   while (index < tracks.length && !tracks[index].url) index++;
-  if (index >= tracks.length && wrap) index = tracks.findIndex(function (track) { return !!track.url; });
+  if (index >= tracks.length && wrap) {
+    player.playedAlbumTracks?.clear();
+    index = tracks.findIndex(function (track) { return !!track.url; });
+  }
   if (index < 0 || index >= tracks.length) return false;
   selectProfileTrack(player, index);
   return true;
@@ -196,6 +194,15 @@ function selectProfileTrack(player, index) {
   if (!isCurrentMusicPlayer(player)) return;
   var track = player.album.tracks[index];
   if (!track?.url) return;
+  // Ручной выбор может вернуть песню, которой уже нет в перемешанной очереди.
+  if (player.queue && player.queue[player.queuePos] !== index) {
+    var old = player.queue.indexOf(index);
+    if (old >= 0) {
+      player.queue.splice(old, 1);
+      if (old <= player.queuePos) player.queuePos--;
+    }
+    player.queue.splice(++player.queuePos, 0, index);
+  }
   // При первом предпрослушивании сохраняем контекст, активированный кликом.
   if (player.trackIndex >= 0) releaseProfileTrack(player);
   else player.attempt++;
@@ -204,6 +211,8 @@ function selectProfileTrack(player, index) {
   player.start = useClip ? player.configStart : 0;
   player.end = useClip ? player.configEnd : 0;
   player.trackIndex = index;
+  if (!player.playedAlbumTracks) player.playedAlbumTracks = new Set();
+  player.playedAlbumTracks.add(index);
   player.trackUrl = track.url;
   player.logged = false;
   player.title = track.title;

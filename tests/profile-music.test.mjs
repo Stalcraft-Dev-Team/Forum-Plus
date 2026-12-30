@@ -30,7 +30,7 @@ function musicDraft(enabled, reply = async () => ({ duration: 123 })) {
       querySelectorAll: s => s === '[data-pe-field]' ? [input] : []
     },
     settings: { ui: { profileMusicEnabled: enabled } }, isForumPlusActive: () => true,
-    profileDraft: { musicUrl: '' }, profileMusicPreview: null, profileMusic: null,
+    profileDraft: { musicUrl: '' }, profileMusicPreview: null, profileMusic: null, pendingProfileMusicEnable: null,
     renderProfilePreviewAndCode() {}, releaseProfileAudio() {},
     loadProfileMusic: player => previews.push(player.url),
     Option: class {}, MutationObserver: class { observe() {} },
@@ -330,6 +330,52 @@ function musicPlayer() {
   return ctx;
 }
 
+test('Пауза у границы отрезка останавливает альбом, даже если во время затухания пришли timeupdate и ended (#184)', async () => {
+  for (const remaining of [0.2, 0.036]) {
+    const ctx = musicPlayer();
+    const timers = new Map();
+    let advances = 0;
+    Object.assign(ctx, {
+      settings: { ui: { profileMusicLoop: true, profileMusicVolume: 20 } },
+      setTimeout(fn, ms) { timers.set(fn, ms); return fn; },
+      clearTimeout(fn) { timers.delete(fn); },
+      musicPreviewStatus: {}, updateProfileAlbum() {}, setProfileMusicGain() {},
+      nextProfileTrack() { advances++; return true; }
+    });
+    const audio = {
+      duration: 30, currentTime: 5 - remaining, paused: false,
+      pause() { this.paused = true; }, async play() { this.paused = false; }
+    };
+    const player = ctx.profileMusicPreview = {
+      audio, context: { state: 'running' }, start: 2, end: 5, attempt: 1,
+      playing: true, started: true, album: {}, button: {}
+    };
+    ctx.configureProfileClip(player, audio);
+    audio.onplaying();
+    const boundary = player.clipTimer;
+    ctx.toggleProfileAudio(player);
+    assert.equal(player.playing, false);
+    assert.equal(audio.paused, remaining < 0.1);
+    audio.currentTime = 5;
+    boundary();
+    audio.ontimeupdate();
+    audio.onseeked();
+    audio.ended = true;
+    audio.onended();
+    for (const [fn, ms] of timers) if (ms === 90) fn();
+    audio.ontimeupdate();
+    assert.equal(advances, 0);
+    assert.equal(audio.paused, true);
+    audio.ended = false;
+    audio.currentTime = 4;
+    await ctx.toggleProfileAudio(player);
+    assert.equal(player.playing, true);
+    audio.currentTime = 5;
+    audio.ontimeupdate();
+    assert.equal(advances, 1);
+  }
+});
+
 test('Widget accepts only its own messages, respects activation, loops clips and cleans up', () => {
   const origin = 'https://w.soundcloud.com';
   const player = { button: {}, start: 2, end: 5 };
@@ -462,6 +508,58 @@ test('Shuffle plays each available song once and avoids immediate repetition on 
   const last = player.trackIndex;
   assert.equal(ctx.nextProfileTrack(player, true), true);
   assert.notEqual(player.trackIndex, last);
+});
+
+test('Перемешивание учитывает старт, ручной выбор, повторное включение и новый круг альбома (#184)', () => {
+  const ctx = musicPlayer();
+  vm.runInNewContext(fs.readFileSync(new URL('../src/modules/extension/content/theme-panel/profile-music-album.ts', import.meta.url), 'utf8'), ctx);
+  ctx.musicPreviewStatus = {};
+  ctx.loadProfileMusic = ctx.cancelAnimationFrame = () => {};
+  const player = ctx.profileMusicPreview = {
+    attempt: 0, button: {}, albumStartIndex: 2, trackId: 3, trackIndex: -1, configStart: 2, configEnd: 5,
+    album: { tracks: ['a', '', 'c', 'd', 'e', 'f'].map((url, i) => ({ url, id: i + 1 })) }
+  };
+  function shuffle() {
+    player.queue = ctx.shuffledAlbumOrder(player);
+    player.queuePos = 0;
+  }
+  ctx.selectProfileTrack(player, 2);
+  assert.equal(player.end, 5);
+  ctx.nextProfileTrack(player, false);
+  ctx.nextProfileTrack(player, false);
+  assert.equal(player.trackIndex, 4);
+  assert.equal(player.end, 0);
+  shuffle();
+  assert.deepEqual([...player.queue].slice(1).sort(), [0, 5]);
+  ctx.selectProfileTrack(player, 2);
+  assert.equal(player.end, 5);
+  assert.deepEqual([...player.queue].slice(player.queuePos + 1).sort(), [0, 5]);
+  ctx.selectProfileTrack(player, 5);
+  assert.deepEqual([...player.queue].slice(player.queuePos + 1), [0]);
+  player.queue = null;
+  shuffle();
+  assert.deepEqual([...player.queue], [5, 0]);
+  assert.equal(ctx.nextProfileTrack(player, false), true);
+  assert.equal(ctx.nextProfileTrack(player, false), false);
+  assert.equal(ctx.nextProfileTrack(player, true), true);
+  assert.notEqual(player.trackIndex, 0);
+  const cycle = [player.trackIndex];
+  for (let i = 1; i < 5; i++) {
+    assert.equal(ctx.nextProfileTrack(player, false), true);
+    cycle.push(player.trackIndex);
+  }
+  assert.deepEqual(cycle.sort(), [0, 2, 3, 4, 5]);
+  assert.equal(ctx.nextProfileTrack(player, false), false);
+  player.queue = null;
+  ctx.selectProfileTrack(player, 5);
+  ctx.nextProfileTrack(player, true);
+  shuffle();
+  assert.deepEqual([...player.queue].slice(1).sort(), [2, 3, 4, 5]);
+  player.album.tracks = [{ url: 'a', id: 1 }];
+  shuffle();
+  assert.equal(ctx.nextProfileTrack(player, false), false);
+  assert.equal(ctx.nextProfileTrack(player, true), true);
+  assert.equal(player.trackIndex, 0);
 });
 
 test('Closing a playing profile fades the old source and leaves a new player alone', () => {

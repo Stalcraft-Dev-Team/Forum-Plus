@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 
 const source = fs.readFileSync(new URL('../src/modules/extension/content/theme-panel/profile-music-youtube.ts', import.meta.url), 'utf8');
+const playback = fs.readFileSync(new URL('../src/modules/extension/content/theme-panel/profile-music.ts', import.meta.url), 'utf8');
 const origin = 'https://www.youtube.com';
 
 function setup(preview = false) {
@@ -17,7 +18,9 @@ function setup(preview = false) {
   const schedule = fn => { timers.add(fn); return fn; };
   const clear = fn => timers.delete(fn);
   let observe, finishes = 0;
-  const ctx = {
+  const ctx = { window: new EventTarget(), document: new EventTarget() };
+  vm.runInNewContext(playback, ctx);
+  Object.assign(ctx, {
     profileMusic: preview ? null : player, profileMusicPreview: preview ? player : null, musicPreviewStatus: preview ? anchor : null,
     window: events, location: { origin: 'https://forum.test' }, navigator: {},
     settings: { ui: { profileMusicVolume: 42 } },
@@ -54,11 +57,11 @@ function setup(preview = false) {
         };
       }
     },
-    isCurrentMusicPlayer: p => p === player, profileMusicLevel: p => p.volume / 100,
+    syncProfileBarLevel() {},
     showProfileMusicButton(p, playing) { p.playing = playing; },
     finishProfileMusic(p) { finishes++; p.widget.pause(); p.widget.seek(p.start); },
     failProfileMusic(p, reason) { errors.push(reason); p.widget.destroy(); }
-  };
+  });
   vm.runInNewContext(source, ctx);
   ctx.mountProfileYouTube(player, 'https://youtu.be/psSxuSBCiiU');
   function emit(event, info, overrides) {
@@ -67,7 +70,7 @@ function setup(preview = false) {
   function show() {
     observe([{ target: frames.at(-1), intersectionRatio: 1, isIntersecting: true }]);
   }
-  return { player, commands, errors, frames, timers, listeners, emit, show, finishes: () => finishes };
+  return { ctx, player, commands, errors, frames, timers, listeners, emit, show, finishes: () => finishes };
 }
 
 test('visible embed waits for visibility, honours Forum+ controls and finishes a clip once', () => {
@@ -145,4 +148,47 @@ test('preview handles blocked autoplay, native play and natural end', () => {
   emit('onStateChange', 0);
   assert.equal(finishes(), 1);
   assert.equal(player.playing, false);
+});
+
+test('Громкость меняется до возобновления в YouTube, включая ноль и заблокированный автозапуск (#184)', () => {
+  for (const preview of [false, true]) {
+    for (const blocked of [false, true]) {
+      for (const volume of [0, 27]) {
+        const { ctx, player, commands, emit, show } = setup(preview);
+        show();
+        emit('onReady');
+        if (blocked) emit('onAutoplayBlocked');
+        else {
+          emit('onStateChange', 1);
+          emit('onStateChange', 2);
+        }
+        commands.length = 0;
+        ctx.settings.ui.profileMusicVolume = volume;
+        ctx.updateProfileMusicVolume();
+        assert.equal(player.playing, false);
+        assert.deepEqual(commands.map(c => [c.func, ...c.args]), [['setVolume', volume]]);
+        commands.length = 0;
+        emit('infoDelivery', { playerState: 1, muted: true });
+        assert.equal(player.playing, true);
+        assert.equal(player.blocked, false);
+        assert.deepEqual(commands.map(c => [c.func, ...c.args]), [['setVolume', volume]]);
+        player.widget.destroy();
+      }
+    }
+  }
+});
+
+test('При запуске в самом YouTube учитываются предпрослушивание и последняя настройка (#184)', () => {
+  const { ctx, commands, emit, show } = setup();
+  show();
+  emit('onReady');
+  emit('onAutoplayBlocked');
+  ctx.profileMusicPreview = {};
+  emit('onStateChange', 1);
+  assert.deepEqual(commands.at(-1).args, [0]);
+  emit('onStateChange', 2);
+  ctx.profileMusicPreview = null;
+  ctx.settings.ui.profileMusicVolume = 13;
+  emit('onStateChange', 1);
+  assert.deepEqual(commands.at(-1).args, [13]);
 });
