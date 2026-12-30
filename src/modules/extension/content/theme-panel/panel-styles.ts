@@ -728,6 +728,13 @@ style.textContent = [
   '  #exbo-qr-theme-panel .fp-cp-popover .fp-cp-head{position:sticky;top:0;z-index:2;background:var(--fp-ext-popover);padding:6px 0;margin:0;}',
   '  #exbo-qr-theme-panel .fp-cp-popover .fp-cp-sv{height:clamp(54px,28dvh,110px);}',
   '}',
+  // На узком экране края нижней панели редактора могут доходить до краёв окна.
+  '@media(min-width:768px) and (max-width:1400px) and (hover:hover) and (pointer:fine){',
+  '  html.fp-composer-open.fp-composer-tools #exbo-qr-theme-launch:not([data-pos="top-right"]){top:72px;bottom:auto;}',
+  '}',
+  '@media(max-width:767.98px){',
+  '  html.fp-composer-open.fp-composer-tools #exbo-qr-theme-launch{visibility:hidden;pointer-events:none;}',
+  '}',
   '@media(hover:none),(pointer:coarse){',
   '  html.fp-composer-open #exbo-qr-theme-launch{visibility:hidden;pointer-events:none;}',
   '  html.fp-composer-minimized #exbo-qr-theme-launch:not([data-pos="top-right"]){bottom:calc(60px + env(safe-area-inset-bottom, 0px));}',

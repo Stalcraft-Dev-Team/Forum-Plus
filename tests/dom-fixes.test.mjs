@@ -5810,6 +5810,38 @@ test('7TV учитывает текст по обе стороны подсве�
   assert.deepEqual(requests, lookups);
 });
 
+test('Режим рядов редактора применяется сразу, повторная синхронизация не запускает resize (#175)', () => {
+  const classes = new Set();
+  const root = { classList: {
+    contains: key => classes.has(key),
+    toggle(key, on) { if (on) classes.add(key); else classes.delete(key); }
+  } };
+  let open = true;
+  const events = [];
+  const ctx = vm.createContext({
+    Event, document: { querySelector: () => open ? {} : null },
+    window: { requestAnimationFrame: fn => fn(), dispatchEvent: event => events.push(event.type) }
+  });
+  run(ctx, 'content/theme-root-sync');
+  const sync = (ui, active = true) => ctx.syncComposerToolbarLayout(root, ui, active);
+  for (const key of ['composerLayoutFixEnabled', 'composerPreviewEnabled', 'composerTemplatesEnabled', 'sevenTvEnabled']) {
+    sync({ [key]: true });
+    assert.deepEqual([...classes], ['fp-composer-tools']);
+  }
+  sync({});
+  assert.equal(classes.size, 0);
+  const twoRows = { composerTwoRowsEnabled: true };
+  sync(twoRows);
+  sync(twoRows);
+  assert.deepEqual([...classes], ['fp-composer-tools', 'fp-composer-two-rows']);
+  assert.deepEqual(events, ['resize']);
+  sync(twoRows, false);
+  assert.equal(classes.size, 0);
+  open = false;
+  sync(twoRows);
+  assert.deepEqual(events, ['resize', 'resize']);
+});
+
 test('Смена раскладки одной нативной командой сохраняет выделение и код 7TV (#138)', () => {
   const code = ':7tv~' + 'a'.repeat(24) + '~AYAYA:';
   const field = {

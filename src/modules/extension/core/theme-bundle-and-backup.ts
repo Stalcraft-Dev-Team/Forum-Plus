@@ -197,6 +197,8 @@ function isBackupSettings(value, version) {
   // Формат 2 использовался с 1.0.0 по 1.0.6. Часть переключателей появилась позже.
   var optional = version < 4 ? ['hideProfileBioChip', 'hideProfileControls', 'sevenTvEnabled'] : [];
   optional.push('profileBannerDim', 'profileMusicEnabled', 'profileMusicLoop', 'profileMusicVolume', 'profileMusicIntensity', 'profileMusicStyle', 'profileMusicHistory');
+  // Первые копии формата 4 ещё не содержали настройку рядов редактора.
+  if (version <= 4) optional.push('composerTwoRowsEnabled');
   if (version === 2) optional.push(
     'customPostFontSizeEnabled', 'customPostLineHeightEnabled', 'showDevBadges', 'profileThemesEnabled',
     'profileEditButtonVisible', 'vipHighlightEnabled', 'threadStatsEnabled', 'forumShortcutsEnabled',

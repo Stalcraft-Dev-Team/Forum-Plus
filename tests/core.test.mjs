@@ -2547,6 +2547,48 @@ test('starter settings enable exactly the features shown in each preset', () => 
   }
 });
 
+test('two-row composer toolbar is opt-in for every starter preset', () => {
+  assert.equal(core.normalizeUiConfig({}).composerTwoRowsEnabled, false);
+  assert.equal(core.normalizeUiConfig({ composerTwoRowsEnabled: 'true' }).composerTwoRowsEnabled, false);
+  assert.equal(core.NEW_FEATURE_BADGES['f-composer-two-rows'].tab, 'features');
+  const saved = core.normalizeSettings({ ui: { composerTwoRowsEnabled: true } });
+  assert.equal(saved.ui.composerTwoRowsEnabled, true);
+  for (const preset of ['off', 'qol', 'qol-visual']) {
+    assert.equal(core.buildStarterForumSettings(saved, preset).ui.composerTwoRowsEnabled, false);
+  }
+});
+
+test('Копии до объединения панели редактора и музыки профиля сохраняют независимые настройки (#175)', () => {
+  const history = [{ user: 'example', title: 'Track', url: 'https://soundcloud.com/example/track', time: 123 }];
+  const settings = { ui: { composerTwoRowsEnabled: true, profileMusicEnabled: false, profileMusicVolume: 31 } };
+  const current = JSON.parse(core.exportFullBackup(settings, null, [], [], [], false, history));
+  for (const hasToolbar of [false, true]) {
+    for (const hasMusic of [false, true]) {
+      const file = structuredClone(current);
+      const ui = file.settings.ui;
+      if (!hasToolbar) {
+        delete ui.composerTwoRowsEnabled;
+        ui.panelLayout.postFeaturesOrder = ui.panelLayout.postFeaturesOrder.filter(key => key !== 'composerTwoRowsEnabled');
+      }
+      if (!hasMusic) {
+        delete file.musicHistory;
+        delete ui.profileBannerDim;
+        for (const key of Object.keys(ui)) if (key.startsWith('profileMusic')) delete ui[key];
+      }
+      const result = core.parseFullBackup(JSON.stringify(file));
+      assert.equal(result.ok, true);
+      const restored = result.backup.settings.ui;
+      assert.equal(restored.composerTwoRowsEnabled, hasToolbar);
+      assert.equal(restored.panelLayout.postFeaturesOrder.filter(key => key === 'composerTwoRowsEnabled').length, 1);
+      if (hasMusic) {
+        assert.equal(restored.profileMusicEnabled, false);
+        assert.equal(restored.profileMusicVolume, 31);
+      }
+      assert.deepEqual(structuredClone(result.backup.musicHistory), hasMusic ? history : null);
+    }
+  }
+});
+
 test('normalizeSettings applies 8-color defaults and clamps extended UI config cleanly', () => {
   const def = structuredClone(core.normalizeSettings(null));
   assert.equal(def.enabled, true);
@@ -2694,6 +2736,7 @@ test('normalizeSettings applies 8-color defaults and clamps extended UI config c
     forumShortcutsEnabled: true,
     composerPreviewEnabled: false,
     composerLayoutFixEnabled: false,
+    composerTwoRowsEnabled: false,
     composerTemplatesEnabled: true,
     sevenTvEnabled: false,
     postBookmarksEnabled: false,

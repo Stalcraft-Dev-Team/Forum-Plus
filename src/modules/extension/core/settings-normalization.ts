@@ -210,6 +210,9 @@ function normalizeUiConfig(raw, legacyHighlight) {
     composerLayoutFixEnabled: typeof input.composerLayoutFixEnabled === 'boolean'
       ? input.composerLayoutFixEnabled
       : DEFAULT_UI_CONFIG.composerLayoutFixEnabled,
+    composerTwoRowsEnabled: typeof input.composerTwoRowsEnabled === 'boolean'
+      ? input.composerTwoRowsEnabled
+      : DEFAULT_UI_CONFIG.composerTwoRowsEnabled,
     composerTemplatesEnabled: typeof input.composerTemplatesEnabled === 'boolean'
       ? input.composerTemplatesEnabled
       : DEFAULT_UI_CONFIG.composerTemplatesEnabled,

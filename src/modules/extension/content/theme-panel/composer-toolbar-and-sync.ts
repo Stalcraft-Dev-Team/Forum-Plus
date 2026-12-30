@@ -2,6 +2,22 @@
 // Тулбар поля ответа, наблюдатели и закрытие студии (`syncComposerHelpers`).
 // Часть общей области видимости content-скрипта: имена из других файлов видны без import, порядок файлов задаёт bundles.json.
 
+function appendComposerToolLabel(button, text, path) {
+  var icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  icon.setAttribute('viewBox', '0 0 24 24');
+  icon.setAttribute('aria-hidden', 'true');
+  var line = document.createElementNS(icon.namespaceURI, 'path');
+  line.setAttribute('d', path);
+  icon.appendChild(line);
+  var label = document.createElement('span');
+  label.className = 'fp-composer-tool-label';
+  label.textContent = text;
+  button.classList.add('fp-composer-tool');
+  button.setAttribute('aria-label', text);
+  button.append(icon, label);
+  return label;
+}
+
 function syncComposerLayoutTools() {
   var layoutEnabled = Boolean(isForumPlusActive() && settings.ui.composerLayoutFixEnabled);
   var studioEnabled = Boolean(isForumPlusActive() && settings.ui.composerPreviewEnabled);
@@ -47,10 +63,10 @@ function syncComposerLayoutTools() {
       btn.type = 'button';
       btn.className = 'fp-composer-layout-btn';
       btn.title = 'Исправить раскладку текста или выделения (Alt+R / Ctrl+Shift+L)';
-      var lbl = document.createElement('span');
+      var lbl = appendComposerToolLabel(btn, 'En⇄Ru · Alt+R',
+        'M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2ZM6 9h.1M10 9h.1M14 9h.1M18 9h.1M6 12h.1M10 12h.1M14 12h.1M18 12h.1M8 15.5h8');
       lbl.setAttribute('data-layout-lbl', '1');
-      lbl.textContent = 'En⇄Ru · Alt+R';
-      btn.appendChild(lbl);
+      btn.setAttribute('aria-label', 'Исправить раскладку En⇄Ru · Alt+R');
       if (!seenFeaturesSet.has('f-composer-layout')) {
         var lBang = document.createElement('span');
         lBang.className = 'fp-inline-new-bang';
@@ -78,7 +94,8 @@ function syncComposerLayoutTools() {
       stBtn.type = 'button';
       stBtn.className = 'fp-composer-side-launch-btn';
       stBtn.title = 'Открыть или закрыть Студию редактора Forum+';
-      stBtn.textContent = 'Студия';
+      appendComposerToolLabel(stBtn, 'Студия',
+        'M12 4H5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-7M17 3a2.8 2.8 0 1 1 4 4L11 17l-5 1 1-5ZM15 5l4 4');
       stBtn.setAttribute('aria-controls', 'forumplus-composer-side');
       stBtn.setAttribute('aria-expanded', 'false');
       stBtn.addEventListener('mousedown', function (e) { e.preventDefault(); });
@@ -101,7 +118,8 @@ function syncComposerLayoutTools() {
       var tplBtn = document.createElement('button');
       tplBtn.type = 'button';
       tplBtn.className = 'fp-composer-templates-btn';
-      tplBtn.textContent = 'Шаблоны';
+      appendComposerToolLabel(tplBtn, 'Шаблоны',
+        'M5 16H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v1M10 8h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H10a2 2 0 0 1-2-2V10a2 2 0 0 1 2-2ZM12 13h6m-6 4h4');
       tplBtn.title = 'Мои шаблоны сообщений: сохранить фрагмент и вставить в черновик';
       tplBtn.setAttribute('aria-haspopup', 'dialog');
       tplBtn.setAttribute('aria-controls', 'forumplus-composer-templates');
