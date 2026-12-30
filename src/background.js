@@ -1137,21 +1137,20 @@ chrome.runtime.onMessage.addListener(function (msg, sender, sendResponse) {
   if (msg.type === 'FP_SAVE_STARTER_SELECTION' || msg.type === 'FP_UPDATE_MODULE_SELECTION') {
     return handleModuleSelection(msg, sender, sendResponse);
   }
-  if (msg.type === 'FP_GET_7TV_GLOBAL_EMOTES') {
-    var initialOffset = Date.now() - sevenTvNow();
+  if (msg.type === 'FP_GET_7TV_GLOBAL_EMOTES' || msg.type === 'FP_SEARCH_7TV_EMOTES') {
+    const initialOffset = Date.now() - sevenTvNow();
+    const reply = result => sendResponse(sevenTvClientReply(result, initialOffset));
+    if (msg.type === 'FP_SEARCH_7TV_EMOTES') {
+      searchSevenTvEmotes(msg.query, msg.page, false, sevenTvSessionSignal()).then(reply, () => sendResponse(null));
+      return true;
+    }
     if (!sevenTvRequest) {
       var signal = sevenTvSessionSignal();
       sevenTvRequest = loadSevenTvGlobalEmotes(signal).finally(function () {
         if (!signal.aborted) sevenTvRequest = null;
       });
     }
-    sevenTvRequest.then(function (result) {
-      sendResponse(sevenTvClientReply(result, initialOffset));
-    }, function () { sendResponse(null); });
-    return true;
-  }
-  if (msg.type === 'FP_SEARCH_7TV_EMOTES') {
-    searchSevenTvEmotes(msg.query, msg.page, false, sevenTvSessionSignal()).then(sendResponse, function () { sendResponse(null); });
+    sevenTvRequest.then(reply, () => sendResponse(null));
     return true;
   }
   if (msg.type === 'FP_OPEN_HELP') {

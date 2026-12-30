@@ -1176,6 +1176,26 @@ test('Задержка ответа 7TV при переводе часов и р
   });
 });
 
+test('Ручной поиск 7TV вычитает доставку ответа после перевода часов при разных timeOrigin (#175)', async () => {
+  const { transformSync } = createRequire(import.meta.url)('esbuild');
+  const source = transformSync(profileModule('../seven-tv'), { loader: 'ts' }).code;
+  for (const shift of [3600000, -3600000]) {
+    const start = Date.UTC(2026, 0, 1), clock = { now: start, mono: start }, data = {};
+    const worker = sevenTvWorkerFixture(() => new Response(null,
+      { status: 429, headers: { 'Retry-After': '60' } }), data, clock);
+    const tab = { Date: { now: () => clock.now }, performance: { timeOrigin: start - 30000, now: worker.performance.now } };
+    vm.runInNewContext(source, tab);
+    const started = tab.sevenTvMessageTime();
+    const result = await worker.search('Cat');
+    clock.mono += 30000;
+    clock.now += shift + 30000;
+    assert.equal(tab.sevenTvWaitMs(result, started), 30000);
+    assert.equal((await worker.search('Cat')).retryAfterMs, 30000);
+    assert.equal(worker.calls.length, 1);
+    assert.equal(Object.hasOwn(data['fpp_mod_seven-tv_globalEmotes'], 'retryAtRequest'), false);
+  }
+});
+
 test('Общий запрос 7TV возвращает срок по часам каждого клиента без изменения кэша (#177)', async () => {
   for (const catalog of [true, false]) {
     const start = Date.UTC(2026, 0, 1), clock = { now: start, mono: start }, data = {};
