@@ -104,6 +104,14 @@ try {
       var dirty = false;
       var settingChange = changes[SETTINGS_KEY];
       var storedSettings = settingChange?.newValue;
+      // Движения ползунка не меняют облачную метку. До доставки собственного
+      // события прежний снимок другой вкладки не должен вернуть громкость
+      // или запустить уже выключенный плеер. При записи без изменения поля
+      // браузер может прислать только метаданные.
+      var musicReceipt = pendingSelfWriteByKey['local:' + SETTINGS_KEY];
+      if (musicReceipt?.localMusic && musicReceipt.writeId === changes[WRITE_META_KEY]?.newValue?.writeId) {
+        musicReceipt.confirmed = true;
+      }
       // Пока доставлялось событие соседней вкладки, мы могли уже сохранить
       // более новую ревизию. Откат её метки отменил бы таймер отправки в sync.
       // Во время записи своя метка ещё предварительная. Другие ключи независимы.
@@ -122,21 +130,47 @@ try {
       // выглядела бы как ручная отмена первой. Согласия применяем сразу,
       // остальное придёт из снимка последней записи под блокировкой.
       var keepQueuedEdit = settingChange && !sevenTvChoiceOnly && pendingPanelBase;
+      // Снимок нужен и во время записи другого поля. После выхода из очереди
+      // в хранилище и в панели уже будет зимняя палитра.
+      var previousSettings = changes[SETTINGS_KEY]?.oldValue;
+      if (storedSettings?.ui?.newYearMode === true && !pendingNewYearMode &&
+          !(previousSettings?.ui || settings.ui).newYearMode &&
+          (settingChange || (settings.ui.newYearMode && !preNewYearSnapshot))) {
+        captureNewYearSnapshot(previousSettings ? core.normalizeSettings(previousSettings) : settings,
+          changes[GRADIENT_KEY]?.oldValue ? core.normalizeGradient(changes[GRADIENT_KEY].oldValue) : gradient);
+      }
       if (settingChange && (keepQueuedEdit || changes[WRITE_META_KEY]?.newValue?.cloudChoice) && storedSettings?.ui) {
         dirty = settings.ui.cloudSyncEnabled !== (storedSettings.ui.cloudSyncEnabled === true);
         settings.ui.cloudSyncEnabled = storedSettings.ui.cloudSyncEnabled === true;
+        // Даже при отказе повторного чтения откат правки не должен снова
+        // запустить музыку, которую пользователь отключил в другой вкладке.
+        if (settingChange.oldValue?.ui?.profileMusicEnabled === true && storedSettings.ui.profileMusicEnabled !== true) {
+          // Старый снимок уже может служить базой сравнения для правки
+          // в очереди. Меняем только копию, нужную на случай отката.
+          if (confirmedPanelBase?.settings.ui.profileMusicEnabled) {
+            var confirmed = confirmedPanelBase.settings;
+            confirmedPanelBase = Object.assign({}, confirmedPanelBase, {
+              settings: Object.assign({}, confirmed, {
+                ui: Object.assign({}, confirmed.ui, { profileMusicEnabled: false })
+              })
+            });
+          }
+          if (settings.ui.profileMusicEnabled) {
+            settings.ui.profileMusicEnabled = false;
+            dirty = true;
+          }
+        }
         settingsStorageUpdatedAt = Math.max(settingsStorageUpdatedAt, incomingSettingsTimestamp);
         if (!settings.ui.cloudSyncEnabled && showCloudStatusHook) showCloudStatusHook('');
       } else if (settingChange && !sevenTvChoiceOnly && !isSelfStorageWrite(area, SETTINGS_KEY, changes)) {
         if (!pendingLocalSettingsWrite) settingsStorageUpdatedAt = incomingSettingsTimestamp;
-        // Режим могут выключить в любой ранее открытой вкладке. Запоминаем
-        // палитру до замены настроек и градиента одним событием хранилища.
-        if (storedSettings?.ui?.newYearMode === true && !settings.ui.newYearMode &&
-            !settingChange.oldValue?.ui?.newYearMode && !pendingNewYearMode) {
-          captureNewYearSnapshot(settingChange.oldValue ? core.normalizeSettings(settingChange.oldValue) : settings,
-            changes[GRADIENT_KEY]?.oldValue ? core.normalizeGradient(changes[GRADIENT_KEY].oldValue) : gradient);
+        var incoming = core.normalizeSettings(storedSettings);
+        if (musicReceipt?.localMusic && !musicReceipt.confirmed && incomingSettingsTimestamp === panelAppearanceUpdatedAt) {
+          incoming.ui.profileMusicEnabled = settings.ui.profileMusicEnabled;
+          incoming.ui.profileMusicVolume = settings.ui.profileMusicVolume;
+          incoming.ui.profileMusicHistory = settings.ui.profileMusicHistory;
         }
-        settings = core.normalizeSettings(storedSettings);
+        settings = incoming;
         if (!storedSettings?.cloudWriteId && showCloudStatusHook) showCloudStatusHook('');
         settings.enabled = true;
         dirty = true;

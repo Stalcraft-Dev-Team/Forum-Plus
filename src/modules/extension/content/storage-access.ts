@@ -3,6 +3,7 @@
 // Часть общей области видимости content-скрипта: имена из других файлов видны без import, порядок файлов задаёт bundles.json.
 
 var pendingLocalSettingsWrite = null;
+var pendingLocalMusicWrite = null;
 // Настройки, шаблоны и избранное пишутся разными очередями. Для экспорта
 // учитываем операции с момента нажатия кнопки сохранения до подтверждения.
 var pendingBackupWrites = new Set();
@@ -315,7 +316,7 @@ function safeStorageSet(values, areaName, settingsTimestamp, onError, options) {
   // Вкладка могла ещё не получить onChanged. Базой служит последний
   // подтверждённый снимок либо предыдущая правка из той же очереди.
   var queuedBase = localEdit && !options?.reset && !options?.importing && (pendingPanelBase || confirmedPanelBase);
-  var explicitEdit = options?.replaceTheme || options?.activateCustomTheme || options?.themeUi || options?.presetBase || options?.editList;
+  var explicitEdit = options?.replaceTheme || options?.activateCustomTheme || options?.themeUi || options?.presetBase || options?.editList || options?.localMusicKey;
   if (localEdit && (options?.noteKey || options?.reset || queuedBase || explicitEdit)) {
     // Пока сброс не подтверждён, пользователь ещё видит прежние настройки.
     pendingPanelBase = capturePanelBase(options?.reset ? settings : values[SETTINGS_KEY]);
@@ -335,7 +336,9 @@ function safeStorageSet(values, areaName, settingsTimestamp, onError, options) {
   if (localEdit) {
     var baseForWrite = pendingPanelBase;
     pendingLocalSettingsWrite = trackBackupWrite(saving);
+    if (options?.localMusicKey) pendingLocalMusicWrite = saving;
     saving.then(function () {
+      if (pendingLocalMusicWrite === saving) pendingLocalMusicWrite = null;
       if (pendingLocalSettingsWrite === saving) pendingLocalSettingsWrite = null;
       // Тумблер 7TV может уже занять очередь, но он не наследует снимок
       // заметки или сброса. Его сменит только следующая правка полей панели.
@@ -357,18 +360,19 @@ async function persistStorageWrite(values, areaName, settingsTimestamp, onError,
   var noteText = noteKey && values[SETTINGS_KEY]?.ui?.userNotes?.[noteKey];
   var confirmedNotes, panelSnapshot;
   var lock = {};
-  var payload = prepareStorageWritePayload(values, areaName, settingsTimestamp);
+  var localMusicKey = options?.localMusicKey;
+  var payload = prepareStorageWritePayload(values, areaName, localMusicKey ? previousTimestamp : settingsTimestamp);
   function isLatestPanelWrite() {
     return pendingSelfWriteByKey['local:' + SETTINGS_KEY]?.writeId === payload[WRITE_META_KEY].writeId;
   }
   function scheduleConfirmedWrite() {
-    if (settingsTimestamp === undefined && scheduleCloudSaveHook && cloudRevision === cloudSaveRevision) {
+    if (!localMusicKey && settingsTimestamp === undefined && scheduleCloudSaveHook && cloudRevision === cloudSaveRevision) {
       scheduleCloudSaveHook(payload[SETTINGS_KEY]);
     }
   }
   // Метка из sync ещё не подтверждена локально. До конца восстановления
   // принимаем изменения из соседних вкладок, включая отзыв 7TV без новой метки.
-  if (areaName !== 'sync' && payload[SETTINGS_KEY] && settingsTimestamp === undefined) {
+  if (!localMusicKey && areaName !== 'sync' && payload[SETTINGS_KEY] && settingsTimestamp === undefined) {
     settingsStorageUpdatedAt = payload[SETTINGS_KEY].storageUpdatedAt;
   }
   try {
@@ -398,6 +402,13 @@ async function persistStorageWrite(values, areaName, settingsTimestamp, onError,
           if (replacingMusicHistory && safeJsonSignature(local.fpMusicHistory) !== options.musicHistoryBefore) {
             throw new Error('Music history changed');
           }
+        } else if (localMusicKey) {
+          // Ползунок и тумблеры музыки меняют только одно местное поле.
+          // Сохраняем и метку облачной копии, и ID ещё не отправленной заметки.
+          var musicBase = current || core.normalizeSettings(null);
+          next = payload[SETTINGS_KEY] = Object.assign({}, musicBase, {
+            ui: Object.assign({}, musicBase.ui, { [localMusicKey]: next.ui[localMusicKey] })
+          });
         } else if (typeof options?.cloudChoice === 'boolean') {
           // Переключатель меняет одно поле в свежей копии. В другой вкладке
           // за это время могли сохранить заметку или отозвать согласие на 7TV.
@@ -494,7 +505,7 @@ async function persistStorageWrite(values, areaName, settingsTimestamp, onError,
           }
         }
         // Снимок и согласие могли измениться, пока вкладка ждала очередь.
-        if (settingsTimestamp === undefined) {
+        if (!localMusicKey && settingsTimestamp === undefined) {
           // При отказе возвращаемся к последней записи в хранилище, даже если
           // несколько правок подряд получили предварительные метки.
           previousTimestamp = getSettingsStorageTimestamp(current);
@@ -504,9 +515,10 @@ async function persistStorageWrite(values, areaName, settingsTimestamp, onError,
         }
         var pending = pendingSelfWriteByKey['local:' + SETTINGS_KEY];
         if (pending?.writeId === payload[WRITE_META_KEY].writeId) {
+          if (localMusicKey) pending.localMusic = true;
           // Пока ждали очередь, onChanged мог вернуть время предыдущей
           // записи. Сохраняем ревизию только самой новой локальной правки.
-          if (settingsTimestamp === undefined) settingsStorageUpdatedAt = next.storageUpdatedAt;
+          if (settingsTimestamp === undefined) settingsStorageUpdatedAt = getSettingsStorageTimestamp(next);
           pending.json = safeJsonSignature(next);
           if (queuedBase) [GRADIENT_KEY, PRESET_KEY].forEach(function (key) {
             var entry = pendingSelfWriteByKey['local:' + key];

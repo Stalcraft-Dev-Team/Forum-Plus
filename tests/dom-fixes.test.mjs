@@ -2429,8 +2429,8 @@ function listenForLocalWrites(ctx) {
     THREADS_DATA_KEY: 'threads', USER_PROFILE_CACHE_KEY: 'cache'
   });
   run(ctx, 'content/theme-panel/spa-navigation-and-panel-api');
-  return (write, oldValue) => onChanged(Object.fromEntries(Object.entries(write).map(([key, newValue]) =>
-    [key, { oldValue: key === 'settings' ? oldValue : undefined, newValue: structuredClone(newValue) }])), 'local');
+  return (write, oldValue, oldGradient) => onChanged(Object.fromEntries(Object.entries(write).map(([key, newValue]) =>
+    [key, { oldValue: key === 'settings' ? oldValue : key === 'gradient' ? oldGradient : undefined, newValue: structuredClone(newValue) }])), 'local');
 }
 
 test('Конкурирующий выбор и отказ хранилища не блокируют подтверждённый другой вкладкой набор (#178)', async () => {
@@ -4276,6 +4276,49 @@ test('Отключение зимнего режима в другой вкла�
   assert.deepEqual(local.gradient, grad);
 });
 
+test('Включение зимнего режима во время другой правки не теряет прежнюю палитру (#175)', async () => {
+  const { ctx, local } = winterPanel(), other = winterPanel();
+  const notify = listenForLocalWrites(ctx);
+  const original = structuredClone(local.settings), grad = structuredClone(local.gradient);
+  const grant = delaySettingsLock(ctx);
+  ctx.settings.ui.cardRadius = 19;
+  const editing = ctx.saveStorage();
+  await other.ctx.toggleNewYearMode(true, false);
+  Object.assign(local, structuredClone(other.local));
+  notify({ settings: local.settings, gradient: local.gradient, meta: { tabId: 'other', keys: ['settings', 'gradient'] } }, original);
+  grant();
+  assert.ok(await editing);
+  assert.equal(ctx.settings.ui.newYearMode, true);
+  await ctx.toggleNewYearMode(false, false);
+  assert.equal(local.settings.ui.newYearMode, false);
+  assert.equal(local.settings.ui.cardRadius, 19);
+  assert.equal(local.settings.ui.extensionTheme, original.ui.extensionTheme);
+  assert.deepEqual(local.settings.customTheme, original.customTheme);
+  assert.deepEqual(local.gradient, grad);
+});
+
+for (const music of [true, false]) test('Позднее событие о зимней теме сохраняет палитру после правки ' +
+  (music ? 'громкости' : 'радиуса карточек') + ' (#175)', async () => {
+  const { ctx, local } = winterPanel(), other = winterPanel();
+  const notify = listenForLocalWrites(ctx);
+  const original = structuredClone(local.settings), grad = structuredClone(local.gradient);
+  const grant = delaySettingsLock(ctx);
+  if (!music) ctx.settings.ui.cardRadius = 19;
+  const editing = music ? musicPanelControl(ctx, 'profileMusicVolume', 12) : ctx.saveStorage();
+  await other.ctx.toggleNewYearMode(true, false);
+  Object.assign(local, structuredClone(other.local));
+  grant();
+  assert.ok(await editing);
+  assert.equal(ctx.settings.ui.newYearMode, true);
+  notify({ settings: other.local.settings, gradient: other.local.gradient,
+    meta: { tabId: 'other', keys: ['settings', 'gradient'] } }, original, grad);
+  await ctx.toggleNewYearMode(false, false);
+  assert.deepEqual(local.settings.customTheme, original.customTheme);
+  assert.deepEqual(local.gradient, grad);
+  if (music) assert.equal(local.settings.ui.profileMusicVolume, 12);
+  else assert.equal(local.settings.ui.cardRadius, 19);
+});
+
 test('Соседняя вкладка может выключить режим и начать новый сезон с другими цветами (#188)', async () => {
   const { ctx, local } = winterPanel();
   const notify = listenForLocalWrites(ctx);
@@ -5190,6 +5233,119 @@ test('Облако игнорирует выбор 7TV на чужом устр�
     assert.equal(await ctx.restoreCloudSettings(before === undefined), true);
     assert.equal(local.settings.ui.cardRadius, 19);
     assert.equal(local.settings.ui.sevenTvEnabled, before === true);
+  }
+});
+
+function musicPanelControl(ctx, key, value) {
+  const range = key === 'profileMusicVolume';
+  const control = Object.assign(new EventTarget(), {
+    dataset: range ? { uiRange: key } : { uiToggle: key }, value: String(value), checked: value
+  });
+  ctx.panel.querySelectorAll = sel => sel === (range ? '[data-ui-range]' : '[data-ui-toggle]') ? [control] : [];
+  ctx.syncProfilePageEnhancements = ctx.updateProfileMusicVolume = () => {};
+  run(ctx, 'content/theme-panel/panel-ui-settings-controls');
+  control.dispatchEvent(new Event(range ? 'input' : 'change'));
+  return ctx.pendingLocalSettingsWrite;
+}
+
+test('Локальные настройки музыки не отправляют старую заметку поверх свежей облачной (#198)', async t => {
+  for (const [key, value] of [['profileMusicVolume', 0], ['profileMusicEnabled', false], ['profileMusicHistory', true]]) {
+    await t.test(key, async () => {
+      const { ctx, local, timers, cloud } = cloudSyncTabs();
+      Object.assign(local.settings.ui, { profileMusicEnabled: true, profileMusicHistory: false, userNotes: { user: 'старая' } });
+      local.cloudAck = local.settings.cloudWriteId = 'confirmed';
+      ctx.settings = core.normalizeSettings(local.settings);
+      ctx.confirmedPanelBase = ctx.capturePanelBase(ctx.settings);
+      installCloudRestore(ctx, { settings: { storageUpdatedAt: 456, ui: { cloudSyncEnabled: true, userNotes: { user: 'новая' } } } });
+      const grant = delaySettingsLock(ctx);
+      const saving = musicPanelControl(ctx, key, value);
+      const restoring = ctx.restoreCloudSettings(false);
+      await flush();
+      grant();
+      assert.ok(await saving);
+      assert.equal(await restoring, true);
+      for (const saved of [ctx.settings, local.settings]) {
+        assert.equal(saved.ui.userNotes.user, 'новая');
+        assert.equal(saved.ui[key], value);
+      }
+      assert.equal(local.settings.storageUpdatedAt, 456);
+      assert.equal(timers.length, 0);
+      assert.equal(cloud.length, 0);
+    });
+  }
+});
+
+test('Громкость не меняет облачную ревизию и не вытесняет отправку заметки (#198)', async () => {
+  const { ctx, local, timers, cloud } = cloudSyncTabs();
+  ctx.settings.ui.userNotes = { user: 'отправить' };
+  assert.ok(await ctx.saveStorage('user'));
+  const { storageUpdatedAt, cloudWriteId } = local.settings;
+  assert.ok(await musicPanelControl(ctx, 'profileMusicVolume', 15));
+  assert.equal(local.settings.storageUpdatedAt, storageUpdatedAt);
+  assert.equal(local.settings.cloudWriteId, cloudWriteId);
+  assert.equal(timers.length, 1);
+  await timers[0]();
+  assert.equal(cloud.length, 1);
+  assert.equal(cloud[0].settings.ui.userNotes.user, 'отправить');
+  assert.equal(cloud[0].settings.ui.profileMusicVolume, undefined);
+  assert.equal(local.cloudAck, cloudWriteId);
+});
+
+for (const failRead of [false, true]) test('Отзыв музыки во время другой правки ' +
+  (failRead ? 'при отказе двух чтений' : 'при успешном сохранении') + ' (#201)', async () => {
+  const { ctx: a, second: { ctx: b }, local, area, writes } = cloudSyncTabs();
+  local.settings.ui.profileMusicEnabled = true;
+  const original = structuredClone(local.settings);
+  for (const tab of [a, b]) {
+    tab.settings = core.normalizeSettings(local.settings);
+    tab.confirmedPanelBase = tab.capturePanelBase(tab.settings);
+  }
+  b.document = { querySelector: () => null };
+  const notify = listenForLocalWrites(b);
+  const updates = [];
+  b.syncProfileEnhancementsHook = () => updates.push(b.settings.ui.profileMusicEnabled);
+  const grant = delaySettingsLock(b);
+  b.settings.ui.cardRadius = 19;
+  const editing = b.saveStorage();
+  assert.ok(await musicPanelControl(a, 'profileMusicEnabled', false));
+  notify(writes[0], original);
+  let failures = 0;
+  if (failRead) area.get = async () => { failures++; throw Error('Read failed'); };
+  grant();
+  assert.equal(await editing, !failRead);
+  assert.equal(failures, failRead ? 2 : 0);
+  if (!failRead) assert.equal(local.settings.ui.cardRadius, 19);
+  assert.deepEqual(updates, [false]);
+  assert.equal(local.settings.ui.profileMusicEnabled, false);
+  assert.equal(b.settings.ui.profileMusicEnabled, false);
+});
+
+test('Позднее событие соседней вкладки не возвращает предыдущие настройки музыки (#198, #201)', async () => {
+  for (const [key, value] of [['profileMusicEnabled', false], ['profileMusicVolume', 30], ['profileMusicHistory', true]]) {
+    const { ctx: a, second: { ctx: b }, local, writes } = cloudSyncTabs();
+    Object.assign(local.settings.ui, { profileMusicEnabled: true, profileMusicVolume: 20, profileMusicHistory: false });
+    const original = structuredClone(local.settings);
+    for (const tab of [a, b]) {
+      tab.settings = core.normalizeSettings(local.settings);
+      tab.confirmedPanelBase = tab.capturePanelBase(tab.settings);
+    }
+    const notify = listenForLocalWrites(b);
+    assert.ok(await musicPanelControl(a, 'profileMusicVolume', 12));
+    assert.ok(await musicPanelControl(b, key, value));
+    const observed = [];
+    b.syncProfileEnhancementsHook = () => observed.push(b.settings.ui[key]);
+    assert.equal(b.settings.ui[key], value);
+    notify(writes[0], original);
+    assert.equal(b.settings.ui[key], value);
+    notify(writes[1], writes[0].settings);
+    assert.ok(observed.every(actual => actual === value));
+    assert.equal(b.settings.ui[key], value);
+    assert.equal(b.settings.ui.profileMusicVolume, local.settings.ui.profileMusicVolume);
+    // Уведомления о последующих изменениях с той же меткой по-прежнему действуют.
+    assert.ok(await musicPanelControl(a, 'profileMusicVolume', 7));
+    notify(writes[2], writes[1].settings);
+    assert.equal(b.settings.ui.profileMusicVolume, 7);
+    if (key !== 'profileMusicVolume') assert.equal(b.settings.ui[key], value);
   }
 });
 
@@ -6834,6 +6990,7 @@ test('Общий выключатель закрывает галерею и п�
     panel: { querySelector: () => null }, galleryModal: { hidden: false }, mediaLightbox: { hidden: false },
     chrome: { storage: { onChanged: { addListener(fn) { onChanged = fn; } } } },
     togglePanel() {}, globalEnabled: true, isSelfStorageWrite: () => false,
+    WRITE_META_KEY: 'forumPlusWriteMeta', pendingSelfWriteByKey: {},
     syncLocalFontStorageChanges() {}, clearHoveredPostHighlight() {}, syncForumThemeRoot() {},
     syncLauncherAndPanelLayout() {}, applyPostEnhancements() {},
     closeThreadGalleryModal() { ctx.galleryModal.hidden = true; },

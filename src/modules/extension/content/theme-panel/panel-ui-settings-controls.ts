@@ -154,8 +154,12 @@ soundCloudAccessButton?.addEventListener('click', async function (event) {
 // Профиль обновляют также наблюдатель DOM и общий проход по постам.
 // До подтверждения записи фоновый процесс ещё видит музыку выключенной.
 var pendingProfileMusicEnable = null;
+function saveLocalMusicSetting(key) {
+  return saveStorage(null, { localMusicKey: key, keepGradient: true });
+}
+
 async function saveProfileMusicEnable() {
-  var saving = saveStorage();
+  var saving = saveLocalMusicSetting('profileMusicEnabled');
   pendingProfileMusicEnable = saving;
   var saved = await saving;
   if (pendingProfileMusicEnable !== saving) return;
@@ -196,7 +200,8 @@ panel.querySelectorAll('[data-ui-toggle]').forEach(function (input) {
       syncProfilePageEnhancements(false);
     }
     applyPostEnhancements(true);
-    saveStorage();
+    if (key === 'profileMusicEnabled' || key === 'profileMusicHistory') saveLocalMusicSetting(key);
+    else saveStorage();
 
     setStatus('Настройка обновлена');
   });
@@ -209,7 +214,10 @@ panel.querySelectorAll('[data-ui-range]').forEach(function (range) {
     settings = core.normalizeSettings(Object.assign({}, settings, { ui: nextUi }));
     syncForumThemeRoot();
     syncUiControls();
-    if (key === 'profileMusicVolume') updateProfileMusicVolume();
+    if (key === 'profileMusicVolume') {
+      updateProfileMusicVolume();
+      return saveLocalMusicSetting(key);
+    }
     if (key === 'postFontSize' || key === 'postLineHeight') {
       showFontPreviewPopup(settings.ui.postFontFamily, 'metrics');
     }

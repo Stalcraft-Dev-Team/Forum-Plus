@@ -48,7 +48,14 @@ async function applyCloudSettings(allowFreshRestore, onStartup) {
   // пользователь мог отозвать его, в том числе в другой вкладке.
   var cloud = await safeStorageGet(keys, 'sync');
   if (pendingSevenTvChoice) await pendingSevenTvChoice;
-  return safeStorageGet(keys.concat(CLOUD_ACK_KEY), 'local').then(function (local) {
+  // Громкость и выбор музыки не конкурируют с облаком. Если такая запись
+  // началась во время чтения, берём её результат, не теряя событие sync.
+  var localKeys = keys.concat(CLOUD_ACK_KEY);
+  return safeStorageGet(localKeys, 'local').then(async function (local) {
+    while (pendingLocalMusicWrite) {
+      await pendingLocalMusicWrite;
+      local = await safeStorageGet(localKeys, 'local');
+    }
     if (!local) return false;
     var localSettings = local[SETTINGS_KEY];
     var pending = localSettings?.cloudWriteId && localSettings.cloudWriteId !== local[CLOUD_ACK_KEY];
