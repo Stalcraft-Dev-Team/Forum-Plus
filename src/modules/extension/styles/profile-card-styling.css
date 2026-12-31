@@ -137,6 +137,8 @@ html.fp-hide-profile-bio-chip .UserBio .fp-profile-bio-chip {
   border: 1px solid rgba(245, 158, 11, 0.45);
 }
 
+/* Flarum скрывает аватар вместе с постом, пока пользователь не раскроет его. */
+.Post--hidden:not(.revealContent) .Post-header .PostUser-avatar.fp-post-avatar-host,
 :is(.Avatar, .PostUser-avatar):has(+ .fp-post-avatar-host) {
   display: none !important;
 }

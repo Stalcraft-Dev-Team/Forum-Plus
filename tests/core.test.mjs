@@ -5815,10 +5815,16 @@ test('Forum+ avatars reach reply previews, profile post lists and the header; th
   assert.ok(stylesSource.includes('#app-navigation .Button'), 'phone top bar buttons stay unfilled');
 });
 
-test('Forum+ профиль учитывается в окне реакций и на скриншоте поста', () => {
+test('Свёрнутый пост Flarum скрывает и аватар Forum+ до раскрытия', () => {
+  const styles = bundleSource('src/styles.css');
+  assert.match(styles, /\.Post--hidden:not\(\.revealContent\) \.Post-header \.PostUser-avatar\.fp-post-avatar-host[^{]*\{\s*display:\s*none\s*!important/);
+});
+
+test('Forum+ профиль учитывается в окнах лайков и реакций и на скриншоте поста', () => {
   const contentSource = bundleSource('src/content.js').replace(/"/g, "'");
-  assert.ok(contentSource.includes("document.querySelectorAll('.ReactionsModal-user')"), 'окно оценок получает аватары Forum+');
+  assert.ok(contentSource.includes(".ReactionsModal-user, .PostLikesModal-list > li > a[href*='/u/']"), 'обе разновидности списка получают аватары');
   assert.ok(contentSource.includes('.ReactionsModal, .ReactionsModal-user,'), 'открытие окна реакций запускает синхронизацию');
+  assert.ok(contentSource.includes('.PostLikesModal, .PostLikesModal-list, .PostLikesModal-list .Avatar'), 'открытие окна лайков и догрузка строк запускают синхронизацию');
   assert.ok(contentSource.includes('.fp-post-avatar-host'), 'шапка PNG-карточки берёт аватар из Forum+ профиля');
   assert.ok(contentSource.includes('fpAvCrop'), 'PNG-карточка берёт кроп аватара Forum+');
   assert.ok(contentSource.includes('getBitmap(clean, 0)'), 'GIF-аватар на скриншоте берётся с первого кадра');

@@ -443,11 +443,11 @@ function syncNotificationAvatars(active, now) {
   });
 }
 
-// The window "Смотреть реакции": the list of users who reacted to a post.
-// Each row is a link to /u/<slug> with a 24 px avatar and a nickname.
+// «Смотреть реакции» и «Сообщение понравилось…» используют разные списки.
+// В обоих случаях берём размер штатной аватарки из ссылки на профиль.
 function syncReactionModalAvatars(active, now) {
-  document.querySelectorAll('.ReactionsModal-user').forEach(function (userEl) {
-    var origAv = userEl.querySelector(':scope > .Avatar:not(.fp-post-avatar-host)');
+  document.querySelectorAll('.ReactionsModal-user, .PostLikesModal-list > li > a[href*="/u/"]').forEach(function (userEl) {
+    var origAv = userEl.querySelector(':scope > .Avatar:not(.fp-post-avatar-host):not(.fp-za-avatar-wrap)');
     if (!origAv) return;
     var unameEl = userEl.querySelector('.username');
     var slug = '';

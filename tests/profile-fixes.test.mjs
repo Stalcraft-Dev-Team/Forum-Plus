@@ -401,6 +401,44 @@ test('После ошибки аватара показывается новый
   assert.equal(ctx.failedPostAvatarUrls.size, 0);
 });
 
+test('Список лайков подхватывает новые строки, поздний профиль и отключение оформления без повторных запросов', () => {
+  const ctx = profileContext({ core });
+  let paint;
+  ctx.window.requestAnimationFrame = fn => { paint = fn; return 1; };
+  function row(name, href, anonymous = false) {
+    const avatar = {};
+    const label = { textContent: name, hasAttribute: attr => anonymous && attr === 'data-fp-za-orig' };
+    return {
+      avatar, getAttribute: attr => attr === 'href' ? href : '',
+      querySelector: sel => sel === '.username' ? label : sel.startsWith(':scope > .Avatar') ? avatar : null
+    };
+  }
+  const rows = [row('First', '/u/author%3A1'), row('Аноним', '/u/hidden', true)];
+  ctx.document.querySelectorAll = sel => sel.includes('.PostLikesModal-list > li > a') ? rows : [];
+  const painted = [];
+  ctx.applyCustomAvatarHost = (item, avatar, desc, mini) => {
+    assert.equal(avatar, item.avatar);
+    assert.equal(mini, true);
+    const entry = ctx.userProfileCache[desc.key] || ctx.userProfileCache[desc.slugKey];
+    painted.push([desc.key, ctx.isProfileThemesActive() && Boolean(entry?.avatarUrl)]);
+  };
+  ctx.syncThreadAvatars();
+  ctx.syncThreadAvatars();
+  assert.equal(ctx.avatarQueue.length, 1);
+  assert.equal(ctx.avatarQueue[0].slug, 'author:1');
+  rows.push(row('Second', '/u/second'));
+  ctx.syncThreadAvatars();
+  assert.deepEqual(Array.from(ctx.avatarQueue, task => task.key), ['first', 'second']);
+  ctx.recordUserProfileCacheEntry('author:1', { avatarUrl: 'https://ex.bo/test.png' }, false);
+  paint();
+  assert.deepEqual(painted.slice(-2), [['first', true], ['second', false]]);
+  assert.equal(ctx.avatarQueue.length, 2);
+  ctx.isProfileThemesActive = () => false;
+  ctx.syncThreadAvatars();
+  assert.equal(ctx.avatarQueue.length, 0);
+  assert.deepEqual(painted.slice(-2), [['first', false], ['second', false]]);
+});
+
 test('Лента грузит профили и картинки только возле экрана, включая обновления из кэша', () => {
   let notify;
   let disconnected = false;
