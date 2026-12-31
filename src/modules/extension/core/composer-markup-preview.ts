@@ -299,7 +299,8 @@ function renderComposerMarkupPreview(rawText) {
     return stack.length === 0;
   }
   var pairBody = /(_{1,3})(?![\s_])((?:[^\n<>_]|(?<=\S)_)+?)(?<![\\\s_]|_\[\/color\]\[color=#[a-f\d]{6}\])\1/.source;
-  var pair = new RegExp(pairBody + /(?!(?:\[color=#[a-f\d]{6}\])?[\p{L}\p{N}_])/.source, 'iyu');
+  // Цифра в эмодзи 1️⃣ за закрывающим __ не продолжает слово.
+  var pair = new RegExp(pairBody + /(?!(?:\[color=#[a-f\d]{6}\])?[\p{L}\p{N}_](?!\uFE0F?\u20E3))/.source, 'iyu');
   var acrossColors;
   function renderPreviewEmphasis(value) {
     if (!value.includes('_')) return value;
@@ -375,7 +376,7 @@ function renderComposerMarkupPreview(rawText) {
         return isWholePreviewFragment(inner) ? '<strong>' + inner + '</strong>' : match;
       })
       // Тег цвета сам по себе не граница слова. Проверяем знак по другую сторону тега.
-      .replace(/(^|(?:[\s(>«…–—„“”]|&quot;|&#39;)(?:\[\/color\])?|~~|&#FP(?:CODE|INLINE|GROUP)\d+;)\*([^*\n]+)\*(?=(?:\[color=#[a-f\d]{6}\])?(?:[\s).,!?:;<»…–—„“”]|&quot;|&#39;)|$|~~|&#FP(?:CODE|INLINE|GROUP)\d+;)/gi, function (match, lead, inner) {
+      .replace(/(^|(?:[\s(>«…–—„“”]|&quot;|&#39;)(?:\[\/color\])?|~~|&#FP(?:CODE|INLINE|GROUP)\d+;)\*([^*\n]+)\*(?=(?:\[color=#[a-f\d]{6}\])?(?:[\s).,!?:;<»…–—„“”\p{Extended_Pictographic}\p{Regional_Indicator}]|(?:[#0-9]|&#42;)\uFE0F?\u20E3|&quot;|&#39;)|$|~~|&#FP(?:CODE|INLINE|GROUP)\d+;)/giu, function (match, lead, inner) {
         return isWholePreviewFragment(inner) ? lead + '<em>' + inner + '</em>' : match;
       })
       .replace(composerStrikePattern, function (match, inner) {

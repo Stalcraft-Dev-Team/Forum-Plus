@@ -228,6 +228,8 @@ function maskComposerCodeForUrls(text, ranges) {
 // между ними, чтобы не перечитывать целую строку для каждого адреса.
 function createComposerUrlBoundary(text, insideIndex) {
   var open = new Set(), offset = 0, parens = 0;
+  var laterItalic = /[^*\r\n]*(?<=\S)\*(?!\*)/y;
+  var trailingSymbol = /(?:[.,!?;:…»”"'–—\p{Extended_Pictographic}\p{Emoji_Modifier}\p{Regional_Indicator}\u200D\uFE0F]|[#*0-9]\uFE0F?\u20E3)$/u;
   return function (url, index) {
     // В файл_1, @user_name и 2*2 знак внутри слова не открывает курсив.
     // Соседние буквы могут быть в разных цветовых сегментах градиента.
@@ -263,7 +265,13 @@ function createComposerUrlBoundary(text, insideIndex) {
     var pending = new Set(Array.from(open).reverse());
     if (close) close = Math.min(close, url.split(')').length - url.split('(').length);
     while (pending.size || close > 0) {
-      while (end && /[.,!?;:…»”"']/.test(url[end - 1])) end--;
+      // Перед поиском закрытия пропускаем пунктуацию и эмодзи. Смотрим
+      // до трёх единиц UTF-16, чтобы целиком прочитать 🏆 и клавиши *️⃣.
+      while (end) {
+        var suffix = trailingSymbol.exec(url.slice(Math.max(0, end - 3), end));
+        if (!suffix) break;
+        end -= suffix[0].length;
+      }
       var previous = end;
       while (close > 0 && url[end - 1] === ')') {
         end--;
@@ -271,7 +279,12 @@ function createComposerUrlBoundary(text, insideIndex) {
       }
       for (var marker of pending) {
         if (!url.endsWith(marker, end)) continue;
-        if (marker.length > 1 && url.slice(0, end).split(marker).length % 2 !== 0) continue;
+        if (marker === '*') {
+          // В *до …?q=**А**🏆 после* курсив закрывается дальше в строке.
+          // Без такого закрытия у *…/a*(b)* последняя звёздочка внешняя.
+          laterItalic.lastIndex = index + url.length;
+          if (laterItalic.test(text) && url.slice(0, end).split('*').length % 2 !== 0) continue;
+        } else if (marker.length > 1 && url.slice(0, end).split(marker).length % 2 !== 0) continue;
         pending.delete(marker);
         end -= marker.length;
         break;
@@ -367,7 +380,7 @@ function splitComposerGradientParts(rawText, selectionStart, selectionEnd, forGr
     '\\*_(?!_)(?:\\*(?!\\*))?|_\\*(?!\\*)|(?<=_)\\*(?!\\*)',
     // Курсив может примыкать к обеим границам ссылки, BBCode или индекса.
     '(?<=^|[\\s(\\[\\]"\'«>:\\x60…–—„“”]|\\|\\||>!|!<|\\*\\*|~~)(?:\\*_(?!_)|_\\*(?!\\*)|[*_])(?=\\S)',
-    '(?<=\\S)(?:\\*_|_\\*|[*_])(?=$|[\\s().,!?:;\\[\\]"\'»<@#\\x60…–—„“”]|\\|\\||>!|[~^]\\(|\\*\\*|~~|' + composerBareUrlHead + ')',
+    '(?<=\\S)(?:\\*_|_\\*|[*_])(?=$|[\\s().,!?:;\\[\\]"\'»<@#\\x60…–—„“”\\p{Extended_Pictographic}\\p{Regional_Indicator}]|[0-9*]\\uFE0F?\\u20E3|\\|\\||>!|[~^]\\(|\\*\\*|~~|' + composerBareUrlHead + ')',
     // В (a)_tag проверяем начало курсива, а в _(а)_🙂 подчёркивание уже закрывает его.
     '(?<=\\))(?<afterParen>_\\*(?!\\*)|\\*_(?!_)|\\*|_(?=[\\p{L}\\p{N}_]))(?=\\S)',
     // Для подчёркивания подойдут любые границы слова, как в предпросмотре.

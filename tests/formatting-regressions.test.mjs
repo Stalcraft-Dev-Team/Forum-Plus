@@ -663,6 +663,40 @@ test('Вложенные внешние пары охватывают адрес
   }
 });
 
+test('Тире и эмодзи после ссылки не соединяют её оформление со следующим выделением', () => {
+  const strip = core.stripComposerFormatting;
+  for (const suffix of ['—', '–', '🏆', '👍🏽', '🇷🇺', '👩‍💻❤️!', '1️⃣', '*️⃣']) {
+    for (const format of [s => s, solid, gradient]) {
+      const colored = format('*слово*' + suffix);
+      assert.equal(render(colored).replace(/<span style="color:#[a-f0-9]{6}">|<\/span>/gi, ''), '<em>слово</em>' + suffix);
+      assert.equal(strip(colored), 'слово' + suffix);
+    }
+    for (const url of ['https://ex.bo', 'https://ex.bo/**путь**/a(b)?tag[]=**А**']) {
+      for (const [open, close] of [['**', '**'], ['__', '__'], ['~~', '~~'], ['*', '*'], ['**~~', '~~**'], ['^(', ')']]) {
+        const marked = open + url + close;
+        const text = marked + suffix + ' **пример**';
+        const expected = render(open + 'X' + close).replace('X', url) + suffix + ' <strong>пример</strong>';
+        assert.equal(strip(text), url + suffix + ' пример', text);
+        assert.equal(render(text), expected, text);
+        assert.equal(strip(text, 0, marked.length), url, text);
+        assert.equal(strip(text, open.length, open.length + url.length), url, text);
+        for (const format of [solid, gradient]) {
+          assert.equal(strip(format(text)), url + suffix + ' пример', text);
+          assert.equal(render(format(text)).replace(/<span style="color:#[a-f0-9]{6}">([^<]*)<\/span>/gi, '$1'), expected, text);
+        }
+      }
+    }
+    for (const mark of ['*', '**']) {
+      const literal = 'https://ex.bo/' + mark + 'путь' + mark + '?q=' + mark + 'А' + mark + suffix;
+      for (const [outer, tag] of [['*', 'em'], ['**', 'strong']]) {
+        const text = outer + 'до ' + literal + ' после' + outer;
+        assert.equal(strip(text), 'до ' + literal + ' после', text);
+        assert.equal(render(text), '<' + tag + '>до ' + literal + ' после</' + tag + '>', text);
+      }
+    }
+  }
+});
+
 test('Знаки препинания после ссылки не мешают снять её оформление и сохранить адрес (#175)', () => {
   for (const [open, close] of [['**', '**'], ['__', '__'], ['~~', '~~'], ['*', '*'], ['~(', ')'], ['^(', ')']]) {
     for (const url of ['https://ex.bo/~~abc~~', 'https://ex.bo/a_(b)?q=__abc__', 'https://ex.bo/**a**?v=1.2']) {
