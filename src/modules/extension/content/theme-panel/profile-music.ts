@@ -24,6 +24,39 @@ function isOpenMusicPopover(card) {
     card.matches('.PostUser .UserCard.in, .PostUser-card.UserCard.in') && !card.hidden;
 }
 
+// Карточка может оставаться открытой за экраном. Наблюдаем её независимо
+// от плеера, чтобы удаление панели не запускало повторный монтаж.
+var musicPopoverVisibility = new Map();
+var musicPopoverObserver = null;
+function syncMusicPopoverVisibility(popovers) {
+  musicPopoverVisibility.forEach(function (_, card) {
+    if (popovers?.has(card)) return;
+    musicPopoverObserver.unobserve(card);
+    musicPopoverVisibility.delete(card);
+  });
+  if (!popovers?.size) return null;
+  if (!musicPopoverObserver) {
+    musicPopoverObserver = new IntersectionObserver(function (entries) {
+      var changed = false;
+      entries.forEach(function (entry) {
+        if (!musicPopoverVisibility.has(entry.target) || musicPopoverVisibility.get(entry.target) === entry.isIntersecting) return;
+        musicPopoverVisibility.set(entry.target, entry.isIntersecting);
+        changed = true;
+      });
+      if (changed) syncProfilePageEnhancements(false);
+    });
+  }
+  var visible = null;
+  popovers.forEach(function (_, card) {
+    if (!musicPopoverVisibility.has(card)) {
+      musicPopoverVisibility.set(card, false);
+      musicPopoverObserver.observe(card);
+    }
+    if (musicPopoverVisibility.get(card)) visible = card;
+  });
+  return visible;
+}
+
 // Flarum может удалить всплывающую карточку до смены адреса.
 document.addEventListener('click', function (event) {
   var player = profileMusic;
@@ -43,8 +76,6 @@ function transferProfileMusic(player) {
   if (!player?.popover || !(player.audio || player.widget) || profileMusicUser() !== player.user) return;
   clearTimeout(player.linkTimer);
   player.linkTimer = null;
-  player.visibility?.disconnect();
-  player.visibility = null;
   player.popover = null;
   player.bar.remove();
   player.bar.classList.remove('fp-music-mini');
@@ -56,7 +87,7 @@ function transferProfileMusic(player) {
 
 function isMusicTargetActive(player) {
   if (!player.popover) return player.user === profileMusicUser();
-  return (player.linkTimer || isOpenMusicPopover(player.popover)) &&
+  return (player.linkTimer || (isOpenMusicPopover(player.popover) && musicPopoverVisibility.get(player.popover))) &&
     location.pathname.split('/')[2] === player.thread;
 }
 
@@ -65,7 +96,6 @@ function releaseProfileAudio(player) {
   clearTimeout(player.linkTimer);
   clearTimeout(player.transferTimer);
   clearTimeout(player.hoverDelay);
-  player.visibility?.disconnect();
   player.resize?.disconnect();
   releaseProfileTrack(player);
 }
@@ -113,7 +143,6 @@ function stopProfileMusic() {
     return releaseProfileAudio(previous);
   }
   // Новый плеер уже независим. Завершаем только старый источник.
-  previous.visibility?.disconnect();
   previous.barObserver?.disconnect();
   previous.resize?.disconnect();
   cancelAnimationFrame(previous.frame);
@@ -142,7 +171,10 @@ function checkProfileMusicRoute() {
 window.navigation?.addEventListener('currententrychange', checkProfileMusicRoute);
 document.addEventListener('fpp-qr:route-change', checkProfileMusicRoute);
 window.addEventListener('popstate', checkProfileMusicRoute);
-window.addEventListener('pagehide', stopProfileMusic);
+window.addEventListener('pagehide', function () {
+  syncMusicPopoverVisibility(null);
+  stopProfileMusic();
+});
 window.addEventListener('pagehide', function () { if (profileMusicPreview) stopMusicPreview(); });
 window.addEventListener('pageshow', function (event) {
   if (event.persisted) syncProfilePageEnhancements(false);
@@ -174,7 +206,10 @@ function updateProfileMusicVolume() {
 function showProfileMusicButton(player, playing) {
   player.playing = playing;
   if (player.album) updateProfileAlbum(player);
-  if (playing) player.finished = false;
+  if (playing) {
+    player.finished = false;
+    player.findingAlbumStart = false;
+  }
   if (player === profileMusicPreview) {
     player.button.textContent = playing ? 'Ⅱ Пауза' : player.finished ? '▶ Сначала' : '▶ Продолжить';
     player.button.disabled = false;
@@ -266,7 +301,8 @@ function failProfileMusic(player, reason) {
     }).catch(function () {});
   }
   // Временный отказ сервиса относится ко всей очереди. Повтор должен сохранить выбор.
-  if (player.album && !player.started && (reason === 'track' || reason === 'format') && nextProfileTrack(player, false)) return;
+  if (player.album && !player.started && (reason === 'track' || reason === 'format') &&
+      nextProfileTrack(player, false, player.findingAlbumStart)) return;
   var publicUrl = core.normalizeProfileMusicUrl(player.trackUrl || player.url);
   var link;
   if (publicUrl && (player === profileMusicPreview || diagnostic || reason === 'youtubeEmbed')) {
@@ -573,7 +609,7 @@ async function loadProfileMusic(player, previousError) {
         return item.id === player.trackId && item.url;
       }) : -1;
       player.albumStartIndex = selected >= 0 ? selected : stream.tracks.findIndex(function (item) { return !!item.url; });
-      if (player.albumStartIndex >= 0) selectProfileTrack(player, player.albumStartIndex);
+      if (player.albumStartIndex >= 0) selectProfileTrack(player, player.albumStartIndex, true);
       else failProfileMusic(player, 'track');
       return;
     }
@@ -672,12 +708,6 @@ function syncProfileMusic(card, popoverUser) {
 
   player.thread = location.pathname.split('/')[2];
   player.bar.classList.add('fp-music-mini');
-  player.visibility = new IntersectionObserver(function (entries) {
-    if (profileMusic !== player || !player.popover || entries[entries.length - 1].isIntersecting) return;
-    transferProfileMusic(player);
-    if (player.popover && !player.linkTimer) stopProfileMusic();
-  });
-  player.visibility.observe(popover);
   player.hoverDelay = setTimeout(function () {
     if (player !== profileMusic) return;
     if (!isMusicTargetActive(player) || !popover.getClientRects().length) return stopProfileMusic();

@@ -732,6 +732,76 @@ test('Громкость меняется и между закрытием ми�
   }
 });
 
+test('Открытая карточка за экраном не пересоздаёт мини-плеер, при возврате снова ждёт наведения и передаёт трек в профиль', () => {
+  const ctx = musicPlayer();
+  vm.runInNewContext(fs.readFileSync(new URL('../src/modules/extension/content/theme-panel/profile-page-enhancements.ts', import.meta.url), 'utf8'), ctx);
+  const profile = { musicUrl: 'https://soundcloud.com/user/song' };
+  const card = { _fpAppliedProfile: profile, isConnected: true, matches: () => true, getClientRects: () => [{}] };
+  const full = { _fpAppliedProfile: profile, appendChild(bar) { bar.parentElement = full; } };
+  const timers = new Map(), watched = new Set();
+  let cards = [card], mounts = 0, releases = 0, loads = 0, intersect;
+  ctx.document.querySelector = () => null;
+  ctx.document.querySelectorAll = selector => selector === '.UserCard' ? cards : [];
+  Object.assign(ctx, {
+    location: { pathname: '/d/topic', origin: 'https://forum.exbo.net' },
+    isRestoringProfileCardStyles: false, settings: { ui: { profileThemesEnabled: true } },
+    isForumPlusActive: () => true, canLoadProfileMusic: () => true,
+    buildProfileCardContext: el => ({ username: 'Example', isPopover: el === card, isProfilePage: el === full }),
+    syncSingleProfileCard() {}, mountProfileAlbum() {}, removeProfileAlbum() {}, updateProfileMusicVolume() {},
+    setTimeout(fn, ms) { timers.set(fn, ms); return fn; }, clearTimeout(fn) { timers.delete(fn); },
+    IntersectionObserver: class {
+      constructor(fn) { intersect = visible => fn([{ target: card, isIntersecting: visible }]); }
+      observe(el) { watched.add(el); }
+      unobserve(el) { watched.delete(el); }
+    },
+    mountProfileMusicBar(player, parent) {
+      mounts++;
+      player.button = new EventTarget();
+      player.bar = { parentElement: parent, classList: { add() {}, remove() {} }, remove() { this.parentElement = null; } };
+    },
+    loadProfileMusic(player) { loads++; player.audio = { currentTime: 9 }; },
+    releaseProfileTrack() { releases++; }
+  });
+  function hover() {
+    const timer = ctx.profileMusic.hoverDelay;
+    assert.equal(timers.get(timer), 450);
+    timers.delete(timer);
+    timer();
+  }
+  const sync = () => ctx.syncProfilePageEnhancements(false);
+  sync();
+  intersect(false);
+  assert.equal(mounts, 0);
+  intersect(true);
+  hover();
+  intersect(false);
+  // Повторные обходы после удаления панели и посторонних изменений в теме.
+  for (let i = 0; i < 10; i++) sync();
+  assert.equal(ctx.profileMusic, null);
+  assert.deepEqual([mounts, loads, releases, watched.size], [1, 1, 1, 1]);
+  intersect(true);
+  assert.equal(loads, 1);
+  intersect(false);
+  assert.equal(timers.size, 0);
+  intersect(true);
+  hover();
+  const player = ctx.profileMusic;
+  ctx.document.closest = () => ({ origin: ctx.location.origin, pathname: '/u/example' });
+  ctx.document.dispatchEvent(Object.assign(new Event('click'), { button: 0 }));
+  cards = [];
+  sync();
+  assert.equal(watched.size, 0);
+  assert.equal(ctx.profileMusic, player);
+  ctx.location.pathname = '/u/example';
+  ctx.checkProfileMusicRoute();
+  cards = [full];
+  sync();
+  assert.equal(ctx.profileMusic, player);
+  assert.equal(player.audio.currentTime, 9);
+  assert.equal(player.bar.parentElement, full);
+  assert.deepEqual([mounts, loads, releases, timers.size], [3, 2, 2, 0]);
+});
+
 test('При уходе со страницы во время предпрослушивания плеер не получает команду вернуть звук (#189)', () => {
   for (const exit of ['route', 'pagehide', 'disable', 'stop-preview']) {
     const { ctx } = musicDraft(true);
@@ -927,6 +997,59 @@ test('До запуска альбом сохраняет трек при вре
       player.failed = false;
       await ctx.loadProfileMusic(player);
       assert.equal(calls, 1);
+    }
+  }
+});
+
+test('Недоступная стартовая песня запускает один поиск с начала альбома без переноса отрезка', async () => {
+  for (const [chosen, reason, available, expected] of [
+    [12, 'track', 2, [12, 2]],
+    [7, 'format', 2, [7, 2]],
+    [3, 'format', 5, [3, 2, 4, 5]],
+    [3, 'track', 0, [3, 2, 4, 5, 6, 7, 8, 9, 10, 11, 12]],
+    [12, 'network', 2, [12]],
+    [12, 'rateLimit', 2, [12]]
+  ]) {
+    const ctx = musicPlayer();
+    vm.runInNewContext(fs.readFileSync(new URL('../src/modules/extension/content/theme-panel/profile-music-album.ts', import.meta.url), 'utf8'), ctx);
+    const url = 'https://soundcloud.com/test/sets/list', requests = [];
+    const tracks = Array.from({ length: 12 }, (_, i) => ({ id: i + 1, url: i ? 'https://soundcloud.com/test/' + (i + 1) : '' }));
+    const card = { _fpAppliedProfile: { musicUrl: url, musicTrackId: chosen, musicStart: 10, musicEnd: 23 } };
+    const classList = { add() {}, remove() {} };
+    Object.assign(ctx, {
+      location: { pathname: '/u/example' }, settings: { ui: { profileMusicLoop: true } }, navigator: {},
+      canLoadProfileMusic: () => true, isProfileThemesActive: () => true,
+      core: { normalizeProfileMusicUrl: () => '' }, cancelAnimationFrame() {},
+      mountProfileMusicBar(player) {
+        player.bar = { classList, querySelector: () => null };
+        player.button = Object.assign(new EventTarget(), { classList, removeAttribute() {} });
+        player.seek = {}; player.clock = {}; player.canvas = { getContext: () => ({ clearRect() {} }) };
+      },
+      startProfileAudio(player) { player.started = true; },
+      chrome: { runtime: { async sendMessage(message) {
+        if (message.url === url) return { playlist: true, tracks };
+        const id = tracks.find(track => track.url === message.url).id;
+        requests.push(id);
+        if (requests.length > tracks.length) throw new Error('Повторный обход альбома');
+        const error = requests.length === 1 ? reason : 'track';
+        return id === available ? { url: 'stream' } : { error, retryAt: Date.now() + 60000 };
+      } } }
+    });
+    await ctx.syncProfileMusic(card);
+    await new Promise(setImmediate);
+    const player = ctx.profileMusic;
+    assert.deepEqual(requests, expected);
+    assert.deepEqual([player.configStart, player.configEnd], [10, 23]);
+    assert.deepEqual([player.start, player.end], expected.length === 1 ? [10, 23] : [0, 0]);
+    assert.equal(player.started, expected.at(-1) === available);
+    assert.equal(player.failed, !player.started);
+    if (expected.length === 1) {
+      ctx.profileSoundCloudRetryAt = 0;
+      if (reason === 'network') ctx.selectProfileTrack(player, player.trackIndex);
+      else player.button.dispatchEvent(new Event('click'));
+      await new Promise(setImmediate);
+      assert.deepEqual(requests, [chosen, chosen, available]);
+      assert.deepEqual([player.start, player.end], [0, 0]);
     }
   }
 });

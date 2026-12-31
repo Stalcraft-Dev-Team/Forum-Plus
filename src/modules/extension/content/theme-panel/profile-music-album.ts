@@ -167,7 +167,7 @@ function shuffledAlbumOrder(player, newCycle) {
   return order;
 }
 
-function nextProfileTrack(player, wrap) {
+function nextProfileTrack(player, wrap, findingAlbumStart) {
   if (player.queue) {
     if (player.queuePos + 1 >= player.queue.length) {
       if (!wrap) return false;
@@ -179,21 +179,25 @@ function nextProfileTrack(player, wrap) {
     return true;
   }
   var tracks = player.album.tracks;
-  var index = player.trackIndex + 1;
-  while (index < tracks.length && !tracks[index].url) index++;
+  // Если выбранная песня недоступна, ищем с начала ровно один раз.
+  // После запуска и при ручном выборе действует обычный порядок очереди.
+  var index = findingAlbumStart && player.trackIndex === player.albumStartIndex ? 0 : player.trackIndex + 1;
+  while (index < tracks.length && (!tracks[index].url || (findingAlbumStart && index === player.albumStartIndex))) index++;
   if (index >= tracks.length && wrap) {
     player.playedAlbumTracks?.clear();
     index = tracks.findIndex(function (track) { return !!track.url; });
   }
   if (index < 0 || index >= tracks.length) return false;
-  selectProfileTrack(player, index);
+  selectProfileTrack(player, index, findingAlbumStart);
   return true;
 }
 
-function selectProfileTrack(player, index) {
+function selectProfileTrack(player, index, findingAlbumStart) {
   if (!isCurrentMusicPlayer(player)) return;
   var track = player.album.tracks[index];
   if (!track?.url) return;
+  // Повторить запуск можно как кнопкой плеера, так и строкой в альбоме.
+  if (player.failed && player.trackIndex === index) findingAlbumStart = player.findingAlbumStart;
   // Ручной выбор может вернуть песню, которой уже нет в перемешанной очереди.
   if (player.queue && player.queue[player.queuePos] !== index) {
     var old = player.queue.indexOf(index);
@@ -211,6 +215,7 @@ function selectProfileTrack(player, index) {
   player.start = useClip ? player.configStart : 0;
   player.end = useClip ? player.configEnd : 0;
   player.trackIndex = index;
+  player.findingAlbumStart = !!findingAlbumStart;
   if (!player.playedAlbumTracks) player.playedAlbumTracks = new Set();
   player.playedAlbumTracks.add(index);
   player.trackUrl = track.url;
