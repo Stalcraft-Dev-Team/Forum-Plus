@@ -206,7 +206,23 @@ var composerIpv6Host = /\[[a-f\d.]*:[a-f\d.:]+\]/.source;
 var composerUrlBrackets = composerIpv6Host + '|(?!' + composerIpv6Host + ')' + /(?:\[[^\s<>\[\]&=]*\])+(?==)/.source;
 var composerUrlChar = '(?:' + composerUrlBrackets + '|' + /[^\s<>\[\]]/.source + ')';
 var composerHttpUrl = /https?:\/\//.source + composerUrlChar + '+';
+var composerBareUrlHead = /https?:\/\//.source + '(?=' + composerUrlChar + ')';
 var composerUploadTag = new RegExp('\\[upl-image-preview\\b((?:' + composerUrlBrackets + '|[^\\[\\]])*)\\]', 'gi');
+
+// Парный ||спойлер|| может примыкать к адресу. В запросе и фрагменте
+// сохраняем такие же черты как часть URL.
+function createComposerBareUrlTail(urlChar) {
+  return '(?:(?!\\|\\|[^|\\r\\n]+\\|\\||[?#])' + urlChar + ')*(?:[?#]' + urlChar + '*)?';
+}
+
+// Символ «<» завершает адрес, сохраняя смещения и границы строк. Так ссылка
+// не забирает начало кода, а маркеры из кода не участвуют в поиске пар вокруг неё.
+function maskComposerCodeForUrls(text, ranges) {
+  return text.replace(composerCodePattern, function (code, _fence, _tilde, _bbcode, _inline, index) {
+    if (ranges) ranges.push([index, index + code.length]);
+    return code.replace(/[^\r\n]/g, '<');
+  });
+}
 
 // Одна пара может охватывать несколько ссылок. Смотрим только текст
 // между ними, чтобы не перечитывать целую строку для каждого адреса.
@@ -325,7 +341,7 @@ function splitComposerGradientParts(rawText, selectionStart, selectionEnd, forGr
     '^[ \\t]*[-*+][ \\t]+',
     '^[ \\t]*\\d+[.)][ \\t]+',
     '<https?:\\/\\/[^\\s<>]+>',
-    '(?<bareUrl>https?:\\/\\/(?=' + composerUrlChar + '))'
+    '(?<bareUrl>' + composerBareUrlHead + ')'
   ].concat(getComposerMentionPatterns(), [
     composerEmotePattern.source,
     '\\\\[\\\\`*_{}\\[\\]()#+\\-.!>|~]',
@@ -343,7 +359,7 @@ function splitComposerGradientParts(rawText, selectionStart, selectionEnd, forGr
     '\\*_(?!_)(?:\\*(?!\\*))?|_\\*(?!\\*)|(?<=_)\\*(?!\\*)',
     // Курсив может примыкать к обеим границам ссылки, BBCode или индекса.
     '(?<=^|[\\s(\\[\\]"\'«>:\\x60…–—„“”]|\\|\\||>!|!<|\\*\\*|~~)(?:\\*_(?!_)|_\\*(?!\\*)|[*_])(?=\\S)',
-    '(?<=\\S)(?:\\*_|_\\*|[*_])(?=$|[\\s().,!?:;\\[\\]"\'»<@#\\x60…–—„“”]|\\|\\||>!|[~^]\\(|\\*\\*|~~)',
+    '(?<=\\S)(?:\\*_|_\\*|[*_])(?=$|[\\s().,!?:;\\[\\]"\'»<@#\\x60…–—„“”]|\\|\\||>!|[~^]\\(|\\*\\*|~~|' + composerBareUrlHead + ')',
     // В (a)_tag проверяем начало курсива, а в _(а)_🙂 подчёркивание уже закрывает его.
     '(?<=\\))(?<afterParen>_\\*(?!\\*)|\\*_(?!_)|\\*|_(?=[\\p{L}\\p{N}_]))(?=\\S)',
     // Для подчёркивания подойдут любые границы слова, как в предпросмотре.
@@ -371,9 +387,9 @@ function splitComposerGradientParts(rawText, selectionStart, selectionEnd, forGr
   // У незакрытого спойлера не сканируем остаток строки заново за каждым открытием.
   var indexSpoiler = /\|\|[^|\r\n]+\|\||>!(?:(?!>!)[^\r\n])*?!<|\[spoiler(?:=[^\]\r\n]+)?\](?:(?!\[spoiler[=\]])[^\r\n])*?\[\/spoiler\]/iy;
   var indexSpoilerText;
-  // После адреса без пробела может начинаться ||спойлер||. Ищем пару до первой
-  // следующей «|» или переноса строки. В запросе и фрагменте сохраняем «||» как часть URL.
-  var urlTail = new RegExp('(?:(?!\\|\\|[^|\\r\\n]+\\|\\||[?#])' + composerUrlChar + ')*(?:[?#]' + composerUrlChar + '*)?', 'iy');
+  var urlText;
+  var urlHead = new RegExp(composerBareUrlHead, 'iy');
+  var urlTail = new RegExp(createComposerBareUrlTail(composerUrlChar), 'iy');
   var pipeUrlTail = new RegExp('(?:(?!\\|\\|)' + composerUrlChar + ')+', 'iy');
   var match;
   while ((match = tokenRx.exec(text)) !== null) {
@@ -410,7 +426,8 @@ function splitComposerGradientParts(rawText, selectionStart, selectionEnd, forGr
     // выделение. Учитываем парные маркеры той же длины, что и в предпросмотре.
     if ((match[0] === '__' || match[0] === '___') && (!underlineWidth || underlineWidth === match[0].length)) {
       var beforeWord = /[\p{L}\p{N}]$/u.test(text.slice(Math.max(0, match.index - 2), match.index));
-      var afterWord = /^[\p{L}\p{N}]/u.test(text.slice(tokenRx.lastIndex, tokenRx.lastIndex + 2));
+      urlHead.lastIndex = tokenRx.lastIndex;
+      var afterWord = /^[\p{L}\p{N}]/u.test(text.slice(tokenRx.lastIndex, tokenRx.lastIndex + 2)) && !urlHead.test(text);
       if (underlineWidth && match.index && !/\s/.test(text[match.index - 1])) {
         if (afterWord) continue;
         underlineWidth = 0;
@@ -459,7 +476,8 @@ function splitComposerGradientParts(rawText, selectionStart, selectionEnd, forGr
       // Внутри спойлера ближайшее || закрывает его, даже если за ним идёт текст.
       var tailRx = pipeSpoiler ? pipeUrlTail : urlTail;
       tailRx.lastIndex = tokenRx.lastIndex;
-      if (tailRx.test(text)) tokenRx.lastIndex = tailRx.lastIndex;
+      if (urlText == null) urlText = maskComposerCodeForUrls(text);
+      if (tailRx.test(urlText)) tokenRx.lastIndex = tailRx.lastIndex;
       if (text[tokenRx.lastIndex - 1] === '!' &&
           ((spoilerStart >= 0 && text[tokenRx.lastIndex] === '<') || links.has(tokenRx.lastIndex - 1))) {
         tokenRx.lastIndex--;

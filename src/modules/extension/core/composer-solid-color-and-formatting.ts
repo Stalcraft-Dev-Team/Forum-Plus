@@ -64,9 +64,8 @@ function getComposerMentionPatterns() {
 // Разбираем весь черновик, даже если выделен только фрагмент кода или адреса.
 // Подпись ссылки остаётся доступной для удаления оформления.
 function addComposerStripRanges(text, ranges) {
-  for (var pattern of [composerCodePattern, composerBbcodeTargetPattern]) {
-    for (var token of text.matchAll(pattern)) ranges.push([token.index, token.index + token[0].length]);
-  }
+  var urlText = maskComposerCodeForUrls(text, ranges);
+  for (var token of text.matchAll(composerBbcodeTargetPattern)) ranges.push([token.index, token.index + token[0].length]);
   for (var link of scanComposerMarkdownLinks(text).values()) {
     // У цветного текста в скобках [color=…]([/color]… тоже есть последовательность «](».
     var label = text.slice(link.labelStart, link.labelEnd);
@@ -74,10 +73,10 @@ function addComposerStripRanges(text, ranges) {
         !sanitizePreviewHref(link.angleUrl ?? text.slice(link.labelEnd + 2, link.urlEnd ?? link.end - 1))) continue;
     ranges.push([link.labelEnd + 1, link.end]);
   }
-  var contentLength = createComposerUrlBoundary(text);
+  var contentLength = createComposerUrlBoundary(urlText);
   // За кавычкой или концом спойлера может сразу начинаться следующий адрес.
-  var bareUrl = /https?:\/\//.source + '(?:(?!"|\\|\\|https?://)' + composerUrlChar + ')+';
-  for (var url of text.matchAll(new RegExp(/<https?:\/\/[^\s<>]+>/.source + '|' + bareUrl, 'gi'))) {
+  var bareUrl = composerBareUrlHead + createComposerBareUrlTail('(?:(?!"|\\|\\|https?://)' + composerUrlChar + ')');
+  for (var url of urlText.matchAll(new RegExp(/<https?:\/\/[^\s<>]+>/.source + '|' + bareUrl, 'gi'))) {
     ranges.push([url.index, url.index + contentLength(url[0], url.index)]);
   }
   ranges.sort(function (a, b) { return a[0] - b[0] || b[1] - a[1]; });

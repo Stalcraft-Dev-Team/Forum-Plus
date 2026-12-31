@@ -508,6 +508,63 @@ test('Снятие оформления отделяет от ссылки ко�
   assert.equal(strip('||«**адрес https://ex.bo**»|| или **пример**'), '||«адрес https://ex.bo»|| или пример');
 });
 
+test('Снятие оформления отделяет от адреса соседний спойлер и игнорирует маркеры внутри кода', () => {
+  const strip = core.stripComposerFormatting;
+  for (const mark of ['**', '__', '~~', '*']) {
+    const body = 'ссылка https://ex.bo';
+    const marked = mark + body + mark;
+    const spoiler = '||' + mark + 'текст' + mark + '||';
+    for (const format of [s => s, solid, gradient]) {
+      assert.equal(strip(format(marked + spoiler)), body + '||текст||');
+    }
+    assert.equal(strip(marked + spoiler, 0, marked.length), body);
+    for (const code of ['[code]' + mark + '[/code]', '`' + mark + '`']) {
+      const prefix = code + ' ';
+      const link = mark + 'https://ex.bo' + mark;
+      assert.equal(strip(prefix + link, prefix.length), 'https://ex.bo');
+      assert.equal(strip(prefix + link), prefix + 'https://ex.bo');
+    }
+  }
+  for (const url of ['https://ex.bo/?x=a||**b**||c&tag[]=~~x~~', 'https://ex.bo/#a||**b**||c']) {
+    assert.equal(strip('**' + url + '**'), url);
+    assert.equal(solid(url), url);
+    assert.equal(gradient(url), url);
+  }
+});
+
+test('Код вплотную к адресу защищён целиком, в спойлере и при частичном выделении', () => {
+  for (const code of ['`x **test**`', '```js\nx **test**\n```', '~~~\nx **test**\n~~~']) {
+    for (const literal of [code, '||' + code + '||']) {
+      const text = 'https://ex.bo' + literal;
+      const start = text.indexOf('**test**'), end = start + 8;
+      assert.equal(core.stripComposerFormatting(text), text);
+      assert.equal(core.stripComposerFormatting(text, start, end), '**test**');
+      assert.equal(core.buildComposerGradientBbcode(text, stops, undefined, start, end), '**test**');
+      assert.equal(render(text), 'https://ex.bo' + render(literal));
+      for (const format of [solid, gradient]) {
+        assert.equal(format(text), text);
+        assert.equal(format(text + ' Я'), text + ' ' + format('Я'));
+      }
+    }
+  }
+});
+
+test('Курсив и жирный текст перед обычным URL сохраняются при окраске и в предпросмотре', () => {
+  for (const mark of ['_', '*', '__', '**', '___', '***']) {
+    for (const url of ['https://ex.bo', 'HTTP://[::1]/?tag[]=~~abc~~']) {
+      const source = mark + 'текст' + mark + url;
+      const html = mark.length === 1 ? '<em>текст</em>' :
+        mark.length === 2 ? '<strong>текст</strong>' : '<em><strong>текст</strong></em>';
+      assert.equal(render(source), html + url);
+      for (const format of [solid, gradient]) {
+        const colored = format(source);
+        assert.equal(colored, mark + format('текст') + mark + url);
+        assert.equal(render(colored), html.replace('текст', render(format('текст'))) + url);
+      }
+    }
+  }
+});
+
 test('Одна пара маркеров охватывает несколько ссылок и не затрагивает параметры (#175, #192)', () => {
   for (const [open, close, tag] of [['**', '**', 'strong'], ['__', '__', 'strong'], ['~~', '~~', 'del'],
     ['*', '*', 'em'], ['~(', ')', 'sub'], ['^(', ')', 'sup']]) {
