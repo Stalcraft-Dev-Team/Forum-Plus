@@ -84,6 +84,7 @@ function renderProfileLinksInputs() {
 var musicModeField = profileEditorModal.querySelector('#fp-pe-music-mode');
 var musicStartField = profileEditorModal.querySelector('#fp-pe-start');
 var musicEndField = profileEditorModal.querySelector('#fp-pe-end');
+var musicTimeError = profileEditorModal.querySelector('#fp-pe-time-error');
 
 var musicPreviewButton = profileEditorModal.querySelector('[data-pe-listen]');
 var musicStopButton = profileEditorModal.querySelector('[data-pe-stop]');
@@ -112,7 +113,7 @@ function stopMusicPreview() {
 
 function syncMusicPreviewButton() {
   musicPreviewButton.disabled = !canLoadProfileMusic() || !core.normalizeProfileMusicUrl(profileDraft.musicUrl) ||
-    !profileEditorModal.querySelector('#fp-pe-time-error').hidden;
+    !musicTimeError.hidden;
 }
 
 musicStopButton.addEventListener('click', stopMusicPreview);
@@ -155,9 +156,14 @@ function syncProfileClipFields() {
   var end = musicTimeSeconds(musicEndField.value);
   var valid = start >= 0 && end > start && end <= (clipDuration || 86400);
   profileEditorModal.querySelector('#fp-pe-clip').hidden = !clip;
-  profileEditorModal.querySelector('#fp-pe-time-error').hidden = !clip || valid;
-  profileDraft.musicStart = clip && valid ? start : 0;
-  profileDraft.musicEnd = clip && valid ? end : 0;
+  musicTimeError.hidden = !clip || valid;
+  // Пока ввод не закончен, в черновике остаётся последний допустимый отрезок.
+  if (clip && valid) {
+    profileDraft.musicStart = start;
+    profileDraft.musicEnd = end;
+  } else if (!clip || (clipDuration && profileDraft.musicEnd > clipDuration)) {
+    profileDraft.musicStart = profileDraft.musicEnd = 0;
+  }
   drawProfileClip();
 }
 
@@ -252,13 +258,18 @@ profileEditorModal.querySelectorAll('[data-pe-field]').forEach(function (input) 
       } else {
         return;
       }
+    } else if (key === 'musicUrl') {
+      if (profileDraft.musicUrl && profileDraft.musicUrl !== core.normalizeProfileMusicUrl(input.value)) {
+        profileDraft.musicTrackId = 0;
+        musicModeField.value = 'full';
+        musicStartField.value = '0:00';
+        musicEndField.value = '0:30';
+      }
+      profileDraft.musicUrl = input.value;
+      validateProfileMusicField(input);
+      readProfileClip();
     } else {
       profileDraft[key] = input.value;
-      if (key === 'musicUrl') {
-        profileDraft.musicTrackId = 0;
-        validateProfileMusicField(input);
-        readProfileClip();
-      }
       if (key === 'avatarUrl') {
         profileDraft.avatarFreezeFrame = -1;
       }

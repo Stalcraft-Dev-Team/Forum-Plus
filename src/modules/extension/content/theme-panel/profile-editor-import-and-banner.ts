@@ -52,7 +52,7 @@ if (peImportBtn && peImportInput) {
 
 profileEditorModal.querySelectorAll('[data-pe-copy]').forEach(function (copyBtn) {
   copyBtn.addEventListener('click', function () {
-    if (profileDraft.musicUrl && musicModeField.value === 'clip' && !profileDraft.musicEnd) {
+    if (profileDraft.musicUrl && !musicTimeError.hidden) {
       setProfileEditorStatus('Проверьте начало и конец отрезка.', true);
       musicStartField.focus();
       return;

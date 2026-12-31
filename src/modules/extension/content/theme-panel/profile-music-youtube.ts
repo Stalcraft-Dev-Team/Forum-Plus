@@ -4,7 +4,7 @@ function mountProfileYouTube(player, link) {
   var match = /^https:\/\/youtu\.be\/([\w-]{11})$/.exec(link);
   if (!match) return failProfileMusic(player, 'youtubeEmbed');
   var origin = 'https://www.youtube.com';
-  var frame, dock, handshake, timeout, ready, visible, requested, finishing;
+  var frame, dock, handshake, timeout, ready, visible, requested, finishState;
   var compactButton, compactTimer;
   var start = player.start || 0;
   var seekOnReady = false;
@@ -86,8 +86,8 @@ function mountProfileYouTube(player, link) {
     } else if (requested) play();
   }
   function finish() {
-    if (finishing) return;
-    finishing = true;
+    if (finishState) return;
+    finishState = 'rewinding';
     finishProfileMusic(player);
   }
   function receive(event) {
@@ -150,13 +150,18 @@ function mountProfileYouTube(player, link) {
     if (!ready) return;
     var state = msg?.event === 'onStateChange' ? msg.info : info?.playerState;
     if (state === 0) return finish();
+    if (finishState && state === 1 && player.end && info?.currentTime >= player.end) return;
     // На паузе YouTube передаёт перемотку без нового события запуска.
-    // После конца отрезка поздняя позиция не должна отменить возврат к началу.
-    if ((state === 2 || (!player.playing && state == null)) && player.started && !finishing &&
-        Number.isFinite(info?.currentTime) && info.currentTime >= start &&
-        (!player.end || info.currentTime < player.end) && info.currentTime !== widget.currentTime) {
-      widget.currentTime = info.currentTime;
-      if (!player.playing && player === profileMusic) refreshProfileMusicBar(player);
+    if ((state === 2 || (!player.playing && state == null)) && player.started && Number.isFinite(info?.currentTime)) {
+      // До подтверждения seekTo игнорируем старую позицию. Дубли конца
+      // отсекаем дольше, до первого прогресса нового воспроизведения.
+      if (finishState === 'rewinding') {
+        if (Math.abs(info.currentTime - start) <= 0.1) finishState = 'rewound';
+      } else if (info.currentTime >= start && (!player.end || info.currentTime < player.end) &&
+          info.currentTime !== widget.currentTime) {
+        widget.currentTime = info.currentTime;
+        if (!player.playing && player === profileMusic) refreshProfileMusicBar(player);
+      }
     }
     if (state === 2 && player.playing) {
       setCompact(false);
@@ -178,7 +183,7 @@ function mountProfileYouTube(player, link) {
     }
     if (!player.playing || !Number.isFinite(info?.currentTime)) return;
     if (player.end && info.currentTime >= player.end) return finish();
-    finishing = false;
+    finishState = null;
     if (info.currentTime < start - 0.1) seek(start);
     else widget.currentTime = info.currentTime;
   }
@@ -200,7 +205,8 @@ function mountProfileYouTube(player, link) {
     if (player.widget === widget) player.widget = null;
   }
   function mount() {
-    ready = visible = finishing = false;
+    ready = visible = false;
+    finishState = null;
     requested = true;
     frame = document.createElement('iframe');
     frame.id = player.bar ? 'fp-profile-video' : 'fp-preview-video';

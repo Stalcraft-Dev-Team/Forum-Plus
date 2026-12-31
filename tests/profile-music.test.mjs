@@ -8,7 +8,7 @@ const worker = fs.readFileSync(new URL('../src/background.js', import.meta.url),
 function musicDraft(enabled, reply = async () => ({ duration: 123 })) {
   const elements = new Map(), sent = [], timers = new Set(), previews = [];
   function element(selector) {
-    if (selector === '[data-pe-links-list]') return null;
+    if (selector === '[data-pe-links-list]' || selector === '[data-pe-preview]') return null;
     if (!elements.has(selector)) {
       const handlers = {};
       elements.set(selector, {
@@ -22,12 +22,13 @@ function musicDraft(enabled, reply = async () => ({ duration: 123 })) {
     }
     return elements.get(selector);
   }
-  const input = element('#fp-pe-music');
+  const input = element('#fp-pe-music'), status = element('[data-pe-field="status"]');
+  status.getAttribute = () => 'status';
   const ctx = {
     URL, location: { pathname: '/u/example' }, core: { normalizeProfileCustomization: x => ({ ...x }) },
     profileEditorModal: {
       hidden: false, querySelector: element,
-      querySelectorAll: s => s === '[data-pe-field]' ? [input] : []
+      querySelectorAll: s => s === '[data-pe-field]' ? [input, status] : []
     },
     settings: { ui: { profileMusicEnabled: enabled } }, isForumPlusActive: () => true,
     profileDraft: { musicUrl: '' }, profileMusicPreview: null, profileMusic: null, pendingProfileMusicEnable: null,
@@ -45,7 +46,7 @@ function musicDraft(enabled, reply = async () => ({ duration: 123 })) {
   run('content/theme-panel/profile-clip-picker');
   ctx.syncProfileEditorFieldsFromDraft();
   return {
-    ctx, element, sent, previews,
+    ctx, element, sent, previews, run,
     type(url) { input.value = url; input.fire('input'); },
     async flush() { for (const fn of timers) { timers.delete(fn); await fn(); } }
   };
@@ -204,6 +205,68 @@ function draftWithClip(url, start, end) {
   ctx.syncProfileEditorFieldsFromDraft();
   return d;
 }
+
+test('Ошибка времени не стирает отрезок при автосохранении, но блокирует копирование и прослушивание', () => {
+  const read = path => fs.readFileSync(new URL('../src/modules/extension/' + path, import.meta.url), 'utf8');
+  const bundle = JSON.parse(read('bundles.json')).core;
+  const scope = vm.createContext({ URL, atob, btoa, TextEncoder, TextDecoder });
+  vm.runInContext(bundle.open + bundle.files.map(read).join('\n') + bundle.close, scope);
+  const musicUrl = 'https://soundcloud.com/user/sets/list';
+  const { ctx, element, sent, previews, run, type } = draftWithClip(musicUrl, 2, 6);
+  let saved;
+  Object.assign(ctx, {
+    core: scope.EXBO_QR_CORE, PROFILE_DRAFT_KEY: 'draft',
+    window: { localStorage: { getItem: () => saved, setItem(_key, value) { saved = value; } } },
+    getActiveProfilePageContext: () => null, applyExtensionThemeAttrs() {}, getForumOrigin: () => '',
+    updateProfileOutputFields() {}
+  });
+  element('[data-pe-status]').classList = { toggle() {} };
+  element('#fp-pe-start').focus = () => {};
+  const copy = element('[data-pe-copy]');
+  const fields = ctx.profileEditorModal.querySelectorAll;
+  ctx.profileEditorModal.querySelectorAll = s => s === '[data-pe-copy]' ? [copy] : fields(s);
+  ctx.profileEditorModal.addEventListener = () => {};
+  for (const file of ['profile-draft-and-short-codes', 'profile-page-enhancements', 'profile-editor-import-and-banner']) {
+    run('content/theme-panel/' + file);
+  }
+  const start = element('#fp-pe-start'), end = element('#fp-pe-end'), mode = element('#fp-pe-music-mode');
+  const status = element('[data-pe-field="status"]');
+  const reopen = () => { ctx.closeProfileEditorModal(); ctx.openProfileEditorModal(); };
+  const change = (field, value) => { field.value = value; field.fire(field === mode ? 'change' : 'input'); };
+  element('[data-pe-import-input]').value = ctx.core.encodeProfileCode({ musicUrl, musicTrackId: 7, musicStart: 2, musicEnd: 6 });
+  element('[data-pe-import-btn]').click();
+  for (const invalid of ['0:09', '0:']) {
+    change(start, invalid);
+    change(status, 'Статус ' + invalid);
+    copy.click();
+    element('[data-pe-listen]').click();
+    element('.fp-clip-play').click();
+    assert.match(element('[data-pe-status]').textContent, /Проверьте начало/);
+    assert.equal(sent.length + previews.length, 0);
+    reopen();
+    assert.deepEqual([mode.value, start.value, end.value], ['clip', '0:02', '0:06']);
+    assert.equal(ctx.profileDraft.musicTrackId, 7);
+    assert.equal(status.value, 'Статус ' + invalid);
+  }
+  change(start, '0:03');
+  change(end, '0:');
+  type(musicUrl + '?si=discard');
+  reopen();
+  assert.deepEqual([ctx.profileDraft.musicTrackId, start.value, end.value], [7, '0:03', '0:06']);
+  change(end, '0:');
+  type('https://soundcloud.com/user/another');
+  reopen();
+  assert.deepEqual([mode.value, ctx.profileDraft.musicTrackId], ['full', 0]);
+  change(mode, 'clip');
+  change(start, '0:02');
+  type('https://soundcloud.com/user/third');
+  assert.deepEqual([mode.value, start.value, end.value], ['full', '0:00', '0:30']);
+  change(mode, 'clip');
+  change(end, '0:');
+  change(mode, 'full');
+  reopen();
+  assert.equal(mode.value, 'full');
+});
 
 test('После уточнения длительности проверяем исправленный интервал, не принимаем незавершённый ввод (#191)', async () => {
   for (const [start, valid] of [['0:21', true], ['0:', false]]) {
@@ -1110,14 +1173,18 @@ test('Недоступная стартовая песня запускает о
 
 test('Повтор пропускает недоступный хвост альбома и останавливается после одного полного обхода (#205)', async () => {
   for (const shuffle of [false, true]) {
-    for (const [loop, available] of [[true, 1], [true, -1], [false, 1]]) {
+    const cases = [[true, [1]], [true, []], [false, [1]]];
+    if (shuffle) cases.push([true, [0, 1], 3], [true, [1], 3], [true, [0, 2]]);
+    for (const [loop, available, count = 4] of cases) {
       const ctx = musicPlayer(), requests = [];
       vm.runInNewContext(fs.readFileSync(new URL('../src/modules/extension/content/theme-panel/profile-music-album.ts', import.meta.url), 'utf8'), ctx);
-      const tracks = [0, 1, 2, 3].map(id => ({ id, url: 'https://soundcloud.com/test/' + id }));
+      vm.runInNewContext('Math.random = () => 0.03', ctx);
+      const order = Array.from({ length: count }, (_, i) => i);
+      const tracks = order.map(id => ({ id, url: 'https://soundcloud.com/test/' + id }));
       const player = ctx.profileMusicPreview = {
-        url: 'https://soundcloud.com/test/sets/list', album: { tracks }, trackIndex: 2, attempt: 1,
+        url: 'https://soundcloud.com/test/sets/list', album: { tracks }, trackIndex: count - 2, attempt: 1,
         albumStartIndex: 1, configStart: 3, configEnd: 8, playing: true, started: true, button: {},
-        queue: shuffle ? [0, 1, 2, 3] : null, queuePos: 2, playedAlbumTracks: new Set([0, 1, 2])
+        queue: shuffle ? order : null, queuePos: count - 2, playedAlbumTracks: new Set(order.slice(0, -1))
       };
       Object.assign(ctx, {
         settings: { ui: { profileMusicLoop: loop } }, core: { normalizeProfileMusicUrl: () => '' },
@@ -1128,19 +1195,20 @@ test('Повтор пропускает недоступный хвост аль
           const index = tracks.findIndex(track => track.url === message.url);
           requests.push(index);
           if (requests.length > tracks.length) throw new Error('Повторный обход альбома');
-          return index === available ? { url: 'stream' } : { error: index === 3 ? 'track' : 'format' };
+          return available.includes(index) ? { url: 'stream' } : { error: index === count - 1 ? 'track' : 'format' };
         } } }
       });
       ctx.finishProfileMusic(player);
       await new Promise(setImmediate);
-      assert.equal(requests[0], 3);
+      assert.equal(requests[0], count - 1);
       assert.equal(new Set(requests).size, requests.length);
-      if (!loop || available < 0) {
+      if (!loop || !available.length) {
         assert.equal(requests.length, loop ? tracks.length : 1);
         assert.equal(ctx.profileMusicPreview, null);
       } else {
-        assert.equal(requests.at(-1), available);
-        assert.deepEqual([player.trackIndex, player.start, player.end], [1, 3, 8]);
+        if (count === 3) assert.deepEqual(requests, available.length === 2 ? [2, 0] : [2, 0, 1]);
+        assert.equal(requests.at(-1), available[0]);
+        assert.deepEqual([player.trackIndex, player.start, player.end], available[0] === 1 ? [1, 3, 8] : [0, 0, 0]);
         assert.equal(player.playing, true);
         assert.equal(player.unavailableTracks, null);
       }

@@ -198,6 +198,52 @@ test('Перемотка в YouTube на паузе обновляет шкал�
   }
 });
 
+test('После возврата к началу отрезка YouTube запоминает перемотку на паузе до повторного открытия', () => {
+  for (const playerState of [2, undefined]) {
+    const { ctx, player, frames, emit, show, finishes } = setup();
+    const positions = [];
+    ctx.refreshProfileMusicBar = p => positions.push(p.widget.currentTime);
+    player.button.focus = () => {};
+    show();
+    emit('onReady');
+    emit('onStateChange', 1);
+    emit('infoDelivery', { currentTime: 8 });
+    emit('infoDelivery', { playerState: 1, currentTime: 15.01 });
+    emit('onStateChange', 2);
+    emit('infoDelivery', { playerState, currentTime: 14 });
+    assert.equal(player.widget.currentTime, 5);
+    emit('infoDelivery', { playerState, currentTime: playerState === 2 ? 5 : 5.04 });
+    emit('infoDelivery', { playerState, currentTime: 12 });
+    emit('onStateChange', 0);
+    emit('infoDelivery', { playerState: 2, currentTime: 15.01 });
+    assert.equal(finishes(), 1);
+    assert.equal(player.playing, false);
+    assert.deepEqual(positions, [12]);
+    frames[0].close();
+    player.widget.play();
+    assert.equal(new URL(frames[1].src).searchParams.get('start'), '12');
+    player.widget.destroy();
+  }
+});
+
+test('Запоздавший пакет с концом отрезка не запускает YouTube и не мешает следующему проходу', () => {
+  const { player, emit, show, finishes } = setup();
+  show();
+  emit('onReady');
+  for (const count of [1, 2]) {
+    emit('infoDelivery', { playerState: 1, currentTime: 8 });
+    emit('infoDelivery', { playerState: 1, currentTime: 15 });
+    emit('infoDelivery', { playerState: 1, currentTime: 15.01 });
+    assert.equal(player.playing, false);
+    emit('infoDelivery', { playerState: 2, currentTime: 5 });
+    emit('onStateChange', 0);
+    assert.equal(finishes(), count);
+    assert.equal(player.playing, false);
+    assert.equal(player.widget.currentTime, 5);
+  }
+  player.widget.destroy();
+});
+
 test('profile requests autoplay and retries a blocked start in the same iframe', () => {
   const { player, frames, commands, emit, show } = setup();
   show();

@@ -180,6 +180,11 @@ function nextProfileTrack(player, wrap, findingAlbumStart, unavailable) {
       player.queue = queue;
       pos = 0;
     }
+    // Недоступный хвост мог сменить trackIndex. После перехода через конец
+    // очереди пробуем остальные записи до повтора последней звучавшей.
+    if (unavailable && player.queue[pos] === player.lastPlayedAlbumTrack && pos + 1 < player.queue.length) {
+      player.queue.push(player.queue.splice(pos, 1)[0]);
+    }
     player.queuePos = pos;
     selectProfileTrack(player, player.queue[pos], findingAlbumStart, unavailable);
     return true;
@@ -214,6 +219,7 @@ function selectProfileTrack(player, index, findingAlbumStart, unavailable) {
     }
     player.queue.splice(++player.queuePos, 0, index);
   }
+  if (player.started) player.lastPlayedAlbumTrack = player.trackIndex;
   // При первом предпрослушивании сохраняем контекст, активированный кликом.
   if (player.trackIndex >= 0) releaseProfileTrack(player);
   else player.attempt++;
