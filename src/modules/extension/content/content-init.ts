@@ -25,7 +25,7 @@ async function restoreStartupSettings(localData, expired) {
   if (current && !pendingLocalSettingsWrite && settingsStorageUpdatedAt === getSettingsStorageTimestamp(current) &&
       safeJsonSignature(current) === safeJsonSignature(initial)) {
     if (stopExpiredNewYearMode(current.ui)) {
-      await safeStorageSet({ [SETTINGS_KEY]: current }, 'local', settingsStorageUpdatedAt);
+      await safeStorageSet({ [SETTINGS_KEY]: current }, 'local', settingsStorageUpdatedAt, undefined, { autoStop: {} });
     }
   }
   return false;
@@ -48,12 +48,12 @@ async function applyCloudSettings(allowFreshRestore, onStartup) {
   // пользователь мог отозвать его, в том числе в другой вкладке.
   var cloud = await safeStorageGet(keys, 'sync');
   if (pendingSevenTvChoice) await pendingSevenTvChoice;
-  // Громкость и выбор музыки не конкурируют с облаком. Если такая запись
+  // Музыка и автоотключение зимней темы не конкурируют с облаком. Если такая запись
   // началась во время чтения, берём её результат, не теряя событие sync.
   var localKeys = keys.concat(CLOUD_ACK_KEY);
   return safeStorageGet(localKeys, 'local').then(async function (local) {
-    while (pendingLocalMusicWrite) {
-      await pendingLocalMusicWrite;
+    while (pendingLocalOnlyWrite) {
+      await pendingLocalOnlyWrite;
       local = await safeStorageGet(localKeys, 'local');
     }
     if (!local) return false;

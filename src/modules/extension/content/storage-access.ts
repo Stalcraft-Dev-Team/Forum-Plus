@@ -3,7 +3,7 @@
 // Часть общей области видимости content-скрипта: имена из других файлов видны без import, порядок файлов задаёт bundles.json.
 
 var pendingLocalSettingsWrite = null;
-var pendingLocalMusicWrite = null;
+var pendingLocalOnlyWrite = null;
 // Обычная запись (например, заметки) может заменить общую квитанцию до onChanged.
 var pendingMusicWriteId = null;
 // Настройки, шаблоны и избранное пишутся разными очередями. Для экспорта
@@ -340,9 +340,9 @@ function safeStorageSet(values, areaName, settingsTimestamp, onError, options) {
   if (localEdit) {
     var baseForWrite = pendingPanelBase;
     pendingLocalSettingsWrite = trackBackupWrite(saving);
-    if (options?.localMusicKey) pendingLocalMusicWrite = saving;
+    if (options?.localMusicKey || options?.autoStop) pendingLocalOnlyWrite = saving;
     saving.then(function () {
-      if (pendingLocalMusicWrite === saving) pendingLocalMusicWrite = null;
+      if (pendingLocalOnlyWrite === saving) pendingLocalOnlyWrite = null;
       if (pendingLocalSettingsWrite === saving) pendingLocalSettingsWrite = null;
       // Тумблер 7TV может уже занять очередь, но он не наследует снимок
       // заметки или сброса. Его сменит только следующая правка полей панели.
@@ -365,23 +365,24 @@ async function persistStorageWrite(values, areaName, settingsTimestamp, onError,
   var confirmedNotes, panelSnapshot;
   var lock = {};
   var localMusicKey = options?.localMusicKey;
+  var localOnly = localMusicKey || options?.autoStop;
   var backgroundVolume = localMusicKey === 'profileMusicVolume' && storage && typeof chrome.runtime.sendMessage === 'function';
   if (backgroundVolume) {
     // Не сериализуем весь фон для подписи каждого движения ползунка.
     values = { [SETTINGS_KEY]: { ui: { profileMusicVolume: values[SETTINGS_KEY].ui.profileMusicVolume } } };
   }
-  var payload = prepareStorageWritePayload(values, areaName, localMusicKey ? previousTimestamp : settingsTimestamp);
+  var payload = prepareStorageWritePayload(values, areaName, localOnly ? previousTimestamp : settingsTimestamp);
   function isLatestPanelWrite() {
     return pendingSelfWriteByKey['local:' + SETTINGS_KEY]?.writeId === payload[WRITE_META_KEY].writeId;
   }
   function scheduleConfirmedWrite() {
-    if (!localMusicKey && settingsTimestamp === undefined && scheduleCloudSaveHook && cloudRevision === cloudSaveRevision) {
+    if (!localOnly && settingsTimestamp === undefined && scheduleCloudSaveHook && cloudRevision === cloudSaveRevision) {
       scheduleCloudSaveHook(payload[SETTINGS_KEY]);
     }
   }
   // Метка из sync ещё не подтверждена локально. До конца восстановления
   // принимаем изменения из соседних вкладок, включая отзыв 7TV без новой метки.
-  if (!localMusicKey && areaName !== 'sync' && payload[SETTINGS_KEY] && settingsTimestamp === undefined) {
+  if (!localOnly && areaName !== 'sync' && payload[SETTINGS_KEY] && settingsTimestamp === undefined) {
     settingsStorageUpdatedAt = payload[SETTINGS_KEY].storageUpdatedAt;
   }
   try {
@@ -426,6 +427,27 @@ async function persistStorageWrite(values, areaName, settingsTimestamp, onError,
           next = payload[SETTINGS_KEY] = Object.assign({}, musicBase, {
             ui: Object.assign({}, musicBase.ui, { [localMusicKey]: next.ui[localMusicKey] })
           });
+        } else if (options?.autoStop) {
+          // И таймер, и запуск новой вкладки могут ждать одну блокировку.
+          // Первое выключение не меняет облачную метку, поэтому проверяем и сам режим.
+          if (current?.ui?.newYearMode !== true || current.ui.newYearAutoStopJan11 === false ||
+              (settingsTimestamp !== undefined && getSettingsStorageTimestamp(current) !== settingsTimestamp)) {
+            options.autoStop.skipped = true;
+            throw new Error('Settings changed');
+          }
+          var winterUi = Object.assign({}, current.ui, { newYearMode: false });
+          if (winterUi.extensionTheme === 'newyear') winterUi.extensionTheme = next.ui.extensionTheme;
+          var restored = Object.assign({}, current, { ui: winterUi });
+          // Только у вкладки, которая видела включение режима, есть прежняя
+          // палитра. Более поздние изменения цветов и градиента оставляем.
+          var winter = options.replaceTheme && normalizePanelSettings(current);
+          if (winter && winter.forumTheme === queuedBase.settings.forumTheme &&
+              safeJsonSignature(winter.customTheme) === safeJsonSignature(queuedBase.settings.customTheme) &&
+              safeJsonSignature(core.normalizeGradient(local[GRADIENT_KEY])) === safeJsonSignature(queuedBase.gradient)) {
+            restored.forumTheme = next.forumTheme;
+            restored.customTheme = next.customTheme;
+          } else delete payload[GRADIENT_KEY];
+          next = payload[SETTINGS_KEY] = restored;
         } else if (typeof options?.cloudChoice === 'boolean') {
           // Переключатель меняет одно поле в свежей копии. В другой вкладке
           // за это время могли сохранить заметку или отозвать согласие на 7TV.
@@ -465,8 +487,8 @@ async function persistStorageWrite(values, areaName, settingsTimestamp, onError,
           if (settingsTimestamp !== undefined && getSettingsStorageTimestamp(current) !== (options?.fromTimestamp ?? settingsTimestamp)) {
             throw new Error('Settings changed');
           }
-          // И восстановление из облака, и автоотключение зимнего режима
-          // могут ждать очередь, пока музыку или 7TV меняют с той же меткой.
+          // Пока восстановление из облака ждало очередь, в другой вкладке
+          // могли изменить музыку или 7TV без смены облачной метки.
           if (settingsTimestamp !== undefined) applyLocalUiForCloudRestore(next.ui, normalizePanelSettings(current).ui);
           if (options?.fromTimestamp !== undefined) {
             // Первая установка может восстановить профиль из sync. Нулевая
@@ -523,7 +545,7 @@ async function persistStorageWrite(values, areaName, settingsTimestamp, onError,
           }
         }
         // Снимок и согласие могли измениться, пока вкладка ждала очередь.
-        if (!localMusicKey && settingsTimestamp === undefined) {
+        if (!localOnly && settingsTimestamp === undefined) {
           // При отказе возвращаемся к последней записи в хранилище, даже если
           // несколько правок подряд получили предварительные метки.
           previousTimestamp = getSettingsStorageTimestamp(current);

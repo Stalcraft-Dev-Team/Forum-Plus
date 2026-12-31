@@ -4331,6 +4331,127 @@ function winterPanel() {
   return { ...fixture, advance(ms) { time += ms; } };
 }
 
+test('Таймер окончания сезона не отправляет старые заметки и не мешает чтению sync (#207)', async () => {
+  for (const waitForLock of [false, true]) {
+    const { ctx, local, timers, cloud } = winterPanel();
+    Object.assign(local.settings.ui, {
+      newYearMode: true, extensionTheme: 'newyear', cloudSyncEnabled: true, userNotes: { bob: 'старая' }
+    });
+    local.settings.storageUpdatedAt = 123;
+    local.settings.cloudWriteId = local.cloudAck = 'confirmed';
+    ctx.settings = core.normalizeSettings(local.settings);
+    ctx.confirmedPanelBase = ctx.capturePanelBase(ctx.settings);
+    ctx.core.getNewYearCountdown = () => core.getNewYearCountdown('2027-01-11T16:00:00');
+    installCloudRestore(ctx, {});
+    const gate = Promise.withResolvers();
+    ctx.chrome.storage.sync.get = () => gate.promise;
+    const restoring = ctx.restoreCloudSettings(false);
+    await flush();
+    const grant = waitForLock && delaySettingsLock(ctx);
+    ctx.updateNewYearCountdownUi();
+    const saving = ctx.pendingLocalSettingsWrite;
+    if (!waitForLock) {
+      await saving;
+      assert.equal(local.settings.storageUpdatedAt, 123);
+      assert.equal(local.settings.cloudWriteId, 'confirmed');
+      assert.equal(local.settings.ui.newYearMode, false);
+    }
+    gate.resolve({ settings: { storageUpdatedAt: 456, ui: { cloudSyncEnabled: true, userNotes: { bob: 'новая' } } } });
+    await flush();
+    if (waitForLock) grant();
+    assert.ok(await saving);
+    assert.ok(await restoring);
+    assert.equal(local.settings.ui.userNotes.bob, 'новая');
+    assert.equal(ctx.settings.ui.userNotes.bob, 'новая');
+    assert.equal(timers.length, 0);
+    assert.equal(cloud.length, 0);
+  }
+});
+
+test('Запоздалый таймер сохраняет новую тему или отказ от автоотключения в соседней вкладке (#207)', async () => {
+  for (const manualStop of [true, false]) {
+    const { ctx: a, local, writes } = winterPanel(), { ctx: b } = winterPanel();
+    b.TAB_WRITE_TOKEN = 'other';
+    b.chrome.storage = a.chrome.storage;
+    const notify = listenForLocalWrites(b);
+    const original = structuredClone(local);
+    await a.toggleNewYearMode(true, false);
+    notify(writes.at(-1), original.settings, original.gradient);
+    const grant = delaySettingsLock(b);
+    b.core.getNewYearCountdown = () => core.getNewYearCountdown('2027-01-11T16:00:00');
+    b.updateNewYearCountdownUi();
+    const stopping = b.pendingLocalSettingsWrite;
+    if (manualStop) await a.toggleNewYearMode(false, false);
+    else a.settings.ui.newYearAutoStopJan11 = false;
+    a.settings.customTheme.bg = '#777777';
+    a.gradient.angle = 84;
+    assert.ok(await a.saveStorage(null, { replaceTheme: true }));
+    const before = writes.length;
+    grant();
+    await stopping;
+    assert.equal(writes.length, before);
+    for (const snapshot of [local, b]) {
+      assert.equal(snapshot.settings.ui.newYearMode, !manualStop);
+      assert.equal(snapshot.settings.ui.newYearAutoStopJan11, manualStop);
+      assert.equal(snapshot.settings.customTheme.bg, '#777777');
+      assert.equal(snapshot.gradient.angle, 84);
+    }
+  }
+});
+
+test('Запускающаяся вкладка не возвращает зимнюю палитру поверх сработавшего таймера (#207)', async () => {
+  const { ctx: a, local, writes } = winterPanel(), { ctx: b } = winterPanel();
+  b.TAB_WRITE_TOKEN = 'other';
+  b.chrome.storage = a.chrome.storage;
+  await a.toggleNewYearMode(true, false);
+  const initial = structuredClone(local);
+  b.settings = core.normalizeSettings(initial.settings);
+  b.settingsStorageUpdatedAt = initial.settings.storageUpdatedAt;
+  for (const tab of [a, b]) tab.core.getNewYearCountdown = () => core.getNewYearCountdown('2027-01-11T00:00:02');
+  installCloudRestore(b, {});
+  const grant = delaySettingsLock(b);
+  const starting = b.restoreStartupSettings(initial, b.stopExpiredNewYearMode(b.settings.ui));
+  await flush();
+  a.updateNewYearCountdownUi();
+  assert.ok(await a.pendingLocalSettingsWrite);
+  grant();
+  await starting;
+  assert.equal(writes.length, 2);
+  assert.equal(local.settings.ui.newYearMode, false);
+  assert.equal(local.settings.ui.extensionTheme, 'sunset');
+  assert.equal(local.settings.customTheme.bg, '#123456');
+  assert.equal(local.gradient.angle, 150);
+});
+
+test('Окончание сезона сохраняет отправку заметки и обновлённую в другой вкладке палитру (#207)', async () => {
+  const { ctx, local, timers, cloud } = winterPanel();
+  await ctx.toggleNewYearMode(true, false);
+  local.settings.ui.cloudSyncEnabled = ctx.settings.ui.cloudSyncEnabled = true;
+  ctx.settings.ui.userNotes = { bob: 'отправить' };
+  assert.ok(await ctx.saveStorage('bob'));
+  const { storageUpdatedAt, cloudWriteId } = local.settings;
+  const grant = delaySettingsLock(ctx);
+  ctx.core.getNewYearCountdown = () => core.getNewYearCountdown('2027-01-11T16:00:00');
+  ctx.updateNewYearCountdownUi();
+  const stopping = ctx.pendingLocalSettingsWrite;
+  local.settings.customTheme.bg = '#777777';
+  local.gradient.angle = 84;
+  local.settings.ui.profileMusicVolume = 0;
+  grant();
+  assert.ok(await stopping);
+  assert.equal(local.settings.storageUpdatedAt, storageUpdatedAt);
+  assert.equal(local.settings.cloudWriteId, cloudWriteId);
+  assert.equal(local.settings.ui.newYearMode, false);
+  assert.equal(local.settings.ui.profileMusicVolume, 0);
+  assert.equal(local.settings.customTheme.bg, '#777777');
+  assert.equal(local.gradient.angle, 84);
+  assert.equal(timers.length, 1);
+  await timers[0]();
+  assert.equal(cloud.length, 1);
+  assert.equal(cloud[0].settings.ui.userNotes.bob, 'отправить');
+  assert.equal(local.cloudAck, cloudWriteId);
+});
+
 test('Окончание сезона не зацикливает отклонённую запись при восстановлении панели (#188)', async () => {
   const { ctx, local, writes, status, advance } = winterPanel();
   await ctx.toggleNewYearMode(true, false);
@@ -5439,7 +5560,7 @@ test('Серия движений ползунка до нуля сохраня�
     assert.equal(ui.profileMusicVolume, 0);
     assert.equal(ui.profileMusicEnabled, false);
   }
-  assert.equal(ctx.pendingLocalMusicWrite, null);
+  assert.equal(ctx.pendingLocalOnlyWrite, null);
   assert.equal(timers.length, 0);
 });
 

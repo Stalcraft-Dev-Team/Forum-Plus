@@ -160,11 +160,16 @@ async function toggleNewYearMode(enable, silentAutoStop) {
   syncUiControls();
   syncGradientControls();
   renderColorControls();
-  var saved = await saveStorage(null, { replaceTheme: replaceTheme, themeUi: { newYearMode: enable, extensionTheme: settings.ui.extensionTheme } });
+  var autoStop = silentAutoStop ? {} : null;
+  var saved = await saveStorage(null, {
+    autoStop: autoStop, replaceTheme: replaceTheme,
+    themeUi: { newYearMode: enable, extensionTheme: settings.ui.extensionTheme }
+  });
   if (pendingNewYearMode !== change) return;
   pendingNewYearMode = null;
   // Снимок нужен и при повторном выключении после неудачной записи.
   if (!settings.ui.newYearMode) preNewYearSnapshot = null;
+  if (autoStop?.skipped) return;
   newYearRetryAfter = saved ? 0 : performance.now() + 60000;
   if (!saved) {
     setStatus('Не удалось сохранить новогодний режим. Повторите попытку.');
