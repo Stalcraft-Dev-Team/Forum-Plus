@@ -77,8 +77,8 @@ async function applyCloudSettings(allowFreshRestore, onStartup) {
     }
 
     var localUi = core.normalizeSettings(localSettings).ui;
-    // Даже старая облачная копия с true не даёт разрешения в этом профиле.
-    next.ui.sevenTvEnabled = localUi.sevenTvEnabled;
+    // У старых копий ещё есть локальные поля. До первого выбора берём значения по умолчанию.
+    applyLocalUiForCloudRestore(next.ui, localUi);
     if (core.isLocalFontId(localUi.postFontFamily)) next.ui.postFontFamily = localUi.postFontFamily;
     if (!next.ui.bgImageUrl && localUi.bgImageUrl.indexOf('data:') === 0) {
       next.ui.bgImageUrl = localUi.bgImageUrl;

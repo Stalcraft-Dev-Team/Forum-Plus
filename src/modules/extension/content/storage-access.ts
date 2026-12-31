@@ -239,14 +239,20 @@ function refreshStoredPanel() {
   applyPostEnhancements(true);
 }
 
+// При автоматическом восстановлении сохраняем местные согласия и громкость,
+// включая нулевую. Ручной импорт из файла подтверждается отдельно.
+var LOCAL_ONLY_UI_KEYS = ['sevenTvEnabled', 'profileMusicEnabled', 'profileMusicHistory', 'profileMusicVolume'];
+function applyLocalUiForCloudRestore(ui, localUi) {
+  LOCAL_ONLY_UI_KEYS.forEach(function (key) { ui[key] = localUi[key]; });
+}
+
 // Для проверки старой записи и для отправки нужен один и тот же набор полей.
-// Не меняем локальные значения, в том числе выбор 7TV и фон из файла.
 function buildCloudSyncPayload(local) {
   var stored = local[SETTINGS_KEY];
   var ui = Object.assign({}, stored.ui);
   var syncSettings = Object.assign({}, stored, { ui: ui });
   delete syncSettings.cloudWriteId;
-  delete ui.sevenTvEnabled;
+  LOCAL_ONLY_UI_KEYS.forEach(function (key) { delete ui[key]; });
   if (core.isLocalFontId(ui.postFontFamily)) ui.postFontFamily = 'system';
   if (typeof ui.bgImageUrl === 'string' && ui.bgImageUrl.length > 4096 && ui.bgImageUrl.indexOf('data:') === 0) {
     ui.bgImageUrl = '';
@@ -435,6 +441,8 @@ async function persistStorageWrite(values, areaName, settingsTimestamp, onError,
             // Первая установка может восстановить профиль из sync. Нулевая
             // метка у существующей копии сама по себе такого права не даёт.
             if (current ? !cloudEnabled : !options.freshRestore) throw new Error('Settings changed');
+            // Соседняя вкладка могла изменить выбор после первого чтения local.
+            applyLocalUiForCloudRestore(next.ui, normalizePanelSettings(current).ui);
           } else {
             // Совпадение времени не гарантирует, что в панели актуальные
             // заметки. Обычная настройка никогда не заменяет их своим снимком.
@@ -482,8 +490,8 @@ async function persistStorageWrite(values, areaName, settingsTimestamp, onError,
               next.ui = Object.assign({}, next.ui, { userNotes: confirmedNotes });
             }
             next.ui.cloudSyncEnabled = cloudEnabled;
+            next.ui.sevenTvEnabled = consent;
           }
-          next.ui.sevenTvEnabled = consent;
         }
         // Снимок и согласие могли измениться, пока вкладка ждала очередь.
         if (settingsTimestamp === undefined) {

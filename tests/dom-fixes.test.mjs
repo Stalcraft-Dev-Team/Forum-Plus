@@ -5193,6 +5193,63 @@ test('Облако игнорирует выбор 7TV на чужом устр�
   }
 });
 
+test('До выбора стартового набора старая облачная копия не включает музыку и историю (#193)', async () => {
+  const { ctx, local } = backupImportContext();
+  delete local.settings;
+  ctx.settingsStorageUpdatedAt = 0;
+  ctx.settings = core.normalizeSettings(null);
+  const updates = [];
+  ctx.syncProfileEnhancementsHook = () => updates.push(ctx.settings.ui.profileMusicEnabled);
+  installCloudRestore(ctx, { settings: { ui: {
+    cloudSyncEnabled: true, profileMusicEnabled: true, profileMusicHistory: true, profileMusicVolume: 95
+  } } });
+  assert.equal(await ctx.restoreStartupSettings(structuredClone(local), false), true);
+  assert.deepEqual(updates, [false]);
+  for (const { ui } of [ctx.settings, local.settings]) {
+    assert.deepEqual([ui.profileMusicEnabled, ui.profileMusicHistory, ui.profileMusicVolume], [false, false, 20]);
+  }
+});
+
+test('Синхронизация сохраняет местный выбор музыки, истории и нулевую громкость (#193)', async () => {
+  for (const [history, incoming] of [
+    [true, {}],
+    [false, { profileMusicEnabled: false, profileMusicHistory: true, profileMusicVolume: 80 }]
+  ]) {
+    const { ctx, local } = backupImportContext();
+    Object.assign(local.settings.ui, {
+      cloudSyncEnabled: true, profileMusicEnabled: true, profileMusicHistory: history, profileMusicVolume: 0
+    });
+    ctx.settings = core.normalizeSettings(local.settings);
+    installCloudRestore(ctx, { settings: { storageUpdatedAt: 456, ui: {
+      cloudSyncEnabled: true, profileMusicLoop: true, ...incoming
+    } } });
+    assert.equal(await ctx.restoreCloudSettings(false), true);
+    for (const { ui } of [ctx.settings, local.settings]) {
+      assert.deepEqual([ui.profileMusicEnabled, ui.profileMusicHistory, ui.profileMusicVolume], [true, history, 0]);
+      assert.equal(ui.profileMusicLoop, true);
+    }
+  }
+});
+
+test('Восстановление сверяет местные настройки музыки после ожидания блокировки (#193)', async () => {
+  const { ctx, local } = backupImportContext();
+  Object.assign(local.settings.ui, {
+    cloudSyncEnabled: true, profileMusicEnabled: true, profileMusicHistory: true, profileMusicVolume: 55
+  });
+  ctx.settings = core.normalizeSettings(local.settings);
+  installCloudRestore(ctx, { settings: { storageUpdatedAt: 456, ui: { cloudSyncEnabled: true, cardRadius: 19 } } });
+  const release = delaySettingsLock(ctx);
+  const restoring = ctx.restoreCloudSettings(false);
+  await flush();
+  Object.assign(local.settings.ui, { profileMusicEnabled: false, profileMusicHistory: false, profileMusicVolume: 0 });
+  release();
+  assert.equal(await restoring, true);
+  for (const { ui } of [ctx.settings, local.settings]) {
+    assert.deepEqual([ui.profileMusicEnabled, ui.profileMusicHistory, ui.profileMusicVolume], [false, false, 0]);
+    assert.equal(ui.cardRadius, 19);
+  }
+});
+
 test('Первое восстановление облачной копии без метки времени не отправляет её обратно (#156, #160)', async () => {
   const { ctx, local, timers } = backupImportContext();
   delete local.settings;
@@ -5387,18 +5444,24 @@ test('Импорт истории прослушивания предупреж�
   assert.deepEqual(local.fpMusicHistory, []);
 });
 
-test('Перед включением музыки и записи истории из копии показано предупреждение (#183)', async () => {
-  const { local, file, dialog, restore } = backupImportContext();
-  Object.assign(file.settings.ui, { profileMusicEnabled: true, profileMusicHistory: true });
+test('Импорт предупреждает о музыке и истории, подтверждённый выбор остаётся локальным (#183, #193)', async () => {
+  const { local, file, dialog, restore, cloud, timers } = backupImportContext();
+  const music = { profileMusicEnabled: true, profileMusicHistory: true, profileMusicVolume: 37 };
+  Object.assign(file.settings.ui, music);
   dialog.choice = 'cancel';
   await restore();
   assert.match(dialog.summary.textContent, /Включится музыка в профилях/);
   assert.match(dialog.summary.textContent, /Включится запись истории/);
   assert.equal(local.settings.ui.profileMusicEnabled, undefined);
   dialog.choice = 'restore';
+  dialog.enableCloud = true;
   await restore();
-  assert.equal(local.settings.ui.profileMusicEnabled, true);
-  assert.equal(local.settings.ui.profileMusicHistory, true);
+  await timers.at(-1)();
+  assert.equal(cloud.length, 1);
+  for (const [key, value] of Object.entries(music)) {
+    assert.equal(local.settings.ui[key], value);
+    assert.equal(key in cloud[0].settings.ui, false);
+  }
 });
 
 test('Смена настроек музыки в другой вкладке отменяет устаревшее подтверждение частичной копии (#183)', async () => {

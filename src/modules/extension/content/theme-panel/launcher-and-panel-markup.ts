@@ -466,7 +466,7 @@ panel.innerHTML = [
   '      </div>',
   '      <div class="qr-section" data-feature-section="syncSection">',
   '        <div class="qr-section-title"><span>Синхронизация и резервная копия</span></div>',
-  '        <div class="qr-line"><label for="fp-cloud-sync">Синхронизация настроек<span class="fp-subhint">Настройки, заметки, списки и темы через аккаунт браузера. Шаблоны, избранное и выбор 7TV остаются в этом профиле.</span></label><input id="fp-cloud-sync" class="fp-switch" type="checkbox" data-ui-toggle="cloudSyncEnabled"></div>',
+  '        <div class="qr-line"><label for="fp-cloud-sync">Синхронизация настроек<span class="fp-subhint">Настройки, заметки, списки и темы через аккаунт браузера. Шаблоны, избранное, выбор 7TV, громкость и переключатели музыки и истории остаются в этом профиле.</span></label><input id="fp-cloud-sync" class="fp-switch" type="checkbox" data-ui-toggle="cloudSyncEnabled"></div>',
   '        <p class="fp-subhint" data-cloud-status role="status" hidden></p>',
   '        <div class="qr-actions">',
   '          <button type="button" data-backup-export>Скачать бэкап (.json)</button>',

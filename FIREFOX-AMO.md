@@ -77,7 +77,7 @@ The “Что нового в Forum+” dialog shows a bundled 7TV demo GIF, or 
 
 When a user exports a post as a PNG, Forum+ can fetch the displayed emote images again from cdn.7tv.app to draw them on a local canvas. The screenshot stays on the device. Favorites are included in user-exported JSON backups and merged by ID on import. If the backup has 7TV enabled and the current profile does not, the restore dialog offers a separate switch that is off by default. Restoring favorites alone does not enable 7TV.
 
-When users opt into browser sync, Firefox can sync settings, personal notes, VIP lists, stop words, keywords, gradients and themes. The restore dialog requires a separate opt-in to turn on sync. The 7TV choice is local to each browser profile. Forum+ excludes that choice, favorites, message templates and local write confirmations from sync. Incoming settings cannot enable 7TV.
+When users opt into browser sync, Firefox can sync settings, personal notes, VIP lists, stop words, keywords, gradients and themes. The restore dialog requires a separate opt-in to turn on sync. The 7TV choice is local to each browser profile. Forum+ excludes that choice, favorites, message templates, playback volume, the profile music and listening history switches, and local write confirmations from sync. Incoming settings cannot enable 7TV.
 
 Forum+ reads profile descriptions by user ID and may look up an unknown ID by username on the forum. If background messaging fails, profile-reader.html can read a single public short code from the same three services without cookies. It accepts only a validated token from its forum parent frame.
 
