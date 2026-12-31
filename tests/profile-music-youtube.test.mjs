@@ -172,6 +172,32 @@ test('closing and reopening resumes from last position and rejects stale or fore
   assert.ok(frames[1].removed);
 });
 
+test('Перемотка в YouTube на паузе обновляет шкалу и позицию при повторном открытии (#175)', () => {
+  for (const playerState of [2, undefined]) {
+    const { ctx, player, frames, emit, show, finishes } = setup();
+    const positions = [];
+    ctx.refreshProfileMusicBar = p => positions.push(p.widget.currentTime);
+    player.button.focus = () => {};
+    show();
+    emit('onReady');
+    emit('infoDelivery', { playerState: 1, duration: 60, currentTime: 8 });
+    emit('onStateChange', 2);
+    emit('infoDelivery', { playerState, currentTime: 12 });
+    assert.equal(player.playing, false);
+    assert.deepEqual(positions, [12]);
+    frames[0].close();
+    player.widget.play();
+    assert.equal(new URL(frames[1].src).searchParams.get('start'), '12');
+    show();
+    emit('onReady');
+    emit('infoDelivery', { playerState: 1, currentTime: 15 });
+    emit('infoDelivery', { playerState: 2, currentTime: 14 });
+    assert.equal(finishes(), 1);
+    assert.equal(player.widget.currentTime, player.start);
+    player.widget.destroy();
+  }
+});
+
 test('profile requests autoplay and retries a blocked start in the same iframe', () => {
   const { player, frames, commands, emit, show } = setup();
   show();

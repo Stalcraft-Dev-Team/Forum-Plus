@@ -150,6 +150,14 @@ function mountProfileYouTube(player, link) {
     if (!ready) return;
     var state = msg?.event === 'onStateChange' ? msg.info : info?.playerState;
     if (state === 0) return finish();
+    // На паузе YouTube передаёт перемотку без нового события запуска.
+    // После конца отрезка поздняя позиция не должна отменить возврат к началу.
+    if ((state === 2 || (!player.playing && state == null)) && player.started && !finishing &&
+        Number.isFinite(info?.currentTime) && info.currentTime >= start &&
+        (!player.end || info.currentTime < player.end) && info.currentTime !== widget.currentTime) {
+      widget.currentTime = info.currentTime;
+      if (!player.playing && player === profileMusic) refreshProfileMusicBar(player);
+    }
     if (state === 2 && player.playing) {
       setCompact(false);
       showProfileMusicButton(player, false);

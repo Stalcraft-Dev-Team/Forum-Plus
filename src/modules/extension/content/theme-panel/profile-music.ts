@@ -117,10 +117,11 @@ function releaseDirectAudio(player) {
   clearTimeout(player.clipTimer);
   clearTimeout(player.pauseTimer);
   player.pauseRequested = false;
+  player.nativePaused = false;
   if (player.audio) {
     player.audio.onloadedmetadata = player.audio.ontimeupdate = null;
     player.audio.onended = player.audio.onplaying = player.audio.onseeked = null;
-    player.audio.onerror = null;
+    player.audio.onpause = player.audio.onerror = null;
     player.audio.pause();
     player.hls?.destroy();
     player.audio.removeAttribute('src');
@@ -209,6 +210,7 @@ function showProfileMusicButton(player, playing) {
   if (playing) {
     player.finished = false;
     player.findingAlbumStart = false;
+    player.unavailableTracks = null;
   }
   if (player === profileMusicPreview) {
     player.button.textContent = playing ? 'Ⅱ Пауза' : player.finished ? '▶ Сначала' : '▶ Продолжить';
@@ -301,8 +303,14 @@ function failProfileMusic(player, reason) {
     }).catch(function () {});
   }
   // Временный отказ сервиса относится ко всей очереди. Повтор должен сохранить выбор.
-  if (player.album && !player.started && (reason === 'track' || reason === 'format') &&
-      nextProfileTrack(player, false, player.findingAlbumStart)) return;
+  if (player.album && !player.started && (reason === 'track' || reason === 'format')) {
+    // После последней песни повтор может перейти через конец очереди.
+    // До успешного запуска не запрашиваем одну запись дважды, даже при перемешивании.
+    var unavailable = player.unavailableTracks || new Set();
+    unavailable.add(player.trackIndex);
+    if (nextProfileTrack(player, !player.findingAlbumStart && settings.ui.profileMusicLoop,
+        player.findingAlbumStart, unavailable)) return;
+  }
   var publicUrl = core.normalizeProfileMusicUrl(player.trackUrl || player.url);
   var link;
   if (publicUrl && (player === profileMusicPreview || diagnostic || reason === 'youtubeEmbed')) {
@@ -361,6 +369,7 @@ async function startProfileAudio(player) {
   player.blocked = false;
   clearTimeout(player.pauseTimer);
   player.pauseRequested = false;
+  player.nativePaused = false;
   var attempt = ++player.attempt;
   try {
     // Оба вызова должны попасть в тот же пользовательский жест. resume иногда остаётся pending.
@@ -396,7 +405,7 @@ async function startProfileAudio(player) {
       // play() может завершиться раньше, чем Web Audio перейдёт в running.
       await Promise.race([resumed, new Promise(function (done) { setTimeout(done, 600); })]);
     }
-    if (!isCurrentMusicPlayer(player) || player.failed || attempt !== player.attempt) return;
+    if (!isCurrentMusicPlayer(player) || player.failed || attempt !== player.attempt || player.nativePaused) return;
     if (player.context.state !== 'running') {
       player.audio.pause();
       player.blocked = true;
@@ -436,7 +445,10 @@ function finishProfileMusic(player) {
   var audio = player.audio;
   if (!audio) return;
   clearTimeout(player.clipTimer);
-  if (!repeat) audio.pause();
+  if (!repeat) {
+    player.nativePaused = true;
+    audio.pause();
+  }
   audio.currentTime = start;
   if (repeat && audio.paused) startProfileAudio(player);
   else if (!repeat) showProfileMusicButton(player, false);
@@ -444,6 +456,30 @@ function finishProfileMusic(player) {
 
 function configureProfileClip(player, audio) {
   audio.loop = false;
+  // Системные медиакнопки работают в обход toggleProfileAudio. Ждём фактической
+  // паузы, чтобы событие playing во время затухания не вернуло звук.
+  audio.onpause = function () {
+    if (player.audio !== audio || !isCurrentMusicPlayer(player) || !player.started ||
+        !audio.paused || audio.ended || audio.error || player.finished) return;
+    clearTimeout(player.pauseTimer);
+    clearTimeout(player.clipTimer);
+    player.nativePaused = player.pauseRequested = true;
+    if (player.playing) {
+      // Пока трек на паузе, пользователь может включить предпрослушивание.
+      setProfileMusicGain(player, 0, 0.06);
+      showProfileMusicButton(player, false);
+    }
+  };
+  audio.onplaying = function () {
+    if (player.audio !== audio || !isCurrentMusicPlayer(player) || audio.paused) return;
+    if (player.nativePaused) {
+      player.nativePaused = player.pauseRequested = false;
+      player.volume = settings.ui.profileMusicVolume;
+      setProfileMusicGain(player, profileMusicLevel(player), 0.06);
+      showProfileMusicButton(player, true);
+    }
+    if (player.end) checkBoundary();
+  };
   audio.onended = function () {
     if (player.audio === audio && audio.ended) finishProfileMusic(player);
   };
@@ -456,14 +492,14 @@ function configureProfileClip(player, audio) {
   // timeupdate страхует таймер в неактивных вкладках, ended — отрезок до конца записи.
   function checkBoundary() {
     clearTimeout(player.clipTimer);
-    if (audio.seeking || player.audio !== audio) return;
+    if (audio.seeking || player.audio !== audio || (audio.paused && !audio.ended)) return;
     if (audio.currentTime >= player.end) {
       finishProfileMusic(player);
     } else if (!audio.paused) {
       player.clipTimer = setTimeout(checkBoundary, Math.max(20, (player.end - audio.currentTime) * 1000));
     }
   }
-  audio.onplaying = audio.ontimeupdate = audio.onseeked = checkBoundary;
+  audio.ontimeupdate = audio.onseeked = checkBoundary;
 }
 
 function createProfileAudio(player) {

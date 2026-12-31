@@ -167,32 +167,39 @@ function shuffledAlbumOrder(player, newCycle) {
   return order;
 }
 
-function nextProfileTrack(player, wrap, findingAlbumStart) {
+function nextProfileTrack(player, wrap, findingAlbumStart, unavailable) {
   if (player.queue) {
-    if (player.queuePos + 1 >= player.queue.length) {
+    var pos = player.queuePos + 1;
+    while (pos < player.queue.length && unavailable?.has(player.queue[pos])) pos++;
+    if (pos >= player.queue.length) {
       if (!wrap) return false;
       player.playedAlbumTracks?.clear();
-      player.queue = shuffledAlbumOrder(player, true);
-      player.queuePos = 0;
-    } else player.queuePos++;
-    selectProfileTrack(player, player.queue[player.queuePos]);
+      var queue = shuffledAlbumOrder(player, true);
+      if (unavailable) queue = queue.filter(function (index) { return !unavailable.has(index); });
+      if (!queue.length) return false;
+      player.queue = queue;
+      pos = 0;
+    }
+    player.queuePos = pos;
+    selectProfileTrack(player, player.queue[pos], findingAlbumStart, unavailable);
     return true;
   }
   var tracks = player.album.tracks;
   // Если выбранная песня недоступна, ищем с начала ровно один раз.
   // После запуска и при ручном выборе действует обычный порядок очереди.
   var index = findingAlbumStart && player.trackIndex === player.albumStartIndex ? 0 : player.trackIndex + 1;
-  while (index < tracks.length && (!tracks[index].url || (findingAlbumStart && index === player.albumStartIndex))) index++;
+  while (index < tracks.length && (!tracks[index].url || unavailable?.has(index) ||
+      (findingAlbumStart && index === player.albumStartIndex))) index++;
   if (index >= tracks.length && wrap) {
     player.playedAlbumTracks?.clear();
-    index = tracks.findIndex(function (track) { return !!track.url; });
+    index = tracks.findIndex(function (track, i) { return track.url && !unavailable?.has(i); });
   }
   if (index < 0 || index >= tracks.length) return false;
-  selectProfileTrack(player, index, findingAlbumStart);
+  selectProfileTrack(player, index, findingAlbumStart, unavailable);
   return true;
 }
 
-function selectProfileTrack(player, index, findingAlbumStart) {
+function selectProfileTrack(player, index, findingAlbumStart, unavailable) {
   if (!isCurrentMusicPlayer(player)) return;
   var track = player.album.tracks[index];
   if (!track?.url) return;
@@ -216,6 +223,7 @@ function selectProfileTrack(player, index, findingAlbumStart) {
   player.end = useClip ? player.configEnd : 0;
   player.trackIndex = index;
   player.findingAlbumStart = !!findingAlbumStart;
+  player.unavailableTracks = unavailable;
   if (!player.playedAlbumTracks) player.playedAlbumTracks = new Set();
   player.playedAlbumTracks.add(index);
   player.trackUrl = track.url;

@@ -532,6 +532,60 @@ test('Пауза у границы отрезка останавливает а�
   }
 });
 
+test('Прямой поток учитывает внешнюю паузу и возобновление, включая паузу кнопкой Forum+ (#175)', async () => {
+  for (const end of [0, 5]) {
+    const ctx = musicPlayer(), levels = [], timers = new Map();
+    let advances = 0;
+    Object.assign(ctx, {
+      settings: { ui: { profileMusicVolume: 20 } }, musicPreviewStatus: {}, updateProfileAlbum() {},
+      setTimeout(fn, ms) { timers.set(fn, ms); return fn; }, clearTimeout(fn) { timers.delete(fn); },
+      setProfileMusicGain(_, level) { levels.push(level); }, nextProfileTrack() { advances++; return true; },
+      cancelAnimationFrame() {}
+    });
+    const audio = {
+      paused: false, duration: 30, currentTime: 3,
+      pause() { this.paused = true; this.onpause?.(); },
+      async play() { this.paused = false; this.onplaying(); },
+      load() {}, removeAttribute() {}
+    };
+    const player = ctx.profileMusicPreview = {
+      audio, context: { state: 'running', async close() {} }, start: end ? 2 : 0, end,
+      playing: true, started: true, attempt: 1, album: {}, button: {}
+    };
+    ctx.configureProfileClip(player, audio);
+    audio.onplaying();
+    audio.pause();
+    assert.equal(player.button.textContent, '▶ Продолжить');
+    assert.equal(timers.size, 0);
+    if (end) {
+      audio.currentTime = end;
+      audio.ontimeupdate();
+      assert.equal(advances, 0);
+      audio.currentTime = 3;
+    }
+    await ctx.toggleProfileAudio(player);
+    assert.equal(audio.paused, false);
+    assert.deepEqual(levels, [0, 0.2]);
+    ctx.toggleProfileAudio(player);
+    audio.onplaying();
+    assert.equal(player.playing, false);
+    player.pauseTimer();
+    ctx.settings.ui.profileMusicVolume = 43;
+    await audio.play();
+    assert.equal(player.button.textContent, 'Ⅱ Пауза');
+    assert.deepEqual(levels, [0, 0.2, 0, 0.43]);
+    audio.onpause(); // Запоздалое событие после возобновления.
+    assert.equal(player.playing, true);
+    audio.ended = true;
+    audio.pause();
+    audio.onended();
+    assert.equal(advances, 1);
+    ctx.releaseDirectAudio(player);
+    assert.equal(audio.onpause, null);
+    assert.equal(audio.onplaying, null);
+  }
+});
+
 function soundCloudWidget() {
   const origin = 'https://w.soundcloud.com';
   const player = { button: {}, start: 2, end: 5 };
@@ -975,7 +1029,7 @@ test('До запуска альбом сохраняет трек при вре
     };
     let skips = 0, calls = 0;
     Object.assign(ctx, {
-      core: { normalizeProfileMusicUrl: () => '' }, isMusicTargetActive: () => true,
+      core: { normalizeProfileMusicUrl: () => '' }, isMusicTargetActive: () => true, settings: { ui: {} },
       updateProfileAlbum() {}, cancelAnimationFrame() {},
       nextProfileTrack() { skips++; return true; },
       chrome: { runtime: { async sendMessage() {
@@ -1050,6 +1104,46 @@ test('Недоступная стартовая песня запускает о
       await new Promise(setImmediate);
       assert.deepEqual(requests, [chosen, chosen, available]);
       assert.deepEqual([player.start, player.end], [0, 0]);
+    }
+  }
+});
+
+test('Повтор пропускает недоступный хвост альбома и останавливается после одного полного обхода (#205)', async () => {
+  for (const shuffle of [false, true]) {
+    for (const [loop, available] of [[true, 1], [true, -1], [false, 1]]) {
+      const ctx = musicPlayer(), requests = [];
+      vm.runInNewContext(fs.readFileSync(new URL('../src/modules/extension/content/theme-panel/profile-music-album.ts', import.meta.url), 'utf8'), ctx);
+      const tracks = [0, 1, 2, 3].map(id => ({ id, url: 'https://soundcloud.com/test/' + id }));
+      const player = ctx.profileMusicPreview = {
+        url: 'https://soundcloud.com/test/sets/list', album: { tracks }, trackIndex: 2, attempt: 1,
+        albumStartIndex: 1, configStart: 3, configEnd: 8, playing: true, started: true, button: {},
+        queue: shuffle ? [0, 1, 2, 3] : null, queuePos: 2, playedAlbumTracks: new Set([0, 1, 2])
+      };
+      Object.assign(ctx, {
+        settings: { ui: { profileMusicLoop: loop } }, core: { normalizeProfileMusicUrl: () => '' },
+        musicPreviewStatus: {}, navigator: {}, cancelAnimationFrame() {},
+        startProfileAudio(p) { p.started = true; ctx.showProfileMusicButton(p, true); },
+        stopMusicPreview() { ctx.profileMusicPreview = null; },
+        chrome: { runtime: { async sendMessage(message) {
+          const index = tracks.findIndex(track => track.url === message.url);
+          requests.push(index);
+          if (requests.length > tracks.length) throw new Error('Повторный обход альбома');
+          return index === available ? { url: 'stream' } : { error: index === 3 ? 'track' : 'format' };
+        } } }
+      });
+      ctx.finishProfileMusic(player);
+      await new Promise(setImmediate);
+      assert.equal(requests[0], 3);
+      assert.equal(new Set(requests).size, requests.length);
+      if (!loop || available < 0) {
+        assert.equal(requests.length, loop ? tracks.length : 1);
+        assert.equal(ctx.profileMusicPreview, null);
+      } else {
+        assert.equal(requests.at(-1), available);
+        assert.deepEqual([player.trackIndex, player.start, player.end], [1, 3, 8]);
+        assert.equal(player.playing, true);
+        assert.equal(player.unavailableTracks, null);
+      }
     }
   }
 });
