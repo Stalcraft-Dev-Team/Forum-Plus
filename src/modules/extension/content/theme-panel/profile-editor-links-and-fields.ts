@@ -300,6 +300,7 @@ profileEditorModal.querySelectorAll('[data-pe-add-link]').forEach(function (addB
       return;
     }
     var kind = addBtn.getAttribute('data-pe-add-link') === 'text' ? 'text' : 'url';
+    cancelProfileImport();
     profileDraft.links.push(kind === 'text' ? { kind: 'text', label: '', text: '' } : { label: '', url: '' });
     renderProfileLinksInputs();
   });

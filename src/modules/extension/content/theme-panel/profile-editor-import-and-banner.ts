@@ -5,12 +5,23 @@
 var peImportBtn = profileEditorModal.querySelector('[data-pe-import-btn]');
 var peImportInput = profileEditorModal.querySelector('[data-pe-import-input]');
 if (peImportBtn && peImportInput) {
+  // Ввод и перетаскивание могут менять поля ещё до первого сохранения черновика.
+  profileEditorModal.addEventListener('input', cancelProfileImport, true);
+  profileEditorModal.querySelectorAll('[data-pe-banner-crop], [data-pe-av-crop]').forEach(function (crop) {
+    crop.addEventListener('pointerdown', cancelProfileImport);
+  });
   peImportBtn.addEventListener('click', function () {
+    cancelProfileImport();
     var rawImport = peImportInput.value;
     var shortTok = typeof core.parseShortProfileToken === 'function' ? core.parseShortProfileToken(rawImport) : '';
     if (shortTok) {
+      // Несколько импортов одного кода могут использовать один и тот же Promise.
+      var attempt = {};
+      pendingProfileImport = attempt;
       setProfileEditorStatus('Загружаем короткий код профиля...', false);
       requestShortProfileResolve(shortTok).then(function (r) {
+        if (pendingProfileImport !== attempt) return;
+        pendingProfileImport = null;
         if (!r || !r.ok || !r.payload) {
           setProfileEditorStatus('Не удалось загрузить короткий код (' + shortTok + ').', true);
           return;
@@ -143,24 +154,42 @@ if (peCropStrip) {
   }, { passive: false });
 }
 
-function openProfileEditorModal() {
-  applyExtensionThemeAttrs();
+function readOwnPublishedProfile() {
   var ctx = getActiveProfilePageContext();
-  if (ctx && ctx.card) {
-    var activeCode = ctx.card.getAttribute('data-fp-profile-code');
-    if (activeCode) {
-      var parsedActive = core.decodeProfileCode(activeCode);
-      if (parsedActive.ok) {
-        profileDraft = parsedActive.profile;
-      }
-    }
+  if (!ctx || !ctx.isOwn || !ctx.isProfilePage || !ctx.card) return null;
+  var activeCode = ctx.card.getAttribute('data-fp-profile-code');
+  var decoded = activeCode && core.decodeProfileCode(activeCode);
+  return decoded && decoded.ok ? decoded : null;
+}
+
+var peDraftConflict = profileEditorModal.querySelector('[data-pe-draft-conflict]');
+profileEditorModal.querySelector('[data-pe-load-published]').addEventListener('click', function () {
+  var published = readOwnPublishedProfile();
+  if (!published) {
+    setProfileEditorStatus('Откройте редактор на странице своего профиля после загрузки оформления.', true);
+    return;
   }
+  if (!window.confirm('Заменить черновик оформлением из вашего профиля? Изменения в черновике будут потеряны.')) return;
+  profileDraft = published.profile;
+  syncProfileEditorFieldsFromDraft();
+  peDraftConflict.hidden = true;
+  setProfileEditorStatus('Оформление загружено из вашего профиля.', false);
+});
+
+function openProfileEditorModal() {
+  if (!profileEditorModal.hidden) return;
+  applyExtensionThemeAttrs();
+  var draft = readProfileDraftLocal();
+  var published = readOwnPublishedProfile();
+  profileDraft = draft || (published && published.profile) || core.normalizeProfileCustomization(null);
+  peDraftConflict.hidden = !draft || !published || published.code === core.encodeProfileCode(draft);
   setProfileEditorStatus('', false);
   syncProfileEditorFieldsFromDraft();
   profileEditorModal.hidden = false;
 }
 
 function closeProfileEditorModal() {
+  cancelProfileImport();
   cancelProfileMusicInfo();
   stopMusicPreview();
   profileEditorModal.hidden = true;

@@ -185,7 +185,8 @@ function renderProfilePreviewAndCode() {
   var rawDraftLinks = Array.isArray(profileDraft && profileDraft.links) ? profileDraft.links.slice(0, 4) : [];
   var normProf = core.normalizeProfileCustomization(profileDraft);
   profileDraft = Object.assign({}, normProf, { links: rawDraftLinks });
-  saveProfileDraftLocal();
+  // Первое превью строится до показа окна. Само открытие не создаёт и не заменяет черновик.
+  if (!profileEditorModal.hidden) saveProfileDraftLocal();
 
   var origin = getForumOrigin();
   var codeStr = core.encodeProfileCode(normProf);

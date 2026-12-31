@@ -8,26 +8,38 @@ var profileDraft = typeof core.normalizeProfileCustomization === 'function'
   : {};
 var profilePresets = core.PROFILE_PRESETS || {};
 
-try {
-  var savedProfileDraftRaw = window.localStorage.getItem(PROFILE_DRAFT_KEY);
-  if (savedProfileDraftRaw && typeof core.decodeProfileCode === 'function') {
-    var decodedSaved = core.decodeProfileCode(savedProfileDraftRaw);
-    if (decodedSaved.ok) {
-      profileDraft = decodedSaved.profile;
-    }
+// Перечитываем при открытии: в другой вкладке могли продолжить редактирование.
+var lastProfileDraft = null;
+var profileDraftWriteFailed = false;
+function readProfileDraftLocal() {
+  if (profileDraftWriteFailed) return lastProfileDraft;
+  try {
+    var raw = window.localStorage.getItem(PROFILE_DRAFT_KEY);
+    var decoded = raw && core.decodeProfileCode(raw);
+    lastProfileDraft = decoded && decoded.ok ? decoded.profile : null;
+  } catch (_err) {
+    // При отказе чтения оставляем последнюю известную копию этой вкладки.
   }
-} catch (_err) {
-  // ignore localStorage access failures
+  return lastProfileDraft;
 }
 
 function saveProfileDraftLocal() {
+  cancelProfileImport();
+  lastProfileDraft = profileDraft;
   try {
-    if (typeof core.encodeProfileCode === 'function') {
-      window.localStorage.setItem(PROFILE_DRAFT_KEY, core.encodeProfileCode(profileDraft));
-    }
+    window.localStorage.setItem(PROFILE_DRAFT_KEY, core.encodeProfileCode(profileDraft));
+    profileDraftWriteFailed = false;
   } catch (_err) {
-    // ignore
+    // До следующей успешной записи черновик в памяти новее содержимого localStorage.
+    profileDraftWriteFailed = true;
   }
+}
+
+var pendingProfileImport = null;
+function cancelProfileImport() {
+  if (!pendingProfileImport) return;
+  pendingProfileImport = null;
+  setProfileEditorStatus('', false);
 }
 
 function setProfileEditorStatus(msg, isError) {
