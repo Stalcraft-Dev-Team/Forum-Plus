@@ -132,7 +132,8 @@ function stripComposerFormatting(rawText, selectionStart, selectionEnd) {
       // а в ~~~(2)~~ последняя тильда открывает индекс.
       .replace(/(?:\^|(?=~\()(?<=(?:^|[^~])(?:~~)*)~)\(([^()\n]+)\)/g, '$1')
       .replace(/\*\*([^*\n]+)\*\*/g, '$1')
-      .replace(/__([^_\n]+)__/g, '$1')
+      // Как в предпросмотре, пробел перед __ в файл__1 __ссылка__ не закрывает пару.
+      .replace(/__(?!\s)([^_\n]+)(?<!\s)__/g, '$1')
       .replace(composerStrikePattern, '$1')
       .replace(/(^|[\s(«…–—„“”"']|\|\||>!)\*([^*\n]+)\*(?=[\s).,!?:;»…–—„“”"']|\|\||!<|$)/g, '$1$2');
   }, selectionStart, selectionEnd, true);

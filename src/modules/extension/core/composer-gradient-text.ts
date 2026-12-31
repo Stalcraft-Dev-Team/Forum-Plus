@@ -229,30 +229,38 @@ function maskComposerCodeForUrls(text, ranges) {
 function createComposerUrlBoundary(text, insideIndex) {
   var open = new Set(), offset = 0, parens = 0;
   return function (url, index) {
-    for (var match of text.slice(offset, index).matchAll(/[\r\n()]|\*{1,4}|_{1,3}|~~|\|\|/g)) {
+    // В файл_1, @user_name и 2*2 знак внутри слова не открывает курсив.
+    // Соседние буквы могут быть в разных цветовых сегментах градиента.
+    var before = text.slice(offset, index).replace(/\[(?:color=#[a-f\d]{6}|\/color)\]/gi, '');
+    for (var match of before.matchAll(/[\r\n()]|(?<=[\p{L}\p{N}])(\*|_{1,3})(?=[\p{L}\p{N}])|\*{1,4}|_{1,3}|~~|\|\|/gu)) {
+      if (match[1]) continue;
       var token = match[0];
       if (token === '\r' || token === '\n') {
         open.clear();
         parens = 0;
       } else if (token === '(') parens++;
       else if (token === ')') parens = Math.max(0, parens - 1);
-      else if (!open.delete(token) && (token === '||' || !/\s/.test(text[offset + match.index + token.length]))) open.add(token);
+      else if (!open.delete(token) && (token === '||' || !/\s/.test(before[match.index + token.length]))) open.add(token);
     }
     offset = index + url.length;
     // При окраске уже известен открытый индекс. Скобка в коде перед
     // адресом не должна отменять его при беглом подсчёте скобок в строке.
     var close = insideIndex ? 1 : parens;
     if (!open.size && !close) return url.length;
-    // В ||**адрес**||текст ищем конец выделения перед последней парой черт.
-    // Пока не найдена внешняя разметка, защищаем запрос ?q=a||b||c целиком.
+    // В ||**адрес**||**текст** следующее выделение уже за спойлером.
+    // Сохраняем парные || в запросе ?q=a||b||c и отделяем только внешнее закрытие.
     if (open.has('||')) {
       var pipeOffset = url.lastIndexOf('||');
-      if (pipeOffset >= 0 && /^[\p{L}\p{N}]/u.test(url.slice(pipeOffset + 2))) url = url.slice(0, pipeOffset);
+      if (pipeOffset >= 0 && url.split('||').length % 2 === 0) {
+        url = url.slice(0, pipeOffset);
+        offset = index + pipeOffset;
+      }
     }
     var end = url.length;
     // У **~~адрес~~** обе пары внешние. Каждую снимаем не более одного
     // раза, а парные знаки пути a(b) или параметра ?tag[]=~~x~~ оставляем.
-    var pending = new Set(open);
+    // У _file.js __адрес__ ближайший открывающий маркер имеет приоритет.
+    var pending = new Set(Array.from(open).reverse());
     if (close) close = Math.min(close, url.split(')').length - url.split('(').length);
     while (pending.size || close > 0) {
       while (end && /[.,!?;:…»”"']/.test(url[end - 1])) end--;

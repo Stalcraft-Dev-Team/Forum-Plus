@@ -482,6 +482,46 @@ test('Оформление фразы с адресом в конце снима
   }
 });
 
+test('Оформление после закрывающего спойлера не входит в адрес ссылки (#206)', () => {
+  const strip = core.stripComposerFormatting;
+  for (const url of ['https://ex.bo', 'https://ex.bo/a(b)?tag[]=**A**&group[id][]=~~B~~']) {
+    for (const mark of ['**', '__', '~~', '*']) {
+      const first = mark + 'ссылка ' + url + mark;
+      const second = mark + 'пример' + mark;
+      const text = '||' + first + '||' + second;
+      assert.equal(render(text), render('||' + first + '||') + render(second));
+      for (const format of [s => s, solid, gradient]) {
+        assert.equal(strip(format(text)), '||ссылка ' + url + '||пример', text);
+        assert.equal(strip(format('||' + url + '||' + second)), '||' + url + '||пример', text);
+      }
+      assert.equal(strip(text, 2, 2 + first.length), 'ссылка ' + url);
+      assert.equal(strip(text, text.length - second.length), 'пример');
+      assert.equal(strip(text, text.indexOf(url), text.indexOf(url) + url.length), url);
+    }
+  }
+  const query = 'https://ex.bo/?x=a||**b**||c&tag[]=~~abc~~';
+  assert.equal(strip('||**' + query + '**||**пример**'), '||' + query + '||пример');
+  assert.equal(strip('||**https://ex.bo**||(см. **пример**)'), '||https://ex.bo||(см. пример)');
+  const many = 'файл_1 __https://ex.bo__ ||**https://ex.bo/?tag[]=~~abc~~**||**пример** ';
+  assert.equal(strip(many.repeat(1200)), 'файл_1 https://ex.bo ||https://ex.bo/?tag[]=~~abc~~||пример '.repeat(1200));
+});
+
+test('Имя файла и знак умножения не перехватывают выделение ссылки (#175)', () => {
+  assert.equal(core.stripComposerFormatting('**А**__https://ex.bo__[b]Б[/b]'), 'Аhttps://ex.boБ');
+  for (const [prefix, mark] of [['файл_1 ', '__'], ['файл__1 ', '__'], ['_file.js ', '__'], ['2*2 ', '**'], ['@user_name ', '__']]) {
+    for (const url of ['https://ex.bo', 'https://ex.bo/?tag[]=__abc__&group[id][]=**A**']) {
+      const marked = mark + url + mark;
+      const text = prefix + marked + '.';
+      for (const format of [s => s, solid, gradient]) {
+        const colored = format(text);
+        assert.equal(render(colored), render(format(prefix)) + '<strong>' + render(url) + '</strong>.', text);
+        assert.equal(core.stripComposerFormatting(colored), prefix + url + '.', text);
+      }
+      assert.equal(core.stripComposerFormatting(text, prefix.length, prefix.length + marked.length), url);
+    }
+  }
+});
+
 test('Снятие оформления отделяет от ссылки конец спойлера и кавычки до следующего выделения (#196)', () => {
   const strip = core.stripComposerFormatting;
   for (const [open, close] of [['||', '||'], ['"', '"'], ["'", "'"], ['>!', '!<'], ['«', '»']]) {
