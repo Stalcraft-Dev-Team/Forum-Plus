@@ -68,7 +68,7 @@
 
 ### `window.localStorage` (хранилище страницы `forum.exbo.net`)
 - `forumPlusProfileDraft` — локальный черновик редактора профиля, строка `FPP1:…` (константа `PROFILE_DRAFT_KEY` в `content/shared-state-and-hooks.ts`, чтение и запись — `content/theme-panel/profile-draft-and-short-codes.ts`). Ключ не переименовывать: миграции нет, у пользователей пропадут черновики.
-- `forumplus_composer_grad_v1` — состояние постоянного авто-цвета/градиента (`enabled: false`, `mode: 'gradient' | 'solid'`, `solidColor`, `colors[]` 2–8 HEX/RGB остановок). Константа `COMPOSER_AUTO_GRAD_STORAGE_KEY` в `content/theme-panel/composer-auto-color-and-gradient.ts`; состояние читают `composer-gradient-form.ts` и `composer-studio-inline-forms.ts` (через `getComposerAutoGradState()`).
+- `forumplus_composer_grad_v1` — состояние постоянного авто-цвета/градиента (`enabled: false`, `mode: 'gradient' | 'solid'`, `solidColor`, `colors[]` 2–8 HEX/RGB остановок). Константа `COMPOSER_AUTO_GRAD_STORAGE_KEY` в `content/theme-panel/composer-auto-color-and-gradient.ts`; состояние читают `composer-gradient-form.ts` и `composer-studio-inline-forms.ts` (через `getComposerAutoGradState()`). При отказе записи `composerAutoGradUnsaved` удерживает последнюю правку в текущей вкладке, пока значение в хранилище не изменится. При смене набора показываем предупреждение, если отключение не подтверждено.
 - `exboSandboxProfileBios` — биографии пользователей для локальной веб-песочницы ArtiMns (`content/theme-panel/avatar-fetch-queue.ts`). Читается, только если на странице есть `.exbo-forum-canvas`; на настоящем форуме не используется, самой песочницы в репозитории нет.
 
 ## 4. Фоновые правила `declarativeNetRequest` (`src/background.js`)

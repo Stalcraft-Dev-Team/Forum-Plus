@@ -1123,6 +1123,58 @@ test('Частичный отказ хранилища автоцвета вид
   }
 });
 
+test('Отказ записи автоцвета во время смены набора не возвращает окраску при отправке (#206)', async () => {
+  const { ctx, apply, deliverColor } = composerColorContext('solid');
+  const send = ctx.sendBgMessage;
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  ctx.sendBgMessage = async msg => {
+    const result = await send(msg);
+    await gate;
+    return result;
+  };
+  const saving = apply('off');
+  await flush();
+  ctx.window.localStorage.setItem = () => { throw new Error('QUOTA_EXCEEDED_ERR'); };
+  assert.equal(ctx.saveComposerAutoGradState({ enabled: false }), null);
+  assert.equal(ctx.formatComposerBodyForPreview('hi'), 'hi');
+  release();
+  assert.match((await saving).autoColorWarning, /автоцвет/i);
+  deliverColor();
+  const field = { value: 'hi' };
+  assert.equal(ctx.applyAutoGradientToTextareaBeforeSubmit(field), false);
+  assert.equal(field.value, 'hi');
+});
+
+test('Повторная смена набора сохраняет отключение автоцвета в текущей вкладке при отказах записи (#206)', async () => {
+  const { ctx, apply } = composerColorContext('gradient');
+  const storage = ctx.window.localStorage, write = storage.setItem, send = ctx.sendBgMessage;
+  storage.setItem = () => { throw new Error('QUOTA_EXCEEDED_ERR'); };
+  assert.match((await apply('off')).autoColorWarning, /автоцвет/i);
+  ctx.sendBgMessage = async () => ({ applied: false });
+  assert.equal(await apply('off'), false);
+  assert.equal(ctx.formatComposerBodyForPreview('hi'), 'hi');
+  ctx.sendBgMessage = send;
+  assert.match((await apply('off')).autoColorWarning, /автоцвет/i);
+  assert.equal(ctx.formatComposerBodyForPreview('hi'), 'hi');
+  storage.setItem = write;
+  assert.equal(await apply('off'), true);
+  assert.equal(JSON.parse(storage.getItem(ctx.COMPOSER_AUTO_GRAD_STORAGE_KEY)).enabled, false);
+});
+
+test('После отказа отключения автоцвета новая палитра другой вкладки учитывается до события storage (#206)', async () => {
+  const { ctx, apply } = composerColorContext('solid');
+  const storage = ctx.window.localStorage, write = storage.setItem;
+  storage.setItem = () => { throw new Error('QUOTA_EXCEEDED_ERR'); };
+  assert.match((await apply('off')).autoColorWarning, /автоцвет/i);
+  storage.setItem = write;
+  const saving = apply('off');
+  storage.setItem(ctx.COMPOSER_AUTO_GRAD_STORAGE_KEY,
+    JSON.stringify({ ...ctx.getComposerAutoGradState(), enabled: true, solidColor: '#abcdef' }));
+  assert.equal(await saving, true);
+  assert.equal(ctx.formatComposerBodyForPreview('hi'), '[color=#abcdef]hi[/color]');
+});
+
 test('При отказе автоцвета диалог показывает предупреждение и не предлагает повторную запись набора (#175)', async () => {
   const ctx = onboardingContext();
   const warning = 'Не удалось отключить автоцвет';

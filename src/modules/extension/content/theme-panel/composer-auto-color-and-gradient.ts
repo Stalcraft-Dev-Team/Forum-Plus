@@ -5,6 +5,7 @@
 var COMPOSER_AUTO_GRAD_STORAGE_KEY = 'forumplus_composer_grad_v1';
 var composerAutoGradState = null;
 var composerAutoGradRaw = null;
+var composerAutoGradUnsaved = false;
 
 window.addEventListener('storage', function (event) {
   if (event.key !== COMPOSER_AUTO_GRAD_STORAGE_KEY && event.key !== null) return;
@@ -30,6 +31,7 @@ function getComposerAutoGradState(refresh, readStatus) {
   try {
     var raw = window.localStorage.getItem(COMPOSER_AUTO_GRAD_STORAGE_KEY);
     // При смене набора сверяемся с диском на случай запаздывающего события storage.
+    if (readStatus) readStatus.unsaved = composerAutoGradUnsaved && raw === composerAutoGradRaw;
     if (composerAutoGradState && raw === composerAutoGradRaw) return composerAutoGradState;
     if (raw) {
       var parsed = JSON.parse(raw);
@@ -47,6 +49,7 @@ function getComposerAutoGradState(refresh, readStatus) {
       }
     }
     composerAutoGradRaw = raw;
+    composerAutoGradUnsaved = false;
   } catch (_err) {
     if (readStatus) readStatus.failed = true;
     if (composerAutoGradState) return composerAutoGradState;
@@ -91,10 +94,11 @@ function saveComposerAutoGradState(patch) {
     var raw = JSON.stringify(composerAutoGradState);
     window.localStorage.setItem(COMPOSER_AUTO_GRAD_STORAGE_KEY, raw);
     composerAutoGradRaw = raw;
+    composerAutoGradUnsaved = false;
   } catch (_err) {
-    // В этой вкладке сохраняем выбор. При следующей попытке перечитаем
-    // фактическое значение, даже если на диске осталась прежняя строка.
-    composerAutoGradRaw = undefined;
+    // Пока в хранилище прежняя строка, повторное чтение не должно
+    // отменять выбор этой вкладки. Новую запись другой вкладки примем.
+    composerAutoGradUnsaved = true;
     return null;
   }
   return composerAutoGradState;

@@ -83,8 +83,14 @@ async function applyForumSettingsSelection(nextSettings, nextGradient, moduleIds
   // палитру, которую не удалось прочитать. Сам набор к этому моменту записан.
   var result = true;
   var currentAutoGrad = getComposerAutoGradState(true, autoGradRead);
-  if (autoGradRead.failed || (autoGradBeforeSelection.enabled && currentAutoGrad === autoGradBeforeSelection &&
-      !saveComposerAutoGradState({ enabled: false }))) {
+  var autoGradWarning = autoGradRead.failed || autoGradRead.unsaved;
+  // При повторном выборе набора пробуем записать и ранее не сохранённое
+  // отключение. Более позднюю правку оставляем в редакторе даже при сбое.
+  if (!autoGradRead.failed && currentAutoGrad === autoGradBeforeSelection &&
+      (currentAutoGrad.enabled || autoGradRead.unsaved)) {
+    autoGradWarning = !saveComposerAutoGradState({ enabled: false });
+  }
+  if (autoGradWarning) {
     result = { autoColorWarning: 'Настройки сохранены. Не удалось подтвердить отключение автоцвета и градиента. Проверьте их в студии редактора после перезагрузки.' };
   }
   // Пока ждали ответ, другая вкладка могла изменить списки или отозвать 7TV.
