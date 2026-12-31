@@ -303,6 +303,8 @@ async function withLocalSettingsLock(storage, write, extraKeys, lock) {
       });
     });
     if (!ready) throw new Error('Settings queue closed');
+    // При обрыве порта предыдущей правки очередь может освободиться до конца set.
+    if (lock.previousWrite) await lock.previousWrite;
     var local = await storage.get([SETTINGS_KEY].concat(extraKeys || []));
     if (lock.disconnected || !local) throw new Error('Settings unavailable');
     return await write(local[SETTINGS_KEY], local);

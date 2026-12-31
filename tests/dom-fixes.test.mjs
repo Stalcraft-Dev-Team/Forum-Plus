@@ -917,9 +917,12 @@ function starterStorageContext() {
   local.settings.ui.cloudSyncEnabled = true;
   ctx.settings = core.normalizeSettings(local.settings);
   const deliver = listenForLocalWrites(ctx);
-  let handler;
+  let handler, onConnect;
   const chrome = {
-    runtime: { id: 'test', onInstalled: { addListener() {} }, onMessage: { addListener(fn) { handler = fn; } } },
+    runtime: {
+      id: 'test', onInstalled: { addListener() {} }, onMessage: { addListener(fn) { handler = fn; } },
+      onConnect: { addListener(fn) { onConnect = fn; } }
+    },
     storage: { local: {
       async get(keys) { return remap(await ctx.chrome.storage.local.get(keys.map(k => reverse[k] ?? k)), map); },
       async set(values) { await ctx.chrome.storage.local.set(remap(values, reverse)); }
@@ -940,8 +943,95 @@ function starterStorageContext() {
     { ...ctx.gradient, enabled: false }, [], async (values, retainSevenTv) =>
       (await ctx.saveForumModuleSelection(values, 'complete', preset !== 'off', true, retainSevenTv)).applied
   );
-  return { ctx, local, writes, cloud, timers, deliver, apply };
+  // Тумблер в соседней вкладке и выбор набора проходят через одну очередь фона.
+  function connectSettings({ name }) {
+    let grant, release;
+    onConnect({
+      name, sender: { id: 'test', url: 'https://forum.exbo.net/' },
+      onDisconnect: { addListener(fn) { release = fn; } }, postMessage(value) { grant(value); }
+    });
+    return {
+      onMessage: { addListener(fn) { grant = fn; } }, onDisconnect: { addListener() {} },
+      disconnect() { release(); }
+    };
+  }
+  return { ctx, local, writes, cloud, timers, deliver, apply, connectSettings };
 }
+
+test('При задержке сохранения порядок выбора 7TV и отключения в другой вкладке сохраняется', async t => {
+  for (const preset of [true, false]) for (const enableLast of [true, false]) {
+    const action = preset ? '«Всё выключено»' : '«Выключить всё»';
+    await t.test(enableLast ? action + ', затем 7TV' : '7TV, затем ' + action, async () => {
+      const { ctx: a, local, writes, deliver, apply, connectSettings } = starterStorageContext();
+      const { ctx: b } = backupImportContext();
+      b.TAB_WRITE_TOKEN = 'other';
+      b.chrome.storage.local = a.chrome.storage.local;
+      b.chrome.runtime.connect = a.chrome.runtime.connect = connectSettings;
+      const notify = listenForLocalWrites(b);
+      b.panel.querySelectorAll = () => [];
+      run(b, 'content/theme-panel/panel-ui-settings-controls');
+      local.settings.ui.composerTemplatesEnabled = false;
+      a.settings = core.normalizeSettings(local.settings);
+      b.settings = core.normalizeSettings(local.settings);
+      b.confirmedPanelBase = b.capturePanelBase(b.settings);
+      const before = local.settings;
+      const gate = Promise.withResolvers();
+      b.chrome.storage.local.beforeWrite = () => gate.promise;
+      b.settings.ui.composerTemplatesEnabled = true;
+      const edit = b.saveStorage();
+      await flush();
+      const enable = () => b.saveSevenTvChoice({ checked: true });
+      const disable = () => preset ? apply('off')
+        : a.applyForumSettingsSelection(core.disableForumEnhancements(a.settings), a.gradient, []);
+      const actions = enableLast ? [disable(), enable()] : [enable(), disable()];
+      gate.resolve();
+      assert.ok(await edit);
+      await Promise.all(actions);
+      assert.deepEqual(writes.map(w => w.settings.ui.sevenTvEnabled === true), [false, !enableLast, enableLast]);
+      assert.equal(core.normalizeSettings(local.settings).ui.sevenTvEnabled, enableLast);
+      assert.equal(local.settings.ui.composerTemplatesEnabled, false);
+      // Доставляем события обеим вкладкам с опозданием, уже после всех записей.
+      writes.forEach(({ settings, meta }, i) => {
+        const change = meta ? { settings, meta } : { settings };
+        const old = i ? writes[i - 1].settings : before;
+        deliver(change, old);
+        notify(change, old);
+      });
+      await flush();
+      for (const tab of [a, b]) assert.equal(tab.settings.ui.sevenTvEnabled, enableLast);
+    });
+  }
+});
+
+test('После обрыва предыдущего порта выбор 7TV учитывает подтверждение и отказ правки панели', async t => {
+  for (const fail of [false, true]) await t.test(fail ? 'отказ' : 'подтверждение', async () => {
+    const { b, area, local, writes } = consentTabs();
+    const gate = Promise.withResolvers();
+    let disconnect;
+    b.chrome.runtime.connect = options => ({
+      ...sevenTvWritePort(options), onDisconnect: { addListener(fn) { disconnect = fn; } }
+    });
+    area.beforeWrite = async () => {
+      await gate.promise;
+      if (fail) throw Error('QUOTA_BYTES');
+    };
+    b.settings.ui.compactFeedEnabled = true;
+    const edit = b.saveStorage(null, { onError() {} });
+    await flush();
+    disconnect();
+    area.beforeWrite = null;
+    const choice = b.saveSevenTvChoice({ checked: false });
+    await flush();
+    assert.equal(writes.length, 1);
+    gate.resolve();
+    assert.equal(await edit, !fail);
+    assert.ok(await choice);
+    assert.equal(local.settings.ui.compactFeedEnabled, !fail);
+    assert.equal(b.settings.ui.compactFeedEnabled, !fail);
+    assert.equal(local.settings.ui.sevenTvEnabled, undefined);
+    assert.equal(b.settings.ui.sevenTvEnabled, false);
+  });
+});
 
 function composerColorContext(mode) {
   const fixture = starterStorageContext();
@@ -3275,7 +3365,7 @@ test('Отзыв 7TV между заметкой и правкой не блок
   const choice = b.saveSevenTvChoice({ checked: false });
   b.settings.ui.cardRadius = 19;
   const edit = b.saveStorage();
-  for (const saving of [note, edit, choice]) {
+  for (const saving of [note, choice, edit]) {
     grants.shift()(true);
     await saving;
   }

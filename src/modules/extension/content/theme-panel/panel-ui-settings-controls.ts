@@ -48,14 +48,15 @@ async function writeSevenTvChoice(input) {
   input.disabled = true;
   input.checked = settings.ui.sevenTvEnabled;
   try {
-    if (pendingLocalSettingsWrite) await pendingLocalSettingsWrite;
     var storage = getExtensionStorage('local');
     if (!storage) {
       setStatus('Не удалось прочитать настройки. Выбор 7TV не сохранён.');
       return;
     }
     var choiceRevision;
-    var lock = {};
+    // Занимаем очередь при нажатии, чтобы более поздний выбор набора
+    // не обогнал тумблер. Ждём предыдущую правку только перед чтением.
+    var lock = { previousWrite: pendingLocalSettingsWrite };
     var saving = withLocalSettingsLock(storage, function (stored) {
       var before = stored || settings;
       var next = Object.assign({}, before, { ui: Object.assign({}, before.ui) });
