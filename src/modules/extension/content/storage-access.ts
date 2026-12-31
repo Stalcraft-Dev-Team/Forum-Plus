@@ -4,8 +4,8 @@
 
 var pendingLocalSettingsWrite = null;
 var pendingLocalOnlyWrite = null;
-// Обычная запись (например, заметки) может заменить общую квитанцию до onChanged.
-var pendingMusicWriteId = null;
+// До onChanged может завершиться ещё одна запись. Её отказ не отменяет предыдущую.
+var pendingMusicWrites = new Set();
 // Настройки, шаблоны и избранное пишутся разными очередями. Для экспорта
 // учитываем операции с момента нажатия кнопки сохранения до подтверждения.
 var pendingBackupWrites = new Set();
@@ -388,7 +388,7 @@ async function persistStorageWrite(values, areaName, settingsTimestamp, onError,
   try {
     if (!storage) throw new Error('Storage unavailable');
     if (areaName === 'sync' && isCloudPayloadTooLarge(payload, storage)) throw new Error('QUOTA_BYTES_PER_ITEM');
-    if (localMusicKey) pendingMusicWriteId = payload[WRITE_META_KEY].writeId;
+    if (localMusicKey) pendingMusicWrites.add(payload[WRITE_META_KEY].writeId);
     if (backgroundVolume) {
       var savedVolume = await chrome.runtime.sendMessage({
         type: 'FP_SAVE_PROFILE_VOLUME',
@@ -572,7 +572,7 @@ async function persistStorageWrite(values, areaName, settingsTimestamp, onError,
   } catch (error) {
     // У отклонённой записи не будет onChanged. Не снимаем метки более новых записей.
     var meta = payload[WRITE_META_KEY];
-    if (pendingMusicWriteId === meta?.writeId) pendingMusicWriteId = null;
+    if (localMusicKey) pendingMusicWrites.delete(meta?.writeId);
     var canRestorePanel = areaName !== 'sync' && payload[SETTINGS_KEY] && settingsTimestamp === undefined &&
       !options?.importing;
     // После потери порта снимок до set уже может предшествовать чужой записи.

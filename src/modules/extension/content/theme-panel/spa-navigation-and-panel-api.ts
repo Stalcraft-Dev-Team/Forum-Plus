@@ -108,8 +108,14 @@ try {
       // события прежний снимок другой вкладки не должен вернуть громкость
       // или запустить уже выключенный плеер. При записи без изменения поля
       // браузер может прислать только метаданные.
-      if (pendingMusicWriteId && pendingMusicWriteId === changes[WRITE_META_KEY]?.newValue?.writeId) {
-        pendingMusicWriteId = null;
+      var deliveredId = changes[WRITE_META_KEY]?.newValue?.writeId;
+      if (pendingMusicWrites.has(deliveredId)) {
+        // Фон объединяет соседние движения ползунка в одну запись.
+        // Событие последнего движения подтверждает и все предыдущие.
+        for (var musicId of pendingMusicWrites) {
+          pendingMusicWrites.delete(musicId);
+          if (musicId === deliveredId) break;
+        }
       }
       // Пока доставлялось событие соседней вкладки, мы могли уже сохранить
       // более новую ревизию. Откат её метки отменил бы таймер отправки в sync.
@@ -164,7 +170,7 @@ try {
       } else if (settingChange && !sevenTvChoiceOnly && !isSelfStorageWrite(area, SETTINGS_KEY, changes)) {
         if (!pendingLocalSettingsWrite) settingsStorageUpdatedAt = incomingSettingsTimestamp;
         var incoming = core.normalizeSettings(storedSettings);
-        if (pendingMusicWriteId && incomingSettingsTimestamp === panelAppearanceUpdatedAt) {
+        if (pendingMusicWrites.size && incomingSettingsTimestamp === panelAppearanceUpdatedAt) {
           incoming.ui.profileMusicEnabled = settings.ui.profileMusicEnabled;
           incoming.ui.profileMusicVolume = settings.ui.profileMusicVolume;
           incoming.ui.profileMusicHistory = settings.ui.profileMusicHistory;
