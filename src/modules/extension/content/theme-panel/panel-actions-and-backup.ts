@@ -82,13 +82,20 @@ async function applyForumSettingsSelection(nextSettings, nextGradient, moduleIds
   // Автоцвет хранится отдельно. Не затираем более позднюю правку или
   // палитру, которую не удалось прочитать. Сам набор к этому моменту записан.
   var result = true;
+  // Если первое чтение не состоялось, исходная палитра может появиться
+  // только сейчас. Ручная правка за время сохранения уже заменила бы объект.
+  var firstPaletteRead = autoGradRead.noCachedPalette && composerAutoGradState === autoGradBeforeSelection;
   var currentAutoGrad = getComposerAutoGradState(true, autoGradRead);
   var autoGradWarning = autoGradRead.failed || autoGradRead.unsaved;
   // При повторном выборе набора пробуем записать и ранее не сохранённое
   // отключение. Более позднюю правку оставляем в редакторе даже при сбое.
-  if (!autoGradRead.failed && currentAutoGrad === autoGradBeforeSelection &&
-      (currentAutoGrad.enabled || autoGradRead.unsaved)) {
-    autoGradWarning = !saveComposerAutoGradState({ enabled: false });
+  if ((currentAutoGrad === autoGradBeforeSelection || firstPaletteRead) && (currentAutoGrad.enabled || autoGradRead.unsaved)) {
+    if (autoGradRead.failed) {
+      // Не перезаписываем непрочитанную палитру. До повторной попытки
+      // предпросмотр и отправка в этой вкладке уже используют текст без окраски.
+      composerAutoGradState = Object.assign({}, currentAutoGrad, { enabled: false });
+      composerAutoGradUnsaved = true;
+    } else autoGradWarning = !saveComposerAutoGradState({ enabled: false });
   }
   if (autoGradWarning) {
     result = { autoColorWarning: 'Настройки сохранены. Не удалось подтвердить отключение автоцвета и градиента. Проверьте их в студии редактора после перезагрузки.' };

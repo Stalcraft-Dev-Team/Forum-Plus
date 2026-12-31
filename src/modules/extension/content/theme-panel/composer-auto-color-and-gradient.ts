@@ -53,6 +53,7 @@ function getComposerAutoGradState(refresh, readStatus) {
   } catch (_err) {
     if (readStatus) readStatus.failed = true;
     if (composerAutoGradState) return composerAutoGradState;
+    if (readStatus) readStatus.noCachedPalette = true;
   }
   composerAutoGradState = {
     enabled: enabled,

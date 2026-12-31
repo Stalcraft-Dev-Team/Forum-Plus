@@ -1123,6 +1123,39 @@ test('Частичный отказ хранилища автоцвета вид
   }
 });
 
+test('Отказ чтения палитры отключает автоцвет до отправки и не затирает цвета на диске (#209)', async () => {
+  for (const mode of ['solid', 'gradient']) for (const fail of [1, 2, 'both', 'cold']) {
+    const { ctx, apply, deliverColor } = composerColorContext(mode);
+    const storage = ctx.window.localStorage, read = storage.getItem;
+    const original = read(ctx.COMPOSER_AUTO_GRAD_STORAGE_KEY);
+    if (fail === 'cold') ctx.composerAutoGradState = ctx.composerAutoGradRaw = null;
+    let reads = 0;
+    storage.getItem = key => {
+      if (++reads === fail || fail === 'both' || (fail === 'cold' && reads === 1)) throw Error('Storage unavailable');
+      return read(key);
+    };
+    assert.match((await apply('off')).autoColorWarning, /автоцвет/i);
+    storage.getItem = read;
+    assert.equal(read(ctx.COMPOSER_AUTO_GRAD_STORAGE_KEY), original);
+    assert.equal(ctx.formatComposerBodyForPreview('hi'), 'hi');
+    deliverColor();
+    const field = { value: 'hi' };
+    assert.equal(ctx.applyAutoGradientToTextareaBeforeSubmit(field), false);
+    assert.equal(field.value, 'hi');
+    assert.equal(await apply('off'), true);
+    assert.deepEqual(JSON.parse(read(ctx.COMPOSER_AUTO_GRAD_STORAGE_KEY)), { ...JSON.parse(original), enabled: false });
+  }
+});
+
+test('При отказе чтения палитры новая ручная правка остаётся приоритетной (#209)', async () => {
+  const { ctx, apply } = composerColorContext('solid');
+  ctx.window.localStorage.getItem = () => { throw Error('Storage unavailable'); };
+  const saving = apply('off');
+  ctx.saveComposerAutoGradState({ enabled: true, solidColor: '#abcdef' });
+  assert.match((await saving).autoColorWarning, /автоцвет/i);
+  assert.equal(ctx.formatComposerBodyForPreview('hi'), '[color=#abcdef]hi[/color]');
+});
+
 test('Отказ записи автоцвета во время смены набора не возвращает окраску при отправке (#206)', async () => {
   const { ctx, apply, deliverColor } = composerColorContext('solid');
   const send = ctx.sendBgMessage;
