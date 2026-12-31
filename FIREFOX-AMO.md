@@ -93,7 +93,7 @@ Profile music and history recording default to off on install and on update if t
 
 Under “Профили” (Profiles), “Доступ к SoundCloud” opens permissions.html. On confirmation, permissions.request() uses the existing optional host patterns to request only five HTTPS hosts. These are on.soundcloud.com for short links, soundcloud.com and a-v2.sndcdn.com for the shared client ID (read from script text without execution), api-v2.soundcloud.com for metadata and stream URLs, and wave.sndcdn.com for waveforms. Existing broad access can cover these hosts. The ID is cached locally for one day and stream URLs are reused in memory for up to 90 seconds.
 
-The player loads audio and artwork directly from SoundCloud and its CDN. The extension bundles hls.js. It may also embed the w.soundcloud.com widget or the www.youtube.com player. These services and their CDNs see the user's IP address. YouTube needs no extra host permission. Music links and video IDs fall under websiteContent.
+The player loads audio and artwork directly from SoundCloud and its CDN. The extension bundles hls.js and loads it only for HLS playback. It may also embed the w.soundcloud.com widget or the www.youtube.com player. These services and their CDNs see the user's IP address. YouTube needs no extra host permission. Music links and video IDs fall under websiteContent.
 
 Music history stays local and is excluded from browser sync. Full backups include up to 50 entries (track URL, title, username and timestamp). Forum+ warns before replacing or clearing history. Older files without this section preserve the local list. An invalid section cancels the import.
 

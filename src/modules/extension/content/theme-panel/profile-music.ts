@@ -61,6 +61,7 @@ function isMusicTargetActive(player) {
 }
 
 function releaseProfileAudio(player) {
+  player.barObserver?.disconnect();
   clearTimeout(player.linkTimer);
   clearTimeout(player.transferTimer);
   clearTimeout(player.hoverDelay);
@@ -113,6 +114,7 @@ function stopProfileMusic() {
   }
   // Новый плеер уже независим. Завершаем только старый источник.
   previous.visibility?.disconnect();
+  previous.barObserver?.disconnect();
   previous.resize?.disconnect();
   cancelAnimationFrame(previous.frame);
   clearTimeout(previous.clipTimer);
@@ -338,7 +340,11 @@ async function startProfileAudio(player) {
       player.pendingSource = false;
       // После ожидания клика доступ мог измениться. Даже для кэша фон заново проверяет права.
       if (!player.stream) return loadProfileMusic(player);
-      attachProfileStream(player, player.stream);
+      var source = player.stream;
+      var hlsClass = source.hls ? await loadProfileHls() : null;
+      if (attempt !== player.attempt || source !== player.stream || !isCurrentMusicPlayer(player)) return;
+      if (source.hls && player === profileMusic && !isMusicTargetActive(player)) return stopProfileMusic();
+      attachProfileStream(player, source, hlsClass);
       if (attempt !== player.attempt) return;
     }
     var currentStream = player.stream;
@@ -476,14 +482,25 @@ function handleProfileStreamError(player, stream, reason) {
   loadProfileMusic(player, reason);
 }
 
-function attachProfileStream(player, stream) {
+// import() кэширует модуль в изолированном контексте вкладки. Обычным трекам он не нужен.
+async function loadProfileHls() {
+  try {
+    var module = await import(chrome.runtime.getURL('src/hls.min.js'));
+    return module.default;
+  } catch (_) {
+    // Если браузер не загрузил библиотеку, остаются нативное HLS и резервные форматы.
+    return null;
+  }
+}
+
+function attachProfileStream(player, stream, Hls) {
   var audio = player.audio;
   audio.onerror = function () {
     var code = audio.error?.code;
     if (!code || code === 1) return;
     handleProfileStreamError(player, stream, ({ 2: 'network', 3: 'decode', 4: 'source' })[code] || 'media');
   };
-  if (stream.hls && typeof Hls !== 'undefined' && Hls.isSupported()) {
+  if (stream.hls && Hls?.isSupported()) {
     var hls = player.hls = new Hls({ enableWorker: false, startPosition: player.start });
     hls.on(Hls.Events.ERROR, function (_, data) {
       if (player.stream !== stream || player.hls !== hls) return;

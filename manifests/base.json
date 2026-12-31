@@ -34,7 +34,6 @@
         "https://forum.exbo.net/*"
       ],
       "js": [
-        "src/hls.min.js",
         "src/core.js",
         "src/content.js"
       ],
@@ -59,6 +58,7 @@
     {
       "resources": [
         "profile-reader.html",
+        "src/hls.min.js",
         "assets/whats-new-7tv.gif",
         "icons/albatross.png",
         "icons/raincoat.png",

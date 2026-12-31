@@ -931,6 +931,98 @@ test('До запуска альбом сохраняет трек при вре
   }
 });
 
+test('HLS упакован локально для форума и не входит в стартовые скрипты (#197)', () => {
+  const manifest = JSON.parse(fs.readFileSync(new URL('../manifests/base.json', import.meta.url), 'utf8'));
+  const asset = 'src/hls.min.js';
+  assert(!manifest.content_scripts.some(entry => entry.js?.includes(asset)));
+  const resources = manifest.web_accessible_resources.filter(entry => entry.resources.includes(asset));
+  assert.deepEqual(resources.map(entry => entry.matches), [['https://forum.exbo.net/*']]);
+  assert.match(fs.readFileSync(new URL('../webpack.config.js', import.meta.url), 'utf8'),
+    /'node_modules\/hls\.js\/dist\/hls\.min\.mjs': 'src\/hls\.min\.js'/);
+});
+
+test('Библиотека требуется только HLS, поздний импорт не запускает старую песню (#197)', async () => {
+  for (const mode of ['progressive', 'hls', 'changed', 'closed']) {
+    const ctx = musicPlayer();
+    const stream = { hls: mode !== 'progressive' };
+    let resolve, imports = 0, attached = 0, plays = 0;
+    const player = ctx.profileMusicPreview = {
+      context: { state: 'running' }, audio: { async play() { plays++; } },
+      attempt: 0, pendingSource: true, stream, button: {}
+    };
+    const ctor = class {};
+    Object.assign(ctx, {
+      settings: { ui: { profileMusicVolume: 0 } }, setTimeout, setProfileMusicGain() {},
+      showProfileMusicButton() {},
+      loadProfileHls() { imports++; return new Promise(done => { resolve = done; }); },
+      attachProfileStream(_player, input, Hls) {
+        assert.equal(input, stream);
+        assert.equal(Hls, stream.hls ? ctor : null);
+        attached++;
+      }
+    });
+    const result = ctx.startProfileAudio(player);
+    if (mode === 'changed') { player.attempt++; player.stream = {}; }
+    if (mode === 'closed') ctx.profileMusicPreview = null;
+    resolve?.(ctor);
+    await result;
+    assert.equal(imports, Number(stream.hls));
+    assert.equal(plays, Number(mode === 'hls' || mode === 'progressive'));
+    assert.equal(attached, plays);
+  }
+});
+
+test('При недоступности модуля HLS сохраняется нативный путь или переход на запасной источник (#197)', () => {
+  const ctx = musicPlayer();
+  const audio = { canPlayType: () => 'maybe' };
+  const stream = { hls: true, url: 'https://test.sndcdn.com/test.m3u8' };
+  ctx.DOMException = DOMException;
+  ctx.attachProfileStream({ audio }, stream, null);
+  assert.equal(audio.src, stream.url);
+  audio.canPlayType = () => '';
+  assert.throws(() => ctx.attachProfileStream({ audio }, stream, null), { name: 'NotSupportedError' });
+});
+
+test('За экраном шкала не запрашивает кадры и при возврате сразу показывает текущую позицию (#175)', () => {
+  const ctx = musicPlayer();
+  const frames = new Set(), positions = [];
+  let intersect, disconnected = false;
+  const control = { addEventListener() {} };
+  const bar = { setAttribute() {}, querySelector: () => control };
+  Object.assign(ctx, {
+    profileMusic: { audio: { currentTime: 3 }, playing: true, volume: 0 },
+    performance, settings: { ui: { profileMusicIntensity: 50 } },
+    requestAnimationFrame(fn) { frames.add(fn); return fn; }, cancelAnimationFrame(fn) { frames.delete(fn); },
+    ResizeObserver: class { observe() {} disconnect() {} },
+    IntersectionObserver: class {
+      constructor(fn) { intersect = visible => fn([{ isIntersecting: visible }]); }
+      observe(target) { assert.equal(target, bar); }
+      disconnect() { disconnected = true; }
+    }
+  });
+  ctx.document.createElement = () => bar;
+  ctx.window.matchMedia = () => ({ matches: false });
+  vm.runInNewContext(fs.readFileSync(new URL('../src/modules/extension/content/theme-panel/profile-music-bar.ts', import.meta.url), 'utf8'), ctx);
+  ctx.paintProfileMusic = player => positions.push(player.audio.currentTime);
+  ctx.syncProfileBarLevel = () => {};
+  const player = ctx.profileMusic;
+  ctx.mountProfileMusicBar(player, { appendChild() {} });
+  intersect(true);
+  assert.equal(frames.size, 1);
+  intersect(false);
+  assert.equal(frames.size, 0);
+  player.audio.currentTime = 7;
+  ctx.refreshProfileMusicBar(player);
+  assert.deepEqual(positions, [3]);
+  assert.equal(player.playing, true);
+  intersect(true);
+  assert.deepEqual(positions, [3, 7]);
+  assert.equal(frames.size, 1);
+  ctx.releaseProfileTrack = () => {};
+  ctx.releaseProfileAudio(player);
+  assert.equal(disconnected, true);
+});
+
 test('Closing a playing profile fades the old source and leaves a new player alone', () => {
   const ctx = musicPlayer();
   let cleanup, released, ramp;

@@ -70,6 +70,14 @@ function mountProfileMusicBar(player, card) {
     if ((player.audio || player.widget) && !bar.hidden) paintProfileMusic(player);
   });
   player.resize.observe(player.canvas);
+  if (typeof IntersectionObserver !== 'undefined') {
+    player.barObserver = new IntersectionObserver(function (entries) {
+      if (player !== profileMusic) return;
+      player.barOffscreen = !entries[entries.length - 1].isIntersecting;
+      refreshProfileMusicBar(player);
+    });
+    player.barObserver.observe(bar);
+  }
   card.appendChild(bar);
   syncProfileBarLevel(player);
 }
@@ -81,6 +89,7 @@ function profileMusicLength(player) {
 }
 
 function paintProfileMusic(player) {
+  if (player.barOffscreen) return;
   var length = profileMusicLength(player);
   var elapsed = Math.max(0, (player.widget || player.audio).currentTime - player.start);
   var progress = length ? Math.min(1, elapsed / length) : 0;
@@ -212,7 +221,7 @@ function refreshProfileMusicBar(player) {
   cancelAnimationFrame(player.frame);
   var last = -Infinity;
   function draw(now) {
-    if (!(player.audio || player.widget) || player !== profileMusic) return;
+    if (player.barOffscreen || !(player.audio || player.widget) || player !== profileMusic) return;
     if (now - last >= (settings.ui.profileMusicStyle === 'minimal' || player.reducedMotion.matches || !settings.ui.profileMusicIntensity ? 250 : 16)) {
       paintProfileMusic(player);
       last = now;
