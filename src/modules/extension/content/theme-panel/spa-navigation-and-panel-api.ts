@@ -108,9 +108,8 @@ try {
       // события прежний снимок другой вкладки не должен вернуть громкость
       // или запустить уже выключенный плеер. При записи без изменения поля
       // браузер может прислать только метаданные.
-      var musicReceipt = pendingSelfWriteByKey['local:' + SETTINGS_KEY];
-      if (musicReceipt?.localMusic && musicReceipt.writeId === changes[WRITE_META_KEY]?.newValue?.writeId) {
-        musicReceipt.confirmed = true;
+      if (pendingMusicWriteId && pendingMusicWriteId === changes[WRITE_META_KEY]?.newValue?.writeId) {
+        pendingMusicWriteId = null;
       }
       // Пока доставлялось событие соседней вкладки, мы могли уже сохранить
       // более новую ревизию. Откат её метки отменил бы таймер отправки в sync.
@@ -165,7 +164,7 @@ try {
       } else if (settingChange && !sevenTvChoiceOnly && !isSelfStorageWrite(area, SETTINGS_KEY, changes)) {
         if (!pendingLocalSettingsWrite) settingsStorageUpdatedAt = incomingSettingsTimestamp;
         var incoming = core.normalizeSettings(storedSettings);
-        if (musicReceipt?.localMusic && !musicReceipt.confirmed && incomingSettingsTimestamp === panelAppearanceUpdatedAt) {
+        if (pendingMusicWriteId && incomingSettingsTimestamp === panelAppearanceUpdatedAt) {
           incoming.ui.profileMusicEnabled = settings.ui.profileMusicEnabled;
           incoming.ui.profileMusicVolume = settings.ui.profileMusicVolume;
           incoming.ui.profileMusicHistory = settings.ui.profileMusicHistory;

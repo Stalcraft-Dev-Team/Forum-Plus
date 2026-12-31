@@ -4,6 +4,8 @@
 
 var pendingLocalSettingsWrite = null;
 var pendingLocalMusicWrite = null;
+// Обычная запись (например, заметки) может заменить общую квитанцию до onChanged.
+var pendingMusicWriteId = null;
 // Настройки, шаблоны и избранное пишутся разными очередями. Для экспорта
 // учитываем операции с момента нажатия кнопки сохранения до подтверждения.
 var pendingBackupWrites = new Set();
@@ -363,6 +365,11 @@ async function persistStorageWrite(values, areaName, settingsTimestamp, onError,
   var confirmedNotes, panelSnapshot;
   var lock = {};
   var localMusicKey = options?.localMusicKey;
+  var backgroundVolume = localMusicKey === 'profileMusicVolume' && storage && typeof chrome.runtime.sendMessage === 'function';
+  if (backgroundVolume) {
+    // Не сериализуем весь фон для подписи каждого движения ползунка.
+    values = { [SETTINGS_KEY]: { ui: { profileMusicVolume: values[SETTINGS_KEY].ui.profileMusicVolume } } };
+  }
   var payload = prepareStorageWritePayload(values, areaName, localMusicKey ? previousTimestamp : settingsTimestamp);
   function isLatestPanelWrite() {
     return pendingSelfWriteByKey['local:' + SETTINGS_KEY]?.writeId === payload[WRITE_META_KEY].writeId;
@@ -380,7 +387,15 @@ async function persistStorageWrite(values, areaName, settingsTimestamp, onError,
   try {
     if (!storage) throw new Error('Storage unavailable');
     if (areaName === 'sync' && isCloudPayloadTooLarge(payload, storage)) throw new Error('QUOTA_BYTES_PER_ITEM');
-    if (areaName !== 'sync' && payload[SETTINGS_KEY]) {
+    if (localMusicKey) pendingMusicWriteId = payload[WRITE_META_KEY].writeId;
+    if (backgroundVolume) {
+      var savedVolume = await chrome.runtime.sendMessage({
+        type: 'FP_SAVE_PROFILE_VOLUME',
+        volume: payload[SETTINGS_KEY].ui.profileMusicVolume,
+        writeMeta: payload[WRITE_META_KEY]
+      });
+      if (savedVolume !== true) throw new Error('Volume not saved');
+    } else if (areaName !== 'sync' && payload[SETTINGS_KEY]) {
       var replacingTemplates = options?.importing && Object.hasOwn(payload, COMPOSER_TEMPLATES_KEY);
       var replacingMusicHistory = options?.importing && Object.hasOwn(payload, 'fpMusicHistory');
       var readAppearance = noteKey || queuedBase || options?.reset;
@@ -517,7 +532,6 @@ async function persistStorageWrite(values, areaName, settingsTimestamp, onError,
         }
         var pending = pendingSelfWriteByKey['local:' + SETTINGS_KEY];
         if (pending?.writeId === payload[WRITE_META_KEY].writeId) {
-          if (localMusicKey) pending.localMusic = true;
           // Пока ждали очередь, onChanged мог вернуть время предыдущей
           // записи. Сохраняем ревизию только самой новой локальной правки.
           if (settingsTimestamp === undefined) settingsStorageUpdatedAt = getSettingsStorageTimestamp(next);
@@ -535,6 +549,7 @@ async function persistStorageWrite(values, areaName, settingsTimestamp, onError,
   } catch (error) {
     // У отклонённой записи не будет onChanged. Не снимаем метки более новых записей.
     var meta = payload[WRITE_META_KEY];
+    if (pendingMusicWriteId === meta?.writeId) pendingMusicWriteId = null;
     var canRestorePanel = areaName !== 'sync' && payload[SETTINGS_KEY] && settingsTimestamp === undefined &&
       !options?.importing;
     // После потери порта снимок до set уже может предшествовать чужой записи.
@@ -575,13 +590,14 @@ async function persistStorageWrite(values, areaName, settingsTimestamp, onError,
     return false;
   }
   if (areaName !== 'sync' && payload[SETTINGS_KEY]) {
-    // Браузер мог подтвердить запись уже после выдачи очереди другой вкладке.
-    // Не применяем старый снимок даже на один кадр. Прямое чтение требуется
-    // только при обрыве порта во время set, саму запись не повторяем.
-    if (lock.disconnected) {
+    // После обрыва порта или фоновой записи у вкладки нет свежего снимка.
+    // Для серии движений достаточно одного чтения после последнего ответа.
+    if (backgroundVolume && !isLatestPanelWrite()) return true;
+    if (lock.disconnected || backgroundVolume) {
       var keys = [SETTINGS_KEY, GRADIENT_KEY, PRESET_KEY];
       if (options?.reset) keys.push(ONBOARDING_KEY);
       var latest = await recoverPanelSnapshot(keys, isLatestPanelWrite);
+      if (backgroundVolume && !isLatestPanelWrite()) return true;
       if (options) options.reconciled = true;
       // Следующая правка ещё может завершиться отказом. Таймер перед
       // отправкой сверит согласие и идентификатор именно этой записи.

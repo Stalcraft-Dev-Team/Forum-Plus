@@ -5,6 +5,46 @@ var ONBOARDING_KEY = 'forumPlusOnboardingPending';
 var ENABLED_MODULES_KEY = 'fpp_enabled_modules';
 var moduleSelectionQueue = Promise.resolve();
 
+// Ползунок меняет одно число, а настройки могут содержать многомегабайтный фон.
+// Последнее движение сохраняет сам фоновой скрипт, даже если вкладка уже закрыта.
+var profileVolumeBatch = null;
+function handleProfileVolume(msg, sender, sendResponse) {
+  var meta = msg.writeMeta;
+  if (sender.id !== chrome.runtime.id || !sender.url?.startsWith(FORUM_HOME_URL) ||
+      !Number.isInteger(msg.volume) || msg.volume < 0 || msg.volume > 100 ||
+      typeof meta?.tabId !== 'string' || !meta.tabId || typeof meta.writeId !== 'string' ||
+      !meta.writeId.startsWith(meta.tabId + ':')) {
+    sendResponse(false);
+    return false;
+  }
+  var batch = profileVolumeBatch;
+  // Не переносим движение через другую запись настроек или правку другой вкладки.
+  if (!batch || batch.queue !== moduleSelectionQueue || batch.tabId !== meta.tabId) {
+    batch = profileVolumeBatch = { tabId: meta.tabId };
+    var delay = new Promise(function (resolve) { setTimeout(resolve, 80); });
+    batch.queue = moduleSelectionQueue = moduleSelectionQueue.then(async function () {
+      await delay;
+      var local = await chrome.storage.local.get(['exboQrSettings']);
+      if (profileVolumeBatch === batch) profileVolumeBatch = null;
+      var current = local.exboQrSettings || {};
+      await chrome.storage.local.set({
+        exboQrSettings: Object.assign({}, current, {
+          ui: Object.assign({}, current.ui, { profileMusicVolume: batch.volume })
+        }),
+        forumPlusWriteMeta: { tabId: batch.tabId, writeId: batch.writeId, keys: ['exboQrSettings'] }
+      });
+      return true;
+    }).catch(function () {
+      if (profileVolumeBatch === batch) profileVolumeBatch = null;
+      return false;
+    });
+  }
+  batch.volume = msg.volume;
+  batch.writeId = meta.writeId;
+  batch.queue.then(sendResponse).catch(function () { /* Вкладка уже закрыта. */ });
+  return true;
+}
+
 function handleModuleSelection(msg, sender, sendResponse) {
   var starter = msg.type === 'FP_SAVE_STARTER_SELECTION';
   var patch = msg.values?.[ENABLED_MODULES_KEY];
@@ -1106,6 +1146,7 @@ chrome.runtime.onMessage.addListener(function (msg, sender, sendResponse) {
   if (!msg || typeof msg.type !== 'string') {
     return false;
   }
+  if (msg.type === 'FP_SAVE_PROFILE_VOLUME') return handleProfileVolume(msg, sender, sendResponse);
   if (msg.type === 'FP_REQUEST_SOUNDCLOUD_ACCESS') {
     if (sender.id !== chrome.runtime.id || !sender.url?.startsWith(FORUM_HOME_URL)) {
       sendResponse({ ok: false });

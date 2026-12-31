@@ -5338,6 +5338,119 @@ function musicPanelControl(ctx, key, value) {
   return ctx.pendingLocalSettingsWrite;
 }
 
+function volumeWorkerFixture({ ctx, area }) {
+  const local = {
+    async get() { return { exboQrSettings: (await area.get(['settings'])).settings }; },
+    async set({ exboQrSettings, forumPlusWriteMeta }) {
+      return area.set({ settings: exboQrSettings, meta: { ...forumPlusWriteMeta, keys: ['settings'] } });
+    }
+  };
+  const worker = vm.createContext({ chrome: { runtime: { id: 'test' }, storage: { local } }, setTimeout: setImmediate });
+  const code = read('../../background.js');
+  vm.runInContext(code.slice(0, code.indexOf('function handleModuleSelection')), worker);
+  const forum = { id: 'test', url: 'https://forum.exbo.net/u/example' };
+  const send = (msg, sender = forum) => new Promise(resolve => worker.handleProfileVolume(msg, sender, resolve));
+  ctx.chrome.runtime.sendMessage = msg => {
+    assert.equal(msg.type, 'FP_SAVE_PROFILE_VOLUME');
+    assert.ok(JSON.stringify(msg).length < 256);
+    return send(msg);
+  };
+  return { worker, send };
+}
+
+test('Серия движений ползунка до нуля сохраняется одной фоновой записью без замены заметки (#203)', async () => {
+  const fixture = cloudSyncTabs();
+  const { ctx, local, writes, timers } = fixture;
+  const { worker } = volumeWorkerFixture(fixture);
+  const image = 'data:image/gif;base64,' + 'A'.repeat(2_000_000);
+  Object.assign(local.settings.ui, { bgImageUrl: image, profileMusicVolume: 32, profileMusicEnabled: true });
+  ctx.settings = core.normalizeSettings(local.settings);
+  ctx.confirmedPanelBase = ctx.capturePanelBase(ctx.settings);
+  const pending = [];
+  for (let volume = 31; volume >= 0; volume--) {
+    pending.push(musicPanelControl(ctx, 'profileMusicVolume', volume));
+    assert.equal(ctx.settings.ui.profileMusicVolume, volume);
+  }
+  assert.equal(writes.length, 0);
+  local.settings.ui.userNotes = { bob: 'из соседней вкладки' };
+  local.settings.ui.profileMusicEnabled = false;
+  local.settings.cloudWriteId = 'note';
+  await worker.moduleSelectionQueue;
+  assert.ok((await Promise.all(pending)).every(Boolean));
+  assert.equal(writes.length, 1);
+  assert.equal(writes[0].meta.writeId, 'test:32');
+  assert.equal(local.settings.storageUpdatedAt, 123);
+  assert.equal(local.settings.cloudWriteId, 'note');
+  assert.equal(local.settings.ui.bgImageUrl.length, image.length);
+  for (const { ui } of [ctx.settings, local.settings]) {
+    assert.equal(ui.userNotes.bob, 'из соседней вкладки');
+    assert.equal(ui.profileMusicVolume, 0);
+    assert.equal(ui.profileMusicEnabled, false);
+  }
+  assert.equal(ctx.pendingLocalMusicWrite, null);
+  assert.equal(timers.length, 0);
+});
+
+test('Закрытие вкладки не прерывает запись громкости, очередь разделяет вкладки и правки (#203)', async () => {
+  const fixture = cloudSyncTabs();
+  const { worker, send } = volumeWorkerFixture(fixture);
+  const msg = (tabId, volume) => ({ volume, writeMeta: { tabId, writeId: tabId + ':' + volume } });
+  assert.equal(await send(msg('a', 100), { id: 'other', url: 'https://forum.exbo.net/' }), false);
+  assert.equal(await send(msg('a', 101)), false);
+  assert.equal(await send(msg('a', -1)), false);
+  assert.equal(await send(msg('a', '0')), false);
+  assert.equal(await send({ volume: 0 }), false);
+  assert.equal(fixture.writes.length, 0);
+  worker.handleProfileVolume(msg('a', 9), { id: 'test', url: 'https://forum.exbo.net/' }, () => { throw Error('closed'); });
+  const other = send(msg('b', 8));
+  worker.moduleSelectionQueue = worker.moduleSelectionQueue.then(() => {
+    assert.equal(fixture.local.settings.ui.profileMusicVolume, 8);
+    fixture.local.settings.ui.profileMusicHistory = true;
+  });
+  const last = send(msg('b', 0));
+  assert.ok(await other);
+  assert.ok(await last);
+  assert.deepEqual(fixture.writes.map(w => w.settings.ui.profileMusicVolume), [9, 8, 0]);
+  assert.equal(fixture.local.settings.ui.profileMusicHistory, true);
+});
+
+test('Облако дожидается фоновой записи громкости, даже если изменились заметки (#203)', async () => {
+  const fixture = cloudSyncTabs();
+  const { ctx, local, timers, cloud } = fixture;
+  volumeWorkerFixture(fixture);
+  local.cloudAck = local.settings.cloudWriteId = 'confirmed';
+  installCloudRestore(ctx, { settings: { storageUpdatedAt: 456, ui: {
+    cloudSyncEnabled: true, profileMusicVolume: 88, userNotes: { user: 'новая' }
+  } } });
+  const changing = musicPanelControl(ctx, 'profileMusicVolume', 0);
+  const restoring = ctx.restoreCloudSettings(false);
+  assert.ok(await changing);
+  assert.ok(await restoring);
+  for (const { ui } of [ctx.settings, local.settings]) {
+    assert.equal(ui.userNotes.user, 'новая');
+    assert.equal(ui.profileMusicVolume, 0);
+  }
+  assert.equal(local.settings.storageUpdatedAt, 456);
+  assert.equal(timers.length, 0);
+  assert.equal(cloud.length, 0);
+});
+
+test('Отказ фоновой записи возвращает громкость и не блокирует следующий ввод (#203)', async () => {
+  const fixture = cloudSyncTabs();
+  const { ctx, area, local } = fixture;
+  volumeWorkerFixture(fixture);
+  ctx.document = { querySelector: () => null };
+  local.settings.ui.profileMusicVolume = 13;
+  const save = area.set;
+  area.set = async () => { throw Error('QUOTA_BYTES'); };
+  assert.equal(await musicPanelControl(ctx, 'profileMusicVolume', 0), false);
+  assert.equal(ctx.settings.ui.profileMusicVolume, 13);
+  assert.equal(ctx.pendingMusicWriteId, null);
+  area.set = save;
+  assert.ok(await musicPanelControl(ctx, 'profileMusicVolume', 4));
+  assert.equal(local.settings.ui.profileMusicVolume, 4);
+});
+
 test('Локальные настройки музыки не отправляют старую заметку поверх свежей облачной (#198)', async t => {
   for (const [key, value] of [['profileMusicVolume', 0], ['profileMusicEnabled', false], ['profileMusicHistory', true]]) {
     await t.test(key, async () => {
@@ -7080,7 +7193,7 @@ test('Общий выключатель закрывает галерею и п�
     panel: { querySelector: () => null }, galleryModal: { hidden: false }, mediaLightbox: { hidden: false },
     chrome: { storage: { onChanged: { addListener(fn) { onChanged = fn; } } } },
     togglePanel() {}, globalEnabled: true, isSelfStorageWrite: () => false,
-    WRITE_META_KEY: 'forumPlusWriteMeta', pendingSelfWriteByKey: {},
+    WRITE_META_KEY: 'forumPlusWriteMeta', pendingMusicWriteId: null,
     syncLocalFontStorageChanges() {}, clearHoveredPostHighlight() {}, syncForumThemeRoot() {},
     syncLauncherAndPanelLayout() {}, applyPostEnhancements() {},
     closeThreadGalleryModal() { ctx.galleryModal.hidden = true; },
