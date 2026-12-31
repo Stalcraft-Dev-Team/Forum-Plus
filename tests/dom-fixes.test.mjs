@@ -5451,6 +5451,58 @@ test('Отказ фоновой записи возвращает громкос
   assert.equal(local.settings.ui.profileMusicVolume, 4);
 });
 
+test('Автоотключение зимнего режима не затирает местный выбор другой вкладки с той же меткой (#204)', async () => {
+  for (const [key, value] of [['profileMusicEnabled', false], ['profileMusicVolume', 0], ['profileMusicHistory', false]]) {
+    const { ctx: a, second: { ctx: b }, local, writes } = cloudSyncTabs();
+    Object.assign(local.settings.ui, {
+      profileMusicEnabled: true, profileMusicVolume: 70, profileMusicHistory: true, cloudSyncEnabled: false,
+      newYearMode: true, extensionTheme: 'newyear', newYearAutoStopJan11: true
+    });
+    for (const tab of [a, b]) {
+      tab.settings = core.normalizeSettings(local.settings);
+      tab.confirmedPanelBase = tab.capturePanelBase(tab.settings);
+    }
+    a.core = { ...core, getNewYearCountdown: () => ({ isHolidaySeason: false }) };
+    installCloudRestore(a, {});
+    const grant = delaySettingsLock(a);
+    const pending = a.restoreStartupSettings(structuredClone(local), a.stopExpiredNewYearMode(a.settings.ui));
+    await flush();
+    assert.ok(await musicPanelControl(b, key, value));
+    grant();
+    await pending;
+    assert.deepEqual(writes.map(({ settings }) => [settings.storageUpdatedAt, settings.ui[key], settings.ui.newYearMode]),
+      [[123, value, true], [123, value, false]]);
+    assert.equal(local.settings.ui.extensionTheme, 'classic');
+  }
+});
+
+test('Отказ заметки не снимает защиту от поздних событий громкости и тумблеров музыки (#175)', async () => {
+  for (const [key, value] of [['profileMusicEnabled', false], ['profileMusicVolume', 0], ['profileMusicHistory', false]]) {
+    const fixture = cloudSyncTabs();
+    const { ctx: a, second: { ctx: b }, area, local, writes } = fixture;
+    volumeWorkerFixture({ ctx: b, area });
+    Object.assign(local.settings.ui, { profileMusicEnabled: true, profileMusicVolume: 20, profileMusicHistory: true });
+    const original = structuredClone(local.settings);
+    for (const tab of [a, b]) {
+      tab.settings = core.normalizeSettings(local.settings);
+      tab.confirmedPanelBase = tab.capturePanelBase(tab.settings);
+    }
+    const notify = listenForLocalWrites(b);
+    assert.ok(await musicPanelControl(a, 'profileMusicVolume', 12));
+    assert.ok(await musicPanelControl(b, key, value));
+    b.document = { querySelector: () => null };
+    area.set = async () => { throw Error('QUOTA_BYTES'); };
+    b.settings.ui.userNotes = { bob: 'tmp' };
+    assert.equal(await b.saveStorage('bob'), false);
+    assert.equal(b.settings.ui[key], value);
+    notify(writes[0], original);
+    assert.equal(b.settings.ui[key], value);
+    notify(writes[1], writes[0].settings);
+    assert.equal(b.settings.ui[key], value);
+    assert.equal(b.pendingMusicWriteId, null);
+  }
+});
+
 test('Локальные настройки музыки не отправляют старую заметку поверх свежей облачной (#198)', async t => {
   for (const [key, value] of [['profileMusicVolume', 0], ['profileMusicEnabled', false], ['profileMusicHistory', true]]) {
     await t.test(key, async () => {

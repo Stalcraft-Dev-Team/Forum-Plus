@@ -465,12 +465,13 @@ async function persistStorageWrite(values, areaName, settingsTimestamp, onError,
           if (settingsTimestamp !== undefined && getSettingsStorageTimestamp(current) !== (options?.fromTimestamp ?? settingsTimestamp)) {
             throw new Error('Settings changed');
           }
+          // И восстановление из облака, и автоотключение зимнего режима
+          // могут ждать очередь, пока музыку или 7TV меняют с той же меткой.
+          if (settingsTimestamp !== undefined) applyLocalUiForCloudRestore(next.ui, normalizePanelSettings(current).ui);
           if (options?.fromTimestamp !== undefined) {
             // Первая установка может восстановить профиль из sync. Нулевая
             // метка у существующей копии сама по себе такого права не даёт.
             if (current ? !cloudEnabled : !options.freshRestore) throw new Error('Settings changed');
-            // Соседняя вкладка могла изменить выбор после первого чтения local.
-            applyLocalUiForCloudRestore(next.ui, normalizePanelSettings(current).ui);
           } else {
             // Совпадение времени не гарантирует, что в панели актуальные
             // заметки. Обычная настройка никогда не заменяет их своим снимком.
