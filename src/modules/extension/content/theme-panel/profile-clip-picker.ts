@@ -213,6 +213,11 @@ musicDetailsButton.addEventListener('click', async function (event) {
       clipInfo.textContent = 'Откройте «Профили» → «Доступ к SoundCloud», затем повторите загрузку.';
       return;
     }
+    if (info?.error === 'rateLimit') {
+      clipInfo.textContent = 'SoundCloud временно ограничил запросы. Повторите после ' +
+        new Date(info.retryAt).toLocaleTimeString() + '.';
+      return;
+    }
     if (!info || info.error || (isSet && !info.playlist)) throw new Error('metadata');
     if (info.playlist) return showAlbumTrackPicker(info);
     clipSamples = info.samples || [];

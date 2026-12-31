@@ -3,6 +3,7 @@
 // Часть общей области видимости content-скрипта, порядок файлов задаёт bundles.json.
 var profileMusic = null;
 var profileMusicPreview = null;
+var profileSoundCloudRetryAt = 0;
 
 function isCurrentMusicPlayer(player) {
   return player === profileMusic || player === profileMusicPreview;
@@ -243,6 +244,8 @@ function failProfileMusic(player, reason) {
     share: 'Не удалось раскрыть короткую ссылку. Вставьте полный адрес трека.',
     client: 'Не удалось подключиться к SoundCloud.',
     network: 'Не удалось получить данные от ' + service + '.',
+    rateLimit: 'SoundCloud временно ограничил запросы. Повторите после ' +
+      new Date(profileSoundCloudRetryAt).toLocaleTimeString() + '.',
     timeout: service + ' не ответил вовремя.',
     clip: 'Начало отрезка выходит за пределы записи.',
     hls: 'Не удалось загрузить HLS-поток ' + service + '.',
@@ -252,7 +255,7 @@ function failProfileMusic(player, reason) {
     media: 'Браузер не смог воспроизвести аудиопоток ' + service + '.'
   };
   var message = messages[reason] || 'Запись недоступна на ' + service + '.';
-  var diagnostic = isMusicAccessError(reason) ? null : player.hlsFailure;
+  var diagnostic = isMusicAccessError(reason) || reason === 'rateLimit' ? null : player.hlsFailure;
   if (diagnostic) message = diagnostic.label + ' (' + diagnostic.detail + ').';
   if (['hls', 'media', 'decode', 'source', 'network', 'timeout'].includes(reason) && player.streamUrl) {
     // При повторном нажатии запросить свежую ссылку вместо сбойной из кэша.
@@ -260,7 +263,8 @@ function failProfileMusic(player, reason) {
       type: 'FP_PROFILE_MUSIC_FAILED', url: player.trackUrl || player.url, streamUrl: player.streamUrl
     }).catch(function () {});
   }
-  if (player.album && !player.started && reason !== 'audioContext' && !isMusicAccessError(reason) && nextProfileTrack(player, false)) return;
+  // Временный отказ сервиса относится ко всей очереди. Повтор должен сохранить выбор.
+  if (player.album && !player.started && (reason === 'track' || reason === 'format') && nextProfileTrack(player, false)) return;
   var publicUrl = core.normalizeProfileMusicUrl(player.trackUrl || player.url);
   var link;
   if (publicUrl && (player === profileMusicPreview || diagnostic || reason === 'youtubeEmbed')) {
@@ -292,10 +296,11 @@ function failProfileMusic(player, reason) {
     hls: 'Ошибка загрузки HLS', media: 'Ошибка воспроизведения',
     decode: 'Ошибка декодирования', source: 'Формат не поддерживается', audioContext: 'Ошибка Web Audio',
     share: 'Ошибка короткой ссылки', network: 'Ошибка подключения',
+    rateLimit: 'Повтор после ' + new Date(profileSoundCloudRetryAt).toLocaleTimeString(),
     timeout: 'Сервис не ответил', clip: 'Проверьте границы отрезка'
   };
   player.button.textContent = diagnostic?.label || labels[reason] || 'Трек недоступен';
-  player.button.title = message + ' Нажмите для повтора.';
+  player.button.title = reason === 'rateLimit' ? message : message + ' Нажмите для повтора.';
   player.button.disabled = false;
   if (link) player.bar.appendChild(link);
   player.bar.classList.add('is-failed');
@@ -530,6 +535,9 @@ async function loadProfileMusic(player, previousError) {
   }
   try {
     player.skipped = player.skipped || [];
+    if (!player.url.startsWith('https://youtu.be/') && profileSoundCloudRetryAt > Date.now()) {
+      return failProfileMusic(player, 'rateLimit');
+    }
     var stream = await chrome.runtime.sendMessage({
       type: 'FP_RESOLVE_PROFILE_MUSIC', url: player.trackUrl || player.url, skipped: player.skipped
     });
@@ -553,6 +561,11 @@ async function loadProfileMusic(player, previousError) {
       return;
     }
     if (isMusicAccessError(stream?.error)) return failProfileMusic(player, stream.error);
+    if (stream?.error === 'rateLimit') {
+      profileSoundCloudRetryAt = Math.max(profileSoundCloudRetryAt, stream.retryAt);
+      return failProfileMusic(player, 'rateLimit');
+    }
+    // У запасных форматов мог закончиться список после временной ошибки основного.
     if (!stream?.url) return failProfileMusic(player, previousError || stream?.error);
     player.title = stream.title;
     if (stream.youtube) {

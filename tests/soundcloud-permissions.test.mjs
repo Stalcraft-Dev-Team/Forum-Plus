@@ -27,7 +27,7 @@ function worker() {
   const state = {
     granted: [], checks: [], tabs: [], calls: [], messages: [],
     local: { exboQrSettings: { ui: { profileMusicEnabled: true } },
-      fpSoundCloudClient: { id: '0'.repeat(32), until: Date.now() + 60000 } }
+      fpSoundCloudClient: { id: '0'.repeat(32), until: Date.now() + 86400000 } }
   };
   const chrome = {
     runtime: {
@@ -78,15 +78,68 @@ function worker() {
   const fetch = async (url, options) => {
     state.calls.push(url);
     state.onFetch?.(options.signal);
+    if (state.reply) return state.reply(url);
     return Response.json({ kind: 'track', duration: 42000,
       media: { transcodings: [{ format: { protocol: 'cbc-encrypted-hls' },
         url: 'https://api-v2.soundcloud.com/media/test' }] } });
   };
   const ctx = { URL, chrome, AbortController, AbortSignal, fetch };
+  state.now = Date.now();
+  ctx.Date = class extends Date { static now() { return state.now; } };
   vm.runInNewContext(read('src/modules/extension/core/profile-music-url.ts'), ctx);
   vm.runInNewContext(read('src/background.js'), ctx);
   return state;
 }
+
+test('Ограничение SoundCloud учитывает обе формы Retry-After для треков, коротких ссылок и редактора (#194)', async () => {
+  for (const [status, header, wait] of [[429, '12', 12000], [503, 'Thu, 01 Jan 1970 00:01:00 GMT', 60000], [429, '', 60000]]) {
+    const state = worker();
+    state.granted = origins;
+    state.reply = () => new Response('', { status, headers: {
+      'Retry-After': header, Date: 'Thu, 01 Jan 1970 00:00:00 GMT'
+    } });
+    const retryAt = state.now + wait;
+    for (const url of [track, 'https://on.soundcloud.com/test123']) {
+      assert.deepEqual(await state.send(resolve, url), { error: 'rateLimit', retryAt });
+    }
+    state.now = retryAt - 1;
+    assert.deepEqual(await state.send(info), { error: 'rateLimit', retryAt });
+    assert.equal(state.calls.length, 1);
+    assert.equal((await state.send(resolve, 'https://youtu.be/0123456789A')).youtube, true);
+    state.reply = null;
+    state.now++;
+    assert.equal((await state.send(resolve)).widget, true);
+    assert.equal(state.calls.length, 2);
+  }
+});
+
+test('Ошибки короткой ссылки, пропавшего трека и временного сбоя различаются (#194)', async () => {
+  for (const [url, status, error] of [
+    ['https://on.soundcloud.com/test123', 404, 'share'],
+    ['https://on.soundcloud.com/test123', 502, 'network'],
+    [track, 410, 'track'], [track, 503, 'network']
+  ]) {
+    const state = worker();
+    state.granted = origins;
+    state.reply = () => new Response('', { status });
+    assert.deepEqual(await state.send(resolve, url), { error });
+  }
+});
+
+test('Временная ошибка при получении списка или потока не превращается в пустой список и неподдерживаемый формат (#194)', async () => {
+  for (const playlist of [true, false]) {
+    const state = worker();
+    state.granted = origins;
+    state.reply = url => url.includes('/resolve?')
+      ? Response.json(playlist ? { kind: 'playlist', tracks: [{ id: 1 }] } : {
+        kind: 'track', media: { transcodings: [{ format: { protocol: 'progressive', mime_type: 'audio/mpeg' },
+          url: 'https://api-v2.soundcloud.com/media/test' }] }
+      })
+      : new Response('', { status: 503 });
+    assert.deepEqual(await state.send(resolve), { error: 'network' });
+    assert.equal(state.calls.length, 2);
+  }
+});
 
 test('Music info and playback never prompt or fetch without complete access and explicit opt-in', async () => {
   const state = worker();

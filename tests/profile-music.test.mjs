@@ -884,6 +884,53 @@ test('Перемешивание учитывает старт, ручной в�
   assert.equal(player.trackIndex, 0);
 });
 
+test('Редактор показывает время повтора при ограничении запросов SoundCloud (#194)', async () => {
+  const retryAt = Date.now() + 12000;
+  const d = musicDraft(true, async () => ({ error: 'rateLimit', retryAt }));
+  d.type('https://soundcloud.com/user/song');
+  const button = d.element('[data-pe-load-music]');
+  await button.click();
+  assert.ok(d.element('#fp-pe-music-info').textContent.includes(new Date(retryAt).toLocaleTimeString()));
+  assert.equal(button.disabled, false);
+  assert.equal(d.sent.length, 1);
+});
+
+test('До запуска альбом сохраняет трек при временных ошибках и пропускает только недоступные записи (#194)', async () => {
+  for (const reason of ['network', 'timeout', 'rateLimit', 'client', 'hls', 'track', 'format', 'fallback']) {
+    const ctx = musicPlayer();
+    const player = ctx.profileMusic = {
+      url: 'https://soundcloud.com/test/sets/list', trackUrl: 'https://soundcloud.com/test/6',
+      trackIndex: 5, start: 10, end: 23, queue: [5, 1, 2], queuePos: 0, album: {}, attempt: 0,
+      button: { removeAttribute() {}, classList: { remove() {} } }, seek: {}, bar: { classList: { add() {} } }
+    };
+    let skips = 0, calls = 0;
+    Object.assign(ctx, {
+      core: { normalizeProfileMusicUrl: () => '' }, isMusicTargetActive: () => true,
+      updateProfileAlbum() {}, cancelAnimationFrame() {},
+      nextProfileTrack() { skips++; return true; },
+      chrome: { runtime: { async sendMessage() {
+        calls++;
+        return { error: reason === 'fallback' ? 'format' : reason, retryAt: Date.now() + 60000 };
+      } } }
+    });
+    await ctx.loadProfileMusic(player, reason === 'fallback' ? 'network' : undefined);
+    if (reason === 'track' || reason === 'format') {
+      assert.equal(skips, 1);
+      continue;
+    }
+    assert.equal(skips, 0);
+    assert.equal(player.failed, true);
+    assert.equal(player.button.disabled, false);
+    assert.deepEqual([player.trackIndex, player.start, player.end, player.queuePos], [5, 10, 23, 0]);
+    if (reason === 'rateLimit') {
+      assert.match(player.button.textContent, /Повтор после/);
+      player.failed = false;
+      await ctx.loadProfileMusic(player);
+      assert.equal(calls, 1);
+    }
+  }
+});
+
 test('Closing a playing profile fades the old source and leaves a new player alone', () => {
   const ctx = musicPlayer();
   let cleanup, released, ramp;

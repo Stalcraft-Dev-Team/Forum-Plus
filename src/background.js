@@ -1134,7 +1134,8 @@ chrome.runtime.onMessage.addListener(function (msg, sender, sendResponse) {
     request.then(sendResponse, error => {
       const known = ['login', 'unavailable', 'format', 'share', 'track', 'client', 'permission', 'disabled'];
       const code = error.name === 'TimeoutError' ? 'timeout' : error.message;
-      sendResponse({ error: known.includes(code) || code === 'timeout' ? code : 'network' });
+      if (error.retryAt) sendResponse({ error: 'rateLimit', retryAt: error.retryAt });
+      else sendResponse({ error: known.includes(code) || code === 'timeout' ? code : 'network' });
     });
     return true;
   }
@@ -1189,12 +1190,35 @@ dpasteRuleReady = ensureDpasteDnrRule();
 // Сетевые запросы музыки не используют форумную сессию. Подписанные URL живут только в памяти.
 const profileMusicCache = new Map();
 let clientLookup;
+let soundCloudRetryAt = 0;
+
+function soundCloudBackoff(response) {
+  const now = Date.now();
+  if (response) {
+    const header = response.headers?.get('Retry-After')?.trim() || '';
+    const server = Date.parse(response.headers?.get('Date'));
+    const delay = /^\d+$/.test(header) ? Number(header) * 1000
+      : Date.parse(header) - (Number.isFinite(server) ? server : now);
+    const wait = Number.isSafeInteger(now + delay) && delay >= 0 ? Math.max(1000, delay) : 60000;
+    soundCloudRetryAt = Math.max(soundCloudRetryAt, now + wait);
+  }
+  if (soundCloudRetryAt > now) {
+    throw Object.assign(new Error('rateLimit'), { retryAt: soundCloudRetryAt });
+  }
+}
 
 async function musicRequest(url, signal, options) {
+  soundCloudBackoff();
   const response = await fetch(url, {
-    ...options, signal, credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer'
+    redirect: 'error', ...options, signal, credentials: 'omit', referrerPolicy: 'no-referrer'
   });
-  if (!response.ok) throw new Error(String(response.status));
+  if (response.status === 429 || (response.status === 503 && response.headers?.get('Retry-After'))) {
+    soundCloudBackoff(response);
+  }
+  if (!response.ok) {
+    if (options?.method === 'HEAD' && response.status < 500) throw new Error('share');
+    throw new Error(String(response.status));
+  }
   return response;
 }
 
@@ -1255,7 +1279,8 @@ async function soundCloudPlaylist(playlist, api, signal) {
           for (const track of batch) if (track?.id) details.set(track.id, track);
         }
       } catch (error) {
-        if (signal.aborted || /^(401|403)$/.test(error.message)) throw error;
+        // Только отсутствие конкретной записи допускает неполный список.
+        if (signal.aborted || !/^(404|410)$/.test(error.message)) throw error;
         // Сохраняем остальные строки, даже когда одна пачка недоступна.
       }
     }
@@ -1300,12 +1325,10 @@ async function profileTrackInfo(track, signal) {
 async function resolveSoundCloud(link, signal, refresh = false, skipped = [], infoOnly = false) {
   if (link.startsWith('https://on.soundcloud.com/')) {
     // При redirect: manual браузер скрывает Location. HEAD не загружает страницу трека.
-    const response = await fetch(link, {
-      method: 'HEAD', credentials: 'omit', referrerPolicy: 'no-referrer', redirect: 'follow', signal
-    });
+    const response = await musicRequest(link, signal, { method: 'HEAD', redirect: 'follow' });
     const target = new URL(response.url);
     link = normalizeProfileMusicUrl(target.origin + target.pathname);
-    if (!response.ok || !link.startsWith('https://soundcloud.com/')) throw new Error('share');
+    if (!link.startsWith('https://soundcloud.com/')) throw new Error('share');
   }
   const id = await soundCloudClient(signal, refresh);
   async function api(endpoint) {
@@ -1315,7 +1338,12 @@ async function resolveSoundCloud(link, signal, refresh = false, skipped = [], in
   try {
     const endpoint = new URL('https://api-v2.soundcloud.com/resolve');
     endpoint.searchParams.set('url', link);
-    const track = await api(endpoint);
+    let track;
+    try { track = await api(endpoint); }
+    catch (error) {
+      if (/^(404|410)$/.test(error.message)) throw new Error('track');
+      throw error;
+    }
     if (track.kind === 'playlist' && track.policy !== 'BLOCK') return await soundCloudPlaylist(track, api, signal);
     if (track.kind !== 'track' || track.policy === 'BLOCK') throw new Error('track');
     if (infoOnly) return profileTrackInfo(track, signal);
@@ -1355,7 +1383,7 @@ async function resolveSoundCloud(link, signal, refresh = false, skipped = [], in
           };
         }
       } catch (error) {
-        if (signal.aborted || /^(401|403)$/.test(error.message)) throw error;
+        if (signal.aborted || !/^(404|410)$/.test(error.message)) throw error;
       }
     }
     if (hasWidget) return { widget: true, url: publicUrl, title };
