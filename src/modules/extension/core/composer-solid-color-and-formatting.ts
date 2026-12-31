@@ -75,7 +75,9 @@ function addComposerStripRanges(text, ranges) {
     ranges.push([link.labelEnd + 1, link.end]);
   }
   var contentLength = createComposerUrlBoundary(text);
-  for (var url of text.matchAll(new RegExp(/<https?:\/\/[^\s<>]+>/.source + '|' + composerHttpUrl, 'gi'))) {
+  // За кавычкой или концом спойлера может сразу начинаться следующий адрес.
+  var bareUrl = /https?:\/\//.source + '(?:(?!"|\\|\\|https?://)' + composerUrlChar + ')+';
+  for (var url of text.matchAll(new RegExp(/<https?:\/\/[^\s<>]+>/.source + '|' + bareUrl, 'gi'))) {
     ranges.push([url.index, url.index + contentLength(url[0], url.index)]);
   }
   ranges.sort(function (a, b) { return a[0] - b[0] || b[1] - a[1]; });
@@ -133,7 +135,7 @@ function stripComposerFormatting(rawText, selectionStart, selectionEnd) {
       .replace(/\*\*([^*\n]+)\*\*/g, '$1')
       .replace(/__([^_\n]+)__/g, '$1')
       .replace(composerStrikePattern, '$1')
-      .replace(/(^|[\s(«…–—„“”])\*([^*\n]+)\*(?=[\s).,!?:;»…–—„“”]|$)/g, '$1$2');
+      .replace(/(^|[\s(«…–—„“”"']|\|\||>!)\*([^*\n]+)\*(?=[\s).,!?:;»…–—„“”"']|\|\||!<|$)/g, '$1$2');
   }, selectionStart, selectionEnd, true);
 }
 

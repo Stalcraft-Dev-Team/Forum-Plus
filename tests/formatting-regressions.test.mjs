@@ -482,6 +482,32 @@ test('Оформление фразы с адресом в конце снима
   }
 });
 
+test('Снятие оформления отделяет от ссылки конец спойлера и кавычки до следующего выделения (#196)', () => {
+  const strip = core.stripComposerFormatting;
+  for (const [open, close] of [['||', '||'], ['"', '"'], ["'", "'"], ['>!', '!<'], ['«', '»']]) {
+    for (const mark of ['**', '__', '~~', '*']) {
+      for (const url of ['https://ex.bo', 'https://ex.bo/a(b)?tag[]=**A**&group[id][]=~~B~~']) {
+        const body = 'ссылка ' + url;
+        const first = mark + body + mark;
+        const text = open + first + close + ' или ' + mark + 'пример' + mark;
+        const expected = open + body + close + ' или пример';
+        for (const format of [s => s, solid, gradient]) assert.equal(strip(format(text)), expected, text);
+        assert.equal(strip(text, open.length, open.length + first.length), body, text);
+        const start = text.indexOf(url);
+        assert.equal(strip(text, start, start + url.length), url);
+      }
+    }
+  }
+  const query = 'https://ex.bo/?x=a||**b**||c&tag[]=~~abc~~';
+  assert.equal(strip(query + ' **пример**'), query + ' пример');
+  assert.equal(strip('[code]||[/code] ' + query), '[code]||[/code] ' + query);
+  assert.equal(strip('||**ссылка ' + query + '**||'), '||ссылка ' + query + '||');
+  assert.equal(strip('||**ссылка https://ex.bo**||' + query), '||ссылка https://ex.bo||' + query);
+  assert.equal(strip('"**ссылка https://ex.bo**"текст **пример**'), '"ссылка https://ex.bo"текст пример');
+  assert.equal(strip('|| **ссылка https://ex.bo**||текст **пример**'), '|| ссылка https://ex.bo||текст пример');
+  assert.equal(strip('||«**адрес https://ex.bo**»|| или **пример**'), '||«адрес https://ex.bo»|| или пример');
+});
+
 test('Одна пара маркеров охватывает несколько ссылок и не затрагивает параметры (#175, #192)', () => {
   for (const [open, close, tag] of [['**', '**', 'strong'], ['__', '__', 'strong'], ['~~', '~~', 'del'],
     ['*', '*', 'em'], ['~(', ')', 'sub'], ['^(', ')', 'sup']]) {
@@ -668,6 +694,24 @@ test('Окрашивание индекса не разрывает ссылку
   }
 });
 
+test('Окраска различает скобки в адресе и закрывающую скобку индекса (#175)', () => {
+  for (const [marker, tag] of [['^', 'sup'], ['~', 'sub']]) {
+    for (const body of ['https://ex.bo/a(b) текст', '[b]https://ex.bo/file_(1)[/b]',
+      'до https://ex.bo/a(b(c)) и https://ex.bo/a)b после', 'https://ex.bo/?tag[]=(1) текст',
+      'до [code]a)b[/code] https://ex.bo/a(b)', 'https://ex.bo/a(b)', 'https://ex.bo/a)b']) {
+      const index = marker + '(' + body + ')';
+      assert.equal(render(index), '<' + tag + '>' + render(body) + '</' + tag + '>', index);
+      const text = index + ' Я';
+      for (const format of [solid, gradient]) {
+        assert.equal(format(text), index + ' ' + format('Я'), text);
+        assert.equal(render(format(text)), render(index) + ' ' + render(format('Я')), text);
+      }
+      const start = text.indexOf(')') + 1;
+      assert.equal(core.buildComposerGradientBbcode(text, stops, undefined, start, index.length), index.slice(start));
+    }
+  }
+});
+
 test('Скобки в имени не пересекают теги индекса и упоминания в предпросмотре (#175)', () => {
   for (const mention of ['@"test)user"#p123', '@"A(B)"#p123', '@"имя ^(2)"#p123']) {
     const expected = '<span class="fp-prev-mention">' + mention.replaceAll('"', '&quot;') + '</span>';
@@ -692,7 +736,7 @@ test('Индекс с обычным URL и незавершённый инде�
 });
 
 test('Скобка внутри ссылки или кода не оставляет текст незавершённого индекса без цвета (#175)', () => {
-  for (const token of ['[карта](https://ex.bo)', '[код](<https://ex.bo/a)1>)', '`а)б`', '@"тест)"#p123']) {
+  for (const token of ['[карта](https://ex.bo)', '[код](<https://ex.bo/a)1>)', '`а)б`', '@"тест)"#p123', 'https://ex.bo/a(b)']) {
     for (const marker of ['^', '~']) {
       const text = 'x' + marker + '(до ' + token + ' после';
       for (const format of [solid, gradient]) {

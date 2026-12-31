@@ -210,27 +210,36 @@ var composerUploadTag = new RegExp('\\[upl-image-preview\\b((?:' + composerUrlBr
 
 // Одна пара может охватывать несколько ссылок. Смотрим только текст
 // между ними, чтобы не перечитывать целую строку для каждого адреса.
-function createComposerUrlBoundary(text) {
+function createComposerUrlBoundary(text, insideIndex) {
   var open = new Set(), offset = 0, parens = 0;
   return function (url, index) {
-    for (var match of text.slice(offset, index).matchAll(/[\r\n()]|\*{1,4}|_{1,3}|~~/g)) {
+    for (var match of text.slice(offset, index).matchAll(/[\r\n()]|\*{1,4}|_{1,3}|~~|\|\|/g)) {
       var token = match[0];
       if (token === '\r' || token === '\n') {
         open.clear();
         parens = 0;
       } else if (token === '(') parens++;
       else if (token === ')') parens = Math.max(0, parens - 1);
-      else if (!open.delete(token) && !/\s/.test(text[offset + match.index + token.length])) open.add(token);
+      else if (!open.delete(token) && (token === '||' || !/\s/.test(text[offset + match.index + token.length]))) open.add(token);
     }
     offset = index + url.length;
-    if (!open.size && !parens) return url.length;
+    // При окраске уже известен открытый индекс. Скобка в коде перед
+    // адресом не должна отменять его при беглом подсчёте скобок в строке.
+    var close = insideIndex ? 1 : parens;
+    if (!open.size && !close) return url.length;
+    // В ||**адрес**||текст ищем конец выделения перед последней парой черт.
+    // Пока не найдена внешняя разметка, защищаем запрос ?q=a||b||c целиком.
+    if (open.has('||')) {
+      var pipeOffset = url.lastIndexOf('||');
+      if (pipeOffset >= 0 && /^[\p{L}\p{N}]/u.test(url.slice(pipeOffset + 2))) url = url.slice(0, pipeOffset);
+    }
     var end = url.length;
-    while (end && /[.,!?;:…»”]/.test(url[end - 1])) end--;
     // У **~~адрес~~** обе пары внешние. Каждую снимаем не более одного
     // раза, а парные знаки пути a(b) или параметра ?tag[]=~~x~~ оставляем.
     var pending = new Set(open);
-    var close = parens && Math.min(parens, url.split(')').length - url.split('(').length);
+    if (close) close = Math.min(close, url.split(')').length - url.split('(').length);
     while (pending.size || close > 0) {
+      while (end && /[.,!?;:…»”"']/.test(url[end - 1])) end--;
       var previous = end;
       while (close > 0 && url[end - 1] === ')') {
         end--;
@@ -353,6 +362,7 @@ function splitComposerGradientParts(rawText, selectionStart, selectionEnd, forGr
   var pendingIndexTokens = [];
   var indexBody = -1;
   var indexLimit = text.lastIndexOf(')');
+  var urlBoundary = createComposerUrlBoundary(text, true);
   var inlineEnd = -1;
   var underlineWidth = 0;
   var spoilerUnderlines = [];
@@ -502,10 +512,12 @@ function splitComposerGradientParts(rawText, selectionStart, selectionEnd, forGr
       var tokenUnderline = /(?<![\\_])_{2,3}(?![\p{L}\p{N}_])/u.exec(keepText);
       if (tokenUnderline && tokenUnderline[0].length === underlineWidth) underlineWidth = 0;
     }
-    // У обычного адреса без скобок Markdown конечная ')' входит в URL.
-    // В таком случае следующий текст уже не относится к индексу.
+    // У ^(адрес) внешняя скобка попадает в токен адреса. Как в предпросмотре,
+    // скобки в самом пути a(b) или a)b не завершают индекс.
     if (pendingIndex) {
-      if (keepText === ')' || (!insideSpoiler && match.groups.bareUrl && keepText.includes(')'))) {
+      var urlClosesIndex = !insideSpoiler && match.groups.bareUrl &&
+        keepText.includes(')', urlBoundary(keepText, match.index));
+      if (keepText === ')' || urlClosesIndex) {
         emitComposerGradientToken(pendingIndex, null, tokenEnd);
         inlineEnd = tokenEnd;
         pendingIndex = null;
