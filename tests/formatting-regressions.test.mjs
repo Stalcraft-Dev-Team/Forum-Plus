@@ -716,6 +716,59 @@ test('Соседнее выделение без пробела за тире и
   }
 });
 
+test('За выделенной ссылкой действительно окрашивается следующий текст, в том числе при выделении части слова', () => {
+  for (const url of ['https://ex.bo', 'https://ex.bo/a(b)?tag[]=**А**', 'https://ex.bo/#якорь']) {
+    for (const [open, close] of [['**', '**'], ['__', '__'], ['~~', '~~'], ['*', '*'], ['^(', ')']]) {
+      for (const next of ['—**текст**', '🏆__текст__', '…||текст||']) {
+        const marked = open + url + close;
+        const text = marked + next;
+        const start = text.indexOf('текст') + 1;
+        for (const format of [solid, gradient]) {
+          const colored = format(text);
+          assert.ok(colored.startsWith(marked), colored);
+          assert.match(colored.slice(marked.length), /\[color=#[a-f0-9]{6}\]т/i, colored);
+          assert.equal(core.stripComposerFormatting(colored), url + core.stripComposerFormatting(next), text);
+        }
+        assert.equal(core.buildComposerGradientBbcode(text, stops, undefined, start, start + 3),
+          gradient('екс'), text);
+      }
+    }
+  }
+  for (const url of ['https://ex.bo/?a=**б**—||в||', 'https://ex.bo/тест?x=а||**б**||в']) {
+    for (const format of [solid, gradient]) assert.equal(format('**' + url + '**'), '**' + url + '**');
+  }
+});
+
+test('Двойное подчёркивание внутри имени файла или параметра не закрывает жирный текст вокруг ссылки', () => {
+  for (const url of ['https://ex.bo/file__name', 'https://ex.bo/файл__2.png', 'https://ex.bo/?a=1__abc']) {
+    for (const suffix of ['', '—**текст**']) {
+      const source = '__' + url + '__' + suffix;
+      assert.equal(render(source), '<strong>' + url + '</strong>' + (suffix ? render(suffix) : ''), source);
+      for (const text of [source, solid(source), gradient(source)]) {
+        assert.equal(core.stripComposerFormatting(text), url + core.stripComposerFormatting(suffix), text);
+        assert.ok(text.includes(url), text);
+      }
+    }
+    const phrase = '__до ' + url + ' после__';
+    assert.equal(render(phrase), '<strong>до ' + url + ' после</strong>');
+  }
+});
+
+test('Снятие оформления и предпросмотр защищают адрес каждой ссылки в строке без пробелов', () => {
+  const first = 'https://ex.bo/?x=11';
+  const second = 'https://ex.bo/?a=~~b~~';
+  const last = 'https://ex.bo/?redirect=https://ex.bo/__x__';
+  const source = '**' + first + '**—**' + second + '**🏆**' + last + '**';
+  for (const text of [source, solid(source), gradient(source)]) {
+    assert.equal(core.stripComposerFormatting(text), first + '—' + second + '🏆' + last, text);
+    for (const url of [first, second, last]) {
+      const start = text.indexOf(url);
+      assert.equal(core.stripComposerFormatting(text, start, start + url.length), url, text);
+      assert.ok(render(text).includes('<strong>' + url + '</strong>'), render(text));
+    }
+  }
+});
+
 test('Парные знаки перед параметром ссылки не заканчивают внешнее выделение', () => {
   for (const [left, path, right] of [
     ['**', '**foo**.**bar**', '**'], ['~~', '~~a~~:~~b~~', '~~'],

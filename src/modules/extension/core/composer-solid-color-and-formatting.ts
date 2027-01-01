@@ -75,12 +75,10 @@ function addComposerStripRanges(text, ranges) {
     }
     ranges.push([link.labelEnd + 1, link.end]);
   }
-  var contentLength = createComposerUrlBoundary(urlText);
   // За кавычкой или концом спойлера может сразу начинаться следующий адрес.
   var bareUrl = composerBareUrlHead + createComposerBareUrlTail('(?:(?!"|\\|\\|https?://)' + composerUrlChar + ')');
-  for (var url of urlText.matchAll(new RegExp(/<https?:\/\/[^\s<>]+>/.source + '|' + bareUrl, 'gi'))) {
-    ranges.push([url.index, url.index + contentLength(url[0], url.index)]);
-  }
+  var plainUrl = new RegExp(/<https?:\/\/[^\s<>]+>/.source + '|' + bareUrl, 'gi');
+  forEachComposerUrl(urlText, plainUrl, false, function (from, to) { ranges.push([from, to]); });
   ranges.sort(function (a, b) { return a[0] - b[0] || b[1] - a[1]; });
 }
 

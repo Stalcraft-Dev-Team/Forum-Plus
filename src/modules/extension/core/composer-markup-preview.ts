@@ -252,13 +252,13 @@ function renderComposerMarkupPreview(rawText) {
 
   // В обычном адресе символы Markdown остаются частью адреса. Оставляем
   // за его пределами внешнее выделение и служебные метки предпросмотра.
-  var contentLength = createComposerUrlBoundary(html);
+  var protectedHtml = '', urlOffset = 0;
   var plainUrl = new RegExp(/&lt;https?:\/\/(?:(?!&[lg]t;)[^\s<>])+&gt;/.source + '|' + composerHttpUrl, 'gi');
-  html = html.replace(plainUrl, function (address, index) {
-    var url = address.startsWith('&lt;') ? address : address.split(/&(?:[lg]t;|quot;|#39;|#FP)/, 1)[0];
-    var length = contentLength(url, index);
-    return stashPreviewInline(url.slice(0, length)) + address.slice(length);
+  forEachComposerUrl(html, plainUrl, true, function (from, to) {
+    protectedHtml += html.slice(urlOffset, from) + stashPreviewInline(html.slice(from, to));
+    urlOffset = to;
   });
+  html = protectedHtml + html.slice(urlOffset);
   // Inline BBCode + Markdown emphasis
   // Внутри выделения встречаются и короткие имена (:cat_:), и коды каталога (:7tv~ID~имя:).
   html = html.replace(composerEmotePattern, function (code) {

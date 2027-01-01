@@ -256,7 +256,14 @@ function createComposerUrlBoundary(text, insideIndex) {
   var symbol = /(?:[#*0-9]\uFE0F?\u20E3|[.,!?;:…»”"'–—\p{Extended_Pictographic}\p{Emoji_Modifier}\p{Regional_Indicator}\u200D\uFE0F])/.source;
   var trailingSymbol = new RegExp(symbol + '$', 'u');
   var separators = new RegExp(symbol + '+', 'gu');
-  return function (url, index) {
+  function hasUnpairedMark(part, marker) {
+    // Как и перед адресом, не считаем file__name и файл___2 выделением.
+    if (marker === '__' || marker === '___') {
+      part = part.replace(/(?<=[\p{L}\p{N}])_{2,3}(?=[\p{L}\p{N}])/gu, ' ');
+    }
+    return part.split(marker).length % 2 === 0;
+  }
+  return function (url, index, keepClosing) {
     // В файл_1, @user_name и 2*2 знак внутри слова не открывает курсив.
     // Соседние буквы могут быть в разных цветовых сегментах градиента.
     var before = text.slice(offset, index).replace(/\[(?:color=#[a-f\d]{6}|\/color)\]/gi, '');
@@ -292,12 +299,12 @@ function createComposerUrlBoundary(text, insideIndex) {
     var counted = 0, balance = 0, odd = new Set();
     for (var gap of url.matchAll(separators)) {
       var next = gap.index + gap[0].length;
-      if (!/^(?:[*_]|~~|[~^]\()/.test(url.slice(next, next + 2))) continue;
+      if (!/^(?:[*_]|~~|[~^]\(|\|\|)/.test(url.slice(next, next + 2))) continue;
       var part = url.slice(counted, gap.index);
       counted = gap.index;
       if (close) balance += part.split(')').length - part.split('(').length;
       for (var mark of open) {
-        if (part.split(mark).length % 2 === 0 && !odd.delete(mark)) odd.add(mark);
+        if (hasUnpairedMark(part, mark) && !odd.delete(mark)) odd.add(mark);
       }
       if ((balance > 0 && part.endsWith(')')) ||
           Array.from(odd).some(function (mark) { return part.endsWith(mark); })) {
@@ -308,6 +315,7 @@ function createComposerUrlBoundary(text, insideIndex) {
     // У **~~адрес~~** обе пары внешние. Каждую снимаем не более одного
     // раза, а парные знаки пути a(b) или параметра ?tag[]=~~x~~ оставляем.
     // У _file.js __адрес__ ближайший открывающий маркер имеет приоритет.
+    var adjacent = end;
     var pending = new Set(Array.from(open).reverse());
     if (close) {
       var prefix = url.slice(0, end);
@@ -333,7 +341,7 @@ function createComposerUrlBoundary(text, insideIndex) {
           // Без такого закрытия у *…/a*(b)* последняя звёздочка внешняя.
           laterItalic.lastIndex = index + url.length;
           if (laterItalic.test(text) && url.slice(0, end).split('*').length % 2 !== 0) continue;
-        } else if (marker.length > 1 && url.slice(0, end).split(marker).length % 2 !== 0) continue;
+        } else if (marker.length > 1 && !hasUnpairedMark(url.slice(0, end), marker)) continue;
         pending.delete(marker);
         end -= marker.length;
         break;
@@ -341,8 +349,24 @@ function createComposerUrlBoundary(text, insideIndex) {
       if (previous === end) break;
       offset = index + end;
     }
+    // При окраске оставляем закрывающие маркеры вместе с адресом.
+    // За подтверждённой парой заново разбираем соседнее выделение.
+    if (keepClosing) return offset < index + adjacent ? adjacent : url.length;
     return offset - index;
   };
+}
+
+// После отсечения разметки в том же непробельном фрагменте может быть
+// ещё одна ссылка. Начинаем поиск сразу за настоящим концом первой.
+function forEachComposerUrl(text, pattern, escapedPreview, visit) {
+  var contentLength = createComposerUrlBoundary(text);
+  var match;
+  while ((match = pattern.exec(text))) {
+    var url = match[0];
+    if (escapedPreview && !url.startsWith('&lt;')) url = url.split(/&(?:[lg]t;|quot;|#39;|#FP)/, 1)[0];
+    pattern.lastIndex = match.index + contentLength(url, match.index);
+    visit(match.index, pattern.lastIndex);
+  }
 }
 
 // Черты в адресе или атрибутах картинки не разделяют спойлер и ячейки таблицы.
@@ -449,6 +473,7 @@ function splitComposerGradientParts(rawText, selectionStart, selectionEnd, forGr
   var indexBody = -1;
   var indexLimit = text.lastIndexOf(')');
   var urlBoundary = createComposerUrlBoundary(text, true);
+  var colorBoundary;
   var inlineEnd = -1;
   var underlineWidth = 0;
   var spoilerUnderlines = [];
@@ -552,6 +577,9 @@ function splitComposerGradientParts(rawText, selectionStart, selectionEnd, forGr
           ((spoilerStart >= 0 && text[tokenRx.lastIndex] === '<') || links.has(tokenRx.lastIndex - 1))) {
         tokenRx.lastIndex--;
       }
+      if (!colorBoundary) colorBoundary = createComposerUrlBoundary(urlText);
+      var urlLength = colorBoundary(text.slice(match.index, tokenRx.lastIndex), match.index, true);
+      tokenRx.lastIndex = match.index + urlLength;
       keepText = text.slice(match.index, tokenRx.lastIndex);
     } else if (color && (color.end <= start || (match.index >= start && color.end <= end))) {
       // Когда граница выделения внутри блока, защищаем отдельно его теги,
