@@ -389,6 +389,58 @@ function maskComposerBbcodePipes(text, replacement) {
   });
 }
 
+// Знаки || в запросе или фрагменте адреса не должны закрыть спойлер.
+// В редакторе сохраняем смещения, в предпросмотре подставляем HTML-сущности.
+function maskComposerBareUrlPipes(text, escaped) {
+  if (!text.includes('||') || !/https?:\/\//i.test(text)) return text;
+  var bareUrl = composerBareUrlHead + createComposerBareUrlTail('(?:(?!"|\\|\\|https?://)' + composerUrlChar + ')');
+  var pattern = new RegExp(bareUrl, 'gi');
+  var result = '', offset = 0;
+  forEachComposerUrl(text, pattern, escaped, function (from, to) {
+    var url = text.slice(from, to);
+    if (!url.includes('|')) return;
+    result += text.slice(offset, from) + url.replace(/\|/g, escaped ? '&#124;' : ' ');
+    offset = to;
+  });
+  return result + text.slice(offset);
+}
+
+// Строчный спойлер EXBO скрывает текст прозрачным цветом. Вложенный
+// [color] показывает его до нажатия даже читателю без расширения.
+// Смещения нужны и для частичного выделения, поэтому разбираем весь черновик.
+function collectComposerInlineSpoilers(text, links) {
+  var ranges = new Map();
+  if (!text.includes('||') && !(text.includes('>!') && text.includes('!<'))) return ranges;
+  var masked = replaceComposerMarkdownTargets(text, links || scanComposerMarkdownLinks(text), function (target, start) {
+    return ' '.repeat(target.end - 1 - start);
+  }).replace(composerCodePattern, function (code) { return code.replace(/[^\r\n]/g, ' '); });
+  masked = maskComposerBareUrlPipes(maskComposerBbcodePipes(masked, ' '), false);
+  var tokens = /\\[\\!>|]|<https?:\/\/[^\s<>]+>|>!|!<|\|\||\r?\n(?:[ \t]*\r?\n)?/gi;
+  var angle = -1, pipes = -1;
+  var token;
+  while ((token = tokens.exec(masked))) {
+    var mark = token[0];
+    if (mark === '>!') {
+      if (angle === -1) angle = token.index;
+    } else if (mark === '!<' && angle !== -1) {
+      ranges.set(angle, tokens.lastIndex);
+      angle = -1;
+    } else if (mark === '||') {
+      if (pipes === -1) pipes = token.index;
+      else {
+        ranges.set(pipes, tokens.lastIndex);
+        pipes = -1;
+      }
+    } else if (mark.endsWith('\n')) {
+      // >! в начале строки без !< на ней открывает блок. В середине
+      // абзаца оба вида строчных спойлеров допускают одиночный перенос.
+      if (mark.indexOf('\n') !== mark.length - 1) angle = pipes = -1;
+      else if (angle === 0 || masked[angle - 1] === '\n') angle = -1;
+    }
+  }
+  return ranges;
+}
+
 // Ручной градиент внутри уже окрашенного текста создаёт вложенные пары тегов.
 function collectComposerColorBlocks(text) {
   var blocks = new Map();
@@ -423,6 +475,7 @@ function splitComposerGradientParts(rawText, selectionStart, selectionEnd, forGr
   var end = selectionEnd == null ? text.length : selectionEnd;
   var partial = start > 0 || end < text.length;
   var links = scanComposerMarkdownLinks(text);
+  var inlineSpoilers = collectComposerInlineSpoilers(text, links);
   var colors = collectComposerColorBlocks(text);
   var tokenRx = new RegExp([
     composerCodePattern.source,
@@ -502,7 +555,7 @@ function splitComposerGradientParts(rawText, selectionStart, selectionEnd, forGr
       tokenRx.lastIndex += 1;
       continue;
     }
-    // Спойлеры действуют до конца строки. Учитываем и токены до начала выделения.
+    // Учитываем и токены до начала выделения. Парные спойлеры читаем целиком ниже.
     if ((spoilerStart >= 0 || pipeSpoiler || underlineWidth || spoilerUnderlines.length) && /[\r\n]/.test(text.slice(checkedTo, match.index))) {
       underlineWidth = 0;
       spoilerUnderlines.length = 0;
@@ -510,6 +563,11 @@ function splitComposerGradientParts(rawText, selectionStart, selectionEnd, forGr
       pipeSpoiler = false;
     }
     checkedTo = match.index;
+    var spoilerEnd = inlineSpoilers.get(match.index);
+    if (spoilerEnd != null) {
+      match[0] = text.slice(match.index, spoilerEnd);
+      tokenRx.lastIndex = spoilerEnd;
+    }
     var link = links.get(match.index);
     if (match.index === spoilerStart && match.groups.urlLabel == null) {
       // Только если «!» уже вошёл в токен >!, за ним ссылка. После <URL> и в >!![фото] это картинка.
@@ -701,6 +759,18 @@ function splitComposerGradientParts(rawText, selectionStart, selectionEnd, forGr
     }
     lastIdx = Math.min(end, tokenEnd);
     var tokenStart = Math.max(start, match.index);
+    if (inlineSpoilers.has(match.index)) {
+      // Простой спойлер получает один внешний оттенок и раскрывается одним
+      // нажатием. Не трогаем чужую разметку и обрезанные выделением края.
+      var spoiler = text.slice(tokenStart, lastIdx);
+      if (tokenStart === match.index && lastIdx === tokenEnd && /^[\p{L}\p{N} .,!?…—–-]+$/u.test(spoiler.slice(2, -2))) {
+        parts.push({ type: 'spoiler', text: spoiler });
+        plainCharTotal++;
+      } else {
+        parts.push({ type: 'keep', text: spoiler });
+      }
+      return;
+    }
     if (partial && (start > match.index || end < tokenEnd)) {
       var keepText = text.slice(match.index, tokenEnd);
       // Разбираем всю подпись или строку цитаты, чтобы распознать и обрезанные выделением смайлы.
@@ -770,7 +840,7 @@ function renderMultiStopGradientParts(parsed, stops, seenOffset, stepSize) {
       out += part.text;
       continue;
     }
-    var chars = part.chars || part.text;
+    var chars = part.type === 'spoiler' ? [part.text] : part.chars || part.text;
     var activeColor = '';
     var pendingText = '';
     for (var i = 0; i < chars.length; i++) {
@@ -779,7 +849,7 @@ function renderMultiStopGradientParts(parsed, stops, seenOffset, stepSize) {
         out += flushPendingGradientText(pendingText, activeColor) + ch;
         pendingText = '';
         activeColor = '';
-      } else if (/\s/.test(ch)) {
+      } else if (part.type !== 'spoiler' && /\s/.test(ch)) {
         pendingText += ch;
       } else {
         var bucketIdx = stepSize === 1 ? vPos : Math.floor(vPos / stepSize);

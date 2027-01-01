@@ -46,6 +46,7 @@ var api = {
   formatHexAsRgbString: formatHexAsRgbString,
   normalizeComposerGradientStops: normalizeComposerGradientStops,
   buildComposerGradientBbcode: buildComposerGradientBbcode,
+  collectComposerInlineSpoilers: collectComposerInlineSpoilers,
   applyAutoGradientToComposerText: applyAutoGradientToComposerText,
   buildComposerSolidColorBbcode: buildComposerSolidColorBbcode,
   applyAutoSolidColorToComposerText: applyAutoSolidColorToComposerText,

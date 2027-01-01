@@ -1903,6 +1903,67 @@ test('Окраска и предпросмотр не обрезают влож�
   }
 });
 
+function studioSelectionFixture(value, start = 0, end = value.length) {
+  const field = {
+    value, selectionStart: start, selectionEnd: end,
+    setSelectionRange(a, b) { this.selectionStart = a; this.selectionEnd = b; },
+    focus() { document.activeElement = this; }
+  };
+  const document = {
+    execCommand(cmd, _show, inserted) {
+      assert.equal(cmd, 'insertText');
+      field.value = field.value.slice(0, field.selectionStart) + inserted + field.value.slice(field.selectionEnd);
+      return true;
+    },
+    createElement() {
+      return { value: '', setAttribute() {}, addEventListener(name, callback) { this[name] = callback; } };
+    }
+  };
+  const ctx = { core, document, syncComposerHelpers() {} };
+  vm.runInNewContext(profileModule('composer-text-tools') + '\n' + profileModule('composer-extra-inline-forms'), ctx);
+  ctx.findActiveAnyComposer = () => ({ textarea: field });
+  const buttons = [];
+  const form = { append(...items) { buttons.push(...items); }, appendChild(item) { buttons.push(item); } };
+  return { ctx, field, buttons, open(mode) { ctx.openComposerExtraInlineForm(form, null, mode); } };
+}
+
+test('Текст в опубликованном спойлере скрыт только до снятия класса EXBO (#180)', () => {
+  const styles = bundleSource('src/styles.css');
+  const rule = styles.match(/html:not\(\.fp-global-disabled\) \.Post-body span\.spoiler \*\s*\{([^}]+)\}/);
+  assert.ok(rule);
+  assert.match(rule[1], /\bcolor:\s*transparent\s*!important/);
+  assert.match(rule[1], /-webkit-text-fill-color:\s*transparent\s*!important/);
+  assert.match(rule[1], /text-shadow:\s*none\s*!important/);
+  assert.doesNotMatch(styles, /details\.spoiler\s+\*\s*\{[^}]*color:\s*transparent/);
+});
+
+test('Студия не вставляет цвет в часть спойлера и скрывает выделение с градиентом целиком (#180)', () => {
+  for (const source of ['>!ответ!<', '||ответ||']) {
+    const { ctx, field } = studioSelectionFixture(source, 2, 7);
+    const hint = {};
+    assert.ok(ctx.prepareComposerColorSelection(field, hint));
+    assert.deepEqual([field.selectionStart, field.selectionEnd], [0, source.length]);
+    field.setSelectionRange(3, 5);
+    assert.equal(ctx.prepareComposerColorSelection(field, hint), false);
+    assert.match(hint.textContent, /целиком/);
+    field.setSelectionRange(3, 3);
+    assert.equal(ctx.prepareComposerColorSelection(field, hint), false);
+    field.setSelectionRange(0, 0);
+    assert.ok(ctx.prepareComposerColorSelection(field, hint));
+    assert.equal(field.value, source);
+  }
+  const gradient = core.buildComposerGradientBbcode('секрет', ['#000000', '#ffffff']);
+  const link = '[метка](https://ex.bo)';
+  for (const [source, expected] of [['текст', '>!текст!<'], [link, '>! ' + link + '!<'],
+    [gradient, '>! ' + gradient + '\n\n'], ['А\nБ', '>! А\n>! Б\n\n']]) {
+    const fixture = studioSelectionFixture(source);
+    fixture.open('spoiler');
+    fixture.buttons.find(b => b.textContent === 'Скрыть текст').click();
+    assert.equal(fixture.field.value, expected);
+    assert.match(core.renderComposerMarkupPreview(expected), /fp-prev-spoiler/);
+  }
+});
+
 test('Окраска различает ссылку и картинку сразу после открытия спойлера', () => {
   const stops = ['#000000', '#ffffff'];
   const link = '[сайт](https://site.ru)';
@@ -1923,7 +1984,8 @@ test('Окраска различает ссылку и картинку сра�
     const start = text.indexOf('сайт');
     return core.buildComposerGradientBbcode(text, stops, undefined, start, start + 4);
   };
-  assert.equal(selectLabel(link), core.buildComposerGradientBbcode('сайт', stops));
+  // Даже у обычной ссылки внутренний цвет раскрывает подпись до клика (#180).
+  assert.equal(selectLabel(link), 'сайт');
   assert.equal(selectLabel(image), 'сайт');
   assert.match(core.renderComposerMarkupPreview('>!' + link + '!<'), /<div><a [^>]+>сайт<\/a><\/div>/);
   assert.match(core.renderComposerMarkupPreview('>!' + image + '!<'), /<div><img [^>]+><\/div>/);
@@ -1955,8 +2017,7 @@ test('Окраска отличает конец автоссылки перед
   }
   const link = '>![url=https://a.ru](текст)[/url]!<';
   const start = link.indexOf('текст');
-  assert.equal(core.buildComposerGradientBbcode(link, stops, undefined, start, start + 5),
-    core.buildComposerGradientBbcode('текст', stops));
+  assert.equal(core.buildComposerGradientBbcode(link, stops, undefined, start, start + 5), 'текст');
 });
 
 test('Разделитель завершает обычный URL только внутри соответствующего спойлера на той же строке', () => {
@@ -1981,14 +2042,13 @@ test('Парный спойлер сразу после URL окрашивает
   const query = 'https://site.ru/?query=A||B&foo=true';
   for (const body of ['секрет', 'секрет в тексте']) {
     const text = url + '||' + body + '||Б ' + query;
-    const solid = url + '||[color=#000000]' + body + '[/color]||[color=#000000]Б[/color] ' + query;
+    const solid = url + '[color=#000000]||' + body + '||[/color][color=#000000]Б[/color] ' + query;
     assert.equal(core.applyAutoSolidColorToComposerText(text, stops[0]), solid);
     const gradient = url + core.buildComposerGradientBbcode('||' + body + '||Б', stops) + ' ' + query;
     assert.equal(core.applyAutoGradientToComposerText(text, stops), gradient);
     assert.equal(core.buildComposerGradientBbcode(text, stops), gradient);
     const start = text.indexOf('секрет');
-    assert.equal(core.buildComposerGradientBbcode(text, stops, undefined, start, start + body.length),
-      core.buildComposerGradientBbcode(body, stops));
+    assert.equal(core.buildComposerGradientBbcode(text, stops, undefined, start, start + body.length), body);
   }
   for (const text of [query + '||C', url + '/a||b\n' + url + '/c||d']) {
     assert.equal(core.applyAutoSolidColorToComposerText(text, stops[0]), text);
@@ -3706,10 +3766,9 @@ test('version matches package.json and composer gradient supports RGB, >2 stops,
   assert.ok(colorTagCount <= 14, `Expected <= 14 [color=] tags, got ${colorTagCount}`);
   assert.ok(compactGrad.length < 650, `Expected compact BBCode under 650 chars, got ${compactGrad.length}`);
 
-  // Flarum spoiler >!текст!< preserves >! and !< while coloring inner text
+  // One outer color keeps the entire spoiler hidden until the reader clicks it.
   const spoilerGrad = core.buildComposerGradientBbcode('>!текст!<', ['#000000', '#ffffff']);
-  assert.ok(spoilerGrad.startsWith('>![color=#000000]т[/color]'), `Expected untouched >! spoiler open, got: ${spoilerGrad}`);
-  assert.ok(spoilerGrad.endsWith('[color=#ffffff]т[/color]!<'), `Expected untouched !< spoiler close, got: ${spoilerGrad}`);
+  assert.equal(spoilerGrad, '[color=#000000]>!текст!<[/color]');
 
   // Other Markdown structures stay intact (headings, bold, italic, strikethrough, lists, tables)
   const mdSample = '# Заголовок **жирный** *курсив* ~~зачерк~~\n- [ ] пункт\n| A | B |\n| --- | --- |';

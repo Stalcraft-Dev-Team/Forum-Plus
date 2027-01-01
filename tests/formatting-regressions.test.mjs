@@ -13,6 +13,38 @@ const solid = text => core.applyAutoSolidColorToComposerText(text, stops[0]);
 const gradient = text => core.applyAutoGradientToComposerText(text, stops);
 const render = core.renderComposerMarkupPreview;
 
+test('Цвет и градиент не показывают секрет до нажатия и сохраняют соседние спойлеры (#180)', () => {
+  for (const format of [solid, gradient, text => core.buildComposerGradientBbcode(text, stops)]) {
+    for (const spoiler of ['>!один секрет!<', '||два секрета||']) {
+      assert.equal(format(spoiler), '[color=#000000]' + spoiler + '[/color]');
+      const sample = 'А' + spoiler + spoiler + 'Б';
+      const colored = format(sample);
+      assert.equal(colored.split(spoiler).length, 3);
+      assert.match(colored, /^\[color=#000000\]А\[\/color\]/);
+      assert.ok(colored.endsWith('Б[/color]'));
+      assert.equal(format(colored), colored);
+      assert.equal((render(colored).match(/fp-prev-spoiler/g) || []).length, 2);
+      const at = sample.indexOf('секрет');
+      assert.equal(core.buildComposerGradientBbcode(sample, stops, undefined, at, at + 6), 'секрет');
+    }
+    for (const source of ['>! [ссылка](https://ex.bo/a?x=a||b||c) секрет!<', '||`а||б` текст||',
+      '>!`а!<б` текст!<', '||текст с >!секретом!<||', '||строка\nпродолжение||', '||А|Б||',
+      '||https://ex.bo/?x=a||b||c слово||', '||https://ex.bo/#a||b||c||']) {
+      assert.equal(format(source), source);
+      assert.match(render(format(source)), /^<details class="fp-prev-spoiler" open>.*<\/details>$/);
+    }
+    const multiline = format('до >!Секрет\nпродолжение!< после');
+    assert.ok(multiline.includes('>!Секрет\nпродолжение!<'));
+    assert.match(render(multiline), /<div>Секрет<br>продолжение<\/div><\/details>/);
+    assert.doesNotMatch(render(format('||абзац\n\nдругой||')), /fp-prev-spoiler/);
+    const block = format('>! первая\n>! вторая');
+    assert.match(block, /^>! \[color=/);
+    assert.match(block, /\n>! \[color=/);
+    assert.equal((render(block).match(/fp-prev-spoiler/g) || []).length, 1);
+    assert.equal(format('`>!код!< ||код||`'), '`>!код!< ||код||`');
+  }
+});
+
 test('Подчёркивания внутри спойлера не закрывают внешнее выделение при окраске (#175)', () => {
   const strip = html => html.replace(/<span style="color:#[a-f0-9]{6}">([^<]*)<\/span>/gi, '$1');
   for (const [open, close] of [['||', '||'], ['>!', '!<'], ['[spoiler]', '[/spoiler]'], ['[spoiler=Секрет]', '[/spoiler]']]) {
@@ -234,8 +266,10 @@ test('Автоцвет и градиент оставляют курсив см�
         assert.equal(color(spoiler), spoiler);
         assert.equal(render(color(spoiler)), open + '<em>:Kappa:</em>' + close);
         const mixed = wrap('Я :Kappa:');
-        assert.equal(color(mixed), wrap('[color=#000000]Я[/color] :Kappa:'));
-        assert.equal(render(color(mixed)), open + '<em><span style="color:#000000">Я</span> :Kappa:</em>' + close);
+        const block = left.startsWith('[');
+        assert.equal(color(mixed), block ? wrap('[color=#000000]Я[/color] :Kappa:') : mixed);
+        const letter = block ? '<span style="color:#000000">Я</span>' : 'Я';
+        assert.equal(render(color(mixed)), open + '<em>' + letter + ' :Kappa:</em>' + close);
       }
     }
   }
@@ -259,8 +293,9 @@ test('Курсив вокруг спойлера и в подписи ссылк
       }
       for (const [left, right] of [['*__', '__*'], ['_**', '**_']]) {
         const mixed = open + left + 'Я' + right + close;
-        assert.equal(format(mixed), open + left + format('Я') + right + close);
-        assert.ok(render(format(mixed)).includes('<em><strong>' + render(format('Я')) + '</strong></em>'));
+        const letter = open.startsWith('[') ? format('Я') : 'Я';
+        assert.equal(format(mixed), open + left + letter + right + close);
+        assert.ok(render(format(mixed)).includes('<em><strong>' + render(letter) + '</strong></em>'));
       }
       const link = open + '[*карта*](https://ex.bo/map "Зона ||1||")' + close;
       assert.match(render(format(link)), /<a [^>]+><em>карта<\/em><\/a>/);
@@ -726,11 +761,12 @@ test('За выделенной ссылкой действительно окр
         for (const format of [solid, gradient]) {
           const colored = format(text);
           assert.ok(colored.startsWith(marked), colored);
-          assert.match(colored.slice(marked.length), /\[color=#[a-f0-9]{6}\]т/i, colored);
+          assert.match(colored.slice(marked.length), next.includes('||')
+            ? /\[color=#[a-f0-9]{6}\]\|\|текст\|\|\[\/color\]/i : /\[color=#[a-f0-9]{6}\]т/i, colored);
           assert.equal(core.stripComposerFormatting(colored), url + core.stripComposerFormatting(next), text);
         }
         assert.equal(core.buildComposerGradientBbcode(text, stops, undefined, start, start + 3),
-          gradient('екс'), text);
+          next.includes('||') ? 'екс' : gradient('екс'), text);
       }
     }
   }
@@ -952,12 +988,14 @@ test('Код после формулы и выражение в скобках �
 test('Окрашивание сохраняет три подчёркивания жирного курсива в спойлере (#175)', () => {
   for (const [left, right] of [['||', '||'], ['>!', '!<'], ['[spoiler]', '[/spoiler]'], ['', '']]) {
     const text = left + '___слово___' + right;
+    const inline = left === '||' || left === '>!';
     for (const format of [solid, gradient]) {
-      assert.equal(format(text), left + '___' + format('слово') + '___' + right);
-      assert.equal(render(format(text)), render(text).replace('слово', render(format('слово'))));
+      const word = inline ? 'слово' : format('слово');
+      assert.equal(format(text), left + '___' + word + '___' + right);
+      assert.equal(render(format(text)), render(text).replace('слово', render(word)));
     }
     const start = text.indexOf('___') + 1;
-    assert.equal(core.buildComposerGradientBbcode(text, stops, undefined, start, start + 8), '__' + gradient('слово') + '_');
+    assert.equal(core.buildComposerGradientBbcode(text, stops, undefined, start, start + 8), '__' + (inline ? 'слово' : gradient('слово')) + '_');
   }
 });
 
@@ -968,7 +1006,7 @@ test('Градиент сохраняет границы курсива внут
       for (const format of [s => s, solid, gradient]) {
         const marked = '<' + tag + '><em>' + render(format('текст')) + '</em></' + tag + '>';
         assert.equal(render(format(source)), marked);
-        assert.equal(render(format('||' + source + '||')), render('||X||').replace('>X<', '>' + marked + '<'));
+        assert.equal(render(format('||' + source + '||')), render('||X||').replace('>X<', '><' + tag + '><em>текст</em></' + tag + '><'));
       }
     }
   }

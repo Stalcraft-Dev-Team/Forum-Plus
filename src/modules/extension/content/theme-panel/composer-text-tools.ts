@@ -44,6 +44,25 @@ function setNativeFieldValue(el, nextValue) {
   el.dispatchEvent(new Event('change', { bubbles: true }));
 }
 
+// Цвет может охватить весь спойлер, но не отдельные буквы внутри него.
+// Если выделен весь секрет, включаем в обёртку и его маркеры.
+function prepareComposerColorSelection(fieldEl, hint) {
+  var start = fieldEl.selectionStart, end = fieldEl.selectionEnd;
+  hint.textContent = '';
+  for (var [from, to] of core.collectComposerInlineSpoilers(fieldEl.value)) {
+    if (end <= from || start >= to) continue;
+    if (start <= from + 2 && end >= to - 2 && end > start) {
+      start = Math.min(start, from);
+      end = Math.max(end, to);
+    } else {
+      hint.textContent = 'Чтобы текст оставался скрытым, выделите спойлер целиком или перенесите курсор за его границу.';
+      return false;
+    }
+  }
+  fieldEl.setSelectionRange(start, end);
+  return true;
+}
+
 function insertOrWrapComposerSelection(fieldEl, prefix, suffix, placeholder, isLineStart) {
   if (!fieldEl) return;
   var val = String(fieldEl.value || '');
@@ -56,16 +75,13 @@ function insertOrWrapComposerSelection(fieldEl, prefix, suffix, placeholder, isL
     lead = '\n';
   }
   var inserted = lead + (prefix || '') + inner + (suffix || '');
-  var nextFull = val.slice(0, start) + inserted + val.slice(end);
-  setNativeFieldValue(fieldEl, nextFull);
-  try {
-    fieldEl.focus();
-    var selStart = start + lead.length + (prefix || '').length;
-    var selEnd = selStart + inner.length;
-    fieldEl.setSelectionRange(selStart, selEnd);
-  } catch (_errSel) {
-    // ignore selection errors
-  }
+  fieldEl.focus({ preventScroll: true });
+  if (document.activeElement !== fieldEl) return false;
+  fieldEl.setSelectionRange(start, end);
+  if (!document.execCommand('insertText', false, inserted)) return false;
+  var selStart = start + lead.length + (prefix || '').length;
+  fieldEl.setSelectionRange(selStart, selStart + inner.length);
+  return true;
 }
 
 function applyComposerTransformToSelection(fieldEl, transformFn) {

@@ -133,8 +133,14 @@ function renderComposerMarkupPreview(rawText) {
     return lead + '<table class="fp-prev-table">' + thead + tbody + '</table>';
   });
 
-  html = html.replace(/&gt;!([^\n]*?)!&lt;/g, function (_m, body) {
+  // В начале строки >! без пары означает блочный спойлер. В середине
+  // абзаца !< может находиться ниже. Не ищем его заново за каждым >!.
+  function renderPreviewSpoiler(match, body, close) {
+    if (!close || !body) return match;
     return '<details class="fp-prev-spoiler" open><summary>Спойлер</summary><div>' + body.trim() + '</div></details>';
+  }
+  html = html.replace(/(?<=^|\n)&gt;!([^\n]*?)(!&lt;|(?=\n|$))|&gt;!([\s\S]*?)(!&lt;|(?=\n[ \t]*\r?\n|$))/g, function (match, line, end, body, close) {
+    return renderPreviewSpoiler(match, line ?? body, end ?? close);
   });
   html = html.replace(/(^|\n)((?:&gt;![^\n]*(?:\n|$))+)/g, function (_m, lead, block) {
     var body = block.trimEnd().split('\n').map(function (line) {
@@ -142,9 +148,8 @@ function renderComposerMarkupPreview(rawText) {
     }).join('\n');
     return lead + '<details class="fp-prev-spoiler" open><summary>Спойлер</summary><div>' + body + '</div></details>';
   });
-  html = html.replace(/\|\|([^|\n]+)\|\|/g, function (_m, body) {
-    return '<details class="fp-prev-spoiler" open><summary>Спойлер</summary><div>' + body.trim() + '</div></details>';
-  });
+  html = maskComposerBareUrlPipes(html, true);
+  html = html.replace(/(?<!\\)\|\|([\s\S]*?)(\|\||(?=\n[ \t]*\r?\n|$))/g, renderPreviewSpoiler);
   html = html.replace(/&#124;/g, '|');
   html = html.replace(/(^|\n)((?:&gt;(?!!)[ \t]?[^\n]*(?:\n|$))+)/g, function (_m, lead, qBlock) {
     var lines = qBlock.replace(/\n$/, '').split('\n').map(function (l) {

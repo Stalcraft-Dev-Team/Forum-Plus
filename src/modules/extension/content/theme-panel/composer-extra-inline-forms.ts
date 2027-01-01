@@ -156,15 +156,19 @@ function openComposerExtraInlineForm(formEl, _sideEl, mode) {
       var label = caption ? caption + '\n\n' : '';
       var selected = ta.value.slice(ta.selectionStart, ta.selectionEnd);
       var lead = ta.selectionStart > 0 ? '\n\n' : '';
-      if (selected.includes('\n')) {
-        applyComposerTransformToSelection(ta, function (slice) {
+      // Уже окрашенный фрагмент скрываем штатным блочным спойлером:
+      // в нём EXBO прячет весь блок и сохраняет все оттенки градиента.
+      if (selected.includes('\n') || /\[color=/i.test(selected)) {
+        applyComposerRangeTransform(ta, function (text, start, end) {
+          var slice = text.slice(start, end);
           var block = slice.split('\n').map(function (line) {
             return line ? '>! ' + line : '>!';
           }).join('\n');
           return lead + label + block + '\n\n';
         });
       } else {
-        var prefix = (caption ? lead + label : '') + '>!';
+        // Без пробела >![подпись](адрес) превращается на форуме в картинку.
+        var prefix = (caption ? lead + label : '') + (selected.startsWith('[') ? '>! ' : '>!');
         insertOrWrapComposerSelection(ta, prefix, '!<', 'скрытый текст');
       }
       syncComposerHelpers();

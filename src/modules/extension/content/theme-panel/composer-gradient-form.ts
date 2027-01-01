@@ -192,14 +192,15 @@ function renderComposerGradientForm(formEl, sideEl) {
     var hasSel = end > start;
     var typed = (gText.value || '').trim();
 
+    if ((hasSel || typed) && !prepareComposerColorSelection(ta, hintEl)) return;
     if (hasSel || (!typed && String(ta.value || '').trim())) {
-      applyComposerRangeTransform(ta, function (text, start, end) {
+      var changed = applyComposerRangeTransform(ta, function (text, start, end) {
         return core.buildComposerGradientBbcode(text, gradColors, undefined, start, end);
       });
-      hintEl.textContent = '';
+      hintEl.textContent = changed ? '' : 'Нет обычного текста для окраски. Ссылки, код и спойлеры с разметкой сохраняются без изменений.';
     } else if (typed) {
       var resTyped = core.buildComposerGradientBbcode(typed, gradColors);
-      insertOrWrapComposerSelection(ta, resTyped, '', '', false);
+      if (!insertOrWrapComposerSelection(ta, resTyped, '', '', false)) return;
       gText.value = '';
       hintEl.textContent = '';
     } else {
