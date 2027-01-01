@@ -306,6 +306,25 @@ test('Возврат к той же ссылке восстанавливает 
   assert.equal(sent.length + previews.length, 0);
 });
 
+test('После возврата к ссылке выбор «Целиком» отменяет восстановление прежнего отрезка', () => {
+  const { ctx, type, start, end, mode, change, reopen } = profileMusicEditor();
+  const url = 'https://soundcloud.com/user/song';
+  type(url);
+  change(mode, 'clip');
+  change(start, '0:02');
+  change(end, '0:06');
+  type(url.slice(0, -1));
+  type(url);
+  assert.equal(mode.value, 'clip');
+  assert.equal(ctx.profileDraft.musicEnd, 6);
+  change(mode, 'full');
+  type(url.slice(0, -1));
+  type(url);
+  reopen();
+  assert.equal(mode.value, 'full');
+  assert.equal(ctx.profileDraft.musicEnd, 0);
+});
+
 test('Копирование кода профиля учитывает порядок запросов, изменение полей и закрытие', async () => {
   for (const action of ['copy', 'edit', 'close', 'same', 'error']) {
     const { ctx, element, copy, change, start, reopen } = profileMusicEditor();

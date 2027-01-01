@@ -274,8 +274,10 @@ profileEditorModal.querySelectorAll('[data-pe-field]').forEach(function (input) 
       if (!musicUrlInvalid) {
         if (profileDraft.musicUrl && profileDraft.musicUrl !== url) {
           var restore = previousMusicSelection?.url === url ? previousMusicSelection : null;
-          if (!url) previousMusicSelection = null;
-          else if (profileDraft.musicTrackId || profileDraft.musicEnd) {
+          // После возврата выбор снова хранится в самом черновике.
+          // Старый снимок не должен отменять последующее «Целиком».
+          if (!url || restore) previousMusicSelection = null;
+          if (url && (profileDraft.musicTrackId || profileDraft.musicEnd)) {
             previousMusicSelection = {
               url: profileDraft.musicUrl, track: profileDraft.musicTrackId,
               start: profileDraft.musicStart, end: profileDraft.musicEnd
