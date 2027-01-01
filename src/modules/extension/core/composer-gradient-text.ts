@@ -115,11 +115,8 @@ function scanComposerMarkdownLinks(text, escapedPreview) {
   if (text.indexOf('](') < 0) return links;
   // [quote](текст)[/quote] и [url=…](подпись)[/url] содержат «](»,
   // но скобки в них относятся к тексту. Одиночная [quote](ссылка) остаётся ссылкой.
-  var tagEnds = new Map();
-  for (var closer of text.matchAll(/\[\/(url|quote|spoiler|color|size|b|i|u|s|sub|sup|center)\]/gi)) {
-    tagEnds.set(closer[1].toLowerCase(), closer.index);
-  }
-  var tagHead = /([a-z]+)(?=[=\s\]])/iy;
+  var tags = text.includes('[/') ? new Map() : null;
+  var tagHead = /(\/?)(url|quote|spoiler|color|size|b|i|u|s|sub|sup|center)(?=[=\s\]])/iy;
   var labels = [];
   var targets = [];
   var codes = text.matchAll(composerCodePattern);
@@ -144,12 +141,27 @@ function scanComposerMarkdownLinks(text, escapedPreview) {
       if (ch === '!') i++;
     } else if (ch === ']') {
       var label = labels.pop();
-      if (label && text[i + 1] === '(') {
-        if (!label.image && tagEnds.size) {
-          tagHead.lastIndex = label.labelStart;
-          var tag = tagHead.exec(text);
-          if (tag && tagEnds.get(tag[1].toLowerCase()) > i) continue;
+      // Привязываем закрытие к ближайшему открытию вне кода. В строке
+      // [b](адрес) [b]текст[/b] первое [b] остаётся подписью ссылки.
+      if (label && tags && (!label.image || text[i + 1] !== '(')) {
+        tagHead.lastIndex = label.labelStart;
+        var tag = tagHead.exec(text);
+        if (tag) {
+          var name = tag[2].toLowerCase();
+          var stack = tags.get(name);
+          if (tag[1]) {
+            var start = stack?.pop();
+            if (start) {
+              start.paired = true;
+              links.delete(start.start);
+            }
+          } else {
+            if (!stack) tags.set(name, stack = []);
+            stack.push(label);
+          }
         }
+      }
+      if (label && text[i + 1] === '(') {
         label.labelEnd = i;
         angleUrl.lastIndex = i + 2;
         var angled = angleUrl.exec(text);
@@ -176,14 +188,14 @@ function scanComposerMarkdownLinks(text, escapedPreview) {
         titled.urlEnd = i;
         titled.title = caption[2];
         titled.end = title.lastIndex;
-        links.set(titled.start, titled);
+        if (!titled.paired) links.set(titled.start, titled);
         i = titled.end - 1;
       }
     } else if (targets.length && ch === '(') {
       targets.push(null);
     } else if (targets.length && ch === ')') {
       var link = targets.pop();
-      if (link && i > link.labelEnd + 2) {
+      if (link && !link.paired && i > link.labelEnd + 2) {
         link.end = i + 1;
         links.set(link.start, link);
       }
@@ -275,11 +287,20 @@ function createComposerUrlBoundary(text, insideIndex) {
     var end = url.length;
     // В **адрес**🏆**текст** границу первой пары ищем перед разделителем,
     // даже если оба выделения попали в один непробельный фрагмент.
+    // В a(b)?_ключ_ и **a**.**b** знаки до разделителя уже парные.
+    // Считаем только новый отрезок, чтобы не перечитывать длинный адрес.
+    var counted = 0, balance = 0, odd = new Set();
     for (var gap of url.matchAll(separators)) {
       var next = gap.index + gap[0].length;
       if (!/^(?:[*_]|~~|[~^]\()/.test(url.slice(next, next + 2))) continue;
-      if ((close && url[gap.index - 1] === ')') ||
-          Array.from(open).some(function (mark) { return url.endsWith(mark, gap.index); })) {
+      var part = url.slice(counted, gap.index);
+      counted = gap.index;
+      if (close) balance += part.split(')').length - part.split('(').length;
+      for (var mark of open) {
+        if (part.split(mark).length % 2 === 0 && !odd.delete(mark)) odd.add(mark);
+      }
+      if ((balance > 0 && part.endsWith(')')) ||
+          Array.from(odd).some(function (mark) { return part.endsWith(mark); })) {
         end = gap.index;
         break;
       }
@@ -288,7 +309,10 @@ function createComposerUrlBoundary(text, insideIndex) {
     // раза, а парные знаки пути a(b) или параметра ?tag[]=~~x~~ оставляем.
     // У _file.js __адрес__ ближайший открывающий маркер имеет приоритет.
     var pending = new Set(Array.from(open).reverse());
-    if (close) close = Math.min(close, url.split(')').length - url.split('(').length);
+    if (close) {
+      var prefix = url.slice(0, end);
+      close = Math.min(close, prefix.split(')').length - prefix.split('(').length);
+    }
     while (pending.size || close > 0) {
       // Перед поиском закрытия пропускаем пунктуацию и эмодзи. Смотрим
       // до трёх единиц UTF-16, чтобы целиком прочитать 🏆 и клавиши *️⃣.

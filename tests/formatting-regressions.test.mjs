@@ -716,6 +716,40 @@ test('Соседнее выделение без пробела за тире и
   }
 });
 
+test('Парные знаки перед параметром ссылки не заканчивают внешнее выделение', () => {
+  for (const [left, path, right] of [
+    ['**', '**foo**.**bar**', '**'], ['~~', '~~a~~:~~b~~', '~~'],
+    ['**', 'a?tag[]=**А**.**Б**', '**'], ['^(', 'a(b)?_xyz_', ')'], ['~(', 'a(b).**x**', ')']
+  ]) {
+    const url = 'https://ex.bo/' + path;
+    for (const after of ['', '🏆**ещё**', '—**дальше**']) {
+      const source = left + url + right + after;
+      const preview = render(left + 'X' + right).replace('X', url) + (after ? render(after) : '');
+      for (const text of [source, solid(source), gradient(source)]) {
+        assert.equal(core.stripComposerFormatting(text), url + core.stripComposerFormatting(after), text);
+        assert.equal(render(text).replace(/<span style="color:#[a-f0-9]{6}">([^<]*)<\/span>/gi, '$1'), preview, text);
+      }
+    }
+  }
+});
+
+test('Подпись ссылки не открывает одноимённый тег перед отдельным блоком BBCode', () => {
+  for (const tag of ['b', 'i', 'center', 'quote', 'spoiler', 'url']) {
+    const url = 'https://ex.bo/**путь**';
+    const link = '[' + tag + '](' + url + ' "Подсказка")';
+    const block = tag === 'url' ? '[url=https://ex.bo/б]Далее[/url]' : '[' + tag + ']Далее[/' + tag + ']';
+    for (const after of [block, '`[/' + tag + ']`', block + ' ' + block]) {
+      const text = link + ' ' + after;
+      assert.equal(core.stripComposerFormatting(text), link + ' ' + core.stripComposerFormatting(after), text);
+      assert.equal(render(text), render(link) + ' ' + render(after), text);
+      for (const format of [solid, gradient]) {
+        assert.ok(format(text).startsWith(link + ' '), text);
+        assert.equal(core.stripComposerFormatting(format(text)), link + ' ' + core.stripComposerFormatting(after), text);
+      }
+    }
+  }
+});
+
 test('Текст в скобках после парного BBCode остаётся доступен снятию оформления и градиенту', () => {
   const strip = core.stripComposerFormatting;
   for (const [tag, close] of [['url=https://ex.bo', 'url'], ['spoiler', 'spoiler'], ['quote', 'quote'],

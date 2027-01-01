@@ -69,8 +69,10 @@ function addComposerStripRanges(text, ranges) {
   for (var link of scanComposerMarkdownLinks(text).values()) {
     // У цветного текста в скобках [color=…]([/color]… тоже есть последовательность «](».
     var label = text.slice(link.labelStart, link.labelEnd);
-    if (!link.image && /^\/?(?:color|size|b|i|u|s|sub|sup|center)(?:=[^\]]*)?$/i.test(label) &&
-        !sanitizePreviewHref(link.angleUrl ?? text.slice(link.labelEnd + 2, link.urlEnd ?? link.end - 1))) continue;
+    if (/^\/?(?:color|size|b|i|u|s|sub|sup|center)(?:=[^\]]*)?$/i.test(label)) {
+      if (!link.image && !sanitizePreviewHref(link.angleUrl ?? text.slice(link.labelEnd + 2, link.urlEnd ?? link.end - 1))) continue;
+      ranges.push([link.start, link.labelEnd + 1]);
+    }
     ranges.push([link.labelEnd + 1, link.end]);
   }
   var contentLength = createComposerUrlBoundary(urlText);

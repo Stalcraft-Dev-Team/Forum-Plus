@@ -95,12 +95,12 @@ function renderComposerMarkupPreview(rawText) {
   var protectPreviewName = function (name) { return name.replace(/_/g, protectPreviewChar); };
 
   // Blockquotes & spoilers (BBCode + Markdown > quote)
-  html = html.replace(/\[quote(?:=([^\]]+))?\]([\s\S]*?)\[\/quote\]/gi, function (_m, author, body) {
+  html = html.replace(/\[quote(?:=([^\]]+))?\](?!\(&#FPTARGET)([\s\S]*?)\[\/quote\]/gi, function (_m, author, body) {
     var cleanAuthor = author ? author.trim().replace(/^(?:&quot;|&#39;|"|')+|(?:&quot;|&#39;|"|')+$/g, '').trim() : '';
     var head = cleanAuthor ? '<div class="fp-prev-quote-author">' + protectPreviewName(cleanAuthor) + '</div>' : '';
     return '<blockquote class="fp-prev-quote">' + head + body.trim() + '</blockquote>';
   });
-  html = html.replace(/\[spoiler(?:=([^\]]+))?\]([\s\S]*?)\[\/spoiler\]/gi, function (_m, title, body) {
+  html = html.replace(/\[spoiler(?:=([^\]]+))?\](?!\(&#FPTARGET)([\s\S]*?)\[\/spoiler\]/gi, function (_m, title, body) {
     var cap = title ? title.trim().replace(/^(?:&quot;|&#39;|"|')+|(?:&quot;|&#39;|"|')+$/g, '').trim() : 'Спойлер';
     return '<details class="fp-prev-spoiler" open><summary>' + cap + '</summary><div>' + body.trim() + '</div></details>';
   });
