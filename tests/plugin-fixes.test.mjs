@@ -799,6 +799,78 @@ test('Открытая карточка следует за видимой об�
   assert.equal(timers.size, 0);
 });
 
+test('Увеличение медиа не закрывает превью темы по таймеру ухода мыши (#217)', async () => {
+  const { document, timers, open } = await previewFixture();
+  const viewer = new ElementStub();
+  viewer.id = 'forumplus-media-lightbox';
+  viewer.hidden = true;
+  document.body.append(viewer);
+  await open(0);
+  const card = document.getElementById('fp-thread-preview-card');
+  const leave = () => card.dispatchEvent(Object.assign(new Event('pointerleave'), { pointerType: 'mouse' }));
+  const runTimers = () => {
+    const queued = [...timers.values()];
+    timers.clear();
+    queued.forEach(fn => fn());
+  };
+  leave();
+  viewer.hidden = false;
+  runTimers();
+  assert.equal(card.hidden, false);
+  leave();
+  viewer.hidden = true;
+  runTimers();
+  assert.equal(card.hidden, false);
+  leave();
+  runTimers();
+  assert.equal(card.hidden, true);
+});
+
+test('При реакции превью сохраняет прокрутку и смайл, но заменяет изменённое сообщение (#217)', async () => {
+  const { open, document, pending, cache } = await previewFixture();
+  const bridge = cache.get('thread-preview/bridge');
+  const current = await bridge.fetchThreadPreview('1');
+  const body = () => document.querySelector('.fp-tp-body');
+  const react = () => document.querySelector('.fp-tp-react-pill').click();
+  await open(0);
+  const original = body();
+  const smile = new ElementStub('img', 'fp-7tv-emote');
+  original.append(smile);
+  original.scrollTop = 395;
+  const checkReading = () => {
+    assert.ok(body() === original);
+    assert.equal(body().scrollTop, 395);
+    assert.equal(body().querySelector('.fp-7tv-emote'), smile);
+    assert.equal(document.querySelectorAll('.fp-tp-foot').length, 1);
+  };
+  react();
+  checkReading();
+  pending[0].resolve({ ok: false, error: 'Ошибка' });
+  await flush();
+  checkReading();
+  assert.ok(document.querySelector('.fp-tp-err'));
+  react();
+  assert.equal(document.querySelector('.fp-tp-err'), null);
+  bridge.fetchThreadPreview = async () => ({ ...current, replyCount: 17, reactionCounts: { 1: 3 }, userReaction: '1' });
+  pending[1].resolve({ ok: true });
+  await flush();
+  checkReading();
+  assert.match(document.querySelector('.fp-tp-meta').querySelector('span:last-child').textContent, /17/);
+  assert.ok(document.querySelector('.fp-tp-react-pill').classList.contains('is-active'));
+  react();
+  bridge.fetchThreadPreview = async () => ({ ...current, plainExcerpt: 'Новый текст' });
+  pending[2].resolve({ ok: true });
+  await flush();
+  assert.notEqual(body(), original);
+  assert.equal(body().querySelector('p').textContent, 'Новый текст');
+  const updated = body();
+  react();
+  bridge.fetchThreadPreview = async () => ({ ...current, plainExcerpt: 'Новый текст', firstPostId: '44' });
+  pending[3].resolve({ ok: true });
+  await flush();
+  assert.notEqual(body(), updated);
+});
+
 test('Успех и отказ снова разрешают реакции, ответ другой темы не меняет открытую карточку', async () => {
   const { document, open, pending } = await previewFixture();
   const pill = () => document.querySelector('.fp-tp-react-pill');
