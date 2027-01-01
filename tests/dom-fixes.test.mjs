@@ -5872,6 +5872,79 @@ test('Отказ заметки не снимает защиту от поздн
   }
 });
 
+function musicWriteTabs() {
+  const { ctx: a, second: { ctx: b }, area, local, writes } = cloudSyncTabs();
+  Object.assign(local.settings.ui, { profileMusicEnabled: true, profileMusicVolume: 60, profileMusicHistory: true });
+  for (const ctx of [a, b]) {
+    volumeWorkerFixture({ ctx, area });
+    ctx.settings = core.normalizeSettings(local.settings);
+    ctx.confirmedPanelBase = ctx.capturePanelBase(ctx.settings);
+  }
+  b.document = { querySelector: () => null };
+  return { a, b, area, local, writes, before: structuredClone(local.settings), notify: listenForLocalWrites(b) };
+}
+
+test('Ожидание другой правки и отказ чтения не мешают убавить звук или выключить историю из соседней вкладки', async () => {
+  for (const [key, value] of [['profileMusicVolume', 0], ['profileMusicVolume', 12],
+    ['profileMusicHistory', false], ['profileMusicEnabled', false]]) {
+    for (const edit of ['appearance', 'music']) {
+      const { a, b, area, local, writes, before, notify } = musicWriteTabs();
+      assert.ok(await musicPanelControl(a, key, value));
+      const grant = delaySettingsLock(b);
+      b.settings.ui.cardRadius = 19;
+      const pending = edit === 'appearance' ? b.saveStorage()
+        : musicPanelControl(b, key === 'profileMusicHistory' ? 'profileMusicEnabled' : 'profileMusicHistory', false);
+      const observed = [];
+      b.syncProfileEnhancementsHook = () => observed.push(b.settings.ui[key]);
+      notify(writes[0], before);
+      assert.equal(b.settings.ui[key], value, key);
+      assert.equal(observed.at(-1), value, key);
+      area.get = async () => { throw Error('Read failed'); };
+      grant();
+      assert.equal(await pending, false);
+      assert.equal(b.settings.ui[key], value, key);
+      assert.equal(local.settings.ui[key], value);
+    }
+  }
+});
+
+test('Старое событие выключения не отменяет подтверждённое включение или громкость при ожидании другой правки', async () => {
+  for (const [key, older, newer] of [['profileMusicVolume', 0, 40],
+    ['profileMusicHistory', false, true], ['profileMusicEnabled', false, true]]) {
+    const { a, b, area, local, writes, before, notify } = musicWriteTabs();
+    assert.ok(await musicPanelControl(a, key, older));
+    assert.ok(await musicPanelControl(b, key, newer));
+    const grant = delaySettingsLock(b);
+    b.settings.ui.cardRadius = 19;
+    const pending = b.saveStorage();
+    notify(writes[0], before);
+    assert.equal(b.settings.ui[key], newer, key);
+    area.get = async () => { throw Error('Read failed'); };
+    grant();
+    assert.equal(await pending, false);
+    notify(writes[1], writes[0].settings);
+    assert.equal(b.settings.ui[key], newer, key);
+    assert.equal(local.settings.ui[key], newer);
+    assert.equal(b.pendingMusicWrites.size, 0);
+  }
+});
+
+test('Своя запоздалая квитанция не сдвигает ползунок и тумблер во время следующего ввода', async () => {
+  for (const [key, older, newer] of [['profileMusicVolume', 12, 40],
+    ['profileMusicHistory', false, true], ['profileMusicEnabled', false, true]]) {
+    const { b: ctx, writes, before, notify } = musicWriteTabs();
+    assert.ok(await musicPanelControl(ctx, key, older));
+    const saving = musicPanelControl(ctx, key, newer);
+    assert.equal(ctx.settings.ui[key], newer);
+    notify(writes[0], before);
+    assert.equal(ctx.settings.ui[key], newer, key);
+    assert.ok(await saving);
+    notify(writes[1], writes[0].settings);
+    assert.equal(ctx.settings.ui[key], newer);
+    assert.equal(ctx.pendingMusicWrites.size, 0);
+  }
+});
+
 test('Ошибка следующей правки музыки не отменяет сохранённый выбор при задержке событий (#208)', async () => {
   for (const [key, value] of [['profileMusicEnabled', false], ['profileMusicVolume', 0], ['profileMusicHistory', false]]) {
     const { ctx: a, second: { ctx: b }, area, local, writes } = cloudSyncTabs();
@@ -7743,7 +7816,7 @@ test('Общий выключатель закрывает галерею и п�
     panel: { querySelector: () => null }, galleryModal: { hidden: false }, mediaLightbox: { hidden: false },
     chrome: { storage: { onChanged: { addListener(fn) { onChanged = fn; } } } },
     togglePanel() {}, globalEnabled: true, isSelfStorageWrite: () => false,
-    WRITE_META_KEY: 'forumPlusWriteMeta', pendingMusicWrites: new Set(),
+    WRITE_META_KEY: 'forumPlusWriteMeta', pendingMusicWrites: new Map(),
     syncLocalFontStorageChanges() {}, clearHoveredPostHighlight() {}, syncForumThemeRoot() {},
     syncLauncherAndPanelLayout() {}, applyPostEnhancements() {},
     closeThreadGalleryModal() { ctx.galleryModal.hidden = true; },

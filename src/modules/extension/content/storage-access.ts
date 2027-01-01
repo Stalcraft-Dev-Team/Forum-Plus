@@ -5,7 +5,7 @@
 var pendingLocalSettingsWrite = null;
 var pendingLocalOnlyWrite = null;
 // До onChanged может завершиться ещё одна запись. Её отказ не отменяет предыдущую.
-var pendingMusicWrites = new Set();
+var pendingMusicWrites = new Map();
 var pendingVolumeConfirmations = new Map();
 // Настройки, шаблоны и избранное пишутся разными очередями. Для экспорта
 // учитываем операции с момента нажатия кнопки сохранения до подтверждения.
@@ -385,6 +385,7 @@ async function persistStorageWrite(values, areaName, settingsTimestamp, onError,
   var confirmedNotes, panelSnapshot;
   var lock = {};
   var localMusicKey = options?.localMusicKey;
+  var musicWrite = localMusicKey && { key: localMusicKey, saved: false };
   var localOnly = localMusicKey || options?.autoStop;
   var backgroundVolume = localMusicKey === 'profileMusicVolume' && storage && typeof chrome.runtime.sendMessage === 'function';
   if (backgroundVolume) {
@@ -408,7 +409,7 @@ async function persistStorageWrite(values, areaName, settingsTimestamp, onError,
   try {
     if (!storage) throw new Error('Storage unavailable');
     if (areaName === 'sync' && isCloudPayloadTooLarge(payload, storage)) throw new Error('QUOTA_BYTES_PER_ITEM');
-    if (localMusicKey) pendingMusicWrites.add(payload[WRITE_META_KEY].writeId);
+    if (musicWrite) pendingMusicWrites.set(payload[WRITE_META_KEY].writeId, musicWrite);
     if (backgroundVolume) {
       pendingVolumeConfirmations.set(payload[WRITE_META_KEY].writeId, payload[SETTINGS_KEY].ui.profileMusicVolume);
       var savedVolume = await chrome.runtime.sendMessage({
@@ -595,6 +596,7 @@ async function persistStorageWrite(values, areaName, settingsTimestamp, onError,
     } else {
       await storage.set(payload);
     }
+    if (musicWrite) musicWrite.saved = true;
   } catch (error) {
     // У отклонённой записи не будет onChanged. Не снимаем метки более новых записей.
     var meta = payload[WRITE_META_KEY];

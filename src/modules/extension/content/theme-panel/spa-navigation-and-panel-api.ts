@@ -30,6 +30,42 @@ function checkSevenTvBeforeStart(revision) {
   });
 }
 
+// Пока другая правка ждёт хранилища, сразу применяем выключение и снижение
+// громкости. Не повышаем звук и не включаем историю по старому событию.
+function applyQueuedMusicLimits(before, after) {
+  var limits = {};
+  if (before?.profileMusicEnabled === true && after.profileMusicEnabled !== true) limits.profileMusicEnabled = false;
+  if (before?.profileMusicHistory === true && after.profileMusicHistory !== true) limits.profileMusicHistory = false;
+  var volume = after.profileMusicVolume;
+  if (Number.isFinite(volume) && volume >= 0 && volume < (before?.profileMusicVolume ?? 100)) {
+    limits.profileMusicVolume = volume;
+  }
+  if (!Object.keys(limits).length) return false;
+  // Ответ на более новую запись мог прийти раньше её onChanged. Тумблер
+  // истории не отменяет изменение громкости, и наоборот.
+  for (var write of pendingMusicWrites.values()) {
+    if (write.saved) delete limits[write.key];
+  }
+  var confirmed = confirmedPanelBase?.settings;
+  var fallback, changed = false;
+  for (var key of Object.keys(limits)) {
+    var value = limits[key];
+    if (value === false ? settings.ui[key] : settings.ui[key] > value) {
+      settings.ui[key] = value;
+      changed = true;
+    }
+    if (confirmed && (value === false ? confirmed.ui[key] : confirmed.ui[key] > value)) {
+      // Исходный снимок нужен для сравнения правок, меняем только копию для отката.
+      if (!fallback) fallback = Object.assign({}, confirmed.ui);
+      fallback[key] = value;
+    }
+  }
+  if (fallback) confirmedPanelBase = Object.assign({}, confirmedPanelBase, {
+    settings: Object.assign({}, confirmed, { ui: fallback })
+  });
+  return changed;
+}
+
 // Multi-tab / external storage sync
 try {
   if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.onChanged &&
@@ -109,11 +145,12 @@ try {
       // или запустить уже выключенный плеер. При записи без изменения поля
       // браузер может прислать только метаданные.
       var deliveredId = changes[WRITE_META_KEY]?.newValue?.writeId;
-      if (pendingMusicWrites.has(deliveredId)) {
+      var ownMusicChange = pendingMusicWrites.has(deliveredId);
+      if (ownMusicChange) {
         confirmProfileVolume(deliveredId);
         // Фон объединяет соседние движения ползунка в одну запись.
         // Событие последнего движения подтверждает и все предыдущие.
-        for (var musicId of pendingMusicWrites) {
+        for (var musicId of pendingMusicWrites.keys()) {
           pendingMusicWrites.delete(musicId);
           if (musicId === deliveredId) break;
         }
@@ -150,24 +187,8 @@ try {
       if (settingChange && (keepQueuedEdit || changes[WRITE_META_KEY]?.newValue?.cloudChoice) && storedSettings?.ui) {
         dirty = settings.ui.cloudSyncEnabled !== (storedSettings.ui.cloudSyncEnabled === true);
         settings.ui.cloudSyncEnabled = storedSettings.ui.cloudSyncEnabled === true;
-        // Даже при отказе повторного чтения откат правки не должен снова
-        // запустить музыку, которую пользователь отключил в другой вкладке.
-        if (settingChange.oldValue?.ui?.profileMusicEnabled === true && storedSettings.ui.profileMusicEnabled !== true) {
-          // Старый снимок уже может служить базой сравнения для правки
-          // в очереди. Меняем только копию, нужную на случай отката.
-          if (confirmedPanelBase?.settings.ui.profileMusicEnabled) {
-            var confirmed = confirmedPanelBase.settings;
-            confirmedPanelBase = Object.assign({}, confirmedPanelBase, {
-              settings: Object.assign({}, confirmed, {
-                ui: Object.assign({}, confirmed.ui, { profileMusicEnabled: false })
-              })
-            });
-          }
-          if (settings.ui.profileMusicEnabled) {
-            settings.ui.profileMusicEnabled = false;
-            dirty = true;
-          }
-        }
+        // Свой ввод уже показан. К моменту доставки пользователь мог снова передвинуть ползунок.
+        if (!ownMusicChange && applyQueuedMusicLimits(previousSettings?.ui, storedSettings.ui)) dirty = true;
         settingsStorageUpdatedAt = Math.max(settingsStorageUpdatedAt, incomingSettingsTimestamp);
         if (!settings.ui.cloudSyncEnabled && showCloudStatusHook) showCloudStatusHook('');
       } else if (settingChange && !sevenTvChoiceOnly && !isSelfStorageWrite(area, SETTINGS_KEY, changes)) {
