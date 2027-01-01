@@ -4432,6 +4432,34 @@ test('Запоздалый таймер сохраняет новую тему �
   }
 });
 
+test('Таймер сохраняет изменения, уже полученные до 11 января, в том числе в соседней вкладке', async () => {
+  for (const edit of ['color', 'gradient', 'theme', 'unchanged']) {
+    const { ctx: a, local, writes } = winterPanel(), { ctx: b } = winterPanel();
+    b.chrome.storage = a.chrome.storage;
+    b.TAB_WRITE_TOKEN = 'other';
+    const notify = listenForLocalWrites(a), original = structuredClone(local);
+    await b.toggleNewYearMode(true, false);
+    notify(writes[0], original.settings, original.gradient);
+    if (edit === 'color') b.settings.customTheme.bg = '#777777';
+    if (edit === 'gradient') b.gradient.angle = 84;
+    if (edit === 'theme') b.settings.forumTheme = 'default';
+    b.settings.ui.extensionTheme = 'graphite';
+    assert.ok(await b.saveStorage(null, { replaceTheme: true }));
+    notify(writes[1], writes[0].settings, writes[0].gradient);
+    const expected = edit === 'unchanged' ? original : structuredClone(local);
+    a.core.getNewYearCountdown = () => core.getNewYearCountdown('2027-01-11T16:00:00');
+    a.updateNewYearCountdownUi();
+    assert.ok(await a.pendingLocalSettingsWrite);
+    for (const snapshot of [local, a]) {
+      assert.equal(snapshot.settings.ui.newYearMode, false);
+      assert.equal(snapshot.settings.ui.extensionTheme, 'graphite');
+      assert.equal(snapshot.settings.forumTheme, expected.settings.forumTheme);
+      assert.equal(snapshot.settings.customTheme.bg, expected.settings.customTheme.bg);
+      assert.equal(snapshot.gradient.angle, expected.gradient.angle);
+    }
+  }
+});
+
 test('Запускающаяся вкладка не возвращает зимнюю палитру поверх сработавшего таймера (#207)', async () => {
   const { ctx: a, local, writes } = winterPanel(), { ctx: b } = winterPanel();
   b.TAB_WRITE_TOKEN = 'other';
@@ -5746,6 +5774,79 @@ test('Ошибка следующей правки музыки не отмен�
     assert.ok(await musicPanelControl(a, key, next));
     notify(writes[2], writes[1].settings);
     assert.equal(b.settings.ui[key], next);
+  }
+});
+
+test('Отказ дублирующего включения не отменяет подтверждённую музыку при изменении радиуса', async () => {
+  const { ctx: a, area, local, writes, second: { ctx: b } } = cloudSyncTabs();
+  b.document = { querySelector: () => null };
+  const before = structuredClone(local.settings), notify = listenForLocalWrites(b);
+  const grant = delaySettingsLock(b);
+  const pending = musicPanelControl(b, 'profileMusicEnabled', true);
+  assert.ok(await musicPanelControl(a, 'profileMusicEnabled', true));
+  notify(writes[0], before);
+  const set = area.set;
+  area.set = async () => { throw Error('QUOTA_BYTES'); };
+  grant();
+  assert.equal(await pending, false);
+  await flush();
+  assert.equal(b.settings.ui.profileMusicEnabled, true);
+  area.set = set;
+  b.settings.ui.cardRadius = 19;
+  assert.ok(await b.saveStorage());
+  assert.equal(local.settings.ui.profileMusicEnabled, true);
+  assert.equal(local.settings.ui.cardRadius, 19);
+});
+
+test('Сохранённые в фоне 0% не теряются при ошибке обоих чтений для следующей правки', async () => {
+  for (const earlyEvent of [false, true]) {
+    const f = cloudSyncTabs(), { ctx, area, local, writes } = f;
+    volumeWorkerFixture(f);
+    ctx.document = { querySelector: () => null };
+    Object.assign(local.settings.ui, { profileMusicVolume: 20, profileMusicEnabled: true });
+    ctx.settings = core.normalizeSettings(local.settings);
+    ctx.confirmedPanelBase = ctx.capturePanelBase(ctx.settings);
+    const before = structuredClone(local.settings), notify = listenForLocalWrites(ctx);
+    const volume = musicPanelControl(ctx, 'profileMusicVolume', 0);
+    const grant = delaySettingsLock(ctx);
+    const history = musicPanelControl(ctx, 'profileMusicHistory', true);
+    assert.ok(await volume);
+    if (earlyEvent) notify(writes[0], before);
+    area.get = async () => { throw Error('Read failed'); };
+    grant();
+    assert.equal(await history, false);
+    if (!earlyEvent) notify(writes[0], before);
+    assert.equal(local.settings.ui.profileMusicVolume, 0);
+    assert.equal(ctx.settings.ui.profileMusicVolume, 0);
+    assert.equal(ctx.settings.ui.profileMusicHistory, false);
+  }
+});
+
+test('Первое событие музыки без облачной метки не отменяет более новую правку или сброс', async () => {
+  for (const reset of [false, true]) {
+    const { ctx: a, second: { ctx: b }, local, writes } = cloudSyncTabs();
+    delete local.settings;
+    for (const tab of [a, b]) {
+      tab.settingsStorageUpdatedAt = 0;
+      tab.settings = core.normalizeSettings(null);
+      tab.confirmedPanelBase = tab.capturePanelBase(tab.settings);
+    }
+    const notify = listenForLocalWrites(b);
+    await musicPanelControl(a, 'profileMusicEnabled', true);
+    await musicPanelControl(a, 'profileMusicHistory', true);
+    if (reset) {
+      const settings = core.normalizeSettings(null);
+      assert.ok(await b.safeStorageSet({ settings }, 'local', undefined, undefined, { reset: true }));
+    } else {
+      b.settings.ui.cardRadius = 19;
+      assert.ok(await b.saveStorage());
+    }
+    assert.ok(local.settings.storageUpdatedAt > 0);
+    writes.forEach((write, i) => notify(write, writes[i - 1]?.settings));
+    for (const key of ['cardRadius', 'profileMusicEnabled', 'profileMusicHistory']) {
+      assert.equal(b.settings.ui[key], local.settings.ui[key], key);
+    }
+    assert.equal(b.settingsStorageUpdatedAt, local.settings.storageUpdatedAt);
   }
 });
 

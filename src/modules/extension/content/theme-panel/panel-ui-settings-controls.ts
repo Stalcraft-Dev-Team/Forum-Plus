@@ -165,11 +165,12 @@ async function saveProfileMusicEnable() {
   var saved = await saving;
   if (pendingProfileMusicEnable !== saving) return;
   pendingProfileMusicEnable = null;
-  if (!saved) settings.ui.profileMusicEnabled = false;
+  // Другая вкладка могла успешно включить музыку до отказа нашей записи.
+  if (!saved && !confirmedPanelBase?.settings.ui.profileMusicEnabled) settings.ui.profileMusicEnabled = false;
   syncUiControls();
-  if (saved && settings.ui.profileMusicEnabled) {
+  if (settings.ui.profileMusicEnabled) {
     syncProfilePageEnhancements(false);
-    setStatus('Настройка обновлена');
+    if (saved) setStatus('Настройка обновлена');
   }
 }
 

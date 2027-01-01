@@ -110,6 +110,7 @@ try {
       // браузер может прислать только метаданные.
       var deliveredId = changes[WRITE_META_KEY]?.newValue?.writeId;
       if (pendingMusicWrites.has(deliveredId)) {
+        confirmProfileVolume(storedSettings?.ui?.profileMusicVolume);
         // Фон объединяет соседние движения ползунка в одну запись.
         // Событие последнего движения подтверждает и все предыдущие.
         for (var musicId of pendingMusicWrites) {
@@ -121,7 +122,9 @@ try {
       // более новую ревизию. Откат её метки отменил бы таймер отправки в sync.
       // Во время записи своя метка ещё предварительная. Другие ключи независимы.
       var incomingSettingsTimestamp = settingChange && getSettingsStorageTimestamp(storedSettings);
-      if (incomingSettingsTimestamp > 0 &&
+      // Первое локальное изменение музыки не создаёт облачную метку.
+      // Нулевой снимок с идентификатором записи тоже может опоздать.
+      if (storedSettings && (incomingSettingsTimestamp > 0 || deliveredId) &&
           incomingSettingsTimestamp < (pendingLocalSettingsWrite ? panelAppearanceUpdatedAt : settingsStorageUpdatedAt)) {
         settingChange = null;
       }
@@ -199,7 +202,8 @@ try {
       }
       // Заметка уже могла прочитать это оформление, а пользователь — поменять
       // его снова. Отдельные события без ревизии настроек по-прежнему принимаем.
-      var staleAppearance = keepQueuedEdit || (incomingSettingsTimestamp && incomingSettingsTimestamp < panelAppearanceUpdatedAt);
+      var staleAppearance = keepQueuedEdit || (storedSettings && (incomingSettingsTimestamp > 0 || deliveredId) &&
+        incomingSettingsTimestamp < panelAppearanceUpdatedAt);
       if (!staleAppearance && changes[GRADIENT_KEY] && !isSelfStorageWrite(area, GRADIENT_KEY, changes)) {
         gradient = core.normalizeGradient(changes[GRADIENT_KEY].newValue);
         dirty = true;

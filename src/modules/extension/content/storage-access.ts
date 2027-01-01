@@ -163,6 +163,19 @@ function capturePanelBase(source, local) {
   };
 }
 
+// Фон сообщает об успехе отдельно от onChanged. К моменту отказа следующей
+// правки может успеть только одно подтверждение. Снимки в очереди не меняем.
+function confirmProfileVolume(volume) {
+  if (!confirmedPanelBase || !Number.isInteger(volume) || volume < 0 || volume > 100) return;
+  var current = confirmedPanelBase.settings;
+  if (current.ui.profileMusicVolume === volume) return;
+  confirmedPanelBase = Object.assign({}, confirmedPanelBase, {
+    settings: Object.assign({}, current, {
+      ui: Object.assign({}, current.ui, { profileMusicVolume: volume })
+    })
+  });
+}
+
 // Новое имя видно сразу, но до подтверждения записи это ещё не сохранённый
 // шаблон. Сравнение по содержимому не отличит его от совпадения в другой вкладке.
 var unconfirmedPanelPresets = new WeakSet();
@@ -396,6 +409,9 @@ async function persistStorageWrite(values, areaName, settingsTimestamp, onError,
         writeMeta: payload[WRITE_META_KEY]
       });
       if (savedVolume !== true) throw new Error('Volume not saved');
+      if (pendingMusicWrites.has(payload[WRITE_META_KEY].writeId)) {
+        confirmProfileVolume(payload[SETTINGS_KEY].ui.profileMusicVolume);
+      }
     } else if (areaName !== 'sync' && payload[SETTINGS_KEY]) {
       var replacingTemplates = options?.importing && Object.hasOwn(payload, COMPOSER_TEMPLATES_KEY);
       var replacingMusicHistory = options?.importing && Object.hasOwn(payload, 'fpMusicHistory');
@@ -438,12 +454,12 @@ async function persistStorageWrite(values, areaName, settingsTimestamp, onError,
           var winterUi = Object.assign({}, current.ui, { newYearMode: false });
           if (winterUi.extensionTheme === 'newyear') winterUi.extensionTheme = next.ui.extensionTheme;
           var restored = Object.assign({}, current, { ui: winterUi });
-          // Только у вкладки, которая видела включение режима, есть прежняя
-          // палитра. Более поздние изменения цветов и градиента оставляем.
+          // До запуска таймера вкладка уже могла увидеть ручную правку.
+          // Заменяем только неизменённую зимнюю палитру целиком.
           var winter = options.replaceTheme && normalizePanelSettings(current);
-          if (winter && winter.forumTheme === queuedBase.settings.forumTheme &&
-              safeJsonSignature(winter.customTheme) === safeJsonSignature(queuedBase.settings.customTheme) &&
-              safeJsonSignature(core.normalizeGradient(local[GRADIENT_KEY])) === safeJsonSignature(queuedBase.gradient)) {
+          if (winter && winter.forumTheme === 'custom' &&
+              safeJsonSignature(winter.customTheme) === safeJsonSignature(core.normalizeCustomTheme(core.NEW_YEAR_FORUM_THEME)) &&
+              safeJsonSignature(core.normalizeGradient(local[GRADIENT_KEY])) === safeJsonSignature(core.normalizeGradient(core.NEW_YEAR_GRADIENT))) {
             restored.forumTheme = next.forumTheme;
             restored.customTheme = next.customTheme;
           } else delete payload[GRADIENT_KEY];
@@ -532,6 +548,9 @@ async function persistStorageWrite(values, areaName, settingsTimestamp, onError,
                 if (typeof options?.themeUi?.hoverHighlight === 'boolean') next.highlightHoveredPost = next.ui.hoverHighlight;
                 // Сброс касается всех разделов, даже если в этой вкладке они уже стандартные.
                 if (options?.resetLayout) next.ui.panelLayout = edited.ui.panelLayout;
+                // Тумблеры музыки и громкость сохраняются отдельными действиями.
+                // После сбоя их видимые значения могут отличаться от сохранённых.
+                LOCAL_ONLY_UI_KEYS.forEach(function (key) { next.ui[key] = currentPanel.ui[key]; });
                 if (options?.presetBase) {
                   if (unconfirmedPanelPresets.has(options.presetTarget)) throw new Error('Presets changed');
                   payload[PRESET_KEY] = mergeQueuedPresets(options.presetBase, payload[PRESET_KEY], local[PRESET_KEY], options.presetIndex);
