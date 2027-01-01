@@ -72,7 +72,7 @@ function renderComposerMarkupPreview(rawText) {
       return marker;
     });
   }
-  html = html.replace(composerCodePattern, function (_match, fence, tilde, bbcode, inline) {
+  html = replaceComposerCode(html, function (_match, fence, tilde, bbcode, inline) {
     var code = inline ?? (fence ?? tilde ?? bbcode).replace(/^\n+|\n+$/g, '');
     codeTokens.push({
       text: code,
@@ -89,13 +89,13 @@ function renderComposerMarkupPreview(rawText) {
   var protectPreviewName = function (name) { return name.replace(/_/g, protectPreviewChar); };
 
   // Blockquotes & spoilers (BBCode + Markdown > quote)
-  html = html.replace(/\[quote(?:=([^\]]+))?\](?!\(&#FPTARGET)([\s\S]*?)(\[\/quote\]|$)/gi, function (_m, author, body, close) {
+  html = html.replace(/\[quote(?:=([^\[\]]+))?\](?!\(&#FPTARGET)([\s\S]*?)(\[\/quote\]|$)/gi, function (_m, author, body, close) {
     if (!close) return _m;
     var cleanAuthor = author ? author.trim().replace(/^(?:&quot;|&#39;|"|')+|(?:&quot;|&#39;|"|')+$/g, '').trim() : '';
     var head = cleanAuthor ? '<div class="fp-prev-quote-author">' + protectPreviewName(cleanAuthor) + '</div>' : '';
     return '<blockquote class="fp-prev-quote">' + head + body.trim() + '</blockquote>';
   });
-  html = html.replace(/\[spoiler(?:=([^\]]+))?\](?!\(&#FPTARGET)([\s\S]*?)(\[\/spoiler\]|$)/gi, function (_m, title, body, close) {
+  html = html.replace(/\[spoiler(?:=([^\[\]]+))?\](?!\(&#FPTARGET)([\s\S]*?)(\[\/spoiler\]|$)/gi, function (_m, title, body, close) {
     if (!close) return _m;
     var cap = title ? title.trim().replace(/^(?:&quot;|&#39;|"|')+|(?:&quot;|&#39;|"|')+$/g, '').trim() : 'Спойлер';
     return '<details class="fp-prev-spoiler" open><summary>' + cap + '</summary><div>' + body.trim() + '</div></details>';
@@ -244,7 +244,8 @@ function renderComposerMarkupPreview(rawText) {
     return previewImage(safe, values.alt && values.alt !== '{TEXT?}' ? values.alt : 'Изображение');
   });
   html = markdownLinks(html, false);
-  html = html.replace(new RegExp('\\[url=(' + composerHttpUrl + ')\\]([\\s\\S]*?)\\[\\/url\\]', 'gi'), function (_m, url, label) {
+  html = html.replace(new RegExp('\\[url=(' + composerHttpUrl + ')\\]([\\s\\S]*?)(\\[\\/url\\]|$)', 'gi'), function (_m, url, label, close) {
+    if (!close) return _m;
     var safe = sanitizePreviewHref(url);
     if (!safe) return label;
     return previewLink(safe, label);

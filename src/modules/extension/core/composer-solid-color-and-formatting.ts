@@ -12,17 +12,10 @@ function wrapPlainSegmentSolidColor(segment, hexColor) {
       out += chunk;
       continue;
     }
-    var leadM = chunk.match(/^([ \t]*)/);
-    var trailM = chunk.match(/([ \t]*)$/);
-    var lead = leadM ? leadM[1] : '';
-    var trail = trailM ? trailM[1] : '';
-    var endIdx = trail.length ? chunk.length - trail.length : chunk.length;
-    var inner = chunk.slice(lead.length, endIdx);
-    if (inner) {
-      out += lead + '[color=' + hexColor + ']' + inner + '[/color]' + trail;
-    } else {
-      out += chunk;
-    }
+    var start = chunk.search(/[^ \t]/);
+    var end = chunk.length;
+    while (chunk[end - 1] === ' ' || chunk[end - 1] === '\t') end--;
+    out += chunk.slice(0, start) + '[color=' + hexColor + ']' + chunk.slice(start, end) + '[/color]' + chunk.slice(end);
   }
   return out;
 }

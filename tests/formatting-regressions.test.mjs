@@ -101,6 +101,40 @@ test('Незакрытые теги и неполные строки больш�
   assert.ok(result.endsWith('<strong>после</strong>'));
 });
 
+test('Длинный хвост незакрытых тегов не забирает конец черновика и код (#221)', () => {
+  const code = '[CoDe]кусок [code] и ||маркер||[/cOde]';
+  const expected = '<pre class="fp-prev-code"><code>кусок [code] и ||маркер||</code></pre>';
+  assert.equal(render(code), expected);
+  for (const tag of ['[code]', '[img]', '[media]', '[video]', '[audio]', '[url]', '[url=https://ex.bo]']) {
+    const raw = code + '\n' + tag.repeat(4500);
+    for (const format of [solid, gradient]) {
+      assert.equal(format(raw + ' конец'), raw + ' ' + format('конец'));
+      const applied = format(raw + ' `код` хвост');
+      assert.ok(applied.startsWith(raw + ' `код` '));
+      assert.ok(applied.endsWith('[/color]'));
+    }
+    assert.equal(render(raw + ' **конец**'), expected + '<br>' + tag.repeat(4500) + ' <strong>конец</strong>');
+  }
+  for (const tag of ['[quote=', '[spoiler=']) {
+    const raw = tag.repeat(5000);
+    assert.equal(render(raw + '[b]конец[/b]'), raw + '<strong>конец</strong>');
+  }
+});
+
+test('Окраска длинных отступов и пробелов не меняет текст и границы таблицы (#221)', () => {
+  const gap = ' \t'.repeat(25000);
+  for (const format of [solid, gradient]) {
+    const raw = gap + 'Начало' + gap + 'конец' + gap;
+    const result = format(raw);
+    assert.ok(result.startsWith(gap + '[color='));
+    assert.ok(result.endsWith('[/color]' + gap));
+    assert.equal(result.replace(/\[\/?color(?:=#[a-f\d]{6})?\]/gi, ''), raw);
+    for (const row of ['| :-- | --: |', ' -- | -- ', ' -- |', '|--|:--:|--', '| -- |' + gap]) {
+      assert.equal(format(row + '\nхвост'), row + '\n' + format('хвост'));
+    }
+  }
+});
+
 test('Подчёркивания внутри спойлера не закрывают внешнее выделение при окраске (#175)', () => {
   const strip = html => html.replace(/<span style="color:#[a-f0-9]{6}">([^<]*)<\/span>/gi, '$1');
   for (const [open, close] of [['||', '||'], ['>!', '!<'], ['[spoiler]', '[/spoiler]'], ['[spoiler=Секрет]', '[/spoiler]']]) {
