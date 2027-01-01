@@ -726,7 +726,7 @@ test('Временный отказ и поздний ответ не включ
   });
 });
 
-async function previewFixture() {
+async function previewFixture({ realBridge = false } = {}) {
   const env = environment();
   const { load, document, cache } = env;
   let changed, mutations, clones = 0, scans = 0;
@@ -748,7 +748,9 @@ async function previewFixture() {
     return ElementStub.prototype.querySelectorAll.call(document, s);
   };
   const pending = [];
-  cache.set('thread-preview/bridge', {
+  if (realBridge) cache.set('quick-reaction/sandboxBridge', { callBridge: async () => null });
+  else cache.set('thread-preview/bridge', {
+    prepareReactionCatalog: () => null,
     fetchThreadPreview: async id => ({
       discussionId: id, firstPostId: id, title: 'Тема', authorName: 'TestAuthor', canReact: true,
       reactionCounts: { 1: 2 }, images: [],
@@ -771,6 +773,142 @@ async function previewFixture() {
   const open = async i => { rows[i].querySelector('.fp-tp-feed-btn').click(); await flush(); };
   return { ...env, rows, open, pending, mutations, syncSettings, counts: () => ({ clones, scans }) };
 }
+
+async function previewCatalogFixture() {
+  const env = await previewFixture({ realBridge: true });
+  const { scope, document, cache } = env;
+  const gate = Promise.withResolvers();
+  const calls = [];
+  scope.window.location = { origin: 'https://forum.exbo.net' };
+  scope.AbortSignal = AbortSignal;
+  scope.DOMParser = class { parseFromString() { return { body: {} }; } };
+  const reply = data => ({ ok: true, json: async () => ({ data }) });
+  scope.fetch = async url => {
+    const path = new URL(url).pathname;
+    calls.push(path);
+    if (path === '/api/reactions') return gate.promise;
+    const id = path.split('/').at(-1);
+    if (path.startsWith('/api/discussions/')) {
+      return reply({ id, attributes: { title: 'Тема ' + id }, relationships: { firstPost: { data: { id } } } });
+    }
+    return reply({ id, attributes: { reactionCounts: { cat: Number(id) }, userReactionIdentifier: 'cat' } });
+  };
+  const finish = async () => {
+    gate.resolve(reply([{ id: '42', attributes: { identifier: 'cat', display: '🐈', type: 'emoji' } }]));
+    await flush();
+  };
+  const pill = () => document.querySelector('.fp-tp-react-pill');
+  const catalogs = () => calls.filter(path => path === '/api/reactions').length;
+  return { ...env, gate, finish, catalogs, pill, bridge: cache.get('quick-reaction/sandboxBridge') };
+}
+
+test('Превью показывает пост до загрузки реакций, поздний каталог обновляет только текущую тему (#218)', async () => {
+  const { document, open, finish, catalogs, pill, bridge } = await previewCatalogFixture();
+  await open(0);
+  assert.ok(!document.querySelector('.fp-tp-status'));
+  assert.equal(pill(), null);
+  await open(1);
+  const body = document.querySelector('.fp-tp-body');
+  body.scrollTop = 137;
+  assert.equal(catalogs(), 1);
+  await finish();
+  assert.equal(document.querySelector('.fp-tp-title').textContent, 'Тема 2');
+  assert.equal(document.querySelector('.fp-tp-body'), body);
+  assert.equal(body.scrollTop, 137);
+  assert.equal(pill().title, 'Реакция :cat: (2)');
+  assert.ok(pill().classList.contains('is-active'));
+  await open(0);
+  assert.equal(pill().title, 'Реакция :cat: (1)');
+  assert.equal(catalogs(), 1);
+  let reaction;
+  bridge.callBridge = async (type, data) => { reaction = [type, data.postId, data.reactionId]; return { ok: false }; };
+  pill().click();
+  assert.deepEqual(reaction, ['react', '1', '42']);
+  await flush();
+});
+
+test('Отложенный каталог различает ID, имя и неизвестный код без изменения исходных данных (#218)', () => {
+  const { load } = environment();
+  const { resolvePreviewReactions } = load('thread-preview/sanitize');
+  const raw = { reactionCounts: { cat: 1, 42: 2, other: 4 }, userReaction: 'cat' };
+  const catalog = [{ id: '42', identifier: 'cat' }, { id: '77', identifier: '42' }];
+  const resolved = resolvePreviewReactions(raw, catalog);
+  assert.deepEqual({ ...resolved.reactionCounts }, { 42: 3, other: 4 });
+  assert.equal(resolved.userReaction, '42');
+  assert.equal(resolvePreviewReactions(resolved, catalog).userReaction, '42');
+  assert.equal(raw.userReaction, 'cat');
+  assert.equal(raw.reactionCounts.cat, 1);
+});
+
+test('При выключенных реакциях превью не запрашивает каталог, поздний ответ не возвращает кнопки (#218)', async () => {
+  const { document, open, syncSettings, catalogs, finish, pill } = await previewCatalogFixture();
+  syncSettings({ showReactions: false });
+  await open(0);
+  assert.equal(catalogs(), 0);
+  const body = document.querySelector('.fp-tp-body');
+  syncSettings({});
+  assert.equal(catalogs(), 1);
+  syncSettings({ showReactions: false });
+  await finish();
+  assert.equal(pill(), null);
+  syncSettings({});
+  assert.equal(pill().title, 'Реакция :cat: (1)');
+  assert.equal(document.querySelector('.fp-tp-body'), body);
+  assert.equal(catalogs(), 1);
+});
+
+test('При отказе каталога превью сохраняет пост, повторное открытие позволяет догрузить реакции (#218)', async () => {
+  const { scope, document, open, gate, catalogs, pill } = await previewCatalogFixture();
+  await open(0);
+  const body = document.querySelector('.fp-tp-body');
+  gate.reject(new Error('offline'));
+  await flush();
+  assert.equal(document.querySelector('.fp-tp-body'), body);
+  assert.ok(document.querySelector('.fp-tp-foot'));
+  assert.equal(catalogs(), 1);
+  scope.fetch = async url => {
+    assert.ok(url.endsWith('/api/reactions'));
+    return { ok: true, json: async () => ({ data: [{ id: '42', attributes: { identifier: 'cat' } }] }) };
+  };
+  await open(0);
+  assert.equal(pill().title, 'Реакция :cat: (1)');
+  assert.ok(pill().classList.contains('is-active'));
+});
+
+test('Ошибку чтения первого поста нельзя принять за пустой пост, повторное открытие делает новый запрос (#218)', async () => {
+  const { scope, document, open, finish, pill } = await previewCatalogFixture();
+  const fetch = scope.fetch;
+  let posts = 0;
+  scope.fetch = url => url.includes('/api/posts/') && ++posts === 1 ? { ok: false, status: 503 } : fetch(url);
+  await finish();
+  await open(0);
+  assert.ok(document.querySelector('.fp-tp-err'));
+  assert.ok(!document.querySelector('.fp-tp-status'));
+  assert.ok(!document.querySelector('.fp-tp-meta'));
+  assert.ok(!document.querySelector('.fp-tp-add-btn'));
+  await open(0);
+  assert.equal(posts, 2);
+  assert.ok(!document.querySelector('.fp-tp-err'));
+  assert.equal(pill().title, 'Реакция :cat: (1)');
+});
+
+test('Если первый пост уже пришёл вместе с темой, превью использует его при сбое отдельного запроса (#218)', async () => {
+  const { scope, document, open, finish, pill } = await previewCatalogFixture();
+  const fetch = scope.fetch;
+  scope.fetch = url => {
+    if (url.includes('/api/posts/')) throw new Error('offline');
+    if (!url.includes('/api/discussions/')) return fetch(url);
+    return { ok: true, json: async () => ({
+      data: { id: '1', relationships: { firstPost: { data: { id: '57' } } } },
+      included: [{ type: 'posts', id: '57', attributes: { reactionCounts: { cat: 2 }, canReact: false } }],
+    }) };
+  };
+  await finish();
+  await open(0);
+  assert.ok(!document.querySelector('.fp-tp-err'));
+  assert.equal(pill().title, 'Реакция :cat: (2)');
+  assert.equal(pill().disabled, true);
+});
 
 test('Открытая карточка следует за видимой областью при повороте, закрытие снимает отложенный пересчёт (#140)', () => {
   const { scope, document, load, timers } = environment();

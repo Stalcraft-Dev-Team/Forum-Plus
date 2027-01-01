@@ -16,6 +16,7 @@ const inflightRequests = new Map<string, Promise<ThreadPreviewData | null>>();
 const DEFAULT_BY_IDENT = new Map(DEFAULT_REACTIONS.map((r) => [r.identifier, r]));
 let cachedCatalog: ReactionInfo[] = DEFAULT_REACTIONS.slice();
 let catalogFetched = false;
+let catalogRequest: Promise<ReactionInfo[]> | null = null;
 
 export function getCachedReactionCatalog(): ReactionInfo[] {
   return cachedCatalog;
@@ -54,11 +55,14 @@ function mergeCatalogEntries(items: ReactionInfo[]): ReactionInfo[] {
   });
 }
 
-export async function refreshReactionCatalog(
-  force = false,
-  signal = AbortSignal.timeout(PREVIEW_TIMEOUT_MS)
-): Promise<ReactionInfo[]> {
-  if (catalogFetched && !force && cachedCatalog.length > 0) return cachedCatalog;
+// Один каталог на все карточки. После сбоя оставляем запасной набор до следующего открытия.
+export function prepareReactionCatalog(): Promise<ReactionInfo[]> | null {
+  if (catalogFetched) return null;
+  return catalogRequest ??= fetchReactionCatalog().finally(() => { catalogRequest = null; });
+}
+
+async function fetchReactionCatalog(): Promise<ReactionInfo[]> {
+  const signal = AbortSignal.timeout(PREVIEW_TIMEOUT_MS);
   try {
     const origin = window.location.origin;
     const resp = await fetch(`${origin}/api/reactions`, {
@@ -171,11 +175,8 @@ export async function fetchThreadPreview(
 
   const signal = AbortSignal.timeout(PREVIEW_TIMEOUT_MS);
   const task = (async (): Promise<ThreadPreviewData | null> => {
-    const catalogPromise = refreshReactionCatalog(false, signal);
-
     const sandboxData = readFromSandboxStore(id, fallbackTitle, fallbackUrl);
     if (sandboxData) {
-      await catalogPromise;
       cachePreview(id, sandboxData);
       return sandboxData;
     }
@@ -203,13 +204,11 @@ export async function fetchThreadPreview(
         signal,
       });
       if (postResp.ok) postJson = await postResp.json();
-    } catch (error) {
-      if (signal.aborted) throw error;
-      // Continue with discJson included data if separate /api/posts fetch fails
+    } catch {
+      // При сбое или таймауте отдельного запроса сам пост ещё может быть в included темы.
     }
 
-    const catalog = await catalogPromise;
-    const parsed = parseFlarumDiscussionJsonApi(discJson, postJson, origin, fallbackTitle, fallbackUrl, catalog);
+    const parsed = parseFlarumDiscussionJsonApi(discJson, postJson, origin, fallbackTitle, fallbackUrl);
     if (parsed) cachePreview(id, parsed);
     return parsed;
   })().catch((error: unknown) => {
@@ -223,21 +222,10 @@ export async function fetchThreadPreview(
   return task;
 }
 
-export function updateCachedPreviewReaction(
-  discussionId: string,
-  prevId: string | null,
-  nextId: string | null
-): void {
-  const entry = previewCache.get(String(discussionId));
-  if (!entry) return;
-  const counts = { ...entry.data.reactionCounts };
-  if (prevId) {
-    const dec = (counts[prevId] || 1) - 1;
-    if (dec <= 0) delete counts[prevId];
-    else counts[prevId] = dec;
-  }
-  if (nextId) counts[nextId] = (counts[nextId] || 0) + 1;
-  entry.data = { ...entry.data, reactionCounts: counts, userReaction: nextId };
+export function updateCachedPreviewReaction(data: ThreadPreviewData): void {
+  const entry = previewCache.get(data.discussionId);
+  if (!entry || entry.data.firstPostId !== data.firstPostId) return;
+  entry.data = { ...entry.data, reactionCounts: data.reactionCounts, userReaction: data.userReaction };
   entry.ts = Date.now();
 }
 

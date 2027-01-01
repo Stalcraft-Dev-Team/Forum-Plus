@@ -1,4 +1,6 @@
 import { canReactToPreview, renderPreviewReactionsFooter } from './reactionBar';
+import { getCachedReactionCatalog } from './bridge';
+import { resolvePreviewReactions } from './sanitize';
 import type { ThreadPreviewData, ThreadPreviewSettings } from './types';
 
 export interface PreviewCardController {
@@ -277,7 +279,7 @@ export function createPreviewCardController(options: {
       body.className = 'fp-tp-body';
       const st = document.createElement('div');
       st.className = 'fp-tp-status';
-      st.textContent = '⏳ Загружаем содержимое и реакции...';
+      st.textContent = '⏳ Загружаем содержимое...';
       body.appendChild(st);
       card.appendChild(body);
       if (!card.isConnected) (document.documentElement || document.body).appendChild(card);
@@ -320,8 +322,9 @@ export function createPreviewCardController(options: {
       reactionPostId = settings.showReactions && canReactToPreview(data) ? data.firstPostId : '';
       if (!reactionPostId) pickerOpen = false;
       if (settings.showReactions) {
+        const resolved = resolvePreviewReactions(data, getCachedReactionCatalog());
         const foot = renderPreviewReactionsFooter({
-          data,
+          data: resolved,
           pickerOpen,
           reactingBusy: pendingReactions.has(data.discussionId),
           onPickerToggle: (next) => { pickerOpen = next; },
@@ -329,7 +332,7 @@ export function createPreviewCardController(options: {
             const id = data.discussionId;
             if (!card.contains(foot) || id !== activeId || pendingReactions.has(id) || !reactionPostId || data.firstPostId !== reactionPostId) return;
             pendingReactions.add(id);
-            void options.onToggleReaction(data, reactionId).finally(() => {
+            void options.onToggleReaction(resolved, reactionId).finally(() => {
               pendingReactions.delete(id);
               // Обновлённое превью могло прийти уже с запретом на реакции.
               if (id === activeId && reactionPostId) {
@@ -349,6 +352,11 @@ export function createPreviewCardController(options: {
 
     showError(msg) {
       if (card.hidden) return;
+      if (!shownData) {
+        const status = card.querySelector('.fp-tp-status');
+        if (status) status.className = 'fp-tp-err';
+        card.querySelector('.fp-tp-meta')?.remove();
+      }
       let errEl = card.querySelector('.fp-tp-err');
       if (!errEl) {
         errEl = document.createElement('div');
