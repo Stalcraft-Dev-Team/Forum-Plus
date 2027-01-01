@@ -1985,6 +1985,56 @@ test('Скрыть текст захватывает крайние цветов
   }
 });
 
+test('Блочный спойлер и соседняя цитата остаются разными блоками EXBO (#180)', () => {
+  const secret = '[color=#00f]скрыто[/color]';
+  for (const [prefix, suffix] of [['> цитата', ''], ['> цитата\nпродолжение', ''], ['', '> цитата']]) {
+    const raw = prefix + secret + suffix;
+    const { field, open, buttons } = studioSelectionFixture(raw, prefix.length, prefix.length + secret.length);
+    open('spoiler');
+    buttons.find(button => button.textContent === 'Скрыть текст').click();
+    assert.equal(field.value, (prefix ? prefix + '\n\n\n' : '') + '>! ' + secret + '\n\n' + (suffix ? '\n' + suffix : ''));
+    const html = core.renderComposerMarkupPreview(field.value);
+    assert.match(html, /fp-prev-spoiler/);
+    assert.match(html, /fp-prev-quote/);
+    assert.doesNotMatch(html, /fp-prev-warning/);
+  }
+  for (const gap of ['\n', '\n\n']) {
+    const merged = core.renderComposerMarkupPreview('> цитата' + gap + '>! открыто');
+    assert.match(merged, /Текст после цитаты виден/);
+    assert.doesNotMatch(merged, /fp-prev-spoiler/);
+    assert.equal((core.renderComposerMarkupPreview('>! один' + gap + '>! два').match(/fp-prev-spoiler/g) || []).length, 1);
+  }
+  assert.equal((core.renderComposerMarkupPreview('>! один\n\n\n>! два').match(/fp-prev-spoiler/g) || []).length, 2);
+  assert.match(core.renderComposerMarkupPreview('> цитата\n\n>!строчный!<'), /fp-prev-spoiler/);
+});
+
+test('Кнопка спойлера не оставляет открытый хвост после буквального !< (#180)', () => {
+  for (const text of ['первая !< вторая', '[color=#000]А!< Б[/color]', 'один\nдва !< три']) {
+    const { field, buttons, open } = studioSelectionFixture(text);
+    open('spoiler');
+    buttons.find(button => button.textContent === 'Скрыть текст').click();
+    assert.equal(field.value, text);
+    assert.match(buttons.find(item => item.className === 'fp-cs-grad-hint').textContent, /!</);
+  }
+});
+
+test('Студия не вставляет маркеры сразу за одиночной обратной косой чертой (#220)', () => {
+  const path = 'C:\\путь\\';
+  const { ctx, field } = studioSelectionFixture(path, 3, path.length);
+  const hint = {};
+  assert.ok(ctx.prepareComposerColorSelection(field, hint));
+  assert.deepEqual([field.selectionStart, field.selectionEnd], [2, path.length - 1]);
+  field.setSelectionRange(3, 3);
+  assert.equal(ctx.prepareComposerColorSelection(field, hint), false);
+  field.setSelectionRange(2, 3);
+  assert.equal(ctx.prepareComposerColorSelection(field, hint), false);
+  assert.equal(ctx.hasComposerEscapeAt('две\\\\', 5), false);
+  const sample = studioSelectionFixture(path);
+  sample.open('spoiler');
+  sample.buttons.find(button => button.textContent === 'Скрыть текст').click();
+  assert.equal(sample.field.value, '>! ' + path + '\n\n');
+});
+
 test('Обе панели используют один предпросмотр после паузы и не смешивают черновики (#221)', () => {
   let renders = 0, pending, delay;
   const ctx = {

@@ -86,29 +86,34 @@ function renderPreviewInlineSpoilers(html) {
   }) + tail;
 }
 
-function renderPreviewBlockSpoilers(html) {
-  if (!html.includes('&gt;!')) return html;
+function renderPreviewQuoteBlocks(html) {
+  if (!html.includes('&gt;')) return html;
   var lines = html.split('\n');
-  var prefix = /^ {0,3}&gt;!(?!!&lt;) ?/;
-  var start = -1, last = -1;
+  var prefix = /^ {0,3}&gt;(?!!!&lt;)(!?) ?/;
+  var start = -1, last = -1, spoiler = false, warning = false;
   for (var i = 0; i <= lines.length; i++) {
     var line = lines[i];
-    if (line != null && prefix.test(line)) {
-      if (start < 0) start = i;
-      lines[i] = line.replace(prefix, '');
-      last = i;
-    } else if (start >= 0) {
-      // EXBO продолжает блок до пустой строки. После неё префикс >!
-      // может начать следующий абзац того же спойлера.
-      if (line != null && !line.trim()) continue;
-      if (line != null && last === i - 1) {
-        last = i;
-        continue;
+    if (line != null && !line.trim()) continue;
+    var match = line != null && prefix.exec(line);
+    // У цитаты и блочного спойлера один синтаксис. При одном пустом
+    // абзаце между маркерами EXBO сохраняет тип первого блока.
+    if (start >= 0 && (line == null || i - last > (match ? 2 : 1))) {
+      lines[start] = (spoiler ? composerPreviewSpoilerOpen : '<blockquote class="fp-prev-quote">') + lines[start];
+      lines[last] += spoiler ? composerPreviewSpoilerClose : '</blockquote>';
+      if (warning) {
+        lines[start] = '<span class="fp-prev-warning" role="note">Текст после цитаты виден. Оставьте две пустые строки перед спойлером.</span>' + lines[start];
       }
-      lines[start] = composerPreviewSpoilerOpen + lines[start];
-      lines[last] += composerPreviewSpoilerClose;
       start = -1;
     }
+    if (match) {
+      if (start < 0) {
+        start = i;
+        spoiler = Boolean(match[1]);
+        warning = false;
+      } else if (!spoiler && match[1]) warning = true;
+      lines[i] = line.slice(match[0].length);
+    }
+    if (start >= 0) last = i;
   }
   return lines.join('\n');
 }
@@ -203,12 +208,6 @@ function renderComposerMarkupPreview(rawText) {
       trimComposerHeading(heading).replace(/\\#/g, '#') + '</div>';
   }
   html = html.replace(/^( {0,3}(?:(?:[-*+]|\d+\.)[ \t]+|(?:&gt;!? ?)+ {0,3})?)(#{1,6})[ \t]+([^\r\n]*)/gm, renderHeading);
-  html = html.replace(/(^|\n)((?:&gt;(?!!)[ \t]?[^\n]*(?:\n|$))+)/g, function (_m, lead, qBlock) {
-    var lines = qBlock.replace(/\n$/, '').split('\n').map(function (l) {
-      return l.replace(/^&gt;[ \t]?/, '');
-    });
-    return lead + '<blockquote class="fp-prev-quote">' + lines.join('\n') + '</blockquote>' + (qBlock.endsWith('\n') ? '\n' : '');
-  });
   html = html.replace(/(^|\n)(?:---|\*\*\*|___)[ \t]*(?=\n|$)/g, '$1<hr class="fp-prev-hr">');
   html = html.replace(/(^|\n)[-*+] \[( |x|X)\] ([^\n]+)/g, function (_m, lead, checked, label) {
     var mark = checked.toLowerCase() === 'x' ? '☑' : '☐';
@@ -226,7 +225,7 @@ function renderComposerMarkupPreview(rawText) {
     }).join('');
     return lead + '<ol class="fp-prev-list">' + items + '</ol>' + (listBlock.endsWith('\n') ? '\n' : '');
   });
-  html = renderPreviewBlockSpoilers(html).replace(/&#62;!/g, '&gt;!');
+  html = renderPreviewQuoteBlocks(html).replace(/&#62;!/g, '&gt;!');
   html = html.replace(/\\+(?=\||&gt;!|!&lt;|<details class="fp-prev-spoiler")/g, function (slashes) {
     return slashes.slice(0, Math.floor(slashes.length / 2));
   });

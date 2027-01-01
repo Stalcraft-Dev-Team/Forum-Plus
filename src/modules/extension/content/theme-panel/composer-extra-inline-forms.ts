@@ -163,19 +163,33 @@ function openComposerExtraInlineForm(formEl, _sideEl, mode) {
       var label = caption ? caption + '\n\n' : '';
       var selected = ta.value.slice(ta.selectionStart, ta.selectionEnd);
       var lead = ta.selectionStart > 0 ? '\n\n' : '';
+      if (selected.includes('!<') && selected.split('\n').some(function (line) {
+        return line.includes('!<') && core.collectComposerInlineSpoilers('>! ' + line).has(0);
+      })) {
+        spoilerHint.textContent = 'Метка !< закроет спойлер раньше времени. Для буквального текста введите \\!<.';
+        return;
+      }
       // Уже окрашенный фрагмент скрываем штатным блочным спойлером:
       // в нём EXBO прячет весь блок и сохраняет все оттенки градиента.
-      if (selected.includes('\n') || /\[color=/i.test(selected)) {
+      if (selected.includes('\n') || selected.includes('>!') || /\[color=/i.test(selected) ||
+          (selected && (hasComposerEscapeAt(ta.value, ta.selectionStart) || hasComposerEscapeAt(ta.value, ta.selectionEnd)))) {
         if (!applyComposerRangeTransform(ta, function (text, start, end) {
           var slice = text.slice(start, end);
+          // Через одну пустую строку EXBO продолжает предыдущую цитату.
+          // Отделяем её от скрытого блока с обеих сторон.
+          var before = text.slice(0, start);
+          var paragraph = before.slice(before.lastIndexOf('\n\n') + 1);
+          if (!label && !before.endsWith('\n') && /^ {0,3}>/m.test(paragraph)) lead += '\n';
+          var after = /^ {0,3}>/.test(text.slice(end, end + 4)) ? '\n\n\n' : '\n\n';
           var block = slice.split('\n').map(function (line) {
             return line ? '>! ' + line : '>!';
           }).join('\n');
-          return lead + label + block + '\n\n';
+          return lead + label + block + after;
         })) return;
       } else {
         // Без пробела >![подпись](адрес) превращается на форуме в картинку.
-        var prefix = (caption ? lead + label : '') + (selected.startsWith('[') ? '>! ' : '>!');
+        var prefix = (caption ? lead + label : hasComposerEscapeAt(ta.value, ta.selectionStart) ? ' ' : '') +
+          (selected.startsWith('[') ? '>! ' : '>!');
         if (!insertOrWrapComposerSelection(ta, prefix, '!<', 'скрытый текст')) return;
       }
       syncComposerHelpers();
