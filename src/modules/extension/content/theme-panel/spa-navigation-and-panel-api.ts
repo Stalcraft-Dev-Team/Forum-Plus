@@ -110,7 +110,7 @@ try {
       // браузер может прислать только метаданные.
       var deliveredId = changes[WRITE_META_KEY]?.newValue?.writeId;
       if (pendingMusicWrites.has(deliveredId)) {
-        confirmProfileVolume(storedSettings?.ui?.profileMusicVolume);
+        confirmProfileVolume(deliveredId);
         // Фон объединяет соседние движения ползунка в одну запись.
         // Событие последнего движения подтверждает и все предыдущие.
         for (var musicId of pendingMusicWrites) {

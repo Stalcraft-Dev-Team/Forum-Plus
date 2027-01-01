@@ -5627,6 +5627,7 @@ test('Серия движений ползунка до нуля сохраня�
   const notify = listenForLocalWrites(ctx);
   notify({ meta: writes[0].meta });
   assert.equal(ctx.pendingMusicWrites.size, 0);
+  assert.equal(ctx.pendingVolumeConfirmations.size, 0);
   const later = structuredClone(local.settings);
   later.ui.profileMusicVolume = 19;
   notify({ settings: later, meta: { tabId: 'other', writeId: 'other:1', keys: ['settings'] } }, local.settings);
@@ -5689,6 +5690,7 @@ test('Отказ фоновой записи возвращает громкос
   assert.equal(await musicPanelControl(ctx, 'profileMusicVolume', 0), false);
   assert.equal(ctx.settings.ui.profileMusicVolume, 13);
   assert.equal(ctx.pendingMusicWrites.size, 0);
+  assert.equal(ctx.pendingVolumeConfirmations.size, 0);
   area.set = save;
   assert.ok(await musicPanelControl(ctx, 'profileMusicVolume', 4));
   assert.equal(local.settings.ui.profileMusicVolume, 4);
@@ -5819,6 +5821,31 @@ test('Сохранённые в фоне 0% не теряются при оши�
     assert.equal(local.settings.ui.profileMusicVolume, 0);
     assert.equal(ctx.settings.ui.profileMusicVolume, 0);
     assert.equal(ctx.settings.ui.profileMusicHistory, false);
+  }
+});
+
+test('Опоздавшая квитанция старой громкости не заменяет уже подтверждённые 0% при отказе чтения', async () => {
+  for (const previous of ['profileMusicVolume', 'profileMusicEnabled']) {
+    const f = cloudSyncTabs(), { ctx, area, local, writes } = f;
+    volumeWorkerFixture(f);
+    ctx.document = { querySelector: () => null };
+    Object.assign(local.settings.ui, { profileMusicVolume: 20 });
+    ctx.settings = core.normalizeSettings(local.settings);
+    ctx.confirmedPanelBase = ctx.capturePanelBase(ctx.settings);
+    const before = structuredClone(local.settings), notify = listenForLocalWrites(ctx);
+    assert.ok(await musicPanelControl(ctx, previous, previous === 'profileMusicVolume' ? 12 : true));
+    assert.ok(await musicPanelControl(ctx, 'profileMusicVolume', 0));
+    assert.equal(ctx.settings.ui.profileMusicVolume, 0);
+    const grant = delaySettingsLock(ctx);
+    const history = musicPanelControl(ctx, 'profileMusicHistory', true);
+    notify(writes[0], before);
+    area.get = async () => { throw Error('Read failed'); };
+    grant();
+    assert.equal(await history, false);
+    assert.equal(local.settings.ui.profileMusicVolume, 0);
+    assert.equal(ctx.settings.ui.profileMusicVolume, 0, previous);
+    notify(writes[1], writes[0].settings);
+    assert.equal(ctx.pendingMusicWrites.size, 0);
   }
 });
 

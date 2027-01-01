@@ -6,6 +6,7 @@ var pendingLocalSettingsWrite = null;
 var pendingLocalOnlyWrite = null;
 // До onChanged может завершиться ещё одна запись. Её отказ не отменяет предыдущую.
 var pendingMusicWrites = new Set();
+var pendingVolumeConfirmations = new Map();
 // Настройки, шаблоны и избранное пишутся разными очередями. Для экспорта
 // учитываем операции с момента нажатия кнопки сохранения до подтверждения.
 var pendingBackupWrites = new Set();
@@ -163,9 +164,15 @@ function capturePanelBase(source, local) {
   };
 }
 
-// Фон сообщает об успехе отдельно от onChanged. К моменту отказа следующей
-// правки может успеть только одно подтверждение. Снимки в очереди не меняем.
-function confirmProfileVolume(volume) {
+// Ответ фона и onChanged могут приходить в разном порядке. Учитываем
+// первое подтверждение движения. Старые ответы не откатывают новое значение.
+function confirmProfileVolume(writeId) {
+  if (!pendingVolumeConfirmations.has(writeId)) return;
+  var volume = pendingVolumeConfirmations.get(writeId);
+  for (var id of pendingVolumeConfirmations.keys()) {
+    pendingVolumeConfirmations.delete(id);
+    if (id === writeId) break;
+  }
   if (!confirmedPanelBase || !Number.isInteger(volume) || volume < 0 || volume > 100) return;
   var current = confirmedPanelBase.settings;
   if (current.ui.profileMusicVolume === volume) return;
@@ -403,15 +410,14 @@ async function persistStorageWrite(values, areaName, settingsTimestamp, onError,
     if (areaName === 'sync' && isCloudPayloadTooLarge(payload, storage)) throw new Error('QUOTA_BYTES_PER_ITEM');
     if (localMusicKey) pendingMusicWrites.add(payload[WRITE_META_KEY].writeId);
     if (backgroundVolume) {
+      pendingVolumeConfirmations.set(payload[WRITE_META_KEY].writeId, payload[SETTINGS_KEY].ui.profileMusicVolume);
       var savedVolume = await chrome.runtime.sendMessage({
         type: 'FP_SAVE_PROFILE_VOLUME',
         volume: payload[SETTINGS_KEY].ui.profileMusicVolume,
         writeMeta: payload[WRITE_META_KEY]
       });
       if (savedVolume !== true) throw new Error('Volume not saved');
-      if (pendingMusicWrites.has(payload[WRITE_META_KEY].writeId)) {
-        confirmProfileVolume(payload[SETTINGS_KEY].ui.profileMusicVolume);
-      }
+      confirmProfileVolume(payload[WRITE_META_KEY].writeId);
     } else if (areaName !== 'sync' && payload[SETTINGS_KEY]) {
       var replacingTemplates = options?.importing && Object.hasOwn(payload, COMPOSER_TEMPLATES_KEY);
       var replacingMusicHistory = options?.importing && Object.hasOwn(payload, 'fpMusicHistory');
@@ -592,6 +598,7 @@ async function persistStorageWrite(values, areaName, settingsTimestamp, onError,
     // У отклонённой записи не будет onChanged. Не снимаем метки более новых записей.
     var meta = payload[WRITE_META_KEY];
     if (localMusicKey) pendingMusicWrites.delete(meta?.writeId);
+    if (backgroundVolume) pendingVolumeConfirmations.delete(meta?.writeId);
     var canRestorePanel = areaName !== 'sync' && payload[SETTINGS_KEY] && settingsTimestamp === undefined &&
       !options?.importing;
     // После потери порта снимок до set уже может предшествовать чужой записи.
