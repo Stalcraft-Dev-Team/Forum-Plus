@@ -157,7 +157,7 @@ function renderComposerMarkupPreview(rawText) {
     });
     return lead + '<blockquote class="fp-prev-quote">' + lines.join('\n') + '</blockquote>';
   });
-  html = html.replace(/(^|\n)(#{1,3})[ \t]+([^\n]+)/g, function (_m, lead, hashes, heading) {
+  html = html.replace(/(^|\n)(#{1,6})[ \t]+([^\n]+)/g, function (_m, lead, hashes, heading) {
     return lead + '<div class="fp-prev-h fp-prev-h' + hashes.length + '">' + heading + '</div>';
   });
   html = html.replace(/(^|\n)(?:---|\*\*\*|___)[ \t]*(?=\n|$)/g, '$1<hr class="fp-prev-hr">');

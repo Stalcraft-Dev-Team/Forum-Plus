@@ -2053,6 +2053,30 @@ test('Обе панели используют один предпросмотр
   assert.equal(side.body.html.replace(/<[^>]+>/g, ''), 'Обновлён');
 });
 
+test('Кнопки заголовков вставляют H1–H6, код и семь решёток остаются текстом (#220)', () => {
+  for (let level = 1; level <= 6; level++) {
+    const { field, buttons, open } = studioSelectionFixture('ДоТема', 2, 6);
+    open('heading');
+    assert.equal(buttons.length, 6);
+    buttons.find(btn => btn.textContent.startsWith('H' + level + ' ')).click();
+    assert.equal(field.value, 'До\n' + '#'.repeat(level) + ' Тема');
+    assert.equal(field.value.slice(field.selectionStart, field.selectionEnd), 'Тема');
+    const raw = field.value + '\n**после**';
+    const heading = '<div class="fp-prev-h fp-prev-h' + level + '">';
+    for (const value of [raw, core.applyAutoSolidColorToComposerText(raw, '#123456'),
+      core.applyAutoGradientToComposerText(raw, ['#112233', '#445566'])]) {
+      const html = core.renderComposerMarkupPreview(value);
+      assert.equal(html.split(heading).length, 2);
+      assert.equal(html.replace(/<[^>]+>/g, ''), 'ДоТемапосле');
+      assert.match(html, /<\/div><strong>/);
+    }
+  }
+  for (const text of ['####### Нет', '####Слитно', 'до #### слово', '`#### Код`',
+    '~~~\n##### Код\n~~~', '[code]\n###### Пример\n[/code]']) {
+    assert.doesNotMatch(core.renderComposerMarkupPreview(text), /fp-prev-h\d/);
+  }
+});
+
 test('Окраска различает ссылку и картинку сразу после открытия спойлера', () => {
   const stops = ['#000000', '#ffffff'];
   const link = '[сайт](https://site.ru)';

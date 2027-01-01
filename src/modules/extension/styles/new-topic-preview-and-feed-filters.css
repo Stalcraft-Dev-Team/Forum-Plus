@@ -149,6 +149,9 @@
 .fp-prev-h1 { font-size: 1.32em; }
 .fp-prev-h2 { font-size: 1.18em; }
 .fp-prev-h3 { font-size: 1.06em; }
+.fp-prev-h4 { font-size: 1em; }
+.fp-prev-h5 { font-size: max(13px, 0.96em); }
+.fp-prev-h6 { font-size: max(12px, 0.9em); }
 .fp-prev-quote {
   margin: 6px 0;
   padding: 6px 10px;

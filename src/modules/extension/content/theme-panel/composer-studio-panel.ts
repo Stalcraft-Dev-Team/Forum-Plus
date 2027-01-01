@@ -138,7 +138,7 @@ function ensureComposerSidePanel() {
           <button type="button" class="fp-cs-fmt-btn" data-cs-more aria-controls="forumplus-composer-more" aria-expanded="false">Ещё</button>
         </div>
         <div class="fp-cs-toolbar" id="forumplus-composer-more" role="group" aria-label="Дополнительное форматирование" hidden>
-          <button type="button" class="fp-cs-fmt-btn" data-cs-fmt="heading" title="Заголовки H1 / H2 / H3">Заголовок</button>
+          <button type="button" class="fp-cs-fmt-btn" data-cs-fmt="heading" title="Заголовки H1–H6">Заголовок</button>
           <button type="button" class="fp-cs-fmt-btn" data-cs-fmt="center" title="По центру ([center]...[/center])">По центру</button>
           <button type="button" class="fp-cs-fmt-btn" data-cs-fmt="sup" title="Надстрочный текст">Верхний индекс</button>
           <button type="button" class="fp-cs-fmt-btn" data-cs-fmt="sub" title="Подстрочный текст">Нижний индекс</button>

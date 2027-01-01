@@ -82,7 +82,10 @@ function openComposerExtraInlineForm(formEl, _sideEl, mode) {
     [
       { pfx: '# ', lbl: 'H1 Крупный' },
       { pfx: '## ', lbl: 'H2 Средний' },
-      { pfx: '### ', lbl: 'H3 Подзаголовок' }
+      { pfx: '### ', lbl: 'H3 Подзаголовок' },
+      { pfx: '#### ', lbl: 'H4 Раздел' },
+      { pfx: '##### ', lbl: 'H5 Подраздел' },
+      { pfx: '###### ', lbl: 'H6 Малый' }
     ].forEach(function (h) {
       var hb = document.createElement('button');
       hb.type = 'button';
