@@ -19,6 +19,33 @@ const core = sandbox.EXBO_QR_CORE;
 
 const profileModule = name => fs.readFileSync(path.resolve(__dirname, '../src/modules/extension/content/theme-panel/' + name + '.ts'), 'utf8');
 
+test('Собранные скрипты не обращаются к именам из недоступной области видимости', () => {
+  // В изолированных тестах setup-функции панели и хранилища могут оказаться
+  // рядом. В расширении файлы theme-panel вложены в mountThemeEditor.
+  const ts = createRequire(import.meta.url)('typescript');
+  const options = {
+    allowJs: true, checkJs: true, noEmit: true, skipLibCheck: true, types: ['chrome'],
+    target: ts.ScriptTarget.ESNext, moduleDetection: ts.ModuleDetectionKind.Force
+  };
+  const scripts = new Map(builtBundles.filter(b => b.out.endsWith('.js')).map(b => [b.out, b.contents]));
+  const host = ts.createCompilerHost(options);
+  const readFile = host.readFile;
+  host.readFile = file => scripts.get(file) ?? readFile(file);
+  const program = ts.createProgram([...scripts.keys()], options, host);
+  const missing = [];
+  for (const [file, contents] of scripts) {
+    const source = program.getSourceFile(file);
+    assert.ok(source && source.text === contents, file);
+    for (const error of program.getSemanticDiagnostics(source)) {
+      // Только неизвестное имя, включая сокращённое свойство и подсказку похожего имени.
+      if (![2304, 2552, 18004].includes(error.code)) continue;
+      const { line } = source.getLineAndCharacterOfPosition(error.start);
+      missing.push(file + ':' + (line + 1) + ' ' + ts.flattenDiagnosticMessageText(error.messageText, ' '));
+    }
+  }
+  assert.deepEqual(missing, []);
+});
+
 test('FPP2 worker returns a profile even when rules, storage or cache writes hang (#84)', async () => {
   let handler;
   const never = new Promise(() => {});
