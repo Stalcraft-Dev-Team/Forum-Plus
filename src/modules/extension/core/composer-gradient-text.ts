@@ -470,6 +470,10 @@ function collectComposerInlineSpoilers(text, links) {
   return ranges;
 }
 
+// Подчёркивание заголовка или разделитель. В разделителе допустимы
+// пробелы между одинаковыми маркерами.
+var composerRuleLine = /(?:=+|-+|-(?:[ \t]*-){2,}|_(?:[ \t]*_){2,}|\*(?:[ \t]*\*){2,})[ \t]*(?=\r?\n|$)/.source;
+
 // Нативный форматтер EXBO ограничивает вложенность десятью уровнями.
 // Внутри строчного спойлера &#62;! может продолжить уже открытую цитату.
 function readComposerQuotePrefix(text, start, escaped, previousDepth) {
@@ -499,6 +503,7 @@ function scanComposerSpoilers(masked, escaped, pair) {
   var quote = readComposerQuotePrefix(masked, 0, escaped, 0);
   var depth = quote.levels.length;
   var heading = / {0,3}(?:(?:[-*+]|\d+\.)[ \t]+)?#{1,6}[ \t]/y;
+  var rule = new RegExp('[ \\t]*' + composerRuleLine, 'y');
   var inlineStart = escaped ? /&gt;![^\n]+?!&lt;/y : />![^\n]+?!</y;
   var boundary = escaped
     ? /[ \t]*(?:\r?\n|&gt;|#{1,6}[ \t]|(?:[-*+]|\d+\.)[ \t])/y
@@ -537,10 +542,10 @@ function scanComposerSpoilers(masked, escaped, pair) {
       // Повтор префикса той же цитаты на следующей строке не закрывает
       // строчный спойлер. Заголовок или новый блок завершают его.
       var continued = quote.levels.length && quote.levels.length <= depth;
-      boundary.lastIndex = inlineStart.lastIndex = continued ? quote.end : lineStart;
+      boundary.lastIndex = inlineStart.lastIndex = rule.lastIndex = continued ? quote.end : lineStart;
       if (quote.levels.length) depth = Math.max(depth, quote.levels.length);
       else if (masked[lineStart] === '\n' || masked[lineStart] === '\r') depth = 0;
-      if (heading.test(masked) || (boundary.test(masked) && !inlineStart.test(masked))) angle = pipes = -1;
+      if (heading.test(masked) || rule.test(masked) || (boundary.test(masked) && !inlineStart.test(masked))) angle = pipes = -1;
       else if (blockAngle) angle = -1;
     }
   }
@@ -612,12 +617,12 @@ function splitComposerGradientParts(rawText, selectionStart, selectionEnd, forGr
     // У незакрытого атрибута следующая открывающая скобка начинает новый тег.
     '\\[\\/?[a-zA-Z0-9_*-]+(?:[\\s=][^\\[\\]]*)?\\]',
     '!(?=\\[)|\\[',
+    '^(?:[ \\t]*(?:>!? ?)+)?[ \\t]*' + composerRuleLine,
     '^[ \\t]*(?:>! ?)*(?:>(?!!)[ \\t]*)+(?<mdQuote>[^\\r\\n]*)',
-    '>!|!<|\\|\\|',
+    '>!(?: {0,4}(?:[-*+]|\\d+\\.)[ \\t]+)?|!<|\\|\\|',
     // У каждого отступа один хозяин. Иначе при вводе после длинного отступа
     // разбираются все варианты разделения пробелов между соседними ячейками.
     '^(?:[ \\t]*\\|)?(?:[ \\t]*:?-{2,}:?[ \\t]*\\|)+(?:[ \\t]*:?-{2,}:?)?[ \\t]*(?=\\r?\\n|$)',
-    '^[ \\t]*(?:---+|___+|\\*\\*\\*+)[ \\t]*(?=\\r?\\n|$)',
     '^[ \\t]*[-*+][ \\t]+\\[[ xX]\\][ \\t]+',
     '^[ \\t]*[-*+][ \\t]+',
     '^[ \\t]*\\d+[.)][ \\t]+',

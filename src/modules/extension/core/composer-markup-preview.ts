@@ -86,6 +86,26 @@ function renderPreviewInlineSpoilers(html) {
   }) + tail;
 }
 
+function renderPreviewLists(html) {
+  html = html.replace(/(^|\n)[-*+] \[( |x|X)\] ([^\n]+)/g, function (_m, lead, checked, label) {
+    var mark = checked.toLowerCase() === 'x' ? '☑' : '☐';
+    return lead + '<div class="fp-prev-task"><span class="fp-prev-task-box">' + mark + '</span> ' + label + '</div>';
+  });
+  html = html.replace(/(^|\n)((?:[ \t]*[-*+][ \t]+[^\n]+(?:\n|$))+)/g, function (_m, lead, listBlock) {
+    var items = listBlock.replace(/\n$/, '').split('\n').map(function (l) {
+      return '<li>' + l.replace(/^[ \t]*[-*+][ \t]+/, '') + '</li>';
+    }).join('');
+    return lead + '<ul class="fp-prev-list">' + items + '</ul>' + (listBlock.endsWith('\n') ? '\n' : '');
+  });
+  html = html.replace(/(^|\n)((?:[ \t]*\d+[.)][ \t]+[^\n]+(?:\n|$))+)/g, function (_m, lead, listBlock) {
+    var items = listBlock.replace(/\n$/, '').split('\n').map(function (l) {
+      return '<li>' + l.replace(/^[ \t]*\d+[.)][ \t]+/, '') + '</li>';
+    }).join('');
+    return lead + '<ol class="fp-prev-list">' + items + '</ol>' + (listBlock.endsWith('\n') ? '\n' : '');
+  });
+  return html;
+}
+
 function renderPreviewQuoteBlocks(html) {
   if (!html.includes('&gt;')) return html;
   var lines = html.split('\n');
@@ -116,6 +136,45 @@ function renderPreviewQuoteBlocks(html) {
     last = i;
   }
   return lines.join('\n');
+}
+
+// На EXBO «Тема\n---» — заголовок, а «\n\n---» — тире.
+function renderPreviewHeadingRules(html, codeTokens) {
+  var rule = new RegExp('^(?:[ \\t]*(?:&gt;!? ?)+)?[ \\t]*' + composerRuleLine, 'm');
+  if (!rule.test(html)) return html;
+  var lines = html.split('\n');
+  for (var i = 0; i < lines.length; i++) {
+    if (!rule.test(lines[i])) continue;
+    var quote = readComposerQuotePrefix(lines[i], 0, true, 0);
+    var prefix = lines[i].slice(0, quote.end);
+    var mark = lines[i].slice(quote.end).replace(/\r$/, '');
+    if (lines[i - 1]) {
+      var previous = readComposerQuotePrefix(lines[i - 1], 0, true, 0);
+      var title = lines[i - 1].slice(previous.end).trimEnd();
+      var sameLevel = previous.levels.length === quote.levels.length;
+      if (sameLevel && /^\s*(?:[-*+]|\d+\.)[ \t]/.test(title)) {
+        // Без пустой строки EXBO продолжает пункт списка обычным текстом.
+        lines[i - 1] += '<br>' + mark.replace(/---/g, '—').replace(/--/g, '–');
+        lines[i] = null;
+        continue;
+      }
+      var code = /^\s*&#FPCODE(\d+);/.exec(title);
+      if (sameLevel && title && /^(?:=+|-+)[ \t]*$/.test(mark) && !/^[ \t]/.test(prefix) &&
+          !/^\s*<(?:div|hr|table|blockquote)\b/.test(title) &&
+          !(code && codeTokens[code[1]]?.html.startsWith('<pre'))) {
+        var level = !prefix && mark[0] === '=' ? 1 : 2;
+        lines[i - 1] = lines[i - 1].slice(0, previous.end) + '<div class="fp-prev-h fp-prev-h' + level + '">' + title + '</div>';
+        lines[i] = null;
+        continue;
+      }
+    }
+    if (mark === '---' || mark === '--') {
+      lines[i] = prefix + (mark === '---' ? '—' : '–');
+    } else if (!mark.includes('=') && mark.trim().length >= 3) {
+      lines[i] = prefix + '<hr class="fp-prev-hr">';
+    }
+  }
+  return lines.filter(function (line) { return line !== null; }).join('\n');
 }
 
 function renderComposerMarkupPreview(rawText) {
@@ -208,23 +267,14 @@ function renderComposerMarkupPreview(rawText) {
       trimComposerHeading(heading).replace(/\\#/g, '#') + '</div>';
   }
   html = html.replace(/^( {0,3}(?:(?:&gt;!? ?)+ {0,3})?(?:(?:[-*+]|\d+\.)[ \t]+)?)(#{1,6})[ \t]+([^\r\n]*)/gm, renderHeading);
-  html = html.replace(/(^|\n)(?:---|\*\*\*|___)[ \t]*(?=\n|$)/g, '$1<hr class="fp-prev-hr">');
-  html = html.replace(/(^|\n)[-*+] \[( |x|X)\] ([^\n]+)/g, function (_m, lead, checked, label) {
-    var mark = checked.toLowerCase() === 'x' ? '☑' : '☐';
-    return lead + '<div class="fp-prev-task"><span class="fp-prev-task-box">' + mark + '</span> ' + label + '</div>';
+  html = renderPreviewHeadingRules(html, codeTokens);
+  // Общий префикс цитаты остаётся перед списком. Внутри разбираем те же
+  // пункты, что и в основном тексте, включая заголовки и задачи.
+  html = html.replace(/^((?: {0,3}&gt;!? ?)+)(?:[-*+]|\d+\.)[ \t][^\n]*(?:\n\1(?:[-*+]|\d+\.)[ \t][^\n]*)*/gm, function (block, prefix) {
+    var items = block.split('\n').map(function (line) { return line.slice(prefix.length); });
+    return prefix + renderPreviewLists(items.join('\n'));
   });
-  html = html.replace(/(^|\n)((?:[ \t]*[-*+][ \t]+[^\n]+(?:\n|$))+)/g, function (_m, lead, listBlock) {
-    var items = listBlock.replace(/\n$/, '').split('\n').map(function (l) {
-      return '<li>' + l.replace(/^[ \t]*[-*+][ \t]+/, '') + '</li>';
-    }).join('');
-    return lead + '<ul class="fp-prev-list">' + items + '</ul>' + (listBlock.endsWith('\n') ? '\n' : '');
-  });
-  html = html.replace(/(^|\n)((?:[ \t]*\d+[.)][ \t]+[^\n]+(?:\n|$))+)/g, function (_m, lead, listBlock) {
-    var items = listBlock.replace(/\n$/, '').split('\n').map(function (l) {
-      return '<li>' + l.replace(/^[ \t]*\d+[.)][ \t]+/, '') + '</li>';
-    }).join('');
-    return lead + '<ol class="fp-prev-list">' + items + '</ol>' + (listBlock.endsWith('\n') ? '\n' : '');
-  });
+  html = renderPreviewLists(html);
   html = renderPreviewQuoteBlocks(html).replace(/&#62;!/g, '&gt;!');
   html = html.replace(/\\+(?=\||&gt;!|!&lt;|<details class="fp-prev-spoiler")/g, function (slashes) {
     return slashes.slice(0, Math.floor(slashes.length / 2));

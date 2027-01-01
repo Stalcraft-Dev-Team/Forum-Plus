@@ -3466,9 +3466,9 @@ test('post permalinks, bookmark feed, seen badges, search filters, and composer 
   assert.ok(core.NEW_FEATURE_BADGES['f-collapse-overquotes']);
   assert.ok(core.PANEL_LAYOUT_IDS.postFeatures.includes('collapseOverquotesEnabled'));
 
-  const richRendered = core.renderComposerMarkupPreview('[center][size=20][u]Важно[/u][/size][/center]\nH[sub]2[/sub]O x[sup]2[/sup]\n---\n- [ ] Задача');
+  const richRendered = core.renderComposerMarkupPreview('[center][size=20][u]Важно[/u][/size][/center]\nH[sub]2[/sub]O x[sup]2[/sup]\n---\n***\n- [ ] Задача');
   assert.ok(richRendered.includes('<div class="fp-prev-center"><span style="font-size:20px"><u>Важно</u></span></div>'));
-  assert.ok(richRendered.includes('H<sub>2</sub>O x<sup>2</sup>'));
+  assert.ok(richRendered.includes('fp-prev-h2">H<sub>2</sub>O x<sup>2</sup></div>'));
   assert.ok(richRendered.includes('<hr class="fp-prev-hr">'));
   assert.ok(richRendered.includes('<div class="fp-prev-task"><span class="fp-prev-task-box">☐</span> Задача</div>'));
 

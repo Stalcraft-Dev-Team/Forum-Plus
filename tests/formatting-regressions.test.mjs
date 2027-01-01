@@ -172,6 +172,32 @@ test('Все уровни заголовков сохраняются после
   assert.match(render('>!Начало\n#### Глава\n\nКонец'), /Глава<\/div><\/div><\/details><br><br>Конец$/);
 });
 
+test('Окраска и предпросмотр различают подчёркивание заголовка и разделитель EXBO (#220)', () => {
+  for (const format of [s => s, solid, gradient]) {
+    const preview = source => render(format(source)).replace(/<\/?span[^>]*>/g, '');
+    for (const [prefix, mark, level] of [['', '====', 1], ['', '---', 2], ['', '--', 2],
+      ['> ', '----', 2], ['>! ', '----', 2], ['>! ', '===', 2]]) {
+      const source = prefix + 'Заголовок\n' + prefix + mark;
+      assert.ok(format(source).endsWith('\n' + prefix + mark), source);
+      assert.ok(preview(source).includes('fp-prev-h' + level + '">Заголовок</div>'), preview(source));
+    }
+    for (const marker of ['----', '***', '____', '- - -', '* * *', '_ _ _']) {
+      const source = '>! #### Глава\n>! ' + marker;
+      assert.ok(format(source).endsWith('\n>! ' + marker));
+      assert.match(preview(source), /fp-prev-h4">Глава<\/div><hr class="fp-prev-hr"><\/div><\/details>/);
+    }
+    assert.match(preview('Пример\n\n---\n\nПодпись'), /Пример<br><br>—<br><br>Подпись/);
+    assert.doesNotMatch(preview('- Пункт\n---'), /fp-prev-h/);
+    assert.match(preview('- Пункт\n----'), /<li>Пункт<br>—-<\/li>/);
+    assert.match(preview('>! - Пункт\n>! ---'), /<li>Пункт<br>—<\/li>/);
+    assert.match(preview('>! 1. #### Раздел\n>! 2. Итог'), /<ol [^>]+><li><div [^>]*fp-prev-h4">Раздел<\/div><\/li><li>Итог<\/li><\/ol>/);
+    assert.match(preview('> - [x] Да\n> - [ ] Нет'), /☑.*Да.*☐.*Нет/);
+    assert.match(preview('1. Пункт\n\n***'), /<\/ol><br><hr class="fp-prev-hr">/);
+    assert.doesNotMatch(preview('```\nТекст\n---\n```'), /fp-prev-h/);
+    assert.doesNotMatch(preview('||Первая\n----\nвторая||'), /fp-prev-spoiler/);
+  }
+});
+
 test('Предпросмотр сохраняет разметку и конец темы при переходе через 12 000 символов (#221)', () => {
   const head = '## Введение\n**Важно**\n';
   const tail = '\n[quote]Цитата[/quote]\n[ссылка](https://ex.bo)\n[b]Конец[/b]';
