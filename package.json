@@ -1,7 +1,7 @@
 {
   "name": "forum-plus",
   "displayName": "Forum+",
-  "version": "1.0.9",
+  "version": "1.0.10",
   "private": true,
   "description": "Темы оформления, красивые профили, превью тем, True Ignore и удобные инструменты для форума EXBO (forum.exbo.net)",
   "license": "Apache-2.0",
@@ -39,5 +39,8 @@
     "webpack": "5.111.0",
     "webpack-cli": "7.2.3",
     "zip-webpack-plugin": "4.0.3"
+  },
+  "dependencies": {
+    "hls.js": "^1.7.5"
   }
 }

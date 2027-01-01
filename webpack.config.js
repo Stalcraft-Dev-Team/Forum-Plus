@@ -8,7 +8,8 @@ const { name, displayName, version, description } = require('./package.json');
 const outputDirectories = { chrome: 'build', firefox: 'build-firefox' };
 const assets = {
     'assets/whats-new-7tv.gif': 'assets/whats-new-7tv.gif',
-    'src/background.js': 'background.js',
+    'node_modules/hls.js/dist/hls.min.mjs': 'src/hls.min.js',
+    'node_modules/hls.js/LICENSE': 'hls-LICENSE.txt',
     'src/pages/profile-reader.html': 'profile-reader.html',
     'src/pages/profile-reader.js': 'profile-reader.js',
     'src/pages/help.html': 'help.html',
@@ -37,6 +38,12 @@ class ExtensionBundlesPlugin {
             compilation.hooks.processAssets.tap(
                 { name: 'ExtensionBundlesPlugin', stage: Compilation.PROCESS_ASSETS_STAGE_ADDITIONAL },
                 () => {
+                    const workerFiles = [SOURCE_ROOT + '/core/profile-music-url.ts', 'src/background.js'];
+                    const worker = workerFiles.map(file => {
+                        compilation.fileDependencies.add(path.resolve(__dirname, file));
+                        return readFileSync(path.resolve(__dirname, file), 'utf8').replace(/\r\n/g, '\n');
+                    });
+                    compilation.emitAsset('background.js', new sources.RawSource("'use strict';\n" + worker.join('\n')));
                     compilation.contextDependencies.add(path.join(__dirname, SOURCE_ROOT));
                     for (const bundle of buildBundles(__dirname, { test: this.test })) {
                         compilation.emitAsset(bundle.out, new sources.RawSource(bundle.contents));

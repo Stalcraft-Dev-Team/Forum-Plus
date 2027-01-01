@@ -251,7 +251,7 @@ onPanelControl('[data-gradient]', 'change', function (e) {
   if (gradient.enabled && settings.forumTheme !== 'custom') {
     settings = core.normalizeSettings(Object.assign({}, settings, { forumTheme: 'custom', enabled: true }));
   }
-  applyGradient(true);
+  applyGradient(true, { activateCustomTheme: gradient.enabled });
   syncLauncherAndPanelLayout();
   setStatus(gradient.enabled ? 'Градиент включён' : 'Градиент выключен');
 });

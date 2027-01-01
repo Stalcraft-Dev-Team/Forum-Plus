@@ -46,7 +46,7 @@ function shotHtml(title, sub, img, icon, focusSearch) {
   </body></html>`;
 }
 
-function sevenTvHtml(icon, picker) {
+function featureHtml(icon, screenshot, title, lead, hint, alt) {
   return `<html lang="ru"><head><style>${BASE_CSS}
     body { display: flex; align-items: center; gap: 30px; padding: 0 54px 0 68px; }
     .brand img { width: 52px; height: 52px; }
@@ -58,11 +58,11 @@ function sevenTvHtml(icon, picker) {
   </style></head><body>
     <div>
       <div class="brand"><img src="${icon}" alt=""><b>Forum+</b></div>
-      <h1>Смайлы 7TV<br>в редакторе</h1>
-      <p>Ищите смайлы по имени.<br>Нажмите звёздочку, чтобы добавить смайл в избранное.</p>
-      <p class="hint">Включите «Смайлы 7TV» в разделе «Сообщения и редактор».</p>
+      <h1>${title}</h1>
+      <p>${lead}</p>
+      <p class="hint">${hint}</p>
     </div>
-    <img class="shot" src="${picker}" alt="Каталог 7TV в редакторе Forum+">
+    <img class="shot" src="${screenshot}" alt="${alt}">
   </body></html>`;
 }
 
@@ -112,7 +112,15 @@ async function render(browser, html, width, height, file) {
       path.join(DIR, 'screenshots', out + '.jpg'));
   }
   const picker = dataUrl(path.join(DIR, '..', 'src', 'setting-examples', 'seven-tv-picker.png'));
-  await render(browser, sevenTvHtml(icon, picker), 1280, 800, path.join(DIR, 'screenshots', '08-seven-tv.jpg'));
+  await render(browser, featureHtml(icon, picker, 'Смайлы 7TV<br>в редакторе',
+    'Ищите смайлы по имени.<br>Нажмите звёздочку, чтобы добавить смайл в избранное.',
+    'Включите «Смайлы 7TV» в разделе «Сообщения и редактор».', 'Каталог 7TV в редакторе Forum+'),
+    1280, 800, path.join(DIR, 'screenshots', '08-seven-tv.jpg'));
+  const starter = dataUrl(path.join(DIR, 'raw', 'starter-presets.png'));
+  await render(browser, featureHtml(icon, starter, 'Стартовые<br>наборы',
+    'Выберите набор с поиском, закладками и превью тем или оставьте свои настройки.',
+    'Сменить набор можно в конце повторного обзора. Смайлы 7TV подключаются отдельно.', 'Выбор стартового набора Forum+'),
+    1280, 800, path.join(DIR, 'screenshots', '09-starter-presets.jpg'));
   await render(browser, smallHtml(icon), 440, 280, path.join(DIR, 'promo', 'small-440x280.jpg'));
   await render(browser, marqueeHtml(icon, dataUrl(path.join(DIR, 'raw', 'feed-look.png'))), 1400, 560,
     path.join(DIR, 'promo', 'marquee-1400x560.jpg'));

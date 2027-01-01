@@ -91,19 +91,42 @@ function findBalancedQuoteBlockEnd(text, openEndIdx) {
 var composerEmotePattern = /:7tv~[A-Za-z0-9]{24,26}~[A-Za-z0-9%-]{1,1200}:|(?<=(?:^|[^\p{L}\p{N}_])_{0,3}):[^\s:\[\]<>\x60/]{1,100}:(?!\/\/)(?=_{0,3}(?:$|[^\p{L}\p{N}_]))/gu;
 
 // Сначала выделяем код. Скобки внутри примеров не относятся к ссылке или цвету.
-var composerCodePattern = /\x60{3}(?:[a-z0-9_-]*\r?\n)?([\s\S]*?)\x60{3}|~~~(?:[a-z0-9_-]*\r?\n)?([\s\S]*?)~~~|\[code\]([\s\S]*?)\[\/code\]|\x60([^\x60\n]+)\x60/gi;
+function createComposerCodePattern() {
+  // После ~~~ проверяем, есть ли индекс и парное ~~ слева (~~H~~~(2)) или справа (~~~(2)O~~).
+  // Одиночная тильда может входить в формулу или адрес ссылки внутри индекса.
+  var subscriptAhead = /(?=\((?:[^~\r\n]|~(?!~))*\))/.source;
+  var strikeOnLeft = /(?<=(?<!~)~~[^\s~](?:[^~\r\n]|(?<!~)~)*~~~)/.source;
+  var strikeOnRight = /\((?:[^~\r\n]|~(?!~))*(?<!\s)(?:~~(?!~)|~~~~~\()/.source;
+  var struckIndex = subscriptAhead + '(?:' + strikeOnLeft + '|' + strikeOnRight + ')';
+  return new RegExp([
+    /\x60{3}(?:[a-z0-9_-]*\r?\n)?([\s\S]*?)\x60{3}/.source,
+    // Две соседние пары ~~ и индекс дают пять тильд. В ~~~(2)~~~ отдельной пары нет.
+    /(?<!~)~~~(?!~~\()/.source + '(?!' + struckIndex + ')' + /(?:[a-z0-9_-]*\r?\n)?([\s\S]*?)~~~/.source,
+    /\[code\]([\s\S]*?)\[\/code\]/.source,
+    /\x60([^\x60\n]+)\x60/.source
+  ].join('|'), 'gi');
+}
+var composerCodePattern = createComposerCodePattern();
 
 // Один проход для редактора и предпросмотра. В подписи допустимы вложенные
-// скобки и BBCode, в адресе — парные круглые скобки, но не перенос строки.
-function scanComposerMarkdownLinks(text) {
+// скобки и BBCode. Внутри <адреса> круглые скобки не нужно уравновешивать.
+function scanComposerMarkdownLinks(text, escapedPreview) {
   var links = new Map();
   if (text.indexOf('](') < 0) return links;
+  // [quote](текст)[/quote] и [url=…](подпись)[/url] содержат «](»,
+  // но скобки в них относятся к тексту. Одиночная [quote](ссылка) остаётся ссылкой.
+  var tags = text.includes('[/') ? new Map() : null;
+  var tagHead = /(\/?)(url|quote|spoiler|color|size|b|i|u|s|sub|sup|center)(?=[=\s\]])/iy;
   var labels = [];
   var targets = [];
   var codes = text.matchAll(composerCodePattern);
   var code = codes.next().value;
   // В предпросмотре кавычки уже экранированы. Скобка в заголовке не завершает URL.
   var title = /[ \t]+(["']|&quot;|&#39;)((?:\\.|(?!\1)[^\\\r\n])*)\1[ \t]*\)/y;
+  // После обратной косой черты берём весь &lt; или &gt; как один символ.
+  var angleUrl = escapedPreview
+    ? /[ \t]*&lt;((?:\\(?:&[lg]t;|(?!&[lg]t;)[^\r\n])|(?!&[lg]t;)[^\\<>\r\n])*)&gt;([ \t]*\))?/y
+    : /[ \t]*<((?:\\[^\r\n]|[^\\<>\r\n])*)>([ \t]*\))?/y;
   for (var i = 0; i < text.length; i++) {
     while (code && code.index < i) code = codes.next().value;
     if (code && code.index === i) {
@@ -118,8 +141,42 @@ function scanComposerMarkdownLinks(text) {
       if (ch === '!') i++;
     } else if (ch === ']') {
       var label = labels.pop();
+      // Привязываем закрытие к ближайшему открытию вне кода. В строке
+      // [b](адрес) [b]текст[/b] первое [b] остаётся подписью ссылки.
+      if (label && tags && (!label.image || text[i + 1] !== '(')) {
+        tagHead.lastIndex = label.labelStart;
+        var tag = tagHead.exec(text);
+        if (tag) {
+          var name = tag[2].toLowerCase();
+          var stack = tags.get(name);
+          if (tag[1]) {
+            var start = stack?.pop();
+            if (start) {
+              start.paired = true;
+              links.delete(start.start);
+            }
+          } else {
+            if (!stack) tags.set(name, stack = []);
+            stack.push(label);
+          }
+        }
+      }
       if (label && text[i + 1] === '(') {
         label.labelEnd = i;
+        angleUrl.lastIndex = i + 2;
+        var angled = angleUrl.exec(text);
+        if (angled) {
+          title.lastIndex = angleUrl.lastIndex;
+          var angleCaption = !angled[2] && title.exec(text);
+          if (angled[2] || angleCaption) {
+            label.angleUrl = angled[1];
+            if (angleCaption) label.title = angleCaption[2];
+            label.end = angleCaption ? title.lastIndex : angleUrl.lastIndex;
+            links.set(label.start, label);
+            i = label.end - 1;
+            continue;
+          }
+        }
         targets.push(label);
         i++;
       }
@@ -131,14 +188,14 @@ function scanComposerMarkdownLinks(text) {
         titled.urlEnd = i;
         titled.title = caption[2];
         titled.end = title.lastIndex;
-        links.set(titled.start, titled);
+        if (!titled.paired) links.set(titled.start, titled);
         i = titled.end - 1;
       }
     } else if (targets.length && ch === '(') {
       targets.push(null);
     } else if (targets.length && ch === ')') {
       var link = targets.pop();
-      if (link && i > link.labelEnd + 2) {
+      if (link && !link.paired && i > link.labelEnd + 2) {
         link.end = i + 1;
         links.set(link.start, link);
       }
@@ -147,6 +204,189 @@ function scanComposerMarkdownLinks(text) {
     }
   }
   return links;
+}
+
+// Адрес картинки в подписи идёт раньше адреса ссылки. Внутри самого адреса
+// фрагмент [а](…) отдельно не заменяем. Подпись остаётся доступной разбору.
+function replaceComposerMarkdownTargets(text, links, replace) {
+  if (!links.size) return text;
+  var ordered = Array.from(links.values()).sort(function (a, b) { return a.labelEnd - b.labelEnd; });
+  var before = '', offset = 0;
+  for (var target of ordered) {
+    var start = target.labelEnd + 2;
+    if (start < offset) continue;
+    var replacement = replace(target, start);
+    if (replacement == null) continue;
+    before += text.slice(offset, start) + replacement;
+    offset = target.end - 1;
+  }
+  return before + text.slice(offset);
+}
+
+// В ключе post[filter][tags][]= читаем всю цепочку скобок до знака равенства.
+// Не разбираем скобки IPv6 повторно как начало ключа. Следующий [b] или
+// [текст](...) без знака равенства остаётся за пределами адреса.
+var composerIpv6Host = /\[[a-f\d.]*:[a-f\d.:]+\]/.source;
+var composerUrlBrackets = composerIpv6Host + '|(?!' + composerIpv6Host + ')' + /(?:\[[^\s<>\[\]&=]*\])+(?==)/.source;
+var composerUrlChar = '(?:' + composerUrlBrackets + '|' + /[^\s<>\[\]]/.source + ')';
+var composerHttpUrl = /https?:\/\//.source + composerUrlChar + '+';
+var composerBareUrlHead = /https?:\/\//.source + '(?=' + composerUrlChar + ')';
+var composerUploadTag = new RegExp('\\[upl-image-preview\\b((?:' + composerUrlBrackets + '|[^\\[\\]])*)\\]', 'gi');
+
+// Парный ||спойлер|| может примыкать к адресу. В запросе и фрагменте
+// сохраняем такие же черты как часть URL.
+function createComposerBareUrlTail(urlChar) {
+  return '(?:(?!\\|\\|[^|\\r\\n]+\\|\\||[?#])' + urlChar + ')*(?:[?#]' + urlChar + '*)?';
+}
+
+// Символ «<» завершает адрес, сохраняя смещения и границы строк. Так ссылка
+// не забирает начало кода, а маркеры из кода не участвуют в поиске пар вокруг неё.
+function maskComposerCodeForUrls(text, ranges) {
+  return text.replace(composerCodePattern, function (code, _fence, _tilde, _bbcode, _inline, index) {
+    if (ranges) ranges.push([index, index + code.length]);
+    return code.replace(/[^\r\n]/g, '<');
+  });
+}
+
+// Одна пара может охватывать несколько ссылок. Смотрим только текст
+// между ними, чтобы не перечитывать целую строку для каждого адреса.
+function createComposerUrlBoundary(text, insideIndex) {
+  var open = new Set(), offset = 0, parens = 0;
+  var laterStars = /[^*\r\n]*(?<=\S)(\*{1,4})(?!\*)/y;
+  var laterUnderscores = /[^_\r\n]*(?<=\S)(_{1,3})(?!_)/y;
+  var startsWord = /(?:\[color=#[a-f\d]{6}\])?[\p{L}\p{N}]/iuy;
+  var symbol = /(?:[#*0-9]\uFE0F?\u20E3|[.,!?;:…»”"'–—\p{Extended_Pictographic}\p{Emoji_Modifier}\p{Regional_Indicator}\u200D\uFE0F])/.source;
+  var trailingSymbol = new RegExp(symbol + '$', 'u');
+  var separators = new RegExp(symbol + '+', 'gu');
+  function hasUnpairedMark(part, marker) {
+    // В _…/file_1_—**ответ** и *…/2*2*—**ответ** знаки внутри слова
+    // не образуют пару. В _…?q=x_tag__ рядом закрываются параметр и курсив.
+    if ((marker[0] === '_' || marker[0] === '*') && !part.endsWith(marker + marker)) {
+      part = part.replace(/(?<=[\p{L}\p{N}])(?:_{1,3}|\*{1,4})(?=[\p{L}\p{N}])/gu, ' ');
+    }
+    return part.split(marker).length % 2 === 0;
+  }
+  return function (url, index, keepClosing) {
+    // В файл_1, @user_name и 2*2 знак внутри слова не открывает курсив.
+    // Соседние буквы могут быть в разных цветовых сегментах градиента.
+    var before = text.slice(offset, index).replace(/\[(?:color=#[a-f\d]{6}|\/color)\]/gi, '');
+    for (var match of before.matchAll(/[\r\n()]|(?<=[\p{L}\p{N}])(\*|_{1,3})(?=[\p{L}\p{N}])|\*{1,4}|_{1,3}|~~|\|\|/gu)) {
+      if (match[1]) continue;
+      var token = match[0];
+      if (token === '\r' || token === '\n') {
+        open.clear();
+        parens = 0;
+      } else if (token === '(') parens++;
+      else if (token === ')') parens = Math.max(0, parens - 1);
+      else if (!open.delete(token) && (token === '||' || !/\s/.test(before[match.index + token.length]))) open.add(token);
+    }
+    offset = index + url.length;
+    // При окраске уже известен открытый индекс. Скобка в коде перед
+    // адресом не должна отменять его при беглом подсчёте скобок в строке.
+    var close = insideIndex ? 1 : parens;
+    if (!open.size && !close) return url.length;
+    // В ||**адрес**||**текст** следующее выделение уже за спойлером.
+    // Сохраняем парные || в запросе ?q=a||b||c и отделяем только внешнее закрытие.
+    if (open.has('||')) {
+      var pipeOffset = url.lastIndexOf('||');
+      if (pipeOffset >= 0 && url.split('||').length % 2 === 0) {
+        url = url.slice(0, pipeOffset);
+        offset = index + pipeOffset;
+      }
+    }
+    var end = url.length;
+    // В **адрес**🏆**текст** границу первой пары ищем перед разделителем,
+    // даже если оба выделения попали в один непробельный фрагмент.
+    // В a(b)?_ключ_ и **a**.**b** знаки до разделителя уже парные.
+    // Считаем только новый отрезок, чтобы не перечитывать длинный адрес.
+    var counted = 0, balance = 0, odd = new Set();
+    for (var gap of url.matchAll(separators)) {
+      var next = gap.index + gap[0].length;
+      if (!/^(?:[*_]|~~|[~^]\(|\|\|)/.test(url.slice(next, next + 2))) continue;
+      var part = url.slice(counted, gap.index);
+      counted = gap.index;
+      if (close) balance += part.split(')').length - part.split('(').length;
+      for (var mark of open) {
+        if (hasUnpairedMark(part, mark) && !odd.delete(mark)) odd.add(mark);
+      }
+      if ((balance > 0 && part.endsWith(')')) ||
+          Array.from(odd).some(function (mark) { return part.endsWith(mark); })) {
+        end = gap.index;
+        break;
+      }
+    }
+    // У **~~адрес~~** обе пары внешние. Каждую снимаем не более одного
+    // раза, а парные знаки пути a(b) или параметра ?tag[]=~~x~~ оставляем.
+    // У _file.js __адрес__ ближайший открывающий маркер имеет приоритет.
+    var adjacent = end;
+    var pending = new Set(Array.from(open).reverse());
+    if (close) {
+      var prefix = url.slice(0, end);
+      close = Math.min(close, prefix.split(')').length - prefix.split('(').length);
+    }
+    while (pending.size || close > 0) {
+      // Перед поиском закрытия пропускаем пунктуацию и эмодзи. Смотрим
+      // до трёх единиц UTF-16, чтобы целиком прочитать 🏆 и клавиши *️⃣.
+      while (end) {
+        var suffix = trailingSymbol.exec(url.slice(Math.max(0, end - 3), end));
+        if (!suffix) break;
+        end -= suffix[0].length;
+      }
+      var previous = end;
+      while (close > 0 && url[end - 1] === ')') {
+        end--;
+        close--;
+      }
+      for (var marker of pending) {
+        if (!url.endsWith(marker, end)) continue;
+        // Если пара внутри адреса полная, а фраза заканчивается дальше
+        // в строке, то не отрезаем часть запроса в _до …?q=x_tag_ после_.
+        var later = marker[0] === '*' ? laterStars : marker[0] === '_' ? laterUnderscores : null;
+        if (later && adjacent === url.length && url.slice(0, end).split(marker).length % 2 !== 0) {
+          later.lastIndex = index + url.length;
+          // После тире внутри тега цвета может начинаться новое выделение.
+          if (later.exec(text)?.[1] === marker) {
+            startsWord.lastIndex = later.lastIndex;
+            if (!startsWord.test(text)) continue;
+          }
+        }
+        if (marker.length > 1 && !hasUnpairedMark(url.slice(0, end), marker)) continue;
+        pending.delete(marker);
+        end -= marker.length;
+        break;
+      }
+      if (previous === end) break;
+      offset = index + end;
+    }
+    // При окраске оставляем закрывающие маркеры вместе с адресом.
+    // За подтверждённой парой заново разбираем соседнее выделение.
+    if (keepClosing) return offset < index + adjacent ? adjacent : url.length;
+    return offset - index;
+  };
+}
+
+// После отсечения разметки в том же непробельном фрагменте может быть
+// ещё одна ссылка. Начинаем поиск сразу за настоящим концом первой.
+function forEachComposerUrl(text, pattern, escapedPreview, visit) {
+  var contentLength = createComposerUrlBoundary(text);
+  var match;
+  while ((match = pattern.exec(text))) {
+    var url = match[0];
+    if (escapedPreview && !url.startsWith('&lt;')) url = url.split(/&(?:[lg]t;|quot;|#39;|#FP)/, 1)[0];
+    pattern.lastIndex = match.index + contentLength(url, match.index);
+    visit(match.index, pattern.lastIndex);
+  }
+}
+
+// Черты в адресе или атрибутах картинки не разделяют спойлер и ячейки таблицы.
+// У [url=…] скрываем только открывающий тег, в подписи может быть свой спойлер.
+var composerBbcodeTargetPattern = new RegExp(
+  '\\[url=' + composerHttpUrl + '\\]|\\[(img|url)\\]' + composerHttpUrl + '\\[\\/\\1\\]|' + composerUploadTag.source, 'gi');
+function maskComposerBbcodePipes(text, replacement) {
+  if (!text.includes('|') || !text.includes('[') || !text.includes(']')) return text;
+  return text.replace(composerBbcodeTargetPattern, function (target) {
+    return target.replace(/\|/g, replacement);
+  });
 }
 
 // Ручной градиент внутри уже окрашенного текста создаёт вложенные пары тегов.
@@ -170,7 +410,14 @@ function collectComposerColorBlocks(text) {
   return blocks;
 }
 
-function splitComposerGradientParts(rawText, selectionStart, selectionEnd, inLinkLabel) {
+// Один сегментатор для расчёта шага, окраски и границ выделения в textarea.
+var composerGradientSegmenter;
+function getComposerGradientSegments(text) {
+  if (!composerGradientSegmenter) composerGradientSegmenter = new Intl.Segmenter();
+  return composerGradientSegmenter.segment(text);
+}
+
+function splitComposerGradientParts(rawText, selectionStart, selectionEnd, forGradient, inLinkLabel) {
   var text = String(rawText == null ? '' : rawText);
   var start = selectionStart == null ? 0 : selectionStart;
   var end = selectionEnd == null ? text.length : selectionEnd;
@@ -179,8 +426,8 @@ function splitComposerGradientParts(rawText, selectionStart, selectionEnd, inLin
   var colors = collectComposerColorBlocks(text);
   var tokenRx = new RegExp([
     composerCodePattern.source,
-    '\\[upl-[a-z0-9-]+(?:\\s+[^\\]]*)?\\](?:[^\\[\\]]*\\[\\/upl-[a-z0-9-]+\\])?',
-    '\\[url=[^\\]]+\\](?<urlLabel>[\\s\\S]*?)\\[\\/url\\]',
+    '(?:' + composerUploadTag.source + '|\\[upl-[a-z0-9-]+(?:\\s+[^\\]]*)?\\])(?:[^\\[\\]]*\\[\\/upl-[a-z0-9-]+\\])?',
+    '\\[url=(?:' + composerHttpUrl + '|[^\\]]+)\\](?<urlLabel>[\\s\\S]*?)\\[\\/url\\]',
     '\\[url\\][\\s\\S]*?\\[\\/url\\]',
     '\\[img(?:=[^\\]]*|\\s+[^\\]]*)?\\][\\s\\S]*?\\[\\/img\\]',
     '\\[media(?:=[^\\]]*|\\s+[^\\]]*)?\\][\\s\\S]*?\\[\\/media\\]',
@@ -197,12 +444,30 @@ function splitComposerGradientParts(rawText, selectionStart, selectionEnd, inLin
     '^[ \\t]*[-*+][ \\t]+',
     '^[ \\t]*\\d+[.)][ \\t]+',
     '<https?:\\/\\/[^\\s<>]+>',
-    '(?<bareUrl>https?:\\/\\/(?=[^\\s<>\\[\\]]))'
+    '(?<bareUrl>' + composerBareUrlHead + ')'
   ].concat(getComposerMentionPatterns(), [
     composerEmotePattern.source,
     '\\\\[\\\\`*_{}\\[\\]()#+\\-.!>|~]',
-    '\\*\\*\\*|\\*\\*|__|~~',
-    '(?<=^|[\\s(\\["\'«>])[*_](?=\\S)|(?<=\\S)[*_](?=$|[\\s).,!?:;\\]"\'»<])',
+    // Соседние закрывающие и открывающие маркеры нельзя разбивать цветом.
+    '\\*{2,}|_{2,}|~~',
+    // В **_текст_**, __*текст*__ и ~~_текст_~~ внутренний маркер
+    // тоже должен находиться за пределами всех цветовых сегментов.
+    '(?<=\\*\\*|~~)_(?=\\S)(?!\\*(?!\\*))|(?<=\\S)_(?=\\*\\*|~~)',
+    '(?<=__|~~)\\*(?=\\S)|(?<=\\S)\\*(?=__|~~)',
+    // У индекса должна быть закрывающая скобка или вложенный токен,
+    // внутри которого собственные скобки и угловые скобки допустимы.
+    '[~^]\\((?=[^()<>\\r\\n]*(?:\\)|\\[|\\x60|~~~|>!|\\|\\||[@#]&?"|<?https?://))|\\)',
+    // В *А*_Б_ и _А_*Б* одна пара закрывается рядом с началом другой.
+    // В _@ник_*Б* закрывающее подчёркивание уже вошло в упоминание.
+    '\\*_(?!_)(?:\\*(?!\\*))?|_\\*(?!\\*)|(?<=_)\\*(?!\\*)',
+    // Курсив может примыкать к обеим границам ссылки, BBCode или индекса.
+    '(?<=^|[\\s(\\[\\]"\'«>:\\x60…–—„“”]|\\|\\||>!|!<|\\*\\*|~~)(?:\\*_(?!_)|_\\*(?!\\*)|[*_])(?=\\S)',
+    '(?<=\\S)(?:\\*_|_\\*|[*_])(?=$|[\\s().,!?:;\\[\\]"\'»<@#\\x60…–—„“”\\p{Extended_Pictographic}\\p{Regional_Indicator}]|[0-9*]\\uFE0F?\\u20E3|\\|\\||>!|[~^]\\(|\\*\\*|~~|' + composerBareUrlHead + ')',
+    // В (a)_tag проверяем начало курсива, а в _(а)_🙂 подчёркивание уже закрывает его.
+    '(?<=\\))(?<afterParen>_\\*(?!\\*)|\\*_(?!_)|\\*|_(?=[\\p{L}\\p{N}_]))(?=\\S)',
+    // Для подчёркивания подойдут любые границы слова, как в предпросмотре.
+    '(?<![\\\\@\\p{L}\\p{N}_])(?:_\\*(?!\\*)|\\*_(?!_)|_)(?=\\S)',
+    '(?<=\\S)(?:_\\*|\\*_|_)(?![\\p{L}\\p{N}_])',
     '\\|'
   ]).join('|'), partial ? 'dgmiu' : 'gmiu');
 
@@ -212,19 +477,35 @@ function splitComposerGradientParts(rawText, selectionStart, selectionEnd, inLin
   var spoilerStart = -1;
   var pipeSpoiler = false;
   var checkedTo = 0;
-  // После адреса без пробела может начинаться ||спойлер||. Ищем пару до первой
-  // следующей «|» или переноса строки. В запросе и фрагменте сохраняем «||» как часть URL.
-  var urlTail = /(?:(?!\|\|[^|\r\n]+\|\|)[^\s<>\[\]?#])*(?:[?#][^\s<>\[\]]*)?/y;
-  var pipeUrlTail = /(?:(?!\|\|)[^\s<>\[\]])+/y;
+  var pendingIndex = null;
+  var pendingIndexTokens = [];
+  var indexBody = -1;
+  var indexLimit = text.lastIndexOf(')');
+  var urlBoundary = createComposerUrlBoundary(text, true);
+  var colorBoundary;
+  var inlineEnd = -1;
+  var underlineWidth = 0;
+  var spoilerUnderlines = [];
+  var lastUnderscore = text.lastIndexOf('_');
+  var mentionMarks = /\p{M}+/uy;
+  // У незакрытого спойлера не сканируем остаток строки заново за каждым открытием.
+  var indexSpoiler = /\|\|[^|\r\n]+\|\||>!(?:(?!>!)[^\r\n])*?!<|\[spoiler(?:=[^\]\r\n]+)?\](?:(?!\[spoiler[=\]])[^\r\n])*?\[\/spoiler\]/iy;
+  var indexSpoilerText;
+  var urlText;
+  var urlHead = new RegExp(composerBareUrlHead, 'iy');
+  var urlTail = new RegExp(createComposerBareUrlTail(composerUrlChar), 'iy');
+  var pipeUrlTail = new RegExp('(?:(?!\\|\\|)' + composerUrlChar + ')+', 'iy');
   var match;
   while ((match = tokenRx.exec(text)) !== null) {
-    if (match.index >= end) break;
+    if (match.index >= end && !pendingIndex) break;
     if (match[0].length === 0) {
       tokenRx.lastIndex += 1;
       continue;
     }
     // Спойлеры действуют до конца строки. Учитываем и токены до начала выделения.
-    if ((spoilerStart >= 0 || pipeSpoiler) && /[\r\n]/.test(text.slice(checkedTo, match.index))) {
+    if ((spoilerStart >= 0 || pipeSpoiler || underlineWidth || spoilerUnderlines.length) && /[\r\n]/.test(text.slice(checkedTo, match.index))) {
+      underlineWidth = 0;
+      spoilerUnderlines.length = 0;
       spoilerStart = -1;
       pipeSpoiler = false;
     }
@@ -236,10 +517,46 @@ function splitComposerGradientParts(rawText, selectionStart, selectionEnd, inLin
       if (image && image.image) link = { ...image, start: match.index, image: false };
     }
     if (!link && (match[0] === '[' || match[0] === '!')) continue;
-    if (match.index > lastIdx) {
-      var plain = text.slice(lastIdx, match.index);
-      parts.push({ type: 'plain', text: plain });
-      plainCharTotal += plain.replace(/\s+/g, '').length;
+    // Звёздочка клавиши *️⃣ не входит в маркер, даже сразу после **.
+    if (match[0].endsWith('*') && /^\uFE0F?\u20E3/.test(text.slice(tokenRx.lastIndex, tokenRx.lastIndex + 2))) {
+      if (match[0] === '*') continue;
+      tokenRx.lastIndex--;
+      match[0] = match[0].slice(0, -1);
+    }
+    // В (A+B)*C за скобкой стоит знак умножения, в [А](url)*Б* — курсив.
+    if (match.groups.afterParen && match.index !== inlineEnd &&
+        !(match[0].includes('_') && tokenRx.lastIndex <= lastUnderscore)) continue;
+    // Цветовые теги не должны превращать x__текст__ или __текст__x в жирное
+    // выделение. Учитываем парные маркеры той же длины, что и в предпросмотре.
+    if ((match[0] === '__' || match[0] === '___') && (!underlineWidth || underlineWidth === match[0].length)) {
+      var beforeWord = /[\p{L}\p{N}]$/u.test(text.slice(Math.max(0, match.index - 2), match.index));
+      urlHead.lastIndex = tokenRx.lastIndex;
+      var afterWord = /^[\p{L}\p{N}]/u.test(text.slice(tokenRx.lastIndex, tokenRx.lastIndex + 2)) && !urlHead.test(text);
+      if (underlineWidth && match.index && !/\s/.test(text[match.index - 1])) {
+        if (afterWord) continue;
+        underlineWidth = 0;
+      } else if (!beforeWord && tokenRx.lastIndex < text.length && !/\s/.test(text[tokenRx.lastIndex])) {
+        underlineWidth = match[0].length;
+      } else if (beforeWord && match.index !== inlineEnd && (afterWord || text[tokenRx.lastIndex] === '*')) {
+        continue;
+      }
+    }
+    // Пока нет внешней скобки, индекс может оказаться обычным текстом.
+    // Храним только вложенные токены, чтобы не разбирать их повторно.
+    var opensIndex = match[0] === '^(' || match[0] === '~(';
+    var insideSpoiler = pendingIndex && match.index < indexBody;
+    if (insideSpoiler && (opensIndex || match[0] === ')')) continue;
+    if (pendingIndex && (opensIndex || /[()<>\r\n]/.test(text.slice(indexBody, match.index)))) {
+      flushPendingComposerIndex();
+      if (match.index >= end) break;
+    }
+    if (match[0] === ')' && !pendingIndex) continue;
+    if (opensIndex) {
+      if (match.index < indexLimit) {
+        pendingIndex = match;
+        indexBody = tokenRx.lastIndex;
+      }
+      continue;
     }
     var keepText = match[0];
     var color = colors.get(match.index);
@@ -252,15 +569,26 @@ function splitComposerGradientParts(rawText, selectionStart, selectionEnd, inLin
       spoilerStart = -1;
     } else if (keepText === '||') {
       pipeSpoiler = !pipeSpoiler;
+    } else if ((keepText.startsWith('@') || keepText.startsWith('#')) && !/\s$/.test(keepText)) {
+      // Знак ударения и клавиша 1️⃣ продолжают графему последней буквы или цифры.
+      mentionMarks.lastIndex = tokenRx.lastIndex;
+      if (mentionMarks.test(text)) {
+        tokenRx.lastIndex = mentionMarks.lastIndex;
+        keepText = text.slice(match.index, tokenRx.lastIndex);
+      }
     } else if (match.groups.bareUrl) {
       // Внутри спойлера ближайшее || закрывает его, даже если за ним идёт текст.
       var tailRx = pipeSpoiler ? pipeUrlTail : urlTail;
       tailRx.lastIndex = tokenRx.lastIndex;
-      if (tailRx.test(text)) tokenRx.lastIndex = tailRx.lastIndex;
+      if (urlText == null) urlText = maskComposerCodeForUrls(text);
+      if (tailRx.test(urlText)) tokenRx.lastIndex = tailRx.lastIndex;
       if (text[tokenRx.lastIndex - 1] === '!' &&
           ((spoilerStart >= 0 && text[tokenRx.lastIndex] === '<') || links.has(tokenRx.lastIndex - 1))) {
         tokenRx.lastIndex--;
       }
+      if (!colorBoundary) colorBoundary = createComposerUrlBoundary(urlText);
+      var urlLength = colorBoundary(text.slice(match.index, tokenRx.lastIndex), match.index, true);
+      tokenRx.lastIndex = match.index + urlLength;
       keepText = text.slice(match.index, tokenRx.lastIndex);
     } else if (color && (color.end <= start || (match.index >= start && color.end <= end))) {
       // Когда граница выделения внутри блока, защищаем отдельно его теги,
@@ -275,12 +603,106 @@ function splitComposerGradientParts(rawText, selectionStart, selectionEnd, inLin
         tokenRx.lastIndex = quoteEndIdx;
       }
     }
+    // В предпросмотре содержимое спойлера образует отдельную группу.
+    // В __текст ||__ключ__||__ внутренние маркеры не закрывают внешние.
+    if (keepText === '||' || keepText === '>!' || keepText === '!<' ||
+        (!link && /^\[\/?spoiler[=\]]/i.test(keepText))) {
+      var boundary = keepText[0] === '[' ? (keepText[1] === '/' ? '[/spoiler]' : '[spoiler]') : keepText;
+      if (spoilerUnderlines.length && spoilerUnderlines.at(-1).close === boundary) {
+        underlineWidth = spoilerUnderlines.pop().width;
+      } else if (boundary === '||' || boundary === '>!' || boundary === '[spoiler]') {
+        var close = boundary === '||' ? '||' : boundary === '>!' ? '!<' : '[/spoiler]';
+        spoilerUnderlines.push({ close: close, width: underlineWidth });
+        underlineWidth = 0;
+      }
+    }
+    // У длинного ника часть закрывающих подчёркиваний может попасть за
+    // лимит в 32 символа. Не отделяем их от подчёркиваний самого имени.
+    var plainMention = underlineWidth && /^@&?[\p{L}\p{N}_-]+$/u.test(keepText);
+    if (plainMention && keepText.endsWith('_')) {
+      var suffix = /^_{1,3}/.exec(text.slice(tokenRx.lastIndex, tokenRx.lastIndex + 3));
+      if (suffix) {
+        keepText += suffix[0];
+        tokenRx.lastIndex += suffix[0].length;
+      }
+    }
     // Учитываем и токены, которые начались до выделения или заканчиваются после него.
     var tokenEnd = match.index + keepText.length;
-    if (tokenEnd <= start) continue;
+    if (link || keepText.startsWith('@') || keepText.startsWith('#')) inlineEnd = tokenEnd;
+    // В __@user__ и __https://ex.bo__ закрывающий маркер уже вошёл в токен.
+    // Иначе следующее выделение в кавычках или спойлере примем за конец предыдущего.
+    if (plainMention && keepText.endsWith('_'.repeat(underlineWidth))) {
+      underlineWidth = 0;
+    } else if (underlineWidth && (match.groups.bareUrl || plainMention)) {
+      var tokenUnderline = /(?<![\\_])_{2,3}(?![\p{L}\p{N}_])/u.exec(keepText);
+      if (tokenUnderline && tokenUnderline[0].length === underlineWidth) underlineWidth = 0;
+    }
+    // У ^(адрес) внешняя скобка попадает в токен адреса. Как в предпросмотре,
+    // скобки в самом пути a(b) или a)b не завершают индекс.
+    if (pendingIndex) {
+      var urlClosesIndex = !insideSpoiler && match.groups.bareUrl &&
+        keepText.includes(')', urlBoundary(keepText, match.index));
+      if (keepText === ')' || urlClosesIndex) {
+        emitComposerGradientToken(pendingIndex, null, tokenEnd);
+        inlineEnd = tokenEnd;
+        pendingIndex = null;
+        pendingIndexTokens.length = 0;
+      } else {
+        if (match.index < end && tokenEnd > start) pendingIndexTokens.push({ match: match, link: link, end: tokenEnd });
+        // Скобки внутри спойлера принадлежат ему. Токены продолжаем собирать
+        // на случай, если у внешнего индекса не окажется закрывающей скобки.
+        if (!insideSpoiler) {
+          indexBody = tokenEnd;
+          if (keepText === '||' || keepText === '>!' || /^\[spoiler[=\]]/i.test(keepText)) {
+            // Скрываем адреса, подсказки и код, как в предпросмотре. Пробелы
+            // сохраняют смещения в textarea. Одного прохода хватит всем индексам.
+            if (indexSpoilerText == null) {
+              indexSpoilerText = replaceComposerMarkdownTargets(text, links, function (target, start) {
+                return ' '.repeat(target.end - 1 - start);
+              }).replace(composerCodePattern, function (code) { return code.replace(/[^\r\n]/g, ' '); });
+              indexSpoilerText = maskComposerBbcodePipes(indexSpoilerText, ' ');
+            }
+            indexSpoiler.lastIndex = match.index;
+            if (indexSpoiler.test(indexSpoilerText)) indexBody = indexSpoiler.lastIndex;
+          }
+        }
+      }
+    } else {
+      emitComposerGradientToken(match, link, tokenEnd);
+    }
+  }
+  if (pendingIndex) flushPendingComposerIndex();
+
+  function flushPendingComposerIndex() {
+    for (var token of pendingIndexTokens) emitComposerGradientToken(token.match, token.link, token.end);
+    pendingIndexTokens.length = 0;
+    pendingIndex = null;
+  }
+  function appendPlainGradientPart(plain) {
+    var part = { type: 'plain', text: plain };
+    // В обычном русском и латинском тексте один символ занимает одну единицу UTF-16.
+    // В остальных случаях делим на графемы один раз. Для сплошного цвета нужен
+    // только признак наличия текста, делить его на графемы не нужно.
+    if (forGradient && /[^\x00-\u02ffа-яА-ЯёЁ…–—„“”]/.test(plain)) {
+      part.chars = [];
+      for (var item of getComposerGradientSegments(plain)) {
+        part.chars.push(item.segment);
+        if (!/\s/.test(item.segment)) plainCharTotal++;
+      }
+    } else {
+      plainCharTotal += plain.replace(/\s+/g, '').length;
+    }
+    parts.push(part);
+  }
+  function emitComposerGradientToken(match, link, tokenEnd) {
+    if (tokenEnd <= start) return;
+    if (match.index > lastIdx) {
+      appendPlainGradientPart(text.slice(lastIdx, match.index));
+    }
     lastIdx = Math.min(end, tokenEnd);
     var tokenStart = Math.max(start, match.index);
     if (partial && (start > match.index || end < tokenEnd)) {
+      var keepText = text.slice(match.index, tokenEnd);
       // Разбираем всю подпись или строку цитаты, чтобы распознать и обрезанные выделением смайлы.
       var ranges = match.indices.groups;
       var body = link ? (!link.image && [link.labelStart, link.labelEnd]) : ranges.mdQuote || ranges.urlLabel;
@@ -294,20 +716,18 @@ function splitComposerGradientParts(rawText, selectionStart, selectionEnd, inLin
       if (body && tokenStart < body[1] && lastIdx > body[0]) {
         var from = Math.max(tokenStart, body[0]);
         var to = Math.min(lastIdx, body[1]);
-        var inner = splitComposerGradientParts(text.slice(body[0], body[1]), from - body[0], to - body[0], !!link);
+        var inner = splitComposerGradientParts(text.slice(body[0], body[1]), from - body[0], to - body[0], forGradient, !!link);
         if (tokenStart < from) parts.push({ type: 'keep', text: text.slice(tokenStart, from) });
         for (var part of inner.parts) parts.push(part);
         plainCharTotal += inner.plainCharTotal;
         if (to < lastIdx) parts.push({ type: 'keep', text: text.slice(to, lastIdx) });
-        continue;
+        return;
       }
     }
     parts.push({ type: 'keep', text: text.slice(tokenStart, lastIdx) });
   }
   if (lastIdx < end) {
-    var tail = text.slice(lastIdx, end);
-    parts.push({ type: 'plain', text: tail });
-    plainCharTotal += tail.replace(/\s+/g, '').length;
+    appendPlainGradientPart(text.slice(lastIdx, end));
   }
   return {
     parts: parts,
@@ -339,6 +759,10 @@ function renderMultiStopGradientParts(parsed, stops, seenOffset, stepSize) {
   var bucketCount = stepSize === 1 ? totalPlain : Math.ceil(totalPlain / stepSize);
   var out = '';
   var vPos = seenOffset || 0;
+  // Сегмент градиента может продолжаться после ссылки или переноса строки.
+  // Цвет в нём одинаковый, достаточно смешать оттенки один раз.
+  var previousBucket = -1;
+  var col;
 
   for (var p = 0; p < parsed.parts.length; p++) {
     var part = parsed.parts[p];
@@ -346,12 +770,12 @@ function renderMultiStopGradientParts(parsed, stops, seenOffset, stepSize) {
       out += part.text;
       continue;
     }
-    var chars = Array.from(part.text);
+    var chars = part.chars || part.text;
     var activeColor = '';
     var pendingText = '';
     for (var i = 0; i < chars.length; i++) {
       var ch = chars[i];
-      if (ch === '\r' || ch === '\n') {
+      if (ch === '\r' || ch === '\n' || ch === '\r\n') {
         out += flushPendingGradientText(pendingText, activeColor) + ch;
         pendingText = '';
         activeColor = '';
@@ -359,8 +783,11 @@ function renderMultiStopGradientParts(parsed, stops, seenOffset, stepSize) {
         pendingText += ch;
       } else {
         var bucketIdx = stepSize === 1 ? vPos : Math.floor(vPos / stepSize);
-        var t = bucketCount <= 1 ? 0 : Math.min(1, bucketIdx / Math.max(1, bucketCount - 1));
-        var col = sampleGradientStopsColor(stops, t);
+        if (bucketIdx !== previousBucket) {
+          previousBucket = bucketIdx;
+          var t = bucketCount <= 1 ? 0 : Math.min(1, bucketIdx / (bucketCount - 1));
+          col = sampleGradientStopsColor(stops, t);
+        }
         if (activeColor && activeColor !== col) {
           out += flushPendingGradientText(pendingText, activeColor);
           pendingText = ch;
@@ -386,10 +813,23 @@ function buildComposerGradientBbcode(rawText, stopsOrStart, endOpt, selectionSta
   var stops = Array.isArray(stopsOrStart)
     ? normalizeComposerGradientStops(stopsOrStart)
     : normalizeComposerGradientStops([stopsOrStart, endOpt]);
-  var parsed = splitComposerGradientParts(text, selectionStart, selectionEnd);
+  var start = selectionStart ?? 0;
+  var end = selectionEnd ?? text.length;
+  if (start > 0 || end < text.length) {
+    // Смещения textarea заданы в UTF-16. Если выбрана только часть графемы,
+    // возвращаем этот край без тегов, сохраняя исходные границы замены.
+    var segments = getComposerGradientSegments(text);
+    var first = segments.containing(start);
+    var last = segments.containing(end);
+    if (first && first.index < start) start = first.index + first.segment.length;
+    if (last && last.index < end) end = last.index;
+    if (end <= start) return text.slice(selectionStart, selectionEnd);
+  }
+  var parsed = splitComposerGradientParts(text, start, end, true);
   if (parsed.plainCharTotal === 0) return text.slice(selectionStart, selectionEnd);
   var stepSize = computeGradientStepSize(parsed.plainCharTotal, stops.length);
-  return renderMultiStopGradientParts(parsed, stops, 0, stepSize);
+  return text.slice(selectionStart ?? 0, start) + renderMultiStopGradientParts(parsed, stops, 0, stepSize) +
+    text.slice(end, selectionEnd);
 }
 
 function applyAutoGradientToComposerText(rawText, stopsOrStart, endOpt) {
@@ -398,7 +838,7 @@ function applyAutoGradientToComposerText(rawText, stopsOrStart, endOpt) {
   var stops = Array.isArray(stopsOrStart)
     ? normalizeComposerGradientStops(stopsOrStart)
     : normalizeComposerGradientStops([stopsOrStart, endOpt]);
-  var parsed = splitComposerGradientParts(text);
+  var parsed = splitComposerGradientParts(text, 0, text.length, true);
   if (parsed.plainCharTotal === 0) return text;
   var stepSize = computeGradientStepSize(parsed.plainCharTotal, stops.length);
   return renderMultiStopGradientParts(parsed, stops, 0, stepSize);

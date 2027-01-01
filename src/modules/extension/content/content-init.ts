@@ -25,19 +25,37 @@ async function restoreStartupSettings(localData, expired) {
   if (current && !pendingLocalSettingsWrite && settingsStorageUpdatedAt === getSettingsStorageTimestamp(current) &&
       safeJsonSignature(current) === safeJsonSignature(initial)) {
     if (stopExpiredNewYearMode(current.ui)) {
-      await safeStorageSet({ [SETTINGS_KEY]: current }, 'local', settingsStorageUpdatedAt);
+      await safeStorageSet({ [SETTINGS_KEY]: current }, 'local', settingsStorageUpdatedAt, undefined, { autoStop: {} });
     }
   }
   return false;
 }
 
-async function restoreCloudSettings(allowFreshRestore, onStartup) {
+// Две доставки sync могут ждать одну локальную блокировку. Читаем следующую
+// копию после записи предыдущей, иначе проверка исходной метки отклонит её.
+var cloudRestoreQueue = Promise.resolve();
+function restoreCloudSettings(allowFreshRestore, onStartup) {
+  var restoring = cloudRestoreQueue.then(function () {
+    return applyCloudSettings(allowFreshRestore, onStartup);
+  });
+  cloudRestoreQueue = restoring.catch(function () { return false; });
+  return restoring;
+}
+
+async function applyCloudSettings(allowFreshRestore, onStartup) {
   var keys = [SETTINGS_KEY, GRADIENT_KEY, PRESET_KEY];
   // Локальное согласие не меняет облачную метку времени. Пока ждали sync,
   // пользователь мог отозвать его, в том числе в другой вкладке.
   var cloud = await safeStorageGet(keys, 'sync');
   if (pendingSevenTvChoice) await pendingSevenTvChoice;
-  return safeStorageGet(keys.concat(CLOUD_ACK_KEY), 'local').then(function (local) {
+  // Музыка и автоотключение зимней темы не конкурируют с облаком. Если такая запись
+  // началась во время чтения, берём её результат, не теряя событие sync.
+  var localKeys = keys.concat(CLOUD_ACK_KEY);
+  return safeStorageGet(localKeys, 'local').then(async function (local) {
+    while (pendingLocalOnlyWrite) {
+      await pendingLocalOnlyWrite;
+      local = await safeStorageGet(localKeys, 'local');
+    }
     if (!local) return false;
     var localSettings = local[SETTINGS_KEY];
     var pending = localSettings?.cloudWriteId && localSettings.cloudWriteId !== local[CLOUD_ACK_KEY];
@@ -66,8 +84,8 @@ async function restoreCloudSettings(allowFreshRestore, onStartup) {
     }
 
     var localUi = core.normalizeSettings(localSettings).ui;
-    // Даже старая облачная копия с true не даёт разрешения в этом профиле.
-    next.ui.sevenTvEnabled = localUi.sevenTvEnabled;
+    // У старых копий ещё есть локальные поля. До первого выбора берём значения по умолчанию.
+    applyLocalUiForCloudRestore(next.ui, localUi);
     if (core.isLocalFontId(localUi.postFontFamily)) next.ui.postFontFamily = localUi.postFontFamily;
     if (!next.ui.bgImageUrl && localUi.bgImageUrl.indexOf('data:') === 0) {
       next.ui.bgImageUrl = localUi.bgImageUrl;
@@ -79,16 +97,24 @@ async function restoreCloudSettings(allowFreshRestore, onStartup) {
     if (cloud[GRADIENT_KEY]) restored[GRADIENT_KEY] = core.normalizeGradient(cloud[GRADIENT_KEY]);
     if (Array.isArray(cloud[PRESET_KEY])) restored[PRESET_KEY] = core.normalizePresetsArray(cloud[PRESET_KEY]);
 
-    var saving = safeStorageSet(restored, 'local', cloudTimestamp, undefined, {
+    var restore = {
       fromTimestamp: getSettingsStorageTimestamp(localSettings),
       freshRestore: allowFreshRestore && !localSettings
-    });
+    };
     var timestamp = settingsStorageUpdatedAt;
+    var saving = safeStorageSet(restored, 'local', cloudTimestamp, undefined, restore);
     return saving.then(function (saved) {
-      if (!saved || settingsStorageUpdatedAt !== timestamp) return false;
+      if (!saved) return false;
+      if (restore.reconciled) return true;
+      // Пока ждали блокировку, могло прийти запоздалое событие именно о той
+      // локальной копии, которую мы уже прочитали и заменили под блокировкой.
+      if (settingsStorageUpdatedAt !== timestamp &&
+          (pendingLocalSettingsWrite || settingsStorageUpdatedAt > restore.fromTimestamp)) return false;
+      settingsStorageUpdatedAt = cloudTimestamp;
       settings = next;
       if (restored[GRADIENT_KEY]) gradient = restored[GRADIENT_KEY];
-      if (restored[PRESET_KEY]) presets = restored[PRESET_KEY];
+      if (restored[PRESET_KEY]) replacePanelPresets(restored[PRESET_KEY]);
+      confirmedPanelBase = capturePanelBase(settings);
       syncForumThemeRoot();
       if (typeof syncPanelUiAfterSyncHook === 'function') syncPanelUiAfterSyncHook();
       applyPostEnhancements(true);
@@ -98,17 +124,65 @@ async function restoreCloudSettings(allowFreshRestore, onStartup) {
   });
 }
 
+// До монтирования панели её слушатель ещё не получает события другой
+// вкладки. Не запускаем 7TV и не открываем обзор по устаревшему снимку.
+async function readBootSettings(keys) {
+  var storage = getExtensionStorage('local');
+  if (!storage) return safeStorageGet(keys, 'local');
+  var pending = new Map();
+  function remember(changes, area) {
+    if (area !== 'local') return;
+    for (var key of keys) {
+      if (changes[key]) pending.set(key, changes[key].newValue);
+    }
+  }
+  var events;
+  try {
+    try {
+      events = chrome.storage.onChanged;
+      events?.addListener(remember);
+    } catch (_error) { /* Контекст расширения мог закрыться. */ }
+    var snapshot;
+    try { snapshot = await storage.get(keys); } catch (_error) { /* Повторяем один раз. */ }
+    // Уведомления могут относиться к более старым записям, чем сам снимок.
+    // При повторном пересечении подтверждаем выбор, паузу и согласия чтением.
+    if (!snapshot || pending.size) {
+      pending.clear();
+      snapshot = await safeStorageGet(keys, 'local');
+    }
+    function choiceChanged() {
+      return pending.has(SETTINGS_KEY) || pending.has(GLOBAL_ENABLED_KEY) || pending.has(ONBOARDING_KEY);
+    }
+    if (snapshot && choiceChanged()) {
+      pending.clear();
+      snapshot = await safeStorageGet(keys, 'local');
+      if (choiceChanged()) {
+        showStorageUnavailable();
+        return null;
+      }
+    }
+    if (!snapshot) return null;
+    pending.forEach(function (value, key) {
+      if (value === undefined) delete snapshot[key];
+      else snapshot[key] = value;
+    });
+    return snapshot;
+  } finally {
+    try { events?.removeListener(remember); } catch (_error) { /* Контекст закрыт. */ }
+  }
+}
+
 // Fast non-blocking boot: apply local settings immediately without awaiting network/sync storage
-safeStorageGet([SETTINGS_KEY, GRADIENT_KEY, PRESET_KEY, ONBOARDING_KEY, THREADS_DATA_KEY, SEEN_BADGES_KEY, GLOBAL_ENABLED_KEY, USER_PROFILE_CACHE_KEY, COMPOSER_TEMPLATES_KEY], 'local').then(function (localData) {
+readBootSettings([SETTINGS_KEY, GRADIENT_KEY, PRESET_KEY, ONBOARDING_KEY, THREADS_DATA_KEY, SEEN_BADGES_KEY, GLOBAL_ENABLED_KEY, USER_PROFILE_CACHE_KEY, COMPOSER_TEMPLATES_KEY]).then(function (localData) {
   var hasLocal = Boolean(localData && localData[SETTINGS_KEY]);
-  globalEnabled = (localData && Object.prototype.hasOwnProperty.call(localData, GLOBAL_ENABLED_KEY))
-    ? localData[GLOBAL_ENABLED_KEY] !== false
-    : true;
+  // Пустая запись при первой установке и отказ чтения — разные состояния.
+  globalEnabled = Boolean(localData && localData[GLOBAL_ENABLED_KEY] !== false);
   settings = core.normalizeSettings(localData && localData[SETTINGS_KEY]);
   settingsStorageUpdatedAt = getSettingsStorageTimestamp(localData && localData[SETTINGS_KEY]);
   settings.enabled = true;
   gradient = core.normalizeGradient(localData && localData[GRADIENT_KEY]);
   presets = core.normalizePresetsArray(localData && localData[PRESET_KEY]);
+  confirmedPanelBase = capturePanelBase(settings);
   bootSettingsLoaded = true;
   userProfileCache = typeof core.pruneUserProfileCacheMap === 'function'
     ? core.pruneUserProfileCacheMap(localData && localData[USER_PROFILE_CACHE_KEY], Date.now())
@@ -146,7 +220,7 @@ safeStorageGet([SETTINGS_KEY, GRADIENT_KEY, PRESET_KEY, ONBOARDING_KEY, THREADS_
     'fp-post-header-actions', 'fp-post-shot-btn', 'fp-post-bookmark-btn', 'fp-thread-action-slot',
     'fp-author-meta-slot', 'fp-post-avatar-host', 'fp-dev-badges-host', 'fp-dev-badge-item'
   ];
-  var FP_STRUCTURAL_SELECTOR = '.PostStream-item, .CommentPost, .Post-body, .Post-header, .Post-actions, .PostUser, .PostStream, .PostPreview, .DiscussionHero, .DiscussionHero-title, .DiscussionListItem, .DiscussionListItem-controls, .DiscussionListItem-controls > .Dropdown-menu, .IndexPage, .UserPage, .UserCard, .UserCard--popover, .PostUser-card, .UserBio, .UserCard-profile, .UserCard-controls, .ReactionsModal, .ReactionsModal-user, .DiscussionComposer, .Composer, .ComposerBody, .ComposerBody-editor, .TextEditor, textarea.TextEditor-editor, textarea.Composer-flexible, .SessionDropdown, .NotificationList, .Notification, details, .Spoiler, footer, .App-footer, .Footer';
+  var FP_STRUCTURAL_SELECTOR = '.PostStream-item, .CommentPost, .Post-body, .Post-header, .Post-actions, .PostUser, .PostStream, .PostPreview, .DiscussionHero, .DiscussionHero-title, .DiscussionListItem, .DiscussionListItem-controls, .DiscussionListItem-controls > .Dropdown-menu, .IndexPage, .UserPage, .UserCard, .UserCard--popover, .PostUser-card, .UserBio, .UserCard-profile, .UserCard-controls, .ReactionsModal, .ReactionsModal-user, .PostLikesModal, .PostLikesModal-list, .PostLikesModal-list .Avatar, .DiscussionComposer, .Composer, .ComposerBody, .ComposerBody-editor, .TextEditor, textarea.TextEditor-editor, textarea.Composer-flexible, .SessionDropdown, .NotificationList, .Notification, details, .Spoiler, footer, .App-footer, .Footer';
   var FP_PROFILE_SELECTOR = '.UserPage, .UserCard, .UserCard--popover, .PostUser-card, .UserBio, .UserCard-profile, .UserCard-controls';
 
   function isFpExtensionNode(node) {
@@ -222,6 +296,11 @@ safeStorageGet([SETTINGS_KEY, GRADIENT_KEY, PRESET_KEY, ONBOARDING_KEY, THREADS_
           continue;
         }
         if (skipProfileGuards || !isForumPlusActive()) continue;
+        // Flarum показывает и скрывает мини-профиль переключением класса in.
+        if (mut.attributeName === 'class' && attrEl.classList.contains('UserCard') &&
+            attrEl.matches('.PostUser .UserCard, .PostUser-card.UserCard')) {
+          needsProfileSync = true;
+        }
         var isTrackedTarget = attrEl.classList.contains('UserCard') ||
           (attrEl.matches && attrEl.matches('.fp-profile-banner img'));
         if (!isTrackedTarget) continue;
@@ -288,6 +367,9 @@ safeStorageGet([SETTINGS_KEY, GRADIENT_KEY, PRESET_KEY, ONBOARDING_KEY, THREADS_
           continue;
         }
         if (isFpExtensionNode(rNode)) continue;
+        if (rNode.matches?.('.UserCard--popover, .PostUser-card') || rNode.querySelector?.('.fp-music-mini')) {
+          needsProfileSync = true;
+        }
         if (!needsPostSync && (rNode.matches?.('.PostStream, .DiscussionHero') ||
             rNode.querySelector?.('.PostStream, .DiscussionHero'))) needsPostSync = true;
         if (inProfileBox) {
@@ -395,7 +477,8 @@ safeStorageGet([SETTINGS_KEY, GRADIENT_KEY, PRESET_KEY, ONBOARDING_KEY, THREADS_
 
   syncForumThemeRoot();
   mountThemeEditor();
-  var startedOnboardingSimulation = __FP_TEST_BUILD__ && startOnboardingSimulation();
+  // Настоящая установка и в тестовой сборке должна закончиться выбором набора.
+  var startedOnboardingSimulation = __FP_TEST_BUILD__ && localData?.[ONBOARDING_KEY] !== 'welcome-pending' && startOnboardingSimulation();
   if (__FP_TEST_BUILD__) {
     window.addEventListener('hashchange', function (event) {
       startOnboardingSimulation(event.newURL);
@@ -438,18 +521,18 @@ safeStorageGet([SETTINGS_KEY, GRADIENT_KEY, PRESET_KEY, ONBOARDING_KEY, THREADS_
     showStorageUnavailable();
   }
 
-  function showStarterSettings(restoredSettings) {
+  function showStarterSettings() {
     if (startedOnboardingSimulation) return;
     if (localData && typeof syncStarterSettingsChoiceHook === 'function') {
-      syncStarterSettingsChoiceHook(localData[ONBOARDING_KEY], hasLocal || restoredSettings === true);
+      syncStarterSettingsChoiceHook(localData[ONBOARDING_KEY]);
     }
   }
 
   // Restore an opted-in profile when it is newer or this browser has no local settings.
   if (localData && (expired || settings.ui.cloudSyncEnabled || !hasLocal)) {
-    restoreStartupSettings(localData, expired).then(showStarterSettings, function () { showStarterSettings(false); });
+    restoreStartupSettings(localData, expired).then(showStarterSettings, showStarterSettings);
   } else {
-    showStarterSettings(false);
+    showStarterSettings();
   }
 }).catch(function (error) {
   if (bootSettingsLoaded) {

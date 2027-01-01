@@ -161,6 +161,7 @@ export function renderSidePanelForPlugin(
 ): boolean {
   const entry = activePlugins.get(pluginId);
   if (!entry?.panel) return false;
+  const opening = openPanelPluginId !== pluginId;
   if (openPanelPluginId && openPanelPluginId !== pluginId) closeSidePanel();
   onPanelClose = entry.panel.onClose;
   const sideEl = ensureSidePanelEl();
@@ -181,6 +182,6 @@ export function renderSidePanelForPlugin(
   sideEl.hidden = false;
   positionSidePanel(sideEl);
   openPanelPluginId = pluginId;
-  sideEl.querySelector<HTMLElement>('[data-plug-panel-close]')?.focus({ preventScroll: true });
+  if (opening) sideEl.querySelector<HTMLElement>('[data-plug-panel-close]')?.focus({ preventScroll: true });
   return true;
 }

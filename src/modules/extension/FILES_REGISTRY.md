@@ -2,9 +2,9 @@
 > Файлы core, content и page-bridge — не ES-модули, а подряд идущие куски одной области видимости; порядок задаёт `bundles.json`. Новый файл нужно внести в `bundles.json`, иначе сборка остановится.
 
 ## Background & Pages (`src/`)
-- `src/background.js` — фоновый скрипт MV3. Выполняет онбординг и обновление, согласует выбор модулей между вкладками, управляет правилом DNR `9001`, публикует и разрешает коды `FPP2`, открывает `help.html` и `permissions.html`, запрашивает доступ к внешним картинкам.
+- `src/background.js` — фоновый скрипт MV3. Выполняет онбординг и обновление, согласует выбор модулей между вкладками, управляет правилом DNR `9001`, публикует и разрешает коды `FPP2`, открывает `help.html` и `permissions.html`, проверяет доступ к SoundCloud и получает данные треков и альбомов.
 - `src/pages/profile-reader.html` / `profile-reader.js` — резервное чтение одного публичного кода FPP2 при недоступности фонового процесса.
-- `src/pages/help.html` / `help.js` / `permissions.html` / `permissions.js` / `whats-new.html` — справка Forum+, окно запроса необязательного доступа к картинкам с других сайтов, страница обновлений.
+- `src/pages/help.html` / `help.js` / `permissions.html` / `permissions.js` / `whats-new.html` — справка Forum+, окно запроса необязательного доступа к картинкам с других сайтов или к пяти HTTPS-хостам SoundCloud, страница обновлений.
 - `src/setting-examples/` — скриншоты, стоп-кадры и GIF для примеров в панели настроек. Сняты с интерфейса Flarum с нейтральными названиями, именами и текстом. Webpack копирует их в Chrome и Firefox.
 - `content/theme-panel/setting-examples.ts` — раскрытие примеров у настроек и воспроизведение GIF по кнопке.
 - `globals.d.ts` — только для IDE: объявления имён, которые создаёт сборщик (`mountThemeEditor`, `global`).
@@ -42,14 +42,14 @@
 - `core/core-api-export.ts` — Экспорт API в `EXBO_QR_CORE` и `module.exports` для тестов.
 
 ## Content (`content/`)
-- `content/seven-tv-intro.ts` и `styles/seven-tv-intro.css` — карточки новых функций после обновления и повторный просмотр в настройках. Для 7TV используются `assets/whats-new-7tv.gif` и `src/setting-examples/seven-tv-picker.png`.
+- `content/seven-tv-intro.ts` и `styles/seven-tv-intro.css` — ожидание готовности форума для обзора (`whenForumAppReady`), карточки новых функций после обновления и повторный просмотр в настройках. Для 7TV используются `assets/whats-new-7tv.gif` и `src/setting-examples/seven-tv-picker.png`.
 - `content/seven-tv.ts`, `content/seven-tv-renderer.ts`, `content/seven-tv-picker.ts` и `styles/seven-tv.css` — поиск, вставка, отображение и увеличение смайлов 7TV.
 > Собирается в `src/content.js`: IIFE плагинов и общая область видимости content-скрипта.
 - `content/core-api-and-storage-keys.ts` — Ссылка на `EXBO_QR_CORE` и ключи `chrome.storage` (`SETTINGS_KEY`, `PRESET_KEY`, `GRADIENT_KEY`, …).
 - `content/shared-state-and-hooks.ts` — Общее изменяемое состояние content-скрипта, хуки между файлами (`sync*Hook`) и `isForumPlusActive`.
 - `content/storage-self-write-tracking.ts` — Подпись данных и метки собственных записей в `chrome.storage` (`markSelfStorageWrite`, `isSelfStorageWrite`).
 - `content/theme-style-props.ts` — Список CSS-свойств темы, которые Forum+ ставит на `<html>` (`THEME_STYLE_PROPS`).
-- `content/storage-access.ts` — Доступ к `chrome.storage`, проверка квоты синхронизации и отслеживание локальной записи (`safeStorageGet`, `safeStorageSet`).
+- `content/storage-access.ts` — Доступ к `chrome.storage`, проверка квоты синхронизации, объединение правок вкладок и проверка конфликтов шаблонов тем (`safeStorageGet`, `safeStorageSet`, `mergeQueuedSettings`, `mergeQueuedPresets`).
 - `content/post-hover-highlight.ts` — Подсветка поста под курсором (`updateHoveredPostHighlight`).
 - `content/sandbox-detection.ts` — Определение локальной песочницы и её canvas (`detectSandboxEnv`).
 - `content/background-layer-and-fonts.ts` — Слой фоновой картинки и подгрузка шрифтов каталога (`syncBackgroundLayer`, `syncInstalledCatalogFonts`).
@@ -114,7 +114,7 @@
 - `content/theme-panel/media-lightbox-dom-and-zoom.ts` — Просмотрщик медиа: DOM, масштаб и перетаскивание (`zoomMlbAt`).
 - `content/theme-panel/media-lightbox-rendering.ts` — Просмотрщик медиа: миниатюры, показ картинки и видео, открытие и закрытие (`openMediaLightbox`).
 - `content/theme-panel/media-lightbox-controls.ts` — Просмотрщик медиа: кнопки, горячие клавиши и перехват кликов по медиа.
-- `content/theme-panel/layout-editor.ts` — Конструктор раскладки вкладок, кнопок и секций панели (`openLayoutEditorModal`).
+- `content/theme-panel/layout-editor.ts` — Конструктор раскладки вкладок, кнопок и секций панели (`openLayoutEditorModal`), отдельные изменения видимости и полный сброс раскладки.
 - `content/theme-panel/profile-draft-and-short-codes.ts` — Черновик профиля и запросы коротких кодов `FPP2` (`requestShortProfilePublish`).
 - `content/theme-panel/profile-card-helpers.ts` — Контекст карточки профиля, кнопки ссылок и текста, маска токена в био (`createProfileActionButton`).
 - `content/theme-panel/profile-editor-output.ts` — Редактор профиля: копирование, публикация короткого кода, баннер и обрезка (`updateProfileOutputFields`).
@@ -124,6 +124,7 @@
 - `content/theme-panel/gif-avatar-freeze.ts` — Декодер GIF-кадров и стоп-кадр аватара при наведении (`fpGifDecodeTool`).
 - `content/theme-panel/dev-badges.ts` — Значок forum+ dev и проверка ID пользователей (`syncDevBadgesInDom`).
 - `content/theme-panel/profile-page-enhancements.ts` — Страница профиля Flarum: карточка, превью и кнопка заметки (`syncProfilePageEnhancements`).
+- `content/theme-panel/profile-clip-picker.ts` — выбор границ и начальной записи альбома.
 - `content/theme-panel/profile-editor-links-and-fields.ts` — Редактор профиля: поля и кнопки ссылок (`renderProfileLinksInputs`).
 - `content/theme-panel/profile-editor-import-and-banner.ts` — Редактор профиля: импорт кода, перетаскивание баннера, открытие и закрытие (`openProfileEditorModal`).
 - `content/theme-panel/profile-editor-avatar-crop.ts` — Редактор профиля: обрезка аватара и выбор стоп-кадра GIF (`syncAvatarCropLive`).
@@ -145,8 +146,8 @@
 - `content/theme-panel/modules-tab.ts` — Карточки модулей в тематических разделах и в настройках (`renderModulesTab`).
 - `content/theme-panel/panel-actions-and-backup.ts` — Сохранение, переименование и удаление тем, код темы, экспорт и импорт JSON.
 - `content/theme-panel/panel-initial-render.ts` — Первичная отрисовка панели и закрытие по клику вне панели.
-- `content/theme-panel/onboarding-tour.ts` — Интерактивный онбординг (`startOnboardingGuide`, `finishOnboarding`).
-- `content/theme-panel/starter-settings-choice.ts` — Диалог первого выбора функций и модулей (`syncStarterSettingsChoice`).
+- `content/theme-panel/onboarding-tour.ts` — Обзор функций при первом запуске и по запросу из панели (`startOnboardingGuide`, `finishOnboarding`).
+- `content/theme-panel/starter-settings-choice.ts` — Выбор и подтверждение стартового набора, предложение 7TV и возобновление незаконченного выбора (`syncStarterSettingsChoice`).
 - `content/theme-panel/spa-navigation-and-panel-api.ts` — Переходы по SPA, сообщения расширения и доступ к панели (`window.__FORUM_PLUS_TOGGLE_PANEL`).
 
 ## Page Bridge (`page-bridge/`)
@@ -184,9 +185,17 @@
 
 ## Plugins (`src/modules/extension/plugins/` -> IIFE в `src/content.js`)
 - `plugins/types.ts` / `plugins/registry.ts` — Контракты (`ForumPlusPlugin`, `PluginContext`) и реестр (`exbo-quick-reaction`, `thread-preview`, `true-ignore`, `zone-anonymizer`).
-- `plugins/pluginStorage.ts` / `plugins/pluginSandbox.ts` / `plugins/pluginSidePanel.ts` / `plugins/pluginLoader.ts` — Storage `fpp_mod_<id>_`, стили, `MutationObserver`, стыковка `#forumplus-plugin-side-panel`, `try/catch` изоляция.
+- `plugins/pluginStorage.ts` / `plugins/pluginSandbox.ts` / `plugins/pluginSidePanel.ts` / `plugins/pluginLoader.ts` — Storage `fpp_mod_<id>_`, изменение настроек модуля под блокировкой `FP_EDIT_SETTINGS`, стили, `MutationObserver`, стыковка `#forumplus-plugin-side-panel`, `try/catch` изоляция.
 - `plugins/thread-preview/*` (`types`, `sanitize`, `bridge`, `styles`, `stylesReactions`, `reactionBar`, `cardRenderer`, `panel`, `index`) — Модуль превью тем и реакций (`tплюсТет`).
-- `plugins/quick-reaction/*` (`catalog`, `coreLogic`, `profilePosts`, `snowmanLogic`, `sandboxBridge`, `fireworks`, `popupCss`, `popupSubViewsCss`, `postCss`, `postToast`, `postRenderer`, `domSyncWatchers`, `panelGrid`, `panelSections`, `panelSubViews`, `panel`, `controller`, `index`) — Модуль быстрых реакций EXBO (`artimnstr`), в т.ч. в профилях `/u/*`.
+- `plugins/quick-reaction/*` (`catalog`, `coreLogic`, `profilePosts`, `snowmanLogic`, `sandboxBridge`, `fireworks`, `popupCss`, `popupSubViewsCss`, `postCss`, `postToast`, `postRenderer`, `domSyncWatchers`, `panelGrid`, `panelSections`, `panelSubViews`, `panel`, `controller`, `index`) — Модуль быстрых реакций EXBO (`artimnstr`), в т.ч. в профилях `/u/*`. Инициализация избранного и изменение отдельных звёзд через `updateSettings`.
 - `plugins/true-ignore/{constants,describe,matcher,styles,stylesPanel,ignoreFeedAndNotif,ignoreMessages,ignoreQuotes,ignoreProfile,ignoreRouter,panel,index}.ts` — Модуль `True Ignore` (`Nikita Bezrukov · Stalcraft Lab`, `v1.0.0`).
 - `plugins/zone-anonymizer/{types,catalog,callsigns,gearQuotes,namesAndFactions,styles,domRenderer,domEngine,panel,index}.ts` — Модуль `Сталкерская анонимизация` (`Med0nt · Forum+`, `v1.0.0`, единый сид позывных по аккаунту).
 - `page-bridge/forum-search-and-live-thread.ts` — Поиск тем, ников и сообщений по тексту и вложениям, обновление ленты и чтение дат тем из загруженных моделей Flarum (`feed-discussion-dates`).
+
+- `core/profile-music-url.ts` — проверка ссылок в core и background, нормализация истории музыки.
+- `content/theme-panel/profile-music-album.ts` — очередь и список треков альбома SoundCloud.
+- `content/theme-panel/profile-music-widget.ts` — управление официальным виджетом SoundCloud.
+- `content/theme-panel/profile-music-youtube.ts` — видимый плеер YouTube для профиля, мини-профиля и предпрослушивания.
+- `content/theme-panel/profile-music.ts` — проигрыватель, управление и очистка на переходах SPA.
+
+- `content/theme-panel/profile-music-bar.ts` — шкала частот, перемотка и громкость в шапке профиля.

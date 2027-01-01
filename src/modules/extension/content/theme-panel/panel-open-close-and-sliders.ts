@@ -324,6 +324,11 @@ panel.querySelectorAll('[data-tab]').forEach(function (b) {
 });
 
 document.addEventListener('keydown', function (e) {
+  if (onboardingOverlay.open || tourCard.open) {
+    // У модальных окон свои обработчики Escape и системной кнопки «Назад».
+    if (e.altKey && e.shiftKey && e.code === 'KeyT') e.preventDefault();
+    return;
+  }
   if (e.key === 'Escape') {
     if (cpPopover && !cpPopover.hidden) {
       closeColorPopover();
@@ -355,14 +360,6 @@ document.addEventListener('keydown', function (e) {
     }
     if (layoutEditorModal && !layoutEditorModal.hidden && typeof closeLayoutEditorModal === 'function') {
       closeLayoutEditorModal();
-      return;
-    }
-    if (handleStarterSettingsEscape()) {
-      e.preventDefault();
-      return;
-    }
-    if (((onboardingOverlay && !onboardingOverlay.hidden) || (tourCard && !tourCard.hidden)) && typeof finishOnboardingHook === 'function') {
-      finishOnboardingHook();
       return;
     }
     var modSideEl = document.getElementById('forumplus-plugin-side-panel');

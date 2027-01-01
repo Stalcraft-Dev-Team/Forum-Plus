@@ -237,12 +237,33 @@ html .UserCard.fp-profile-customized,
   transform-origin: var(--fp-prof-banner-x, 50%) var(--fp-prof-banner-y, 50%);
   display: block;
 }
-.fp-profile-banner::after {
+/* Единый слой по всей высоте изображения, включая область под плеером. */
+.fp-profile-banner::after,
+#forumplus-profile-editor-modal .fp-pe-prev-banner::after {
   content: '';
   position: absolute;
   inset: 0;
-  background: linear-gradient(180deg, rgba(10, 14, 24, 0.24) 0%, rgba(10, 14, 24, 0.62) 100%);
+  background: rgba(0, 0, 0, var(--fp-profile-banner-dim, .4));
   pointer-events: none;
+}
+/* Штатная подложка Flarum заканчивается над плеером. Оставляем её только без баннера. */
+.UserCard.fp-profile-customized.fp-has-profile-banner .darkenBackground {
+  background: transparent !important;
+}
+.UserCard.fp-profile-customized.fp-has-profile-banner .UserCard-profile,
+#forumplus-profile-editor-modal .fp-pe-prev-banner ~ .fp-pe-prev-inner {
+  --fp-prof-text: var(--fp-prof-ink);
+  color: var(--fp-prof-ink) !important;
+  text-shadow: 0 0 2px var(--fp-prof-halo), 0 1px 4px var(--fp-prof-halo);
+}
+.UserCard.fp-profile-customized.fp-has-profile-banner :is(
+  .UserCard-identity, .UserCard-name, .username, .UserCard-info, .UserCard-info > li,
+  .UserCard-lastSeen, .UserCard-info time, .UserBio, .UserBio a, .fp-profile-bio-chip,
+  .fp-profile-status-pill, .fp-profile-link-btn
+),
+#forumplus-profile-editor-modal .fp-pe-prev-banner ~ .fp-pe-prev-inner :is(.fp-profile-status-pill, .fp-profile-link-btn) {
+  color: var(--fp-prof-ink) !important;
+  text-shadow: inherit;
 }
 
 /* Phones: Forum+ buttons widen the toolbar, so the floated "refresh / mark as read" block drops to a

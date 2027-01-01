@@ -144,8 +144,10 @@ function fixComposerFieldLayout(fieldEl, feedbackBtn) {
   if (feedbackBtn) {
     var lbl = feedbackBtn.querySelector('[data-layout-lbl]');
     if (lbl) {
+      feedbackBtn.classList.add('is-done');
       lbl.textContent = '✓ En⇄Ru';
       window.setTimeout(function () {
+        feedbackBtn.classList.remove('is-done');
         if (lbl.isConnected) lbl.textContent = 'En⇄Ru · Alt+R';
       }, 1200);
     }

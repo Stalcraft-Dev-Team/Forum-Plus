@@ -34,26 +34,22 @@ function installCatalogFont(fontId) {
   if (!catFont) return;
   ensureCatalogFontLoaded(fontId);
   applySelectedFont(fontId);
-  renderFontCatalogCards();
 }
 
 function removeCatalogFont(fontId) {
-  var nextInstalled = (settings.ui.installedCatalogFonts || []).filter(function (id) {
-    return id !== fontId;
-  });
-  var nextFont = settings.ui.postFontFamily === fontId ? 'system' : settings.ui.postFontFamily;
-  var nextUi = Object.assign({}, settings.ui, {
-    installedCatalogFonts: nextInstalled,
-    postFontFamily: nextFont
-  });
+  function removeFont(ui) {
+    return {
+      installedCatalogFonts: ui.installedCatalogFonts.filter(function (id) { return id !== fontId; }),
+      postFontFamily: ui.postFontFamily === fontId ? 'system' : ui.postFontFamily
+    };
+  }
+  var nextUi = Object.assign({}, settings.ui, removeFont(settings.ui));
   settings = core.normalizeSettings(Object.assign({}, settings, { ui: nextUi }));
   unloadCatalogFont(fontId);
-  renderFontOptionsList();
   syncForumThemeRoot();
   syncUiControls();
   schedulePostEnhancements();
-  saveStorage();
-  renderFontCatalogCards();
+  saveStorage(null, { editList: removeFont });
   setStatus('Шрифт удалён из памяти');
 }
 
@@ -158,7 +154,6 @@ function renderFontCatalogCards() {
       useBtn.textContent = isActive ? 'Применён' : 'Применить';
       useBtn.addEventListener('click', function () {
         applySelectedFont(item.id);
-        renderFontCatalogCards();
       });
 
       var delBtn = document.createElement('button');

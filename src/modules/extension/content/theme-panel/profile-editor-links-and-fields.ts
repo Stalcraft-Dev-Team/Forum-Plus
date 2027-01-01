@@ -81,12 +81,137 @@ function renderProfileLinksInputs() {
   });
 }
 
+var musicModeField = profileEditorModal.querySelector('#fp-pe-music-mode');
+var musicStartField = profileEditorModal.querySelector('#fp-pe-start');
+var musicEndField = profileEditorModal.querySelector('#fp-pe-end');
+var musicTimeError = profileEditorModal.querySelector('#fp-pe-time-error');
+var musicUrlInvalid = false;
+var previousMusicSelection = null;
+
+var musicPreviewButton = profileEditorModal.querySelector('[data-pe-listen]');
+var musicStopButton = profileEditorModal.querySelector('[data-pe-stop]');
+var musicPreviewStatus = profileEditorModal.querySelector('[data-pe-track-status]');
+
+function canLoadProfileMusic() {
+  return isForumPlusActive() && settings.ui.profileMusicEnabled === true && !pendingProfileMusicEnable;
+}
+
+function stopMusicPreview() {
+  var preview = profileMusicPreview;
+  if (preview && profileMusic && !canLoadProfileMusic()) stopProfileMusic();
+  profileMusicPreview = null;
+  if (preview) {
+    releaseProfileAudio(preview);
+    if (profileMusic?.playing || profileMusic?.widget) {
+      profileMusic.volume = settings.ui.profileMusicVolume;
+      setProfileMusicGain(profileMusic, profileMusicLevel(profileMusic), 0.25);
+    }
+  }
+  musicPreviewButton.textContent = '▶ Предпрослушать';
+  syncMusicPreviewButton();
+  musicStopButton.disabled = true;
+  musicPreviewStatus.textContent = '';
+}
+
+function syncMusicPreviewButton() {
+  musicPreviewButton.disabled = musicUrlInvalid || !canLoadProfileMusic() || !core.normalizeProfileMusicUrl(profileDraft.musicUrl) ||
+    !musicTimeError.hidden;
+}
+
+musicStopButton.addEventListener('click', stopMusicPreview);
+musicPreviewButton.addEventListener('click', toggleProfileMusicPreview);
+function toggleProfileMusicPreview(event) {
+  if (!event.isTrusted || musicPreviewButton.disabled || profileEditorModal.hidden || !canLoadProfileMusic()) return;
+  if (profileMusicPreview) return toggleProfileAudio(profileMusicPreview);
+  var draft = core.normalizeProfileCustomization(profileDraft);
+  if (!draft.musicUrl) return;
+  var preview = profileMusicPreview = {
+    button: musicPreviewButton, url: draft.musicUrl, trackId: draft.musicTrackId, start: draft.musicStart,
+    end: draft.musicEnd, path: location.pathname, attempt: 0
+  };
+  if (profileMusic?.playing || profileMusic?.widget) setProfileMusicGain(profileMusic, 0, 0.08);
+  musicPreviewButton.disabled = true;
+  musicStopButton.disabled = false;
+  musicPreviewStatus.textContent = 'Загрузка трека…';
+  try {
+    // Активируем контекст в обработчике клика до асинхронного запроса потока.
+    if (!draft.musicUrl.startsWith('https://youtu.be/')) {
+      preview.context = new AudioContext();
+      preview.context.resume().catch(function () {});
+    }
+    loadProfileMusic(preview);
+  } catch (_) { failProfileMusic(preview); }
+}
+
+function musicTimeText(seconds) {
+  return Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
+}
+
+function musicTimeSeconds(value) {
+  var match = value.trim().match(/^(\d{1,4}):([0-5]\d)$/);
+  return match ? Number(match[1]) * 60 + Number(match[2]) : NaN;
+}
+
+function syncProfileClipFields() {
+  var clip = musicModeField.value === 'clip';
+  var start = musicTimeSeconds(musicStartField.value);
+  var end = musicTimeSeconds(musicEndField.value);
+  var valid = start >= 0 && end > start && end <= (clipDuration || 86400);
+  profileEditorModal.querySelector('#fp-pe-clip').hidden = !clip;
+  musicTimeError.hidden = !clip || valid;
+  // Пока ввод не закончен, в черновике остаётся последний допустимый отрезок.
+  if (clip && valid) {
+    profileDraft.musicStart = start;
+    profileDraft.musicEnd = end;
+  } else if (!clip || (clipDuration && profileDraft.musicEnd > clipDuration)) {
+    profileDraft.musicStart = profileDraft.musicEnd = 0;
+  }
+  drawProfileClip();
+}
+
+function readProfileClip() {
+  syncProfileClipFields();
+  stopMusicPreview();
+}
+
+function changeProfileClip() {
+  readProfileClip();
+  renderProfilePreviewAndCode();
+}
+
+musicModeField.addEventListener('change', changeProfileClip);
+musicStartField.addEventListener('input', changeProfileClip);
+musicEndField.addEventListener('input', changeProfileClip);
+
+function validateProfileMusicField(input) {
+  var normalized = core.normalizeProfileMusicUrl(input.value);
+  musicUrlInvalid = Boolean(input.value.trim() && !normalized);
+  resetProfileMusicInfo(normalized);
+  var error = profileEditorModal.querySelector('#fp-pe-music-error');
+  error.hidden = !musicUrlInvalid;
+  input.setCustomValidity(musicUrlInvalid ? error.textContent : '');
+  input.setAttribute('aria-invalid', String(musicUrlInvalid));
+  return normalized;
+}
+
+function syncProfileClipInputs() {
+  musicModeField.value = profileDraft.musicEnd ? 'clip' : 'full';
+  musicStartField.value = musicTimeText(profileDraft.musicStart);
+  musicEndField.value = musicTimeText(profileDraft.musicEnd || 30);
+}
+
 function syncProfileEditorFieldsFromDraft() {
   profileDraft = core.normalizeProfileCustomization(profileDraft);
+  previousMusicSelection = null;
+  musicUrlInvalid = false;
+  clipDuration = 0;
+  syncProfileClipInputs();
+  readProfileClip();
   profileEditorModal.querySelectorAll('[data-pe-field]').forEach(function (input) {
     var key = input.getAttribute('data-pe-field');
     if (!key || !Object.prototype.hasOwnProperty.call(profileDraft, key)) return;
     input.value = String(profileDraft[key] == null ? '' : profileDraft[key]);
+    if (key === 'musicUrl') validateProfileMusicField(input);
   });
   profileEditorModal.querySelectorAll('[data-pe-color]').forEach(function (cInput) {
     var key = cInput.getAttribute('data-pe-color');
@@ -142,6 +267,30 @@ profileEditorModal.querySelectorAll('[data-pe-field]').forEach(function (input) 
       } else {
         return;
       }
+    } else if (key === 'musicUrl') {
+      var url = validateProfileMusicField(input);
+      // Незаконченный ввод не удаляет последний корректный источник.
+      // Даже промежуточный адрес SoundCloud может быть формально допустимым.
+      if (!musicUrlInvalid) {
+        if (profileDraft.musicUrl && profileDraft.musicUrl !== url) {
+          var restore = previousMusicSelection?.url === url ? previousMusicSelection : null;
+          // После возврата выбор снова хранится в самом черновике.
+          // Старый снимок не должен отменять последующее «Целиком».
+          if (!url || restore) previousMusicSelection = null;
+          if (url && (profileDraft.musicTrackId || profileDraft.musicEnd)) {
+            previousMusicSelection = {
+              url: profileDraft.musicUrl, track: profileDraft.musicTrackId,
+              start: profileDraft.musicStart, end: profileDraft.musicEnd
+            };
+          }
+          profileDraft.musicTrackId = restore?.track || 0;
+          profileDraft.musicStart = restore?.start || 0;
+          profileDraft.musicEnd = restore?.end || 0;
+          syncProfileClipInputs();
+        }
+        profileDraft.musicUrl = url;
+      }
+      readProfileClip();
     } else {
       profileDraft[key] = input.value;
       if (key === 'avatarUrl') {
@@ -185,6 +334,7 @@ profileEditorModal.querySelectorAll('[data-pe-add-link]').forEach(function (addB
       return;
     }
     var kind = addBtn.getAttribute('data-pe-add-link') === 'text' ? 'text' : 'url';
+    cancelProfileImport();
     profileDraft.links.push(kind === 'text' ? { kind: 'text', label: '', text: '' } : { label: '', url: '' });
     renderProfileLinksInputs();
   });

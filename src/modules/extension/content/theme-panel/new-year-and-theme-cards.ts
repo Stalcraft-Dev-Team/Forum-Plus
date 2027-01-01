@@ -8,6 +8,9 @@ var nyCountdownEl = panel.querySelector('[data-ny-countdown]');
 var nyCountdownLblEl = panel.querySelector('[data-ny-countdown-lbl]');
 var catalogCountEl = panel.querySelector('[data-catalog-count]');
 var nyCountdownInterval = null;
+var nyAutoStopTimer = null;
+var pendingNewYearMode = null;
+var newYearRetryAfter = 0;
 
 function renderExtensionThemeCards() {
   if (!extThemesGrid) return;
@@ -52,7 +55,7 @@ function renderExtensionThemeCards() {
       settings = core.normalizeSettings(Object.assign({}, settings, { ui: nextUi }));
       syncForumThemeRoot();
       syncUiControls();
-      saveStorage();
+      saveStorage(null, { themeUi: { extensionTheme: t.id } });
       setStatus('Тема расширения «' + t.name + '» включена');
     });
 
@@ -64,16 +67,47 @@ function padTwo(n) {
   return n < 10 ? '0' + n : String(n);
 }
 
+// Секундный счётчик нужен только на вкладке настроек. Срок отключения
+// проверяем и при закрытой панели, в том числе после сна компьютера.
+function onJan11Timer() {
+  nyAutoStopTimer = null;
+  checkJan11AutoStop();
+}
+
+document.addEventListener('visibilitychange', function () {
+  if (!document.hidden && nyAutoStopTimer) checkJan11AutoStop();
+});
+
+function scheduleJan11AutoStop(target, delay) {
+  if (nyAutoStopTimer?.target === target) return;
+  if (nyAutoStopTimer) clearTimeout(nyAutoStopTimer.id);
+  nyAutoStopTimer = null;
+  if (!target) return;
+  // В ноябре до января больше предельной задержки браузерного таймера.
+  var id = setTimeout(onJan11Timer, Math.min(2147483647, Math.ceil(delay)));
+  nyAutoStopTimer = { id: id, target: target };
+}
+
 function checkJan11AutoStop(cd) {
   if (!settings.ui.newYearMode || !settings.ui.newYearAutoStopJan11) {
+    scheduleJan11AutoStop();
     return false;
   }
   var info = cd || core.getNewYearCountdown();
-  if (!info.isHolidaySeason || info.remainingMs <= 0) {
-    toggleNewYearMode(false, true);
-    return true;
+  if (info.isHolidaySeason && info.remainingMs > 0) {
+    scheduleJan11AutoStop(info.targetTimestamp, info.remainingMs);
+    return false;
   }
-  return false;
+  // Восстановление панели при отказе записи тоже обновляет отсчёт.
+  if (pendingNewYearMode) return false;
+  var retryIn = newYearRetryAfter - performance.now();
+  if (retryIn > 0) {
+    scheduleJan11AutoStop(newYearRetryAfter, retryIn);
+    return false;
+  }
+  scheduleJan11AutoStop();
+  toggleNewYearMode(false, true);
+  return true;
 }
 
 function updateNewYearCountdownUi() {
@@ -104,14 +138,22 @@ function syncCountdownTimerState() {
   }
 }
 
-function toggleNewYearMode(enable, silentAutoStop) {
+function captureNewYearSnapshot(source, sourceGradient, snapshot) {
+  if (!snapshot) snapshot = preNewYearSnapshot = {};
+  Object.assign(snapshot, {
+    forumTheme: source.forumTheme,
+    customTheme: clone(source.customTheme),
+    gradient: clone(sourceGradient),
+    extensionTheme: source.ui.extensionTheme
+  });
+}
+
+async function toggleNewYearMode(enable, silentAutoStop) {
+  var replaceTheme = enable || Boolean(preNewYearSnapshot);
+  var change = {};
+  pendingNewYearMode = change;
   if (enable) {
-    preNewYearSnapshot = {
-      forumTheme: settings.forumTheme,
-      customTheme: clone(settings.customTheme),
-      gradient: clone(gradient),
-      extensionTheme: settings.ui.extensionTheme
-    };
+    if (!settings.ui.newYearMode) captureNewYearSnapshot(settings, gradient);
     var nyForum = core.NEW_YEAR_FORUM_THEME ? clone(core.NEW_YEAR_FORUM_THEME) : clone(settings.customTheme);
     var nyGrad = core.NEW_YEAR_GRADIENT ? clone(core.NEW_YEAR_GRADIENT) : gradient;
     settings = core.normalizeSettings(Object.assign({}, settings, {
@@ -133,7 +175,6 @@ function toggleNewYearMode(enable, silentAutoStop) {
       nextCustom = clone(preNewYearSnapshot.customTheme);
       gradient = core.normalizeGradient(preNewYearSnapshot.gradient);
       restoreExt = preNewYearSnapshot.extensionTheme || 'classic';
-      preNewYearSnapshot = null;
     }
     settings = core.normalizeSettings(Object.assign({}, settings, {
       forumTheme: nextForumTheme,
@@ -149,7 +190,40 @@ function toggleNewYearMode(enable, silentAutoStop) {
   syncUiControls();
   syncGradientControls();
   renderColorControls();
-  saveStorage();
+  var autoStop = silentAutoStop ? {} : null;
+  // Между кликом и записью другая вкладка могла поменять палитру.
+  // Включение и уже поставленное в очередь выключение делят один снимок.
+  var snapshot = preNewYearSnapshot;
+  function prepareWinter(current, storedGradient, payload) {
+    if (!snapshot) return;
+    if (enable) {
+      if (!current?.ui?.newYearMode) {
+        captureNewYearSnapshot(normalizePanelSettings(current), core.normalizeGradient(storedGradient), snapshot);
+      }
+      return;
+    }
+    var next = payload[SETTINGS_KEY];
+    next.forumTheme = snapshot.forumTheme;
+    next.customTheme = snapshot.customTheme;
+    next.ui = Object.assign({}, next.ui, { extensionTheme: snapshot.extensionTheme });
+    payload[GRADIENT_KEY] = snapshot.gradient;
+  }
+  var saved = await saveStorage(null, {
+    autoStop: autoStop, replaceTheme: replaceTheme, prepareWinter: prepareWinter,
+    themeUi: { newYearMode: enable, extensionTheme: settings.ui.extensionTheme }
+  });
+  if (pendingNewYearMode !== change) return;
+  pendingNewYearMode = null;
+  // Снимок нужен и при повторном выключении после неудачной записи.
+  if (!settings.ui.newYearMode) preNewYearSnapshot = null;
+  if (autoStop?.skipped) return;
+  newYearRetryAfter = saved ? 0 : performance.now() + 60000;
+  if (!saved) {
+    checkJan11AutoStop();
+    setStatus('Не удалось сохранить новогодний режим. Повторите попытку.');
+    return;
+  }
+  if (settings.ui.newYearMode !== enable || (enable && checkJan11AutoStop())) return;
   if (silentAutoStop) {
     setStatus('Новогодний режим автоматически выключен (11 января)');
   } else {
@@ -159,6 +233,7 @@ function toggleNewYearMode(enable, silentAutoStop) {
 
 function syncNewYearAndSettingsUi() {
   var ui = settings.ui;
+  if (!ui.newYearMode && !pendingNewYearMode) preNewYearSnapshot = null;
   panel.querySelectorAll('[data-ny-toggle]').forEach(function (inp) {
     var k = inp.dataset.nyToggle;
     if (k && Object.prototype.hasOwnProperty.call(ui, k)) {
@@ -245,31 +320,23 @@ if (ambientGridEl && Array.isArray(core.AMBIENT_EFFECTS)) {
       loadHint.textContent = eff.loadHint;
       btn.appendChild(loadHint);
     }
-    btn.addEventListener('click', function () {
-      var current = typeof core.normalizeAmbientEffectsList === 'function'
-        ? core.normalizeAmbientEffectsList(settings.ui.ambientEffects, settings.ui.ambientEffect)
-        : [];
-      var next;
-      if (eff.id === 'none') {
-        next = [];
-      } else {
-        var idx = current.indexOf(eff.id);
-        if (idx !== -1) {
-          next = current.filter(function (id) { return id !== eff.id; });
-        } else if (current.length < 2) {
-          next = current.concat([eff.id]);
-        } else {
-          next = [current[1], eff.id];
-        }
+    btn.addEventListener('click', async function () {
+      // Два нажатия «включить» в разных вкладках не должны выключить эффект.
+      var enable = !settings.ui.ambientEffects.includes(eff.id);
+      function editEffects(ui) {
+        var next = ui.ambientEffects;
+        if (eff.id === 'none') next = [];
+        else if (!enable) next = next.filter(function (id) { return id !== eff.id; });
+        else if (!next.includes(eff.id)) next = next.concat(eff.id).slice(-2);
+        return { ambientEffects: next, ambientEffect: next[0] || 'none' };
       }
-      var nextUi = Object.assign({}, settings.ui, {
-        ambientEffects: next,
-        ambientEffect: next[0] || 'none'
-      });
+      var nextUi = Object.assign({}, settings.ui, editEffects(settings.ui));
       settings = core.normalizeSettings(Object.assign({}, settings, { ui: nextUi }));
       syncForumThemeRoot();
       syncUiControls();
-      saveStorage();
+      var saved = await saveStorage(null, { editList: editEffects });
+      if (!saved || pendingLocalSettingsWrite) return;
+      var next = settings.ui.ambientEffects;
       if (next.length === 0) {
         setStatus('Фоновые эффекты выключены');
       } else {

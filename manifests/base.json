@@ -58,6 +58,7 @@
     {
       "resources": [
         "profile-reader.html",
+        "src/hls.min.js",
         "assets/whats-new-7tv.gif",
         "icons/albatross.png",
         "icons/raincoat.png",

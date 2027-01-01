@@ -5,6 +5,46 @@ var ONBOARDING_KEY = 'forumPlusOnboardingPending';
 var ENABLED_MODULES_KEY = 'fpp_enabled_modules';
 var moduleSelectionQueue = Promise.resolve();
 
+// Ползунок меняет одно число, а настройки могут содержать многомегабайтный фон.
+// Последнее движение сохраняет сам фоновой скрипт, даже если вкладка уже закрыта.
+var profileVolumeBatch = null;
+function handleProfileVolume(msg, sender, sendResponse) {
+  var meta = msg.writeMeta;
+  if (sender.id !== chrome.runtime.id || !sender.url?.startsWith(FORUM_HOME_URL) ||
+      !Number.isInteger(msg.volume) || msg.volume < 0 || msg.volume > 100 ||
+      typeof meta?.tabId !== 'string' || !meta.tabId || typeof meta.writeId !== 'string' ||
+      !meta.writeId.startsWith(meta.tabId + ':')) {
+    sendResponse(false);
+    return false;
+  }
+  var batch = profileVolumeBatch;
+  // Не переносим движение через другую запись настроек или правку другой вкладки.
+  if (!batch || batch.queue !== moduleSelectionQueue || batch.tabId !== meta.tabId) {
+    batch = profileVolumeBatch = { tabId: meta.tabId };
+    var delay = new Promise(function (resolve) { setTimeout(resolve, 80); });
+    batch.queue = moduleSelectionQueue = moduleSelectionQueue.then(async function () {
+      await delay;
+      var local = await chrome.storage.local.get(['exboQrSettings']);
+      if (profileVolumeBatch === batch) profileVolumeBatch = null;
+      var current = local.exboQrSettings || {};
+      await chrome.storage.local.set({
+        exboQrSettings: Object.assign({}, current, {
+          ui: Object.assign({}, current.ui, { profileMusicVolume: batch.volume })
+        }),
+        forumPlusWriteMeta: { tabId: batch.tabId, writeId: batch.writeId, keys: ['exboQrSettings'] }
+      });
+      return true;
+    }).catch(function () {
+      if (profileVolumeBatch === batch) profileVolumeBatch = null;
+      return false;
+    });
+  }
+  batch.volume = msg.volume;
+  batch.writeId = meta.writeId;
+  batch.queue.then(sendResponse).catch(function () { /* Вкладка уже закрыта. */ });
+  return true;
+}
+
 function handleModuleSelection(msg, sender, sendResponse) {
   var starter = msg.type === 'FP_SAVE_STARTER_SELECTION';
   var patch = msg.values?.[ENABLED_MODULES_KEY];
@@ -22,15 +62,18 @@ function handleModuleSelection(msg, sender, sendResponse) {
   // Все вкладки, включая те, где нет Web Locks, меняют только выбранные ключи в одной очереди.
   moduleSelectionQueue = moduleSelectionQueue.then(async function () {
     var qrKey = 'fpp_mod_exbo-quick-reaction_settings';
+    var previewKey = 'fpp_mod_thread-preview_settings';
     var keys = patch ? [ENABLED_MODULES_KEY] : [];
-    if (patch && msg.values.exboQrSettings) keys.push('exboQrSettings');
+    if (patch && msg.values.exboQrSettings) keys.push('exboQrSettings', 'forumPlusThemeGradient');
     if (starter) keys.push(ONBOARDING_KEY);
-    if (starter && msg.includesQol) keys.push(qrKey);
+    if (starter && msg.includesQol) keys.push(qrKey, previewKey);
     var local = await chrome.storage.local.get(keys);
     var values = {};
     if (starter) {
       var stage = local[ONBOARDING_KEY];
-      if (stage === 'complete' || stage === 'guide-pending') {
+      // Повторная инструкция меняет набор только после явного подтверждения.
+      if (((stage === 'complete' || stage === 'guide-pending') && !msg.reselect) ||
+          (stage === 'reset-pending' && msg.reselect)) {
         return { stage: stage, applied: false };
       }
       values[ONBOARDING_KEY] = msg.stage;
@@ -45,7 +88,27 @@ function handleModuleSelection(msg, sender, sendResponse) {
       // Стартовый набор и «Отключить функции» сохраняют выбор синхронизации
       // из той же очереди, даже если другая вкладка ещё не получила onChanged.
       if (values.exboQrSettings?.ui) {
-        var cloudEnabled = local.exboQrSettings?.ui?.cloudSyncEnabled === true;
+        var current = local.exboQrSettings;
+        var next = values.exboQrSettings;
+        // Пока вкладка ждала очередь, другая могла изменить списки, тему
+        // или градиент. Применяем лишь те поля, которыми управляет набор.
+        if (current?.ui && Array.isArray(msg.enhancementKeys)) {
+          var selected = Object.fromEntries(msg.enhancementKeys.filter(key => Object.hasOwn(next.ui, key))
+            .map(key => [key, next.ui[key]]));
+          next.ui = { ...current.ui, ...selected };
+          if (current.customTheme) next.customTheme = current.customTheme;
+        }
+        // Отзыв из другой вкладки мог ещё не дойти до окна выбора набора.
+        if (starter && msg.retainSevenTv && current?.ui?.sevenTvEnabled !== true) {
+          next.ui.sevenTvEnabled = false;
+        }
+        if (values.forumPlusThemeGradient && local.forumPlusThemeGradient) {
+          values.forumPlusThemeGradient = { ...local.forumPlusThemeGradient, enabled: false };
+        }
+        if (Number.isSafeInteger(current?.storageUpdatedAt) && current.storageUpdatedAt >= next.storageUpdatedAt) {
+          next.storageUpdatedAt = current.storageUpdatedAt + 1;
+        }
+        var cloudEnabled = current?.ui?.cloudSyncEnabled === true;
         values.exboQrSettings.ui.cloudSyncEnabled = cloudEnabled;
         if (local.exboQrSettings) values.exboQrSettings.ui.userNotes = local.exboQrSettings.ui?.userNotes || {};
         if (!cloudEnabled) delete values.exboQrSettings.cloudWriteId;
@@ -53,11 +116,16 @@ function handleModuleSelection(msg, sender, sendResponse) {
       }
       if (starter && msg.includesQol) {
         values[qrKey] = Object.assign({}, local[qrKey], { enabled: true, showQuickReplyButton: false });
+        // У превью есть отдельный выключатель внутри модуля. Остальные параметры карточки сохраняем.
+        if (patch['thread-preview'] && local[previewKey]?.enabled === false) {
+          values[previewKey] = { ...local[previewKey], enabled: true };
+        }
       }
     }
     await chrome.storage.local.set(values);
     var result = starter ? { stage: msg.stage, applied: true } : { ok: true };
     if (values.exboQrSettings?.ui) {
+      result.storageUpdatedAt = values.exboQrSettings.storageUpdatedAt;
       result.cloudSyncEnabled = values.exboQrSettings.ui.cloudSyncEnabled;
       result.userNotes = values.exboQrSettings.ui.userNotes;
     }
@@ -601,6 +669,82 @@ function handleHostAccessRequest(msg, sendResponse) {
   return true;
 }
 
+// Страница SoundCloud открывается отдельно от окна картинок с доступом ко всем сайтам.
+const SOUND_CLOUD_ORIGINS = [
+  'https://on.soundcloud.com/*', 'https://soundcloud.com/*', 'https://api-v2.soundcloud.com/*',
+  'https://a-v2.sndcdn.com/*', 'https://wave.sndcdn.com/*'
+];
+
+function hasSoundCloudAccess() {
+  return new Promise(function (resolve) {
+    chrome.permissions.contains({ origins: SOUND_CLOUD_ORIGINS }, function (granted) {
+      resolve(!chrome.runtime.lastError && granted === true);
+    });
+  }).catch(() => false);
+}
+
+async function requestSoundCloudAccess() {
+  if (await hasSoundCloudAccess()) return { ok: true, granted: true };
+  return new Promise(function (resolve) {
+    chrome.tabs.create({ url: chrome.runtime.getURL(HOST_ACCESS_PAGE) + '?reason=soundcloud' }, function (tab) {
+      resolve(chrome.runtime.lastError || !tab ? { ok: false } : { ok: true, opened: true });
+    });
+  });
+}
+
+let profileMusicController;
+function cancelSoundCloudRequests(reason) {
+  profileMusicController?.abort(new Error(reason));
+  profileMusicController = null;
+  profileMusicCache.clear();
+}
+
+chrome.permissions?.onRemoved?.addListener(function (removed) {
+  if (!removed.origins?.length) return;
+  // После пробуждения worker контроллера уже нет, но во вкладках ещё могут играть треки.
+  hasSoundCloudAccess().then(async function (granted) {
+    if (granted) return;
+    cancelSoundCloudRequests('permission');
+    const tabs = await chrome.tabs.query({ url: FORUM_HOME_URL + '*' });
+    await Promise.allSettled(tabs.map(tab =>
+      chrome.tabs.sendMessage(tab.id, { type: 'FP_SOUNDCLOUD_ACCESS_REMOVED' })));
+  }).catch(function () {
+    // Вкладка могла закрыться. Отложенный запуск отдельно проверяет доступ через фон.
+  });
+});
+
+chrome.storage?.onChanged?.addListener(function (changes, area) {
+  if (area !== 'local') return;
+  if (changes.fpp_global_enabled?.newValue === false ||
+      (changes.exboQrSettings && changes.exboQrSettings.newValue?.ui?.profileMusicEnabled !== true)) {
+    cancelSoundCloudRequests('disabled');
+  }
+});
+
+async function handleProfileMusic(link, skipped, infoOnly) {
+  // Отмена должна охватывать и чтение настроек. Устаревший ответ get
+  // может прийти уже после отключения музыки или всего расширения.
+  const youtube = link.startsWith('https://youtu.be/');
+  if (!youtube && !profileMusicController) profileMusicController = new AbortController();
+  const session = profileMusicController?.signal;
+  const stored = await chrome.storage.local.get(['fpp_global_enabled', 'exboQrSettings']).catch(() => ({}));
+  if (stored.fpp_global_enabled === false || stored.exboQrSettings?.ui?.profileMusicEnabled !== true) {
+    return { error: 'disabled' };
+  }
+  if (youtube) return resolveYouTube(link);
+  session.throwIfAborted();
+  if (!await hasSoundCloudAccess()) return { error: 'permission' };
+  session.throwIfAborted();
+  const signal = AbortSignal.any([session, AbortSignal.timeout(18000)]);
+  const result = await (infoOnly
+    ? resolveSoundCloud(link, signal, false, [], true)
+    : resolveProfileMusic(link, skipped, signal));
+  // Событие onRemoved иногда приходит уже после ответа или чтения кэша.
+  if (!await hasSoundCloudAccess()) return { error: 'permission' };
+  session.throwIfAborted();
+  return result;
+}
+
 var sevenTvCacheKey = 'fpp_mod_seven-tv_globalEmotes';
 var sevenTvCacheTtl = 12 * 60 * 60 * 1000;
 var sevenTvRequest = null;
@@ -613,8 +757,9 @@ var sevenTvNextSlot = 0;
 var sevenTvLookupWindow = 10000;
 var sevenTvLookupTimes = [];
 var sevenTvMaxLookupPages = 2;
-var sevenTvRetryAt = 0;
+var sevenTvRetryUntil = null;
 var sevenTvRateLimitDelay = 1000;
+var sevenTvRateLimitGeneration = 0;
 var sevenTvCacheWrite = Promise.resolve();
 var sevenTvController = null;
 chrome.storage?.onChanged?.addListener(function (changes, area) {
@@ -633,12 +778,79 @@ function sevenTvSessionSignal() {
   return sevenTvController.signal;
 }
 
-// Храним срок паузы вместе с набором, чтобы перезапуск MV3 не сбрасывал 429.
+// В пределах браузера timeOrigin + now() даёт общую шкалу даже после
+// перезапуска worker. Перевод системных часов её не сдвигает.
+function sevenTvNow() {
+  if (!globalThis.performance) return Date.now();
+  return Math.floor(performance.timeOrigin + performance.now());
+}
+
+function sevenTvRetryInfo(until) {
+  var retryAfterMs = Math.max(0, until - sevenTvNow());
+  return { retryAt: Date.now() + retryAfterMs, retryAfterMs: retryAfterMs, retryUntil: until };
+}
+
+// Срок по системным часам на момент получения сообщения. У каждого клиента
+// общего запроса своя точка отсчёта. В кэш и в запрос к 7TV она не попадает.
+function sevenTvClientReply(result, initialOffset) {
+  if (!Number.isSafeInteger(result?.retryUntil)) return result;
+  return { ...result, retryAtRequest: result.retryUntil + initialOffset };
+}
+
+// Восстанавливаем один раз: повторное чтение старой записи из параллельного
+// запроса не должно вернуть уже отработанную паузу.
+function restoreSevenTvPause(entry, now) {
+  sevenTvRetryUntil = 0;
+  if (!Number.isSafeInteger(entry?.retryAt)) return;
+  if (Number.isSafeInteger(entry.retryUntil) && Number.isSafeInteger(entry.retryAfterMs) && entry.retryAfterMs > 0) {
+    var left = entry.retryUntil - now;
+    var wallNow = Date.now();
+    var wallLeft = entry.retryAt - wallNow;
+    // После полного перезапуска timeOrigin снова близок к системным часам.
+    // Возврат часов при перезапуске одного worker выглядит так же. Если
+    // оба срока возможны, берём больший остаток, чтобы не повторить запрос раньше.
+    // Допуск на округление относится к текущим часам. Даже небольшой
+    // исходный сдвиг может оказаться больше остатка паузы.
+    var savedSkew = Math.abs(entry.retryUntil - entry.retryAt);
+    var currentSkew = Math.abs(now - wallNow);
+    // До и после перезапуска timeOrigin может округлиться в разные стороны.
+    // Допуск относится к каждому замеру отдельно.
+    var rounding = currentSkew <= 100 && savedSkew <= 100;
+    if ((rounding || (currentSkew < savedSkew && currentSkew <= 1000)) &&
+        (left > entry.retryAfterMs || wallLeft > left) && wallLeft <= entry.retryAfterMs) {
+      left = wallLeft;
+    }
+    // Если после перезапуска браузера сбросились обе шкалы, время простоя
+    // неизвестно. Один раз ждём сохранённый остаток и записываем новый срок.
+    sevenTvRetryUntil = now + Math.min(left, entry.retryAfterMs);
+    if (sevenTvRetryUntil === entry.retryUntil) return;
+  } else {
+    // У старой версии был только срок по системным часам.
+    sevenTvRetryUntil = now + Math.max(0, entry.retryAt - Date.now());
+  }
+  if (sevenTvRetryUntil > now) return saveSevenTvGlobalCache();
+}
+
+// До перезапуска браузера ещё можно перенести точный остаток на новые
+// системные часы. Не переписываем кэш из-за округления таймеров браузером.
+function sevenTvPauseNeedsUpdate(entry, pause) {
+  return entry?.retryUntil === pause.retryUntil && pause.retryAfterMs > 0 &&
+    Math.abs(entry.retryAt - pause.retryAt) > 100;
+}
+
 // Ответ глобального набора и 429 из другой вкладки могут прийти одновременно.
-function saveSevenTvGlobalCache(result) {
+function saveSevenTvGlobalCache(result, refreshPause) {
   sevenTvCacheWrite = sevenTvCacheWrite.then(async function () {
-    var entry = result || (await chrome.storage.local.get(sevenTvCacheKey))[sevenTvCacheKey] || {};
-    if (sevenTvRetryAt > Date.now()) entry = { ...entry, retryAt: sevenTvRetryAt };
+    var entry = result || { ...(await chrome.storage.local.get(sevenTvCacheKey))[sevenTvCacheKey] };
+    var pause = sevenTvRetryInfo(sevenTvRetryUntil);
+    if (refreshPause && !sevenTvPauseNeedsUpdate(entry, pause)) return;
+    if (pause.retryAfterMs) {
+      entry = { ...entry, ...pause };
+    } else {
+      delete entry.retryAt;
+      delete entry.retryUntil;
+      delete entry.retryAfterMs;
+    }
     await chrome.storage.local.set({ [sevenTvCacheKey]: entry });
   }).catch(function () {});
   return sevenTvCacheWrite;
@@ -648,22 +860,44 @@ function isSevenTvEnabled(stored) {
   return stored.fpp_global_enabled !== false && stored.exboQrSettings?.ui?.sevenTvEnabled === true;
 }
 
+// Открытие каталога может обойтись без сети. Срок общей паузы всё равно
+// нужно уточнить до перезапуска браузера, пока доступна прежняя шкала времени.
+function syncSevenTvPause(entry, now) {
+  if (sevenTvRetryUntil === null) {
+    var saving = restoreSevenTvPause(entry, now);
+    if (saving) return saving;
+  }
+  if (sevenTvRetryUntil > now) {
+    var pause = sevenTvRetryInfo(sevenTvRetryUntil);
+    if (sevenTvPauseNeedsUpdate(entry, pause)) return saveSevenTvGlobalCache(null, true);
+  } else if (sevenTvRetryUntil) {
+    sevenTvRetryUntil = 0;
+    return saveSevenTvGlobalCache();
+  }
+}
+
 async function fetchSevenTv(url, options, signal, automatic = false) {
   // В очереди могут оставаться запросы из вкладок, открытых до выключения.
   signal.throwIfAborted();
   var stored = await chrome.storage.local.get(['fpp_global_enabled', 'exboQrSettings', sevenTvCacheKey]);
   if (!isSevenTvEnabled(stored)) return null;
   signal.throwIfAborted();
-  var now = Date.now();
-  var savedPause = stored[sevenTvCacheKey]?.retryAt;
-  if (Number.isSafeInteger(savedPause)) sevenTvRetryAt = Math.max(sevenTvRetryAt, savedPause);
-  if (sevenTvRetryAt > now) return { retryAt: sevenTvRetryAt };
+  var now = sevenTvNow();
+  var saving = syncSevenTvPause(stored[sevenTvCacheKey], now);
+  if (saving) {
+    await saving;
+    signal.throwIfAborted();
+    now = sevenTvNow();
+  }
+  if (sevenTvRetryUntil > now) return sevenTvRetryInfo(sevenTvRetryUntil);
   // Ручной поиск не ждёт фоновой очереди. Считаем каждую страницу, а не только имя.
   if (automatic) {
     while (sevenTvLookupTimes.length && sevenTvLookupTimes[0] + sevenTvLookupWindow <= now) sevenTvLookupTimes.shift();
-    if (sevenTvLookupTimes.length >= 8) return { retryAt: sevenTvLookupTimes[0] + sevenTvLookupWindow };
+    if (sevenTvLookupTimes.length >= 8) return sevenTvRetryInfo(sevenTvLookupTimes[0] + sevenTvLookupWindow);
     sevenTvLookupTimes.push(now);
   }
+  var rateLimitGeneration = sevenTvRateLimitGeneration;
+  var wallOffset = Date.now() - now;
   var response = await fetch(url, {
     ...options,
     credentials: 'omit',
@@ -671,22 +905,28 @@ async function fetchSevenTv(url, options, signal, automatic = false) {
     signal: AbortSignal.any([signal, AbortSignal.timeout(10000)])
   });
   if (response.status !== 429) {
-    if (response.ok && now >= sevenTvRetryAt) sevenTvRateLimitDelay = 1000;
+    // Старый ответ может прийти уже после снятия паузы и начала повтора.
+    if (response.ok && rateLimitGeneration === sevenTvRateLimitGeneration) sevenTvRateLimitDelay = 1000;
     return response;
   }
   var header = response.headers?.get('Retry-After')?.trim() || '';
-  now = Date.now();
-  var until = /^\d+$/.test(header) ? now + Number(header) * 1000 : Date.parse(header);
-  if (!Number.isSafeInteger(until) || until < now) until = now + 60000;
+  now = sevenTvNow();
+  var serverDate = Date.parse(response.headers?.get('Date'));
+  // Без Date берём системное время начала запроса и добавляем длительность
+  // по монотонным часам. Так учитываем коррекцию до запроса и игнорируем её во время загрузки.
+  var delay = /^\d+$/.test(header) ? Number(header) * 1000
+    : Date.parse(header) - (Number.isFinite(serverDate) ? serverDate : now + wallOffset);
+  if (!Number.isSafeInteger(now + delay) || delay < 0) delay = 60000;
   // Одновременные отказы относятся к одной паузе. Удлиняем только следующую,
   // при этом Retry-After сервиса всегда задаёт нижнюю границу ожидания.
-  if (now >= sevenTvRetryAt) {
-    sevenTvRetryAt = now + sevenTvRateLimitDelay;
+  if (now >= sevenTvRetryUntil) {
+    sevenTvRateLimitGeneration++;
+    sevenTvRetryUntil = now + sevenTvRateLimitDelay;
     sevenTvRateLimitDelay = Math.min(60000, sevenTvRateLimitDelay * 2);
   }
-  sevenTvRetryAt = Math.max(sevenTvRetryAt, until);
+  sevenTvRetryUntil = Math.max(sevenTvRetryUntil, now + delay);
   await saveSevenTvGlobalCache();
-  return { retryAt: sevenTvRetryAt, rateLimited: true };
+  return { ...sevenTvRetryInfo(sevenTvRetryUntil), rateLimited: true };
 }
 var sevenTvSearchQuery = 'query ForumPlusEmotes($query: String, $page: Int, $exact: Boolean!) {'
   + ' emotes { search(query: $query, page: $page, perPage: 36, filters: { exactMatch: $exact },'
@@ -728,7 +968,7 @@ function readSevenTvGlobalCache(entry) {
   var names = Object.entries(entry.emotes);
   if (!names.length || !names.every(function ([name, id]) { return validSevenTvName(name) && validSevenTvId(id); })) return null;
   // После перевода часов старый набор годится только на случай отказа API.
-  return entry.timestamp > Date.now() ? { ...entry, timestamp: 0 } : entry;
+  return { timestamp: entry.timestamp > Date.now() ? 0 : entry.timestamp, emotes: entry.emotes };
 }
 
 function sevenTvKnownNames(value) {
@@ -759,7 +999,7 @@ async function fetchSevenTvEmoteId(name, page, signal) {
   if (globals && Object.hasOwn(globals, name)) return globals[name];
   var named = sevenTvKnownNames(stored[sevenTvKnownNamesKey]).find(function (item) { return item.name === name; });
   if (named) return named.id;
-  if ((sevenTvUnresolvedNames.get(name) || 0) > Date.now()) return { missing: true };
+  if ((sevenTvUnresolvedNames.get(name) || 0) > sevenTvNow()) return { missing: true };
 
   var results;
   do {
@@ -772,7 +1012,7 @@ async function fetchSevenTvEmoteId(name, page, signal) {
   } while (results.hasMore && page <= sevenTvMaxLookupPages);
 
   if (sevenTvUnresolvedNames.size >= 1024) sevenTvUnresolvedNames.delete(sevenTvUnresolvedNames.keys().next().value);
-  sevenTvUnresolvedNames.set(name, Date.now() + 60 * 1000);
+  sevenTvUnresolvedNames.set(name, sevenTvNow() + 60 * 1000);
   return { missing: true };
 }
 
@@ -849,6 +1089,7 @@ chrome.runtime.onConnect?.addListener(function (port) {
       port.disconnect();
       return;
     }
+    var initialOffset = Date.now() - sevenTvNow();
     job = sevenTvPendingNames.get(name) || startSevenTvLookup(name, msg.page === 2 ? 2 : 1);
     job.clients.add(port);
     port.onDisconnect.addListener(function () {
@@ -860,7 +1101,7 @@ chrome.runtime.onConnect?.addListener(function (port) {
     });
     job.result.then(function (result) {
       if (!job.clients.delete(port)) return;
-      try { port.postMessage(result); } catch (_err) { /* Вкладка уже закрыта. */ }
+      try { port.postMessage(sevenTvClientReply(result, initialOffset)); } catch (_err) { /* Вкладка уже закрыта. */ }
     });
   });
 });
@@ -870,7 +1111,14 @@ async function loadSevenTvGlobalEmotes(signal) {
   var cached = readSevenTvGlobalCache(stored[sevenTvCacheKey]);
   var age = cached ? Date.now() - cached.timestamp : Infinity;
   // Пауза других запросов в общем кэше не требует перезагрузки свежего набора.
-  if (age >= 0 && age < sevenTvCacheTtl) return { timestamp: cached.timestamp, emotes: cached.emotes };
+  if (age >= 0 && age < sevenTvCacheTtl) {
+    var entry = stored[sevenTvCacheKey];
+    if (Number.isSafeInteger(entry.retryAt) && !signal.aborted) {
+      var consent = await chrome.storage.local.get(['fpp_global_enabled', 'exboQrSettings']).catch(function () { return {}; });
+      if (!signal.aborted && isSevenTvEnabled(consent)) await syncSevenTvPause(entry, sevenTvNow());
+    }
+    return cached;
+  }
 
   try {
     var response = await fetchSevenTv('https://api.7tv.app/v3/emote-sets/global', {}, signal);
@@ -898,21 +1146,57 @@ chrome.runtime.onMessage.addListener(function (msg, sender, sendResponse) {
   if (!msg || typeof msg.type !== 'string') {
     return false;
   }
+  if (msg.type === 'FP_SAVE_PROFILE_VOLUME') return handleProfileVolume(msg, sender, sendResponse);
+  if (msg.type === 'FP_REQUEST_SOUNDCLOUD_ACCESS') {
+    if (sender.id !== chrome.runtime.id || !sender.url?.startsWith(FORUM_HOME_URL)) {
+      sendResponse({ ok: false });
+      return false;
+    }
+    requestSoundCloudAccess().then(sendResponse, () => sendResponse({ ok: false }));
+    return true;
+  }
+  if (msg.type === 'FP_PROFILE_MUSIC_FAILED') {
+    if (sender.id !== chrome.runtime.id || !sender.url?.startsWith(FORUM_HOME_URL)) return false;
+    const link = normalizeProfileMusicUrl(msg.url);
+    const cached = profileMusicCache.get(link);
+    if (cached) cached.request.then(stream => {
+      if (stream.url === msg.streamUrl && profileMusicCache.get(link) === cached) profileMusicCache.delete(link);
+    }, () => {});
+    sendResponse({ ok: true });
+    return false;
+  }
+  if (msg.type === 'FP_RESOLVE_PROFILE_MUSIC' || msg.type === 'FP_PROFILE_MUSIC_INFO') {
+    if (sender.id !== chrome.runtime.id || !sender.url?.startsWith(FORUM_HOME_URL)) return false;
+    const link = normalizeProfileMusicUrl(msg.url);
+    if (!link) return false;
+    const skipped = Array.isArray(msg.skipped)
+      ? msg.skipped.filter(n => Number.isSafeInteger(n) && n >= 0).slice(0, 2) : [];
+    const request = handleProfileMusic(link, skipped, msg.type === 'FP_PROFILE_MUSIC_INFO');
+    request.then(sendResponse, error => {
+      const known = ['login', 'unavailable', 'format', 'share', 'track', 'client', 'permission', 'disabled'];
+      const code = error.name === 'TimeoutError' ? 'timeout' : error.message;
+      if (error.retryAt) sendResponse({ error: 'rateLimit', retryAt: error.retryAt });
+      else sendResponse({ error: known.includes(code) || code === 'timeout' ? code : 'network' });
+    });
+    return true;
+  }
   if (msg.type === 'FP_SAVE_STARTER_SELECTION' || msg.type === 'FP_UPDATE_MODULE_SELECTION') {
     return handleModuleSelection(msg, sender, sendResponse);
   }
-  if (msg.type === 'FP_GET_7TV_GLOBAL_EMOTES') {
+  if (msg.type === 'FP_GET_7TV_GLOBAL_EMOTES' || msg.type === 'FP_SEARCH_7TV_EMOTES') {
+    const initialOffset = Date.now() - sevenTvNow();
+    const reply = result => sendResponse(sevenTvClientReply(result, initialOffset));
+    if (msg.type === 'FP_SEARCH_7TV_EMOTES') {
+      searchSevenTvEmotes(msg.query, msg.page, false, sevenTvSessionSignal()).then(reply, () => sendResponse(null));
+      return true;
+    }
     if (!sevenTvRequest) {
       var signal = sevenTvSessionSignal();
       sevenTvRequest = loadSevenTvGlobalEmotes(signal).finally(function () {
         if (!signal.aborted) sevenTvRequest = null;
       });
     }
-    sevenTvRequest.then(sendResponse, function () { sendResponse(null); });
-    return true;
-  }
-  if (msg.type === 'FP_SEARCH_7TV_EMOTES') {
-    searchSevenTvEmotes(msg.query, msg.page, false, sevenTvSessionSignal()).then(sendResponse, function () { sendResponse(null); });
+    sevenTvRequest.then(reply, () => sendResponse(null));
     return true;
   }
   if (msg.type === 'FP_OPEN_HELP') {
@@ -943,3 +1227,232 @@ chrome.runtime.onMessage.addListener(function (msg, sender, sendResponse) {
 
 dpasteRuleReady = ensureDpasteDnrRule();
 
+
+// Сетевые запросы музыки не используют форумную сессию. Подписанные URL живут только в памяти.
+const profileMusicCache = new Map();
+let clientLookup;
+let soundCloudRetryAt = 0;
+
+function soundCloudBackoff(response) {
+  const now = Date.now();
+  if (response) {
+    const header = response.headers?.get('Retry-After')?.trim() || '';
+    const server = Date.parse(response.headers?.get('Date'));
+    const delay = /^\d+$/.test(header) ? Number(header) * 1000
+      : Date.parse(header) - (Number.isFinite(server) ? server : now);
+    const wait = Number.isSafeInteger(now + delay) && delay >= 0 ? Math.max(1000, delay) : 60000;
+    soundCloudRetryAt = Math.max(soundCloudRetryAt, now + wait);
+  }
+  if (soundCloudRetryAt > now) {
+    throw Object.assign(new Error('rateLimit'), { retryAt: soundCloudRetryAt });
+  }
+}
+
+async function musicRequest(url, signal, options) {
+  soundCloudBackoff();
+  const response = await fetch(url, {
+    redirect: 'error', ...options, signal, credentials: 'omit', referrerPolicy: 'no-referrer'
+  });
+  if (response.status === 429 || (response.status === 503 && response.headers?.get('Retry-After'))) {
+    soundCloudBackoff(response);
+  }
+  if (!response.ok) {
+    if (options?.method === 'HEAD' && response.status < 500) throw new Error('share');
+    throw new Error(String(response.status));
+  }
+  return response;
+}
+
+async function soundCloudClient(signal, refresh) {
+  if (!refresh) {
+    const { fpSoundCloudClient: saved } = await chrome.storage.local.get('fpSoundCloudClient');
+    if (saved?.until > Date.now() && /^[\da-z]{32}$/i.test(saved.id)) return saved.id;
+  }
+  if (!clientLookup) {
+    clientLookup = (async () => {
+      const html = await (await musicRequest('https://soundcloud.com/', signal)).text();
+      const scripts = html.match(/https:\/\/a-v2\.sndcdn\.com\/assets\/[\w.-]+\.js/g) || [];
+      for (const src of scripts.reverse().slice(0, 10)) {
+        const js = await (await musicRequest(src, signal)).text();
+        const id = js.match(/\bclient_id["']?\s*[:=]\s*["']([a-z0-9]{32})["']/i)?.[1];
+        if (!id) continue;
+        await chrome.storage.local.set({ fpSoundCloudClient: { id, until: Date.now() + 86400000 } }).catch(() => {});
+        return id;
+      }
+      throw new Error('client');
+    })().finally(() => { clientLookup = null; });
+  }
+  return clientLookup;
+}
+
+function allowedMusicStream(value, domain) {
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' && !url.port && !url.username && !url.password &&
+      (url.hostname === domain || url.hostname.endsWith('.' + domain));
+  } catch (_) { return false; }
+}
+
+function soundCloudTrackTitle(track) {
+  const title = String(track.title || 'Трек').trim();
+  const artist = [track.publisher_metadata?.artist, track.user?.username]
+    .find(value => typeof value === 'string' && value.trim())?.trim();
+  if (!artist) return title;
+  const prefix = title.slice(0, artist.length);
+  const rest = title.slice(artist.length);
+  if (prefix.toLowerCase() === artist.toLowerCase() && (!rest || /^\s*[-–—:|]/.test(rest))) return title;
+  return artist + ' — ' + title;
+}
+
+async function soundCloudPlaylist(playlist, api, signal) {
+  const items = Array.isArray(playlist.tracks) ? playlist.tracks : [];
+  const missing = [...new Set(items.filter(t => t && Number.isSafeInteger(t.id) &&
+    (!t.title || !t.permalink_url || !t.duration || !t.media)).map(t => t.id))];
+  const details = new Map();
+  // Группы по 50, не более трёх запросов одновременно. Порядок ответа API произвольный.
+  async function hydrate() {
+    while (missing.length) {
+      const endpoint = new URL('https://api-v2.soundcloud.com/tracks');
+      endpoint.searchParams.set('ids', missing.splice(0, 50).join(','));
+      try {
+        const batch = await api(endpoint);
+        if (Array.isArray(batch)) {
+          for (const track of batch) if (track?.id) details.set(track.id, track);
+        }
+      } catch (error) {
+        // Только отсутствие конкретной записи допускает неполный список.
+        if (signal.aborted || !/^(404|410)$/.test(error.message)) throw error;
+        // Сохраняем остальные строки, даже когда одна пачка недоступна.
+      }
+    }
+  }
+  await Promise.all([hydrate(), hydrate(), hydrate()]);
+  const tracks = items.map(item => {
+    const t = { ...item, ...details.get(item?.id) };
+    const url = normalizeProfileMusicUrl(t.permalink_url) ||
+      (t.user?.permalink && t.permalink && normalizeProfileMusicUrl('https://soundcloud.com/' + t.user.permalink + '/' + t.permalink)) || '';
+    const playable = t.policy !== 'BLOCK' && t.streamable !== false &&
+      url.startsWith('https://soundcloud.com/') && !url.includes('/sets/');
+    return {
+      id: Number.isSafeInteger(t.id) ? t.id : 0,
+      title: String(t.title || 'Недоступный трек').slice(0, 160),
+      duration: Number.isFinite(t.duration) && t.duration > 0 ? Math.floor(t.duration / 1000) : 0,
+      url: playable ? url : ''
+    };
+  });
+  const image = playlist.artwork_url || items[0]?.artwork_url || details.get(items[0]?.id)?.artwork_url;
+  return {
+    playlist: true, title: playlist.title || 'Плейлист', artist: String(playlist.user?.username || '').slice(0, 120),
+    artwork: typeof image === 'string' && /^https:\/\/[a-z0-9-]+\.sndcdn\.com\//i.test(image) ? image : '',
+    tracks
+  };
+}
+
+async function profileTrackInfo(track, signal) {
+  const duration = Math.max(0, Math.floor(Number(track.duration) / 1000) || 0);
+  const info = { duration, samples: [] };
+  // Публичные амплитуды для шкалы, без запроса аудиопотока.
+  if (!/^https:\/\/wave\.sndcdn\.com\/[\w.-]+\.json$/.test(track.waveform_url || '')) return info;
+  try {
+    const waveSignal = AbortSignal.any([signal, AbortSignal.timeout(4000)]);
+    const data = await (await musicRequest(track.waveform_url, waveSignal)).json();
+    if (Array.isArray(data.samples)) {
+      info.samples = data.samples.slice(0, 4096).map(v => Math.min(1, Math.max(0, Number(v) / (data.height || 140) || 0)));
+    }
+  } catch (_) { /* Длительность и маркеры доступны без рисунка волны. */ }
+  return info;
+}
+
+async function resolveSoundCloud(link, signal, refresh = false, skipped = [], infoOnly = false) {
+  if (link.startsWith('https://on.soundcloud.com/')) {
+    // При redirect: manual браузер скрывает Location. HEAD не загружает страницу трека.
+    const response = await musicRequest(link, signal, { method: 'HEAD', redirect: 'follow' });
+    const target = new URL(response.url);
+    link = normalizeProfileMusicUrl(target.origin + target.pathname);
+    if (!link.startsWith('https://soundcloud.com/')) throw new Error('share');
+  }
+  const id = await soundCloudClient(signal, refresh);
+  async function api(endpoint) {
+    endpoint.searchParams.set('client_id', id);
+    return (await musicRequest(endpoint.href, signal)).json();
+  }
+  try {
+    const endpoint = new URL('https://api-v2.soundcloud.com/resolve');
+    endpoint.searchParams.set('url', link);
+    let track;
+    try { track = await api(endpoint); }
+    catch (error) {
+      if (/^(404|410)$/.test(error.message)) throw new Error('track');
+      throw error;
+    }
+    if (track.kind === 'playlist' && track.policy !== 'BLOCK') return await soundCloudPlaylist(track, api, signal);
+    if (track.kind !== 'track' || track.policy === 'BLOCK') throw new Error('track');
+    if (infoOnly) return profileTrackInfo(track, signal);
+    const title = soundCloudTrackTitle(track);
+    const permalink = normalizeProfileMusicUrl(track.permalink_url);
+    const publicUrl = permalink.startsWith('https://soundcloud.com/') ? permalink : link;
+    const formats = (track.media?.transcodings || []).filter(f => !f.snipped && f.url && f.format);
+    // Передаём виджету только публичную ссылку, без адресов защищённых потоков.
+    const hasWidget = formats.some(f => ['cbc-encrypted-hls', 'ctr-encrypted-hls'].includes(f.format.protocol));
+    const choices = [
+      ...formats.filter(f => f.format.protocol === 'progressive' && f.format.mime_type === 'audio/mpeg'),
+      ...formats.filter(f =>
+        f.format.protocol === 'hls' && /^audio\/(mp4|aac|mpeg|mpegurl)\b/i.test(f.format.mime_type))
+    ];
+    // При повторе меняем тип плейлиста и протокол до смены битрейта.
+    const attempted = skipped.map(index => choices[index]?.format).filter(Boolean);
+    const remaining = choices.map((_, index) => index).filter(index => !skipped.includes(index));
+    const priority = index => {
+      const format = choices[index].format;
+      const sameType = attempted.some(item => item.mime_type === format.mime_type);
+      const sameProtocol = attempted.some(item => item.protocol === format.protocol);
+      const samePair = attempted.some(item => item.mime_type === format.mime_type && item.protocol === format.protocol);
+      return 4 * Number(samePair) + 2 * Number(sameType) + Number(sameProtocol);
+    };
+    remaining.sort((a, b) => priority(a) - priority(b));
+    for (const index of remaining) {
+      const format = choices[index];
+      const media = new URL(format.url);
+      if (media.origin !== endpoint.origin || !media.pathname.startsWith('/media/')) continue;
+      if (track.track_authorization) media.searchParams.set('track_authorization', track.track_authorization);
+      try {
+        const { url } = await api(media);
+        if (allowedMusicStream(url, 'sndcdn.com') || allowedMusicStream(url, 'media-streaming.soundcloud.cloud')) {
+          return {
+            url, title, hls: format.format.protocol === 'hls', hasWidget,
+            variant: index, hasAlternative: remaining.length > 1, publicUrl
+          };
+        }
+      } catch (error) {
+        if (signal.aborted || !/^(404|410)$/.test(error.message)) throw error;
+      }
+    }
+    if (hasWidget) return { widget: true, url: publicUrl, title };
+    throw new Error('format');
+  } catch (error) {
+    if (!refresh && /^(401|403)$/.test(error.message)) return resolveSoundCloud(link, signal, true, skipped, infoOnly);
+    throw error;
+  }
+}
+
+async function resolveYouTube(link) {
+  const url = normalizeProfileMusicUrl(link);
+  if (!url.startsWith('https://youtu.be/')) throw new Error('youtubeEmbed');
+  return { youtube: true, url, title: 'YouTube' };
+}
+
+function resolveProfileMusic(link, skipped = [], signal = AbortSignal.timeout(18000)) {
+  const cached = profileMusicCache.get(link);
+  if (!skipped.length && cached?.until > Date.now()) return cached.request;
+  const source = link.startsWith('https://youtu.be/')
+    ? resolveYouTube(link) : resolveSoundCloud(link, signal, false, skipped);
+  const request = source.then(stream => ({
+    ...stream, title: String(stream.title || 'Трек').slice(0, 160)
+  })).catch(error => {
+    if (profileMusicCache.get(link)?.request === request) profileMusicCache.delete(link);
+    throw error;
+  });
+  if (profileMusicCache.size >= 32) profileMusicCache.delete(profileMusicCache.keys().next().value);
+  profileMusicCache.set(link, { until: Date.now() + 90000, request });
+  return request;
+}

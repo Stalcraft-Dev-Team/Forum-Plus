@@ -73,6 +73,7 @@ var LE_LABELS = {
     hotThreadIndicatorEnabled: 'Огонёк «Горячей темы»',
     postScreenshotEnabled: 'Скриншот поста карточкой (PNG)',
     composerLayoutFixEnabled: 'Исправление раскладки в редакторе (En⇄Ru)',
+    composerTwoRowsEnabled: 'Кнопки редактора в два ряда',
     composerTemplatesEnabled: 'Шаблоны сообщений в редакторе',
     sevenTvEnabled: 'Смайлы 7TV',
     threadGalleryEnabled: 'Галерея картинок темы',

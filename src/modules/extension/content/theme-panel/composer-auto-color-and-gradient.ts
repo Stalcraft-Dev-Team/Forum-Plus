@@ -4,10 +4,13 @@
 
 var COMPOSER_AUTO_GRAD_STORAGE_KEY = 'forumplus_composer_grad_v1';
 var composerAutoGradState = null;
+var composerAutoGradRaw = null;
+var composerAutoGradUnsaved = false;
 
 window.addEventListener('storage', function (event) {
-  if (event.key !== COMPOSER_AUTO_GRAD_STORAGE_KEY) return;
-  composerAutoGradState = null;
+  if (event.key !== COMPOSER_AUTO_GRAD_STORAGE_KEY && event.key !== null) return;
+  // Событие может относиться к правке, которую мы уже прочитали перед выбором набора.
+  getComposerAutoGradState(true);
   var side = document.getElementById('forumplus-composer-side');
   if (side && side.isConnected) syncComposerAutoGradToolbarBtn(side);
 });
@@ -19,14 +22,17 @@ function normalizeAutoGradColorsList(colorsInput, c1Fallback, c2Fallback) {
   return ['#38bdf8', '#f472b6'];
 }
 
-function getComposerAutoGradState() {
-  if (composerAutoGradState) return composerAutoGradState;
+function getComposerAutoGradState(refresh, readStatus) {
+  if (composerAutoGradState && !refresh) return composerAutoGradState;
   var colors = ['#38bdf8', '#f472b6'];
   var solidColor = '#38bdf8';
   var mode = 'gradient';
   var enabled = false;
   try {
-    var raw = window.localStorage ? window.localStorage.getItem(COMPOSER_AUTO_GRAD_STORAGE_KEY) : '';
+    var raw = window.localStorage.getItem(COMPOSER_AUTO_GRAD_STORAGE_KEY);
+    // При смене набора сверяемся с диском на случай запаздывающего события storage.
+    if (readStatus) readStatus.unsaved = composerAutoGradUnsaved && raw === composerAutoGradRaw;
+    if (composerAutoGradState && raw === composerAutoGradRaw) return composerAutoGradState;
     if (raw) {
       var parsed = JSON.parse(raw);
       if (parsed && typeof parsed === 'object') {
@@ -42,8 +48,12 @@ function getComposerAutoGradState() {
         }
       }
     }
+    composerAutoGradRaw = raw;
+    composerAutoGradUnsaved = false;
   } catch (_err) {
-    // ignore storage errors
+    if (readStatus) readStatus.failed = true;
+    if (composerAutoGradState) return composerAutoGradState;
+    if (readStatus) readStatus.noCachedPalette = true;
   }
   composerAutoGradState = {
     enabled: enabled,
@@ -82,18 +92,15 @@ function saveComposerAutoGradState(patch) {
     c2: nextColors[nextColors.length - 1]
   };
   try {
-    if (window.localStorage) {
-      window.localStorage.setItem(COMPOSER_AUTO_GRAD_STORAGE_KEY, JSON.stringify({
-        enabled: composerAutoGradState.enabled,
-        mode: composerAutoGradState.mode,
-        solidColor: composerAutoGradState.solidColor,
-        colors: composerAutoGradState.colors,
-        c1: composerAutoGradState.c1,
-        c2: composerAutoGradState.c2
-      }));
-    }
+    var raw = JSON.stringify(composerAutoGradState);
+    window.localStorage.setItem(COMPOSER_AUTO_GRAD_STORAGE_KEY, raw);
+    composerAutoGradRaw = raw;
+    composerAutoGradUnsaved = false;
   } catch (_err) {
-    // ignore storage errors
+    // Пока в хранилище прежняя строка, повторное чтение не должно
+    // отменять выбор этой вкладки. Новую запись другой вкладки примем.
+    composerAutoGradUnsaved = true;
+    return null;
   }
   return composerAutoGradState;
 }

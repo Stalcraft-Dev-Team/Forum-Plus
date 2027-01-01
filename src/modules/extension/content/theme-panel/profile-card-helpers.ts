@@ -58,7 +58,30 @@ function getActiveProfilePageContext() {
   return buildProfileCardContext(card, userPage);
 }
 
+// Один цвет и контрастная тень для шапки, ссылок, плеера и превью редактора.
+function applyProfileTextContrast(el, prof) {
+  var text = prof.textColor;
+  var dim = prof.bannerUrl ? (settings.ui.profileBannerDim ?? 40) / 100 : null;
+  var rgb = core.hexToRgbTuple(text);
+  var brightness = (rgb[0] * 0.213 + rgb[1] * 0.715 + rgb[2] * 0.072) / 255;
+  var amount = 0;
+  if (dim !== null) {
+    // На очень тёмном баннере достаточно сохранить светлый текст как есть.
+    var target = 0.22 + 0.68 * (1 - Math.pow(1 - dim, 3));
+    var difference = (target - brightness) * 0.65;
+    if (dim >= 0.4 && difference < 0) difference *= Math.max(0, 1 - (dim - 0.4) * 5);
+    amount = difference / Math.max(0.001, difference > 0 ? 1 - brightness : brightness);
+    brightness += difference;
+  }
+  var ink = rgb.map(function (channel) {
+    return Math.round(channel + (amount > 0 ? 255 - channel : channel) * amount);
+  });
+  el.style.setProperty('--fp-prof-ink', 'rgb(' + ink.join(',') + ')');
+  el.style.setProperty('--fp-prof-halo', brightness >= 0.5 ? 'rgba(0,0,0,.92)' : 'rgba(255,255,255,.92)');
+}
+
 function applyProfileVisualProps(el, prof) {
+  applyProfileTextContrast(el, prof);
   var accentTuple = core.hexToRgbTuple(prof.accentColor);
   var surfaceTuple = core.hexToRgbTuple(prof.surfaceColor);
   var alpha = (core.clampNumber(prof.cardOpacity, 35, 100, 88) / 100).toFixed(2);
@@ -149,6 +172,8 @@ function resetProfileCardVisuals(card) {
     '--fp-prof-surface',
     '--fp-prof-surface-rgba',
     '--fp-prof-text',
+    '--fp-prof-ink',
+    '--fp-prof-halo',
     '--fp-prof-radius',
     '--fp-prof-blur',
     '--fp-prof-banner-x',

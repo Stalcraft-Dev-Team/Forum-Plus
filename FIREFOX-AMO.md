@@ -1,10 +1,10 @@
 # Forum+ в Firefox Add-ons (AMO)
 
-> Рабочая версия 1.0.9. Подробное описание, обоснование прав и графика общие с [CHROMEWEBSTORE.md](CHROMEWEBSTORE.md).
+> Рабочая версия 1.0.10. Подробное описание, обоснование прав и графика общие с [CHROMEWEBSTORE.md](CHROMEWEBSTORE.md).
 
 ## Пакет
 
-- Файл: `build-firefox/forum-plus-v1.0.9-firefox.zip`, собирается командой `npm run buildFirefox`.
+- Файл: `build-firefox/forum-plus-v1.0.10-firefox.zip`, собирается командой `npm run buildFirefox`.
 - ID дополнения: `forum-plus@stalcraft-dev-team`. Переопределяется переменной `AMO_ID`.
 - Минимальные версии: Firefox 140, Firefox для Android 142.
 - Согласие на передачу данных (`data_collection_permissions`): `websiteContent` и `personallyIdentifyingInfo`, обязательные. Firefox спросит его при установке.
@@ -24,14 +24,12 @@
 
 **Описание.** Блок «Подробное описание» из `CHROMEWEBSTORE.md` копируется без изменений.
 
-**Примечания к версии 1.0.9**
+**Примечания к версии 1.0.10**
 
 ```text
-Добавили смайлы 7TV с поиском и избранным. По умолчанию они выключены. Включить их можно в разделе «Удобства форума» → «Сообщения и редактор».
+После краткого обзора можно выбрать стартовый набор или оставить свои настройки. Пропуск обзора тоже ведёт к выбору. В оба набора QoL входят фильтры поиска и автообновление тем. Для набора с визуальными правками можно отдельно выбрать, включать ли 7TV. Перед включением Forum+ объяснит, какие данные получит сервис.
 
-Теперь поиск сохраняет запрос, фильтры и результаты, если закрыть и снова открыть его в той же вкладке. На телефоне при продолжении поиска клавиатура остаётся закрытой. Исправили обработку ссылок, цитат и цвета текста в редакторе. Плашку оформления профиля и кнопку «Управление» можно скрыть по отдельности.
-
-Перед восстановлением Forum+ проверяет резервную копию и показывает, что изменится. Для включения облачной синхронизации и 7TV нужны отдельные подтверждения.
+Исправили сохранение настроек и заметок при работе в нескольких вкладках, отмену изменений оформления и восстановление из резервной копии. Улучшили обработку разметки в редакторе и работу быстрых реакций и 7TV. При обновлении с 1.0.9 сохранённые настройки остаются в силе.
 ```
 
 **Категории Firefox (до двух):** Appearance (Внешний вид), Social & Communication (Общение).
@@ -53,7 +51,7 @@
 ## Графика
 
 - Иконка — `src/icons/icon128.png`. AMO берёт её из пакета.
-- Восемь скриншотов 1280×800 из `store/screenshots/`, от `01-themes.jpg` до `08-seven-tv.jpg`.
+- Девять скриншотов 1280×800 из `store/screenshots/`, от `01-themes.jpg` до `09-starter-presets.jpg`.
 - Подписи к скриншотам:
 
 ```text
@@ -65,6 +63,7 @@
 06: Сворачивание длинных постов, закладки, фильтры и заметки
 07: Поиск сообщений по автору, периоду, словам и вложениям
 08: Смайлы 7TV в редакторе, поиск по имени и избранное
+09: Выбор стартового набора. Смайлы 7TV по желанию
 ```
 
 ## Заметки для ревьюера (Notes to Reviewer)
@@ -74,11 +73,11 @@ Forum+ only runs content scripts on https://forum.exbo.net/*.
 
 The “Что нового в Forum+” dialog shows a bundled 7TV demo GIF, or a bundled PNG when reduced motion is enabled. Viewing the demo does not contact the service or enable 7TV.
 
-7TV is off by default, including after an update. The “Смайлы 7TV” switch under “Удобства форума” → “Сообщения и редактор” enables the picker, inline emotes and automatic name lookups together. The public API at api.7tv.app supports CORS and requires no additional host permission or login. The global set is cached locally for 12 hours. The API receives picker searches and unknown names from standalone :Name: codes in published discussion posts near the viewport. No other post content or draft names are submitted for lookup. Images load from cdn.7tv.app without a referrer. Turning off 7TV restores the original codes and retains local favorites.
+7TV is off on a fresh install. An update from 1.0.9 preserves the existing choice. After the tour, the “QoL и визуальные правки” starter preset offers separate “Применить с 7TV” (Apply with 7TV) and “Применить без 7TV” (Apply without 7TV) buttons following a data sharing notice. Viewing the tour or the preset does not contact 7TV. The “Смайлы 7TV” switch under “Удобства форума” → “Сообщения и редактор” enables the picker, inline emotes and automatic name lookups together. The public API at api.7tv.app supports CORS and requires no additional host permission or login. The global set is cached locally for 12 hours. The API receives picker searches and unknown names from standalone :Name: codes in published discussion posts near the viewport. No other post content or draft names are submitted for lookup. Images load from cdn.7tv.app without a referrer. Turning off 7TV restores the original codes and retains local favorites.
 
 When a user exports a post as a PNG, Forum+ can fetch the displayed emote images again from cdn.7tv.app to draw them on a local canvas. The screenshot stays on the device. Favorites are included in user-exported JSON backups and merged by ID on import. If the backup has 7TV enabled and the current profile does not, the restore dialog offers a separate switch that is off by default. Restoring favorites alone does not enable 7TV.
 
-When users opt into browser sync, Firefox can sync settings, personal notes, VIP lists, stop words, keywords, gradients and themes. The restore dialog requires a separate opt-in to turn on sync. The 7TV choice is local to each browser profile. Forum+ excludes that choice, favorites, message templates and local write confirmations from sync. Incoming settings cannot enable 7TV.
+When users opt into browser sync, Firefox can sync settings, personal notes, VIP lists, stop words, keywords, gradients and themes. The restore dialog requires a separate opt-in to turn on sync. The 7TV choice is local to each browser profile. Forum+ excludes that choice, favorites, message templates, playback volume, the profile music and listening history switches, and local write confirmations from sync. Incoming settings cannot enable 7TV.
 
 Forum+ reads profile descriptions by user ID and may look up an unknown ID by username on the forum. If background messaging fails, profile-reader.html can read a single public short code from the same three services without cookies. It accepts only a validated token from its forum parent frame.
 
@@ -88,11 +87,19 @@ Build: Node.js 22+, then `npm ci && npm run buildFirefox`. The package is writte
 
 The source archive contains the build inputs, tests and instructions. Webpack runs scripts/bundles.cjs to generate src/content.js, src/core.js, src/page-bridge.js and src/styles.css. The content script starts with an esbuild 0.25.12 IIFE bundle of src/modules/extension/plugins/pluginLoader.ts. The TypeScript files in each of content/, core/ and page-bridge/ share one scope per bundle. They are joined in the order listed in src/modules/extension/bundles.json and compiled with esbuild. The CSS files follow the same ordering. The build uses no minification or obfuscation. Webpack copies the remaining scripts, HTML and license with LF line endings.
 
-Required host permissions are limited to the forum (forum.exbo.net), its image CDN (forum-cdn.exbo.net) and the short profile code services (dpaste.org, bpa.st, paste.rs). https://*/* and http://*/* are optional_host_permissions: they are never requested at install. Users set background images, banners and GIF avatars from arbitrary image URLs; when a user clicks "pick colours from background", "download" in the image viewer or makes a PNG snapshot of a post and the image cannot be loaded without access, the extension opens permissions.html, which explains why and calls permissions.request() on the user's click. The access is used only to fetch images by URL.
+Required host permissions are limited to the forum (forum.exbo.net), its image CDN (forum-cdn.exbo.net) and the short profile code services (dpaste.org, bpa.st, paste.rs). https://*/* and http://*/* are optional_host_permissions: they are never requested at install. Users set background images, banners and GIF avatars from arbitrary image URLs; when a user clicks "pick colours from background", "download" in the image viewer or makes a PNG snapshot of a post and the image cannot be loaded without access, the extension opens permissions.html, which explains why and calls permissions.request() on the user's click.
 
-When a user presses "Copy" in the profile editor and the code exceeds 65 characters, the profile design code (image links, colours, status text, buttons) is uploaded to dpaste.org (fallback bpa.st). The data_collection_permissions declaration covers profile codes and website content, including the emote names sent to 7TV after opt-in. No analytics, no own server.
+Profile music and history recording default to off on install and on update if the respective setting is missing. Updates preserve explicit choices. Initial volume is 20%. With profile styling and music enabled, opening a profile or hovering over an author to show a mini-profile can send a track or album URL to SoundCloud (if access is granted) or a video ID to YouTube before the browser allows autoplay. Typing or importing a draft link does not send it to the service. With music enabled, “Загрузить данные” (Load data, SoundCloud), “Предпрослушать” (Preview) and selecting a track from an album the user loaded can trigger requests without publishing the draft.
 
-To test, open https://forum.exbo.net/ and click the F+ button in the lower right corner. Themes, the panel and topic previews work without an account; True Ignore and reactions need a logged-in forum account.
+Under “Профили” (Profiles), “Доступ к SoundCloud” opens permissions.html. On confirmation, permissions.request() uses the existing optional host patterns to request only five HTTPS hosts. These are on.soundcloud.com for short links, soundcloud.com and a-v2.sndcdn.com for the shared client ID (read from script text without execution), api-v2.soundcloud.com for metadata and stream URLs, and wave.sndcdn.com for waveforms. Existing broad access can cover these hosts. The ID is cached locally for one day and stream URLs are reused in memory for up to 90 seconds.
+
+The player loads audio and artwork directly from SoundCloud and its CDN. The extension bundles hls.js and loads it only for HLS playback. It may also embed the w.soundcloud.com widget or the www.youtube.com player. These services and their CDNs see the user's IP address. YouTube needs no extra host permission. Music links and video IDs fall under websiteContent.
+
+Music history stays local and is excluded from browser sync. Full backups include up to 50 entries (track URL, title, username and timestamp). Forum+ warns before replacing or clearing history. Older files without this section preserve the local list. An invalid section cancels the import.
+
+When a user presses "Copy" in the profile editor and the code exceeds 65 characters, the profile design code (image and music links, colours, status text, buttons) is uploaded to dpaste.org (fallback bpa.st). The data_collection_permissions declaration covers profile codes and website content, including the emote names sent to 7TV after opt-in. No analytics, no own server.
+
+To test, open https://forum.exbo.net/. Complete or skip the tour, choose “Только QoL” and apply the preset. Open the F+ panel in the lower right corner. Themes, the panel and topic previews work without an account. True Ignore and reactions require a logged-in forum account.
 ```
 
 ## Исходный код для проверки
@@ -102,7 +109,7 @@ To test, open https://forum.exbo.net/ and click the F+ button in the lower right
 Для поля «Source code» соберите архив из проверенного тега. Включите исходники, ресурсы расширения, тесты, инструкции и файлы сборки. Графику магазинов, служебные файлы и локальные настройки оставьте за пределами архива. Запустите команду из корня репозитория.
 
 ```sh
-git -c core.autocrlf=false archive --format=zip -o forum-plus-v1.0.9-source.zip v1.0.9 -- .gitattributes CHROMEWEBSTORE.md FIREFOX-AMO.md LICENSE PRIVACY.md README.md package-lock.json package.json tsconfig.json webpack.config.js assets manifests scripts src tests
+git -c core.autocrlf=false archive --format=zip -o forum-plus-v1.0.10-source.zip v1.0.10 -- .gitattributes CHROMEWEBSTORE.md FIREFOX-AMO.md LICENSE PRIVACY.md README.md package-lock.json package.json tsconfig.json webpack.config.js assets manifests scripts src tests
 ```
 
 - [x] TypeScript-исходники модулей получены и встроены в репозиторий.
@@ -111,6 +118,6 @@ git -c core.autocrlf=false archive --format=zip -o forum-plus-v1.0.9-source.zip 
 ## Перед отправкой
 
 - [ ] Пункты из раздела «Перед отправкой на проверку» в `CHROMEWEBSTORE.md`, они общие.
-- [x] `web-ext lint -s build-firefox --ignore-files '*.zip'` для 1.0.9 от 2026-12-26. Ошибок нет, 33 предупреждения `UNSAFE_VAR_ASSIGNMENT` о присваивании `innerHTML`. Ревьюер может попросить пояснения.
-- [x] Проверить ZIP 1.0.9 временной установкой в Firefox 162.0.2 и обновлением с 1.0.8. Проверить мобильный интерфейс в Firefox для Android.
+- [x] `web-ext lint -s build-firefox --ignore-files '*.zip'` для 1.0.10 с `web-ext` 8.10.0, повторная проверка 2026-12-31. Ошибок нет, 32 предупреждения `UNSAFE_VAR_ASSIGNMENT` о присваивании `innerHTML`. Ревьюер может попросить пояснения.
+- [x] Проверить ZIP 1.0.10 временной установкой в Firefox 162.0.2 и обновлением с 1.0.9. Проверить мобильный интерфейс в Firefox 162.0.1 для Android 15 в эмуляторе Android Studio.
 - [ ] Собрать архив исходников из проверенного тега командой выше и сравнить результат чистой сборки с пакетом для AMO.

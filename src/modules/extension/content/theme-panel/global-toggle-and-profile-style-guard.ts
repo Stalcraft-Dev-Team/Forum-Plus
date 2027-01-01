@@ -6,7 +6,7 @@ function syncGlobalToggleUi() {
   var isOn = Boolean(globalEnabled);
   var toggleInput = panel.querySelector('[data-global-toggle]');
   if (toggleInput) {
-    toggleInput.checked = isOn;
+    toggleInput.checked = isOn || Boolean(pendingGlobalEnable);
   }
   var toggleLbl = panel.querySelector('[data-global-lbl]');
   if (toggleLbl) {
@@ -22,7 +22,18 @@ function syncGlobalToggleUi() {
 }
 
 function setGlobalEnabled(nextEnabled, shouldPersist, announce) {
+  // Запрос трека проверяется ещё и фоном. До подтверждения записи он
+  // видит прежнее «выключено». Отключение, в том числе из другой вкладки,
+  // действует сразу и отменяет ожидающий запуск.
+  pendingGlobalEnable = null;
+  if (nextEnabled && !globalEnabled && shouldPersist !== false) return enableAfterGlobalSave(announce);
+  // Отзыв из другой вкладки может ещё не дойти до нас при снятии паузы.
+  if (nextEnabled && !globalEnabled && settings.ui.sevenTvEnabled) {
+    settings.ui.sevenTvEnabled = false;
+    checkSevenTvBeforeStart(++sevenTvConsentRevision);
+  }
   globalEnabled = Boolean(nextEnabled);
+  if (typeof syncMusicEditorAccess === 'function') syncMusicEditorAccess();
   if (!globalEnabled) {
     if (galleryModal && !galleryModal.hidden) closeThreadGalleryModal();
     if (mediaLightbox && !mediaLightbox.hidden) closeMediaLightbox();
@@ -46,6 +57,18 @@ function setGlobalEnabled(nextEnabled, shouldPersist, announce) {
   if (announce) {
     setStatus(globalEnabled ? 'Forum+ включён' : 'Forum+ выключен — оформление снято');
   }
+}
+
+var pendingGlobalEnable = null;
+async function enableAfterGlobalSave(announce) {
+  var saving = safeStorageSet({ [GLOBAL_ENABLED_KEY]: true }, 'local');
+  pendingGlobalEnable = saving;
+  var saved = await saving;
+  if (pendingGlobalEnable !== saving) return;
+  pendingGlobalEnable = null;
+  if (saved) return setGlobalEnabled(true, false, announce);
+  syncGlobalToggleUi();
+  if (announce) setStatus('Не удалось включить Forum+. Попробуйте ещё раз.');
 }
 
 syncGlobalToggleUiHook = syncGlobalToggleUi;
@@ -142,6 +165,7 @@ function applyCardPositionAndColorGuard(card, prof) {
     if (prof.bannerUrl && bannerImg && !card.classList.contains('fp-has-profile-banner')) {
       card.classList.add('fp-has-profile-banner');
     }
+    if (!card.style.getPropertyValue('--fp-prof-ink')) applyProfileTextContrast(card, prof);
     Object.keys(spec.vars).forEach(function (prop) {
       var expected = String(spec.vars[prop]);
       if ((card.style.getPropertyValue(prop) || '').trim() !== expected.trim()) {

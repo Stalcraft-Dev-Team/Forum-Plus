@@ -154,10 +154,23 @@ function showFontPreviewPopup(fontId, mode) {
   }
 }
 
+var fontPickerInstalledKey = null;
+var fontPickerActiveId = null;
 function syncFontPickerUi() {
   var curId = settings.ui.postFontFamily;
   var meta = getFontOptionMeta(curId);
   var stack = core.getFontFamilyStack(curId);
+  // Соседняя вкладка и откат записи меняют список без клика по карточке.
+  var installedKey = settings.ui.installedCatalogFonts.join(',');
+  if (fontPickerInstalledKey !== installedKey) {
+    renderFontOptionsList();
+    if (fontSelect) fontSelect.value = curId;
+  }
+  if (!fontCatalogModal.hidden && (fontPickerInstalledKey !== installedKey || fontPickerActiveId !== curId)) {
+    renderFontCatalogCards();
+  }
+  fontPickerInstalledKey = installedKey;
+  fontPickerActiveId = curId;
 
   if (fontTriggerGlyph) {
     fontTriggerGlyph.style.fontFamily = stack;
@@ -237,27 +250,21 @@ function renderFontOptionsList() {
 
 function applySelectedFont(fontId) {
   var isCatalog = typeof core.getCatalogFontById === 'function' && Boolean(core.getCatalogFontById(fontId));
-  var nextInstalled = Array.isArray(settings.ui.installedCatalogFonts)
-    ? settings.ui.installedCatalogFonts.slice()
-    : [];
-  if (isCatalog && nextInstalled.indexOf(fontId) === -1) {
-    nextInstalled.push(fontId);
-    ensureCatalogFontLoaded(fontId);
+  function selectFont(ui) {
+    var installed = ui.installedCatalogFonts;
+    return {
+      postFontFamily: fontId,
+      installedCatalogFonts: isCatalog && !installed.includes(fontId) ? installed.concat(fontId) : installed
+    };
   }
-  var nextUi = Object.assign({}, settings.ui, {
-    postFontFamily: fontId,
-    installedCatalogFonts: nextInstalled
-  });
+  if (isCatalog && !settings.ui.installedCatalogFonts.includes(fontId)) ensureCatalogFontLoaded(fontId);
+  var nextUi = Object.assign({}, settings.ui, selectFont(settings.ui));
   settings = core.normalizeSettings(Object.assign({}, settings, { ui: nextUi }));
   var meta = getFontOptionMeta(settings.ui.postFontFamily);
-  renderFontOptionsList();
-  if (fontSelect) {
-    fontSelect.value = settings.ui.postFontFamily;
-  }
   syncForumThemeRoot();
   syncUiControls();
   schedulePostEnhancements();
-  saveStorage();
+  saveStorage(null, isCatalog ? { editList: selectFont } : undefined);
   showFontPreviewPopup(settings.ui.postFontFamily, 'applied');
   setStatus('Шрифт «' + meta.label + '» применён');
 }
@@ -303,7 +310,6 @@ function openFontPopover() {
   }
 }
 
-renderFontOptionsList();
 syncFontPickerUi();
 
 if (fontTriggerBtn) {

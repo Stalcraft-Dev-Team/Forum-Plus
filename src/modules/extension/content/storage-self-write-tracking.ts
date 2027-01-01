@@ -27,11 +27,13 @@ function markSelfStorageWrite(values, areaName, settingsTimestamp) {
 function isSelfStorageWrite(area, key, changes) {
   var normArea = area === 'sync' ? 'sync' : 'local';
   var meta = changes && changes[WRITE_META_KEY] && changes[WRITE_META_KEY].newValue;
-  if (meta && typeof meta === 'object' && meta.tabId) {
-    return meta.tabId === TAB_WRITE_TOKEN && Array.isArray(meta.keys) && meta.keys.indexOf(key) !== -1;
-  }
   var mapKey = normArea + ':' + key;
   var entry = pendingSelfWriteByKey[mapKey];
+  if (meta && typeof meta === 'object' && meta.tabId) {
+    var own = meta.tabId === TAB_WRITE_TOKEN && Array.isArray(meta.keys) && meta.keys.indexOf(key) !== -1;
+    if (own && entry && entry.writeId === meta.writeId) entry.confirmed = true;
+    return own;
+  }
   if (!entry) return false;
   if (Date.now() - entry.ts > 4000) { delete pendingSelfWriteByKey[mapKey]; return false; }
   if (!changes || !changes[key]) return false;

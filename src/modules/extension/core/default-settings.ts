@@ -30,6 +30,13 @@ var DEFAULT_UI_CONFIG = {
   inlineBadgesEnabled: true,
   showDevBadges: true,
   hideRegionBadges: false,
+  profileMusicEnabled: false,
+  profileMusicLoop: false,
+  profileBannerDim: 40,
+  profileMusicVolume: 20,
+  profileMusicIntensity: 50,
+  profileMusicStyle: 'bars',
+  profileMusicHistory: false,
   profileThemesEnabled: true,
   profileEditButtonVisible: true,
   hideProfileBioChip: false,
@@ -48,6 +55,7 @@ var DEFAULT_UI_CONFIG = {
   forumShortcutsEnabled: true,
   composerPreviewEnabled: true,
   composerLayoutFixEnabled: true,
+  composerTwoRowsEnabled: false,
   composerTemplatesEnabled: true,
   sevenTvEnabled: false,
   postBookmarksEnabled: true,
@@ -90,6 +98,8 @@ var DEFAULT_UI_CONFIG = {
 };
 
 var NEW_FEATURE_BADGES = {
+  'f-profile-banner-dim': { tab: 'profiles', label: 'Затемнение баннеров' },
+  'f-profile-music': { tab: 'profiles', label: 'Музыка в профилях' },
   'f-share-code': { tab: 'appearance', label: 'Короткий код темы' },
   'f-bg-autopalette': { tab: 'appearance', label: 'Автоподбор палитры из фона' },
   'f-ambient': { tab: 'appearance', label: 'Атмосферные эффекты' },
@@ -98,6 +108,7 @@ var NEW_FEATURE_BADGES = {
   'f-collapse-overquotes': { tab: 'features', label: 'Свёртывание длинных цитат (оверквотов)' },
   'f-composer-preview': { tab: 'features', label: 'Боковая студия редактора и предпросмотра' },
   'f-composer-layout': { tab: 'features', label: 'Исправление раскладки в редакторе (En⇄Ru)' },
+  'f-composer-two-rows': { tab: 'features', label: 'Кнопки редактора в два ряда' },
   'f-post-bookmarks': { tab: 'features', label: 'Закладки на отдельные сообщения' },
   'f-post-screenshot': { tab: 'features', label: 'Карточка-скриншот поста (PNG)' },
   'f-bookmarks-feed': { tab: 'bookmarks', label: 'Лента закладок с прямой ссылкой на оригинал' },

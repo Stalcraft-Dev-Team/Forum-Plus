@@ -163,7 +163,7 @@ html.exbo-qr-themed.exbo-qr-has-blur:not(.exbo-qr-sandbox, .fp-ambient-liquid-gl
   -webkit-backdrop-filter: blur(var(--exbo-qr-card-blur, 0px)) !important;
 }
 
-/* Composer controls keep their native horizontal scrolling on narrow screens. */
+/* На узких панелях сохраняем штатную горизонтальную прокрутку. */
 .Composer .TextEditor-controls > .TextEditor-toolbar,
 .Composer .TextEditor-toolbar .MarkdownToolbar {
   display: inline-flex;
@@ -180,12 +180,172 @@ html.exbo-qr-themed.exbo-qr-has-blur:not(.exbo-qr-sandbox, .fp-ambient-liquid-gl
   padding-bottom: 22px;
 }
 
-.Composer .TextEditor-controls.Composer-footer > .item-fof-upload {
-  margin-inline-end: 4px;
+/* Внутри редактора местом для кнопок распоряжается сам футер, а не ширина окна. */
+.fp-composer-tool > svg {
+  display: none;
+  width: 17px;
+  height: 17px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  pointer-events: none;
 }
-
-.Composer .TextEditor-controls > .fp-composer-layout-btn + .fp-composer-side-launch-btn {
-  margin-inline-start: 4px;
+html.fp-composer-tools .TextEditor .TextEditor-controls {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+html.fp-composer-tools .TextEditor .TextEditor-controls > * {
+  margin-inline: 0;
+  flex: none;
+}
+html.fp-composer-tools .TextEditor-controls :is(.fp-composer-tool, .fp-7tv-trigger) {
+  position: relative;
+  box-sizing: border-box;
+  min-height: 38px;
+  justify-content: center;
+  gap: 6px;
+  font: 600 12px/1.2 system-ui, sans-serif;
+  padding: 4px 10px;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+html.fp-composer-tools .TextEditor-controls .fp-composer-tool > svg {
+  display: block;
+}
+html.fp-composer-tools .TextEditor-controls .fp-composer-tool > .fp-inline-new-bang {
+  position: absolute;
+  top: -4px;
+  /* В полноэкранном редакторе справа нет отступа, выступающий значок вызывает прокрутку. */
+  inset-inline-end: 0;
+  pointer-events: none;
+}
+html.fp-composer-tools .TextEditor-controls :is(.fp-composer-tool, .fp-7tv-trigger):focus-visible {
+  outline: 2px solid var(--exbo-qr-theme-accent, var(--primary-color, #40c6ff));
+  outline-offset: -2px;
+}
+/* Кнопки участвуют в общей раскладке без перестановки узлов Mithril. */
+html.fp-composer-tools:not(.fp-composer-two-rows) .TextEditor-controls :is(.TextEditor-toolbar, .MarkdownToolbar) {
+  display: contents;
+}
+@media (min-width: 768px) {
+  html.fp-composer-tools .TextEditor .TextEditor-controls {
+    container: fp-editor-strip / inline-size;
+  }
+  html.fp-composer-tools:not(.fp-composer-two-rows) .TextEditor .TextEditor-controls {
+    column-gap: 2px;
+  }
+  html.fp-composer-tools:not(.fp-composer-two-rows) .TextEditor .TextEditor-controls > :nth-child(1 of .fp-composer-tool, .fp-7tv-control) {
+    margin-inline-start: 4px;
+  }
+  html.fp-composer-tools:not(.fp-composer-two-rows) .TextEditor-controls .TextEditor-toolbar .Button--icon {
+    flex: 0 1 32px;
+    min-width: 24px;
+    width: auto;
+    padding-inline: 0;
+  }
+  @container fp-editor-strip (max-width: 1100px) {
+    html.fp-composer-tools:not(.fp-composer-two-rows) .TextEditor-controls :is(.fp-composer-tool, .fp-7tv-trigger) {
+      width: clamp(26px, 4cqi, 36px);
+      padding-inline: 0;
+    }
+    html:not(.fp-composer-two-rows) .TextEditor-controls .fp-composer-tool-label {
+      display: none;
+    }
+    html.fp-composer-tools:not(.fp-composer-two-rows) .TextEditor-controls > li:not(.item-submit) .Button--icon {
+      width: clamp(24px, 3.6cqi, 32px);
+    }
+    html.fp-composer-tools:not(.fp-composer-two-rows) .TextEditor-controls .item-submit .Button--primary {
+      padding-inline: 12px;
+    }
+  }
+  @container fp-editor-strip (max-width: 930px) {
+    html.fp-composer-tools:not(.fp-composer-two-rows) .TextEditor-controls .item-submit .Button--primary:has(.Button-icon) {
+      padding-inline: 7px;
+    }
+    html:not(.fp-composer-two-rows) .TextEditor-controls .item-submit .Button--primary .Button-icon {
+      display: inline-block;
+      margin: 0;
+    }
+    html:not(.fp-composer-two-rows) .TextEditor-controls .item-submit .Button--primary:has(.Button-icon) .Button-label {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      clip-path: inset(50%);
+      overflow: hidden;
+    }
+  }
+  /* Строка форматирования и строка действий. Отправка остаётся внизу слева. */
+  html.fp-composer-two-rows .TextEditor .TextEditor-controls {
+    flex-wrap: wrap;
+    gap: 7px;
+  }
+  html.fp-composer-two-rows .TextEditor .TextEditor-controls > .TextEditor-toolbar {
+    display: flex;
+    order: -1;
+    flex-basis: 100%;
+    align-items: center;
+    gap: 6px;
+    min-width: min-content;
+  }
+  html.fp-composer-two-rows .TextEditor-toolbar .MarkdownToolbar {
+    display: contents;
+  }
+  html.fp-composer-two-rows .TextEditor-toolbar .Button--icon {
+    flex: 1 1 auto;
+    width: 26px;
+    max-width: 44px;
+  }
+  html.fp-composer-two-rows .TextEditor .TextEditor-controls > :nth-child(1 of .fp-composer-tool, .fp-7tv-control) {
+    margin-inline-start: auto;
+  }
+  @container fp-editor-strip (max-width: 680px) {
+    html.fp-composer-two-rows .TextEditor-controls :is(.fp-composer-tool, .fp-7tv-trigger) {
+      width: 36px;
+      padding-inline: 0;
+    }
+    html.fp-composer-two-rows .TextEditor-controls .fp-composer-tool-label {
+      display: none;
+    }
+    html.fp-composer-two-rows .TextEditor .TextEditor-controls > .item-submit {
+      min-width: 64px;
+      max-width: max-content;
+      flex: 1 1 0;
+    }
+    html.fp-composer-two-rows .TextEditor-controls .item-submit .Button--primary {
+      max-width: 100%;
+      padding-inline: 8px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+  }
+}
+/* На телефоне отправка остаётся в шапке. Остальные кнопки листаются вместе. */
+@media (max-width: 767.98px) {
+  html.fp-composer-tools .TextEditor .TextEditor-controls {
+    padding-inline: 4px;
+  }
+  html.fp-composer-tools .TextEditor-controls .TextEditor-toolbar .Button--icon {
+    flex: none;
+    width: 36px;
+  }
+  html.fp-composer-two-rows .TextEditor .TextEditor-controls {
+    display: grid;
+    grid-auto-flow: column;
+    grid-template-rows: repeat(2, 38px);
+    grid-auto-columns: max-content;
+    justify-content: start;
+    justify-items: center;
+    row-gap: 7px;
+  }
+  html.fp-composer-two-rows .TextEditor-controls :is(.TextEditor-toolbar, .MarkdownToolbar) {
+    display: contents;
+  }
 }
 
 /* Composer & TextEditor internals (*скрин 1 fix) */

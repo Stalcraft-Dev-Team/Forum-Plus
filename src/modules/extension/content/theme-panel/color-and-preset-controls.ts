@@ -33,24 +33,20 @@ function syncGradientControls() {
   if (intVal) intVal.textContent = gradient.intensity + '%';
 }
 
-function applyGradient(shouldSave) {
+function applyGradient(shouldSave, options) {
   syncForumThemeRoot();
   syncGradientControls();
   if (shouldSave !== false) {
-    saveStorage();
+    return saveStorage(null, options);
   }
 }
 
+var pendingColorWrites = 0;
+var colorHistoryBatch = [];
 function updateColor(key, value, record) {
   var custom = getTheme();
-  if (record !== false) {
-    undoStack.push(clone(custom));
-    if (undoStack.length > 20) {
-      undoStack.shift();
-    }
-    var undoBtn = panel.querySelector('[data-undo]');
-    if (undoBtn) undoBtn.disabled = false;
-  }
+  var step = record === false ? null : { key: key, value: custom[key] };
+  var undoBtn = panel.querySelector('[data-undo]');
 
   custom[key] = value;
   settings = core.normalizeSettings(Object.assign({}, settings, {
@@ -95,11 +91,35 @@ function updateColor(key, value, record) {
     }
   });
 
-  applyGradient(true);
+  // При потере порта ответ может прийти уже после следующей записи.
+  // Применяем подтверждённые шаги в порядке ввода, не задерживая запись.
+  var change = { step: step, value: value };
+  colorHistoryBatch.push(change);
+  pendingColorWrites++;
+  if (undoBtn) undoBtn.disabled = true;
+  var saving = applyGradient(true, {
+    activateCustomTheme: true, themeColorKey: key, keepGradient: record === false, colorUndoStep: step
+  });
   if (typeof syncOpenColorPopoverIfMatches === 'function') {
     syncOpenColorPopoverIfMatches(key, value);
   }
-  setStatus('Цвет обновлён и сохранён');
+  saving.then(function (saved) {
+    change.saved = saved;
+    if (--pendingColorWrites) return;
+    var last = colorHistoryBatch.at(-1);
+    if (undoBtn) {
+      colorHistoryBatch.forEach(function (edit) {
+        if (!edit.saved) return;
+        if (!edit.step) undoStack.pop();
+        else if (edit.step.value !== edit.value) undoStack.push(edit.step);
+      });
+      if (undoStack.length > 20) undoStack.splice(0, undoStack.length - 20);
+      undoBtn.disabled = !undoStack.length;
+    }
+    colorHistoryBatch.length = 0;
+    if (!last.saved) setStatus(last.step ? 'Не удалось сохранить цвет' : 'Не удалось отменить изменение цвета. Повторите попытку.');
+    else setStatus(last.step ? 'Цвет обновлён и сохранён' : 'Последнее изменение отменено');
+  });
 }
 
 function renderColorControls() {
@@ -143,7 +163,9 @@ function renderColorControls() {
 
 function refreshPresets() {
   var box = panel.querySelector('[data-presets]');
-  presets = Array.isArray(presets) ? presets.slice(0, 5) : [];
+  // По ссылке на список savePresetChange отличает свою правку от более новой.
+  if (!Array.isArray(presets)) presets = [];
+  else if (presets.length > 5) presets = presets.slice(0, 5);
   var countEl = panel.querySelector('[data-count]');
   if (countEl) countEl.textContent = presets.length + '/5';
 
@@ -217,7 +239,7 @@ function renderBuiltins() {
       syncForumThemeRoot();
       syncLauncherAndPanelLayout();
       syncGradientControls();
-      saveStorage();
+      saveStorage(null, { replaceTheme: true });
       renderColorControls();
       setStatus('Тема «' + p.name + '» применена');
     });
@@ -244,7 +266,7 @@ function applyPreset(p) {
   syncUiControls();
   syncGradientControls();
   applyPostEnhancements();
-  saveStorage();
+  saveStorage(null, { replaceTheme: true, themeUi: p.ui });
   renderColorControls();
   setStatus('Шаблон «' + (p.name || 'Без названия') + '» применён');
 }

@@ -11,16 +11,24 @@ const releaseIntroCards = [
   }
 ];
 
-function whenForumAppReady(show) {
+function whenForumAppReady(show, signal?: AbortSignal) {
   // На том же домене может открыться промежуточная страница защиты EXBO.
+  if (signal?.aborted) return;
   if (document.querySelector('.App-content')) return show();
-  const observer = new MutationObserver(() => {
-    if (!document.querySelector('.App-content')) return;
+  const stop = () => {
     observer.disconnect();
     window.clearTimeout(timeout);
+    signal?.removeEventListener('abort', stop);
+  };
+  const observer = new MutationObserver(() => {
+    if (!document.querySelector('.App-content')) return;
+    stop();
     show();
   });
-  const timeout = window.setTimeout(() => observer.disconnect(), 15000);
+  // Карточку обновления можно отложить. Обязательный первый выбор ждёт
+  // форум, пока его не отменит смена этапа в этой или соседней вкладке.
+  const timeout = signal ? undefined : window.setTimeout(stop, 15000);
+  signal?.addEventListener('abort', stop, { once: true });
   observer.observe(document.body, { childList: true, subtree: true });
 }
 

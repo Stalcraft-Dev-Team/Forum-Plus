@@ -153,7 +153,7 @@ function normalizeSevenTvFavorites(value) {
   return Array.from(items.values());
 }
 
-function exportFullBackup(settingsObj, gradientObj, presetsArr, templatesArr, sevenTvFavorites, compact) {
+function exportFullBackup(settingsObj, gradientObj, presetsArr, templatesArr, sevenTvFavorites, compact, musicHistory) {
   var backedUpSettings = normalizeSettings(settingsObj);
   if (isLocalFontId(backedUpSettings.ui.postFontFamily)) backedUpSettings.ui.postFontFamily = 'system';
   return JSON.stringify({
@@ -164,6 +164,7 @@ function exportFullBackup(settingsObj, gradientObj, presetsArr, templatesArr, se
     gradient: normalizeGradient(gradientObj),
     presets: normalizePresetsArray(presetsArr),
     templates: normalizeComposerTemplates(templatesArr),
+    musicHistory: normalizeMusicHistory(musicHistory),
     sevenTvFavorites: normalizeSevenTvFavorites(sevenTvFavorites)
   }, null, compact ? 0 : 2);
 }
@@ -195,6 +196,9 @@ function isBackupSection(value, defaults, complete, optional) {
 function isBackupSettings(value, version) {
   // Формат 2 использовался с 1.0.0 по 1.0.6. Часть переключателей появилась позже.
   var optional = version < 4 ? ['hideProfileBioChip', 'hideProfileControls', 'sevenTvEnabled'] : [];
+  optional.push('profileBannerDim', 'profileMusicEnabled', 'profileMusicLoop', 'profileMusicVolume', 'profileMusicIntensity', 'profileMusicStyle', 'profileMusicHistory');
+  // Первые копии формата 4 ещё не содержали настройку рядов редактора.
+  if (version <= 4) optional.push('composerTwoRowsEnabled');
   if (version === 2) optional.push(
     'customPostFontSizeEnabled', 'customPostLineHeightEnabled', 'showDevBadges', 'profileThemesEnabled',
     'profileEditButtonVisible', 'vipHighlightEnabled', 'threadStatsEnabled', 'forumShortcutsEnabled',
@@ -270,6 +274,15 @@ function parseFullBackup(rawText, current) {
   if ((tagged && parsed.version >= 4) || parsed.sevenTvFavorites !== undefined) {
     if (!Array.isArray(parsed.sevenTvFavorites)) return invalid;
   }
+  var musicHistory = null;
+  if (parsed.musicHistory !== undefined) {
+    // При замене локальной истории нельзя молча отбросить записи или обрезать названия.
+    musicHistory = normalizeMusicHistory(parsed.musicHistory);
+    if (!Array.isArray(parsed.musicHistory) || musicHistory.length !== parsed.musicHistory.length ||
+        musicHistory.some(function (item, i) { return item.title !== parsed.musicHistory[i].title; })) {
+      return { ok: false, error: 'В резервной копии повреждена история прослушивания. Импорт отменён.' };
+    }
+  }
 
   // В старых файлах без метки могли быть только отдельные настройки.
   // Отсутствующий раздел сохраняем, явно переданный пустой список применяем.
@@ -301,6 +314,7 @@ function parseFullBackup(rawText, current) {
       presets: normalizePresetsArray(parsed.presets),
       hasTemplates: parsed.templates !== undefined,
       templates: normalizeComposerTemplates(parsed.templates),
+      musicHistory: musicHistory,
       sevenTvFavorites: normalizeSevenTvFavorites(parsed.sevenTvFavorites)
     }
   };

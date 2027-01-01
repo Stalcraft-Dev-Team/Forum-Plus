@@ -184,7 +184,7 @@ async function persistComposerTemplates(id, replacement) {
   popover.inert = true;
   var previous = replacement ? composerTemplateBeingEdited : core.findComposerTemplate(composerTemplates, id);
   try {
-    return await withLocalSettingsLock(getExtensionStorage('local'), async function (_current, local) {
+    return await trackBackupWrite(withLocalSettingsLock(getExtensionStorage('local'), async function (_current, local) {
       var latest = core.normalizeComposerTemplates(local[COMPOSER_TEMPLATES_KEY]);
       if (id && (!previous || safeJsonSignature(previous) !== safeJsonSignature(core.findComposerTemplate(latest, id)))) {
         composerTemplates = latest;
@@ -203,7 +203,7 @@ async function persistComposerTemplates(id, replacement) {
       if (!saved) throw new Error('Templates unavailable');
       composerTemplates = next;
       return true;
-    }, [COMPOSER_TEMPLATES_KEY]);
+    }, [COMPOSER_TEMPLATES_KEY]));
   } catch (_error) {
     setComposerTemplatesStatus('Не удалось сохранить изменения. Проверьте хранилище и повторите попытку.');
     return false;

@@ -2,39 +2,34 @@
 // Редактор профиля: копирование, публикация короткого кода, баннер и обрезка (`updateProfileOutputFields`).
 // Часть общей области видимости content-скрипта: имена из других файлов видны без import, порядок файлов задаёт bundles.json.
 
-function copyTextValueToField(val, targetField, labelNoun) {
+async function copyTextValueToField(val, targetField, labelNoun, attempt) {
   var doneMsg = labelNoun + ' скопирован(а)! Вставьте в «Описание профиля» на форуме.';
   if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
-    navigator.clipboard.writeText(val).then(function () {
+    try {
+      await navigator.clipboard.writeText(val);
+      if (pendingProfileCopy !== attempt) return;
+      pendingProfileCopy = null;
       setProfileEditorStatus(doneMsg, false);
-    }).catch(function () {
-      if (targetField) {
-        targetField.focus();
-        targetField.select();
-        try {
-          document.execCommand('copy');
-          setProfileEditorStatus(doneMsg, false);
-          return;
-        } catch (_err) {
-          // ignore
-        }
-      }
-      setProfileEditorStatus('Выделено в поле — нажмите Ctrl+C.', false);
-    });
-    return;
+      return;
+    } catch (_err) { /* После отказа браузера пробуем скопировать из поля. */ }
   }
-  if (targetField) {
+  if (pendingProfileCopy !== attempt) return;
+  pendingProfileCopy = null;
+  if (targetField && targetField.value === val) {
     targetField.focus();
     targetField.select();
     try {
-      document.execCommand('copy');
-      setProfileEditorStatus(doneMsg, false);
-      return;
+      if (document.execCommand('copy')) {
+        setProfileEditorStatus(doneMsg, false);
+        return;
+      }
     } catch (_e) {
       // ignore
     }
+    setProfileEditorStatus('Выделено в поле — нажмите Ctrl+C.', false);
+    return;
   }
-  setProfileEditorStatus('Выделено в поле — нажмите Ctrl+C.', false);
+  setProfileEditorStatus('Не удалось скопировать. Повторите попытку.', true);
 }
 
 function applyPublishedFieldsToEditor(codeStr, linkStr, maxBio) {
@@ -59,6 +54,15 @@ function applyPublishedFieldsToEditor(codeStr, linkStr, maxBio) {
 function updateProfileOutputFields(rawCode, rawLink, origin) {
   var maxBio = core.MAX_PROFILE_BIO_CHARS || 65;
   latestWantedFpp1 = rawCode;
+  if (musicUrlInvalid) {
+    applyPublishedFieldsToEditor('', '', maxBio);
+    var badge = profileEditorModal.querySelector('[data-pe-len]');
+    if (badge) {
+      badge.title = '';
+      badge.textContent = 'Проверьте ссылку на запись';
+    }
+    return;
+  }
   if (shortPublishTimer) {
     clearTimeout(shortPublishTimer);
     shortPublishTimer = null;

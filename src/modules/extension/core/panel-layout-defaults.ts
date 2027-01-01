@@ -28,6 +28,7 @@ var PANEL_LAYOUT_IDS = {
     'safeLinksEnabled',
     'composerPreviewEnabled',
     'composerLayoutFixEnabled',
+    'composerTwoRowsEnabled',
     'composerTemplatesEnabled',
     'sevenTvEnabled',
     'threadGalleryEnabled',

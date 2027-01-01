@@ -32,21 +32,26 @@ let unsubscribeStorageListener: (() => void) | null = null;
 
 // Локальные очереди должны завершиться до захвата общей для вкладок блокировки.
 async function withModuleWriteLock(write: () => Promise<boolean>): Promise<boolean> {
-  let entered = false;
+  // В Firefox Web Locks может завершиться раньше Promise из изолированного
+  // мира. Результат берём у самой записи. Очередь фона общая для всех вкладок.
+  let pending: Promise<boolean> | undefined;
   const run = () => {
-    entered = true;
-    return write();
+    pending = write().catch(() => false);
+    return pending;
   };
   try {
     if (typeof navigator !== 'undefined' && navigator.locks?.request) {
       if (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) {
-        return await navigator.locks.request(ENABLED_MODULES_KEY, { signal: AbortSignal.timeout(6000) }, run);
+        await navigator.locks.request(ENABLED_MODULES_KEY, { signal: AbortSignal.timeout(6000) }, run);
+      } else {
+        await navigator.locks.request(ENABLED_MODULES_KEY, run);
       }
-      return await navigator.locks.request(ENABLED_MODULES_KEY, run);
+      return pending ?? false;
     }
   } catch (error) {
     // При сбое самой записи или таймауте не повторяем её вне блокировки.
-    if (entered || ['TimeoutError', 'AbortError'].includes((error as Error)?.name)) return false;
+    if (pending) return pending;
+    if (['TimeoutError', 'AbortError'].includes((error as Error)?.name)) return false;
   }
   // Без Web Locks запись всё равно проходит через общую очередь background.
   try { return await write(); } catch { return false; }
@@ -159,11 +164,13 @@ function syncFromExternalEnabledMap(rawMap: unknown, skipPending = true): void {
 
 // Глобальная пауза меняет только запущенные модули. Выбор пользователя не трогаем.
 function syncPluginRuntime(): void {
-  if (!initialized) return;
   for (const plugin of PLUGIN_REGISTRY) {
     if (plugin.status === 'soon') continue;
-    if (globallyEnabled && enabledStateMap[plugin.id]) startPlugin(plugin);
-    else if (activePlugins.has(plugin.id)) stopPlugin(plugin);
+    // Ручное включение возможно до окончания initAll. Пауза и откат при
+    // отказе записи должны сразу снять обработчики и у такого модуля.
+    if (!globallyEnabled || !enabledStateMap[plugin.id]) {
+      if (activePlugins.has(plugin.id)) stopPlugin(plugin);
+    } else if (initialized) startPlugin(plugin);
   }
 }
 
@@ -185,10 +192,20 @@ export const pluginLoader: PluginLoaderApi = {
       });
     }
     const revision = selectionRevision;
-    const saved = await rawLocalGet([ENABLED_MODULES_KEY]);
+    // Успешное чтение пустой записи означает первую установку. Сбой чтения
+    // не даёт права запускать модули, которые пользователь мог отключить.
+    let saved = await rawLocalGet([ENABLED_MODULES_KEY], null);
+    if (!saved && revision === selectionRevision) saved = await rawLocalGet([ENABLED_MODULES_KEY], null);
     initialized = true;
-    if (revision === selectionRevision) syncFromExternalEnabledMap(saved[ENABLED_MODULES_KEY]);
-    else syncPluginRuntime();
+    if (revision === selectionRevision && saved) {
+      syncFromExternalEnabledMap(saved[ENABLED_MODULES_KEY]);
+      return;
+    }
+    if (revision === selectionRevision) {
+      for (const plugin of PLUGIN_REGISTRY) enabledStateMap[plugin.id] ??= false;
+      statusHandler('Не удалось загрузить список модулей. Обновите страницу форума.');
+    }
+    syncPluginRuntime();
   },
 
   setGlobalEnabled(enabled) {
@@ -226,12 +243,14 @@ export const pluginLoader: PluginLoaderApi = {
       const plugin = getPluginById(pluginId);
       if (!plugin || plugin.status === 'soon') return { ok: false };
 
-      const previous = enabledStateMap[pluginId] ?? plugin.enabledByDefault;
+      const previous = enabledStateMap[pluginId];
       const started = !enabled || !globallyEnabled || startPlugin(plugin);
       enabledStateMap[pluginId] = enabled && started;
       const cleanlyStopped = enabled || !activePlugins.has(plugin.id) || stopPlugin(plugin);
       if (!await persistPluginEnabledState(pluginId, enabledStateMap[pluginId])) {
-        enabledStateMap[pluginId] = previous;
+        // Переключатель доступен ещё до завершения initAll. Не запускаем модуль
+        // по умолчанию, если за это время получили запрет или чтение не удалось.
+        enabledStateMap[pluginId] = deferredEnabledState.get(pluginId) ?? previous ?? false;
         syncPluginRuntime();
         statusHandler('Не удалось сохранить выбор модуля «' + plugin.name + '»');
         return { ok: false, needsReload: false };

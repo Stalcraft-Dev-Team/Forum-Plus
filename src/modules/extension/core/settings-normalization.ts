@@ -147,6 +147,21 @@ function normalizeUiConfig(raw, legacyHighlight) {
       ? input.showDevBadges
       : DEFAULT_UI_CONFIG.showDevBadges,
     hideRegionBadges: input.hideRegionBadges === true,
+    profileMusicEnabled: typeof input.profileMusicEnabled === 'boolean'
+      ? input.profileMusicEnabled : DEFAULT_UI_CONFIG.profileMusicEnabled,
+    profileMusicLoop: typeof input.profileMusicLoop === 'boolean'
+      ? input.profileMusicLoop : DEFAULT_UI_CONFIG.profileMusicLoop,
+    profileBannerDim: Number.isFinite(input.profileBannerDim)
+      ? clampNumber(input.profileBannerDim, 0, 100, DEFAULT_UI_CONFIG.profileBannerDim) : DEFAULT_UI_CONFIG.profileBannerDim,
+    profileMusicStyle: ['bars', 'wave', 'spectrum', 'minimal'].includes(input.profileMusicStyle)
+      ? input.profileMusicStyle : DEFAULT_UI_CONFIG.profileMusicStyle,
+    profileMusicHistory: typeof input.profileMusicHistory === 'boolean'
+      ? input.profileMusicHistory : DEFAULT_UI_CONFIG.profileMusicHistory,
+    profileMusicIntensity: Number.isFinite(input.profileMusicIntensity)
+      ? clampNumber(input.profileMusicIntensity, 0, 100, DEFAULT_UI_CONFIG.profileMusicIntensity)
+      : DEFAULT_UI_CONFIG.profileMusicIntensity,
+    profileMusicVolume: Number.isFinite(input.profileMusicVolume)
+      ? clampNumber(input.profileMusicVolume, 0, 100, 20) : DEFAULT_UI_CONFIG.profileMusicVolume,
     profileThemesEnabled: typeof input.profileThemesEnabled === 'boolean'
       ? input.profileThemesEnabled
       : DEFAULT_UI_CONFIG.profileThemesEnabled,
@@ -195,6 +210,9 @@ function normalizeUiConfig(raw, legacyHighlight) {
     composerLayoutFixEnabled: typeof input.composerLayoutFixEnabled === 'boolean'
       ? input.composerLayoutFixEnabled
       : DEFAULT_UI_CONFIG.composerLayoutFixEnabled,
+    composerTwoRowsEnabled: typeof input.composerTwoRowsEnabled === 'boolean'
+      ? input.composerTwoRowsEnabled
+      : DEFAULT_UI_CONFIG.composerTwoRowsEnabled,
     composerTemplatesEnabled: typeof input.composerTemplatesEnabled === 'boolean'
       ? input.composerTemplatesEnabled
       : DEFAULT_UI_CONFIG.composerTemplatesEnabled,
@@ -329,18 +347,20 @@ function normalizeSettings(raw) {
   };
 }
 
-function disableForumEnhancements(raw) {
-  var current = normalizeSettings(raw);
-  var ui = current.ui;
-  // Keep the panel, sync opt-in and saved options for currently inactive effects.
+// Набор меняет только эти поля. Списки, параметры панели и сохранённые
+// значения эффектов берём из текущей записи под блокировкой в фоне.
+function getEnhancementDefaults(ui) {
+  var defaults = { postFontFamily: 'system', cardBlur: 0, ambientEffect: 'none', ambientEffects: [], notificationCountMode: 'standard' };
   var retainedSwitches = new Set(['launcherVisible', 'cloudSyncEnabled', 'newYearSnow', 'newYearGarland', 'newYearGlow', 'newYearAutoStopJan11']);
   Object.keys(ui).forEach(function (key) {
-    if (typeof ui[key] === 'boolean' && !retainedSwitches.has(key)) ui[key] = false;
+    if (typeof ui[key] === 'boolean' && !retainedSwitches.has(key)) defaults[key] = false;
   });
-  ui.postFontFamily = 'system';
-  ui.cardBlur = 0;
-  ui.ambientEffect = 'none';
-  ui.ambientEffects = [];
+  return defaults;
+}
+
+function disableForumEnhancements(raw) {
+  var current = normalizeSettings(raw);
+  Object.assign(current.ui, getEnhancementDefaults(current.ui));
   current.enabled = true;
   current.forumTheme = 'default';
   current.highlightHoveredPost = false;
@@ -352,6 +372,8 @@ var STARTER_QOL_FEATURES = {
   mediaLightboxEnabled: 'Просмотр медиа как в мессенджере',
   inlineBadgesEnabled: 'Значки за ником',
   safeLinksEnabled: 'Проверка замаскированных ссылок',
+  forumSearchEnabled: 'Фильтры поиска Forum+',
+  liveDiscussionEnabled: 'Автообновление открытой темы на видимой вкладке',
   threadSnoozeEnabled: 'Временное скрытие тем',
   postBookmarksEnabled: 'Закладки на любые сообщения',
   threadHistoryEnabled: 'История посещённых тем',
@@ -360,6 +382,7 @@ var STARTER_QOL_FEATURES = {
 };
 
 var STARTER_VISUAL_FEATURES = {
+  hideRegionBadges: 'Скрытие значков региона',
   composerPreviewEnabled: 'Боковая студия редактора и предпросмотр',
   dimReadThreadsEnabled: 'Приглушать прочитанные темы',
   hotThreadIndicatorEnabled: 'Огонёк «Горячей темы»',
@@ -370,11 +393,17 @@ var STARTER_VISUAL_FEATURES = {
   showDevBadges: 'Значки «forum+ dev»'
 };
 
-function buildStarterForumSettings(raw, preset) {
+function buildStarterForumSettings(raw, preset, sevenTvOptIn) {
   var current = disableForumEnhancements(raw);
-  var enabled = preset === 'qol-visual' ? Object.assign({}, STARTER_QOL_FEATURES, STARTER_VISUAL_FEATURES)
-    : preset === 'qol' ? STARTER_QOL_FEATURES : {};
-  Object.keys(enabled).forEach(function (feature) { current.ui[feature] = true; });
+  var visual = preset === 'qol-visual';
+  if (preset === 'qol' || visual) {
+    Object.keys(STARTER_QOL_FEATURES).forEach(function (key) { current.ui[key] = true; });
+  }
+  if (visual) {
+    Object.keys(STARTER_VISUAL_FEATURES).forEach(function (key) { current.ui[key] = true; });
+  }
+  if (visual) current.ui.notificationCountMode = 'forum-plus';
+  current.ui.sevenTvEnabled = visual && sevenTvOptIn === true;
   current.highlightHoveredPost = current.ui.hoverHighlight;
   return current;
 }

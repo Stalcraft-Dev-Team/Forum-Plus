@@ -98,11 +98,6 @@ export function attachQrScrollSafetyNet(
   return () => { if (timer) window.clearTimeout(timer); window.removeEventListener('scroll', onScroll); };
 }
 
-export function withQrSettingsLock<T>(storage: PluginStorageApi, key: string, write: () => Promise<T>): Promise<T> {
-  // The lib types report Promise<Promise<T>>; at runtime request() resolves with the callback's result.
-  return navigator.locks?.request ? (navigator.locks.request(storage.prefix + key, write) as unknown as Promise<T>) : write();
-}
-
 export function hasSavedQrFavorites(settings: unknown): boolean {
   return Boolean(settings && typeof settings === 'object' && 'favoriteReactionIds' in settings && Array.isArray(settings.favoriteReactionIds));
 }
@@ -111,17 +106,12 @@ export async function initializeRandomQrFavorites(
   catalog: Array<{ id?: string; enabled?: boolean }>,
   baseSettings: QrSettings,
   storage: PluginStorageApi,
-  settingsKey: string,
   isDestroyed: () => boolean,
 ): Promise<boolean> {
   const candidates = normalizeFavoriteIds(catalog.filter((item) => item?.enabled !== false).map((item) => item?.id));
   if (!candidates.length) return false;
-  let initialized = false;
-  await withQrSettingsLock(storage, settingsKey, async () => {
-    const latest = await storage.get(settingsKey);
-    if (isDestroyed()) return;
-    const savedSettings = latest[settingsKey];
-    if (hasSavedQrFavorites(savedSettings)) { initialized = true; return; }
+  const saved = await storage.updateSettings(savedSettings => {
+    if (isDestroyed() || hasSavedQrFavorites(savedSettings)) return;
     const defaultIndex = candidates.indexOf(DEFAULT_REACTION_ID);
     const favoriteReactionIds = defaultIndex >= 0 ? candidates.splice(defaultIndex, 1) : [];
     while (candidates.length > 0 && favoriteReactionIds.length < 4) {
@@ -129,9 +119,9 @@ export async function initializeRandomQrFavorites(
       favoriteReactionIds.push(candidates.splice(index, 1)[0]);
     }
     const settings = savedSettings && typeof savedSettings === 'object' ? normalizeSettings(savedSettings) : baseSettings;
-    if (await storage.set({ [settingsKey]: { ...settings, favoriteReactionIds } })) initialized = true;
+    return { ...settings, favoriteReactionIds };
   });
-  return initialized;
+  return saved && !isDestroyed();
 }
 
 export interface QrStorageSyncState {
@@ -194,37 +184,37 @@ export async function persistQrCounterIncrement(
   state: { counter: number; dailyCounter: DailyCounter; reactionStats: Record<string, number> },
   reactionId: string,
   today: string,
-) {
-  const latest = await storage.get([keys.counter, keys.daily, keys.stats]);
-  const rawLatestCounter = latest[keys.counter];
-  const baseCount = typeof rawLatestCounter === 'number' && Number.isFinite(rawLatestCounter) ? Math.floor(rawLatestCounter) : state.counter;
-  const counter = baseCount + 1;
-  const dailyCounter = normalizeDailyCounter(latest[keys.daily] ?? state.dailyCounter, today);
-  dailyCounter.count += 1;
-  const reactionStats = sanitizeReactionStats(latest[keys.stats] ?? state.reactionStats);
-  if (reactionId) {
-    const key = String(reactionId);
-    reactionStats[key] = (Number(reactionStats[key]) || 0) + 1;
-  }
-  await storage.set({ [keys.counter]: counter, [keys.daily]: dailyCounter, [keys.stats]: reactionStats });
-  return { counter, dailyCounter, reactionStats };
+): Promise<typeof state | null> {
+  let next: typeof state | null = null;
+  const saved = await storage.update([keys.counter, keys.daily, keys.stats], latest => {
+    const rawLatestCounter = latest[keys.counter];
+    const baseCount = typeof rawLatestCounter === 'number' && Number.isFinite(rawLatestCounter) ? Math.floor(rawLatestCounter) : state.counter;
+    const counter = baseCount + 1;
+    const dailyCounter = normalizeDailyCounter(latest[keys.daily] ?? state.dailyCounter, today);
+    dailyCounter.count += 1;
+    const reactionStats = sanitizeReactionStats(latest[keys.stats] ?? state.reactionStats);
+    if (reactionId) reactionStats[reactionId] = (Number(reactionStats[reactionId]) || 0) + 1;
+    next = { counter, dailyCounter, reactionStats };
+    return { [keys.counter]: counter, [keys.daily]: dailyCounter, [keys.stats]: reactionStats };
+  });
+  return saved ? next : null;
 }
 
 export async function persistQrSnowmanTrigger(
   storage: PluginStorageApi,
   missesKey: string,
   fallbackMisses: number,
-): Promise<number> {
-  const latest = await storage.get([missesKey]);
-  const baseMisses = typeof latest[missesKey] === 'number' && Number.isFinite(latest[missesKey])
-    ? Math.floor(latest[missesKey])
-    : fallbackMisses;
-  if (rollSnowmanEvent(baseMisses)) {
-    await storage.set({ [missesKey]: 0 });
-    launchSnowmanFireworks();
-    return 0;
-  }
-  const nextMisses = baseMisses + 1;
-  await storage.set({ [missesKey]: nextMisses });
+  isDestroyed: () => boolean = () => false,
+): Promise<number | null> {
+  let nextMisses: number | null = null;
+  const saved = await storage.update([missesKey], latest => {
+    if (isDestroyed()) return;
+    const value = latest[missesKey];
+    const misses = typeof value === 'number' && Number.isFinite(value) && value >= 0 ? Math.floor(value) : fallbackMisses;
+    nextMisses = rollSnowmanEvent(misses) ? 0 : misses + 1;
+    return { [missesKey]: nextMisses };
+  });
+  if (!saved || isDestroyed()) return null;
+  if (nextMisses === 0) launchSnowmanFireworks();
   return nextMisses;
 }

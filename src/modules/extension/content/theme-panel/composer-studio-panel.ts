@@ -209,7 +209,7 @@ function ensureComposerSidePanel() {
       } else if (kind === 'cleanup' && typeof core.cleanupComposerWhitespace === 'function') {
         applyComposerTransformToSelection(ta, core.cleanupComposerWhitespace);
       } else if (kind === 'strip' && typeof core.stripComposerFormatting === 'function') {
-        applyComposerTransformToSelection(ta, core.stripComposerFormatting);
+        applyComposerRangeTransform(ta, core.stripComposerFormatting);
       } else if (kind === 'layout') {
         fixComposerFieldLayout(ta, null);
       }

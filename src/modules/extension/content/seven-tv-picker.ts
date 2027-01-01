@@ -12,9 +12,13 @@ function readSevenTvFavorites(value: unknown): Map<string, string> {
 }
 
 // Импорт и звёздочки из разных вкладок изменяют один список под общей блокировкой.
-async function updateSevenTvFavorites(
+function updateSevenTvFavorites(...args: Parameters<typeof writeSevenTvFavorites>) {
+  return trackBackupWrite(writeSevenTvFavorites(...args));
+}
+
+async function writeSevenTvFavorites(
   change: (items: Map<string, string>) => void,
-  persist: (favorites: SevenTvEmote[], data: Record<string, unknown>) => Promise<boolean> =
+  persist: (favorites: SevenTvEmote[], data: Record<string, unknown>, hasLock: () => boolean) => Promise<boolean> =
     favorites => safeStorageSet({ [sevenTvFavoritesKey]: favorites }, 'local'),
   extraKeys: string[] = []
 ) {
@@ -37,7 +41,7 @@ async function updateSevenTvFavorites(
     if (!data || disconnected) return false;
     const items = readSevenTvFavorites(data[sevenTvFavoritesKey]);
     change(items);
-    return await persist(Array.from(items, ([id, name]) => ({ id, name })), data);
+    return await persist(Array.from(items, ([id, name]) => ({ id, name })), data, () => !disconnected);
   } catch {
     return false;
   } finally {
@@ -283,6 +287,7 @@ function createSevenTvPicker(load: () => Promise<void>, getCatalog: () => SevenT
     position();
 
     let result: SevenTvSearchPage | { retryAt: number } | null = null;
+    const started = sevenTvMessageTime();
     try {
       result = await chrome.runtime.sendMessage({
         type: 'FP_SEARCH_7TV_EMOTES', query: search.value.trim(), page,
@@ -291,7 +296,7 @@ function createSevenTvPicker(load: () => Promise<void>, getCatalog: () => SevenT
     if (version !== searchVersion) return;
     if (result && 'retryAt' in result) {
       if (page === 1) renderLocalItems();
-      const seconds = Math.max(1, Math.ceil((result.retryAt - Date.now()) / 1000));
+      const seconds = Math.max(1, Math.ceil(sevenTvWaitMs(result, started) / 1000));
       showStatus('7TV ограничил запросы. Повторите через ' + seconds + ' с.');
       more.hidden = page === 1;
       position();

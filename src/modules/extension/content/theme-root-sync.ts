@@ -2,6 +2,19 @@
 // Классы и CSS-переменные темы на `<html>`, очистка декоративных волн футера (`syncForumThemeRoot`).
 // Часть общей области видимости content-скрипта: имена из других файлов видны без import, порядок файлов задаёт bundles.json.
 
+function syncComposerToolbarLayout(root, ui, active) {
+  var twoRows = Boolean(active && ui.composerTwoRowsEnabled);
+  root.classList.toggle('fp-composer-tools', Boolean(active && (
+    ui.composerLayoutFixEnabled || ui.composerPreviewEnabled || ui.composerTemplatesEnabled || ui.sevenTvEnabled || twoRows
+  )));
+  if (root.classList.contains('fp-composer-two-rows') === twoRows) return;
+  root.classList.toggle('fp-composer-two-rows', twoRows);
+  // Flarum вычитает высоту .Composer-footer из поля ввода при пересчёте размеров.
+  if (document.querySelector('.Composer:not(.minimized) .TextEditor-controls.Composer-footer')) {
+    window.requestAnimationFrame(function () { window.dispatchEvent(new Event('resize')); });
+  }
+}
+
 function syncUiClassesAndVars() {
   var root = document.documentElement;
   if (!root) {
@@ -13,6 +26,9 @@ function syncUiClassesAndVars() {
   root.classList.toggle('exbo-qr-sandbox', detectSandboxEnv());
   root.classList.toggle('fp-global-disabled', !globalEnabled);
   root.style.setProperty('--fp-panel-width', ui.panelWidth + 'px');
+  var bannerDim = ui.profileBannerDim ?? 40;
+  if (active) root.style.setProperty('--fp-profile-banner-dim', String(bannerDim / 100));
+  else root.style.removeProperty('--fp-profile-banner-dim');
   var customPostFontSize = active && ui.customPostFontSizeEnabled;
   root.classList.toggle('fp-custom-post-font-size', Boolean(customPostFontSize));
   root.style.setProperty('--exbo-qr-post-font-size', customPostFontSize ? ui.postFontSize + 'px' : '');
@@ -51,6 +67,7 @@ function syncUiClassesAndVars() {
   root.classList.toggle('exbo-qr-custom-feed-width', Boolean(active && ui.feedWidthEnabled));
   root.classList.toggle('fp-dim-read-threads', Boolean(active && ui.dimReadThreadsEnabled));
   root.classList.toggle('fp-compact-feed', Boolean(active && ui.compactFeedEnabled));
+  syncComposerToolbarLayout(root, ui, active);
   root.classList.toggle('fp-sidebar-collapse-on', Boolean(active && ui.sidebarCollapseEnabled));
   root.classList.toggle('fp-sidebar-collapsed', Boolean(active && ui.sidebarCollapseEnabled && ui.sidebarCollapsed));
   var lightboxOn = Boolean(active && ui.mediaLightboxEnabled !== false);

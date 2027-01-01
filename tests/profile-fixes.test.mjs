@@ -3,9 +3,15 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 
-const source = name => readFileSync(new URL('../src/modules/extension/content/' + name + '.ts', import.meta.url), 'utf8');
+const readExtension = path => readFileSync(new URL('../src/modules/extension/' + path, import.meta.url), 'utf8');
+const source = name => readExtension('content/' + name + '.ts');
 const panelSource = name => source('theme-panel/' + name);
 const tick = () => new Promise(resolve => setImmediate(resolve));
+const coreBundle = JSON.parse(readExtension('bundles.json')).core;
+const coreContext = vm.createContext({ URL, atob, btoa, TextEncoder, TextDecoder });
+vm.runInContext(coreBundle.open + coreBundle.files.map(readExtension).join('\n') + coreBundle.close, coreContext);
+const core = coreContext.EXBO_QR_CORE;
+const draftCode = status => core.encodeProfileCode({ status });
 
 test('Каталог 7TV остаётся над клавиатурой и сохраняет место для смайлов с пагинацией (#119)', () => {
   const src = source('seven-tv-picker');
@@ -68,6 +74,157 @@ function profileContext(overrides = {}) {
   return ctx;
 }
 
+function profileDraftEditor(saved) {
+  const elements = new Map(), writes = [];
+  function element(selector) {
+    if (['[data-pe-preview]', '[data-pe-links-list]'].includes(selector)) return null;
+    if (!elements.has(selector)) elements.set(selector, {
+      classList: { toggle() {} },
+      getAttribute: () => 'status', addEventListener(name, fn) { this[name] = fn; }
+    });
+    return elements.get(selector);
+  }
+  const field = element('[data-pe-field]');
+  const page = { isProfilePage: true, isOwn: true, card: { getAttribute: () => draftCode('published') } };
+  const storage = {
+    saved, getItem() { return this.saved; },
+    setItem(_key, value) { writes.push(value); this.saved = value; }
+  };
+  const ctx = {
+    window: { localStorage: storage, confirm: () => false }, document: new EventTarget(),
+    PROFILE_DRAFT_KEY: 'forumPlusProfileDraft', getActiveProfilePageContext: () => page,
+    core,
+    profileEditorModal: {
+      hidden: true, addEventListener(name, fn) { this[name] = fn; }, querySelector: element,
+      querySelectorAll: s => s === '[data-pe-field]' ? [field] : []
+    },
+    getForumOrigin: () => '', updateProfileOutputFields() {}, applyExtensionThemeAttrs() {},
+    profileMusicPreview: null, isForumPlusActive: () => false, drawProfileClip() {}, cancelProfileMusicInfo() {}
+  };
+  vm.runInNewContext(['profile-draft-and-short-codes', 'profile-page-enhancements', 'profile-editor-links-and-fields',
+    'profile-editor-import-and-banner', 'profile-editor-close-handlers'].map(panelSource).join('\n'), ctx);
+  return { ctx, page, storage, field, writes, element, conflict: element('[data-pe-draft-conflict]') };
+}
+
+test('Открытие редактора на чужой странице не импортирует карточку и не создаёт пустой черновик (#195)', () => {
+  const { ctx, page, storage, field, writes, conflict } = profileDraftEditor(null);
+  page.isOwn = false;
+  ctx.openProfileEditorModal();
+  assert.equal(field.value, '');
+  assert.equal(conflict.hidden, true);
+  ctx.closeProfileEditorModal();
+  page.isOwn = true;
+  page.isProfilePage = false;
+  ctx.openProfileEditorModal();
+  assert.equal(field.value, '');
+  ctx.closeProfileEditorModal();
+  page.isProfilePage = true;
+  ctx.openProfileEditorModal();
+  assert.equal(field.value, 'published');
+  ctx.closeProfileEditorModal();
+  storage.saved = draftCode('another-tab');
+  page.isOwn = false;
+  ctx.openProfileEditorModal();
+  assert.equal(field.value, 'another-tab');
+  assert.equal(conflict.hidden, true);
+  assert.deepEqual(writes, []);
+});
+
+test('Свой профиль сохраняет черновик до подтверждения замены и учитывает ручной сброс (#195)', () => {
+  const { ctx, page, field, writes, element, conflict } = profileDraftEditor('bad');
+  ctx.window.confirm = () => assert.fail('При открытии не должно быть диалога подтверждения');
+  ctx.openProfileEditorModal();
+  assert.equal(field.value, 'published');
+  field.value = 'draft';
+  field.input();
+  ctx.closeProfileEditorModal();
+  ctx.openProfileEditorModal();
+  assert.equal(field.value, 'draft');
+  assert.equal(conflict.hidden, false);
+  const load = element('[data-pe-load-published]');
+  ctx.window.confirm = () => false;
+  load.click();
+  ctx.window.confirm = () => true;
+  page.isOwn = false;
+  load.click();
+  assert.deepEqual(writes, [draftCode('draft')]);
+  page.isOwn = true;
+  load.click();
+  assert.equal(field.value, 'published');
+  assert.equal(conflict.hidden, true);
+  element('[data-pe-reset]').click();
+  ctx.closeProfileEditorModal();
+  ctx.openProfileEditorModal();
+  assert.equal(field.value, '');
+  assert.equal(conflict.hidden, false);
+  assert.deepEqual(writes, ['draft', 'published', ''].map(draftCode));
+});
+
+test('Если запись в хранилище запрещена, новая правка остаётся в текущей вкладке (#195)', () => {
+  const { ctx, storage, field, conflict } = profileDraftEditor(draftCode('published'));
+  storage.setItem = () => { throw new Error('QuotaExceededError'); };
+  ctx.openProfileEditorModal();
+  assert.equal(conflict.hidden, true);
+  field.value = 'unsaved';
+  field.input();
+  ctx.closeProfileEditorModal();
+  ctx.openProfileEditorModal();
+  assert.equal(field.value, 'unsaved');
+});
+
+test('Ошибка чтения сохраняет последний черновик в памяти, удаление ключа сбрасывает его (#195)', () => {
+  const { ctx, page, storage, field } = profileDraftEditor(draftCode('first'));
+  page.isOwn = false;
+  ctx.openProfileEditorModal();
+  field.value = 'recent';
+  field.input();
+  ctx.closeProfileEditorModal();
+  storage.getItem = () => { throw new Error('SecurityError'); };
+  ctx.openProfileEditorModal();
+  assert.equal(field.value, 'recent');
+  ctx.closeProfileEditorModal();
+  storage.getItem = () => null;
+  ctx.openProfileEditorModal();
+  assert.equal(field.value, '');
+});
+
+test('Поздний ответ FPP2 не заменяет черновик после закрытия, правки или нового импорта (#195)', async t => {
+  const actions = ['закрытие', 'повторное открытие', 'правка', 'сброс', 'ввод кода', 'FPP1', 'FPP2'];
+  for (const action of actions) await t.test(action, async () => {
+    const { ctx, field, element, writes } = profileDraftEditor(draftCode('draft'));
+    const input = element('[data-pe-import-input]'), button = element('[data-pe-import-btn]');
+    const first = Promise.withResolvers(), second = Promise.withResolvers();
+    ctx.requestShortProfileResolve = token => (token === 'd:first' ? first : second).promise;
+    ctx.openProfileEditorModal();
+    input.value = core.buildShortProfileCode('d:first');
+    button.click();
+    assert.match(element('[data-pe-status]').textContent, /Загружаем/);
+    if (action === 'закрытие' || action === 'повторное открытие') ctx.closeProfileEditorModal();
+    if (action === 'повторное открытие') ctx.openProfileEditorModal();
+    if (action === 'правка') {
+      field.value = 'edited';
+      field.input();
+    }
+    if (action === 'сброс') element('[data-pe-reset]').click();
+    if (action === 'ввод кода') {
+      input.value = 'FPP2:d:next';
+      ctx.profileEditorModal.input();
+    }
+    if (action === 'FPP1' || action === 'FPP2') {
+      input.value = action === 'FPP1' ? draftCode('new') : core.buildShortProfileCode('d:second');
+      button.click();
+      second.resolve({ ok: true, payload: draftCode('new') });
+      await tick();
+      assert.equal(field.value, 'new');
+    }
+    const snapshot = () => [field.value, input.value, element('[data-pe-status]').textContent, ...writes];
+    const expected = snapshot();
+    first.resolve({ ok: true, payload: draftCode('obsolete') });
+    await tick();
+    assert.deepEqual(snapshot(), expected);
+  });
+});
+
 test('Скрытие плашки и управления обратимо и действует только при включённом Forum+ (#133, #134)', () => {
   const classes = new Set();
   const root = {
@@ -107,6 +264,7 @@ test('Скрытие плашки и управления обратимо и д
   assert.match(css, /html\.fp-hide-profile-bio-chip \.UserBio \.fp-profile-bio-chip\s*\{\s*display: none !important;/);
   assert.match(css, /html\.fp-hide-profile-controls \.UserHero \.UserCard-controls \.item-controls\s*\{\s*display: none !important;/);
   assert.match(css, /html\.fp-hide-profile-controls \.UserHero \.UserCard-controls > \.Dropdown-toggle,/);
+  assert.ok(css.includes('html.fp-hide-profile-controls :is(.UserCard--popover, .PostUser-card, .PostUser .UserCard) .UserCard-controls,'));
   assert.doesNotMatch(css, /fp-hide-profile-controls \.UserHero \.UserCard-controls\s*[{,]/);
 });
 
@@ -241,6 +399,44 @@ test('После ошибки аватара показывается новый
   assert.ok(host?.isConnected);
   assert.equal(native.style.display, 'none');
   assert.equal(ctx.failedPostAvatarUrls.size, 0);
+});
+
+test('Список лайков подхватывает новые строки, поздний профиль и отключение оформления без повторных запросов', () => {
+  const ctx = profileContext({ core });
+  let paint;
+  ctx.window.requestAnimationFrame = fn => { paint = fn; return 1; };
+  function row(name, href, anonymous = false) {
+    const avatar = {};
+    const label = { textContent: name, hasAttribute: attr => anonymous && attr === 'data-fp-za-orig' };
+    return {
+      avatar, getAttribute: attr => attr === 'href' ? href : '',
+      querySelector: sel => sel === '.username' ? label : sel.startsWith(':scope > .Avatar') ? avatar : null
+    };
+  }
+  const rows = [row('First', '/u/author%3A1'), row('Аноним', '/u/hidden', true)];
+  ctx.document.querySelectorAll = sel => sel.includes('.PostLikesModal-list > li > a') ? rows : [];
+  const painted = [];
+  ctx.applyCustomAvatarHost = (item, avatar, desc, mini) => {
+    assert.equal(avatar, item.avatar);
+    assert.equal(mini, true);
+    const entry = ctx.userProfileCache[desc.key] || ctx.userProfileCache[desc.slugKey];
+    painted.push([desc.key, ctx.isProfileThemesActive() && Boolean(entry?.avatarUrl)]);
+  };
+  ctx.syncThreadAvatars();
+  ctx.syncThreadAvatars();
+  assert.equal(ctx.avatarQueue.length, 1);
+  assert.equal(ctx.avatarQueue[0].slug, 'author:1');
+  rows.push(row('Second', '/u/second'));
+  ctx.syncThreadAvatars();
+  assert.deepEqual(Array.from(ctx.avatarQueue, task => task.key), ['first', 'second']);
+  ctx.recordUserProfileCacheEntry('author:1', { avatarUrl: 'https://ex.bo/test.png' }, false);
+  paint();
+  assert.deepEqual(painted.slice(-2), [['first', true], ['second', false]]);
+  assert.equal(ctx.avatarQueue.length, 2);
+  ctx.isProfileThemesActive = () => false;
+  ctx.syncThreadAvatars();
+  assert.equal(ctx.avatarQueue.length, 0);
+  assert.deepEqual(painted.slice(-2), [['first', false], ['second', false]]);
 });
 
 test('Лента грузит профили и картинки только возле экрана, включая обновления из кэша', () => {

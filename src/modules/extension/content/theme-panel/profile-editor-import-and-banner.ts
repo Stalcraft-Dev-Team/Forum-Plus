@@ -5,12 +5,24 @@
 var peImportBtn = profileEditorModal.querySelector('[data-pe-import-btn]');
 var peImportInput = profileEditorModal.querySelector('[data-pe-import-input]');
 if (peImportBtn && peImportInput) {
+  // Ввод и перетаскивание могут менять поля ещё до первого сохранения черновика.
+  profileEditorModal.addEventListener('input', cancelProfileImport, true);
+  profileEditorModal.querySelectorAll('[data-pe-banner-crop], [data-pe-av-crop]').forEach(function (crop) {
+    crop.addEventListener('pointerdown', cancelProfileImport);
+  });
   peImportBtn.addEventListener('click', function () {
+    cancelProfileImport();
+    cancelProfileCopy();
     var rawImport = peImportInput.value;
     var shortTok = typeof core.parseShortProfileToken === 'function' ? core.parseShortProfileToken(rawImport) : '';
     if (shortTok) {
+      // Несколько импортов одного кода могут использовать один и тот же Promise.
+      var attempt = {};
+      pendingProfileImport = attempt;
       setProfileEditorStatus('Загружаем короткий код профиля...', false);
       requestShortProfileResolve(shortTok).then(function (r) {
+        if (pendingProfileImport !== attempt) return;
+        pendingProfileImport = null;
         if (!r || !r.ok || !r.payload) {
           setProfileEditorStatus('Не удалось загрузить короткий код (' + shortTok + ').', true);
           return;
@@ -41,6 +53,18 @@ if (peImportBtn && peImportInput) {
 
 profileEditorModal.querySelectorAll('[data-pe-copy]').forEach(function (copyBtn) {
   copyBtn.addEventListener('click', function () {
+    cancelProfileCopy();
+    if (profileEditorModal.hidden) return;
+    if (musicUrlInvalid) {
+      setProfileEditorStatus('Исправьте ссылку на запись или очистите поле.', true);
+      profileEditorModal.querySelector('#fp-pe-music').focus();
+      return;
+    }
+    if (profileDraft.musicUrl && !musicTimeError.hidden) {
+      setProfileEditorStatus('Проверьте начало и конец отрезка.', true);
+      musicStartField.focus();
+      return;
+    }
     var mode = copyBtn.getAttribute('data-pe-copy');
     var labelNoun = mode === 'code' ? 'Код' : 'Ссылка';
     var targetField = profileEditorModal.querySelector(mode === 'code' ? '[data-pe-out-code]' : '[data-pe-out-link]');
@@ -48,6 +72,7 @@ profileEditorModal.querySelectorAll('[data-pe-copy]').forEach(function (copyBtn)
     var origin = getForumOrigin();
     var rawCode = core.encodeProfileCode(profileDraft);
     var rawLink = core.buildProfileShareLink(profileDraft, origin);
+    var attempt = pendingProfileCopy = {};
     var syncOwnCache = function () {
       var ownName = getCurrentSessionUsername();
       if (ownName && typeof recordUserProfileCacheHook === 'function') {
@@ -56,7 +81,7 @@ profileEditorModal.querySelectorAll('[data-pe-copy]').forEach(function (copyBtn)
     };
     if (rawCode.length <= maxBio && rawLink.length <= maxBio) {
       syncOwnCache();
-      copyTextValueToField(mode === 'code' ? rawCode : rawLink, targetField, labelNoun);
+      copyTextValueToField(mode === 'code' ? rawCode : rawLink, targetField, labelNoun, attempt);
       return;
     }
     var tokReady = getCachedDpasteProfileToken(rawCode);
@@ -64,7 +89,7 @@ profileEditorModal.querySelectorAll('[data-pe-copy]').forEach(function (copyBtn)
       syncOwnCache();
       var valReady = mode === 'code' ? core.buildShortProfileCode(tokReady) : core.buildShortProfileLink(tokReady, origin);
       applyPublishedFieldsToEditor(core.buildShortProfileCode(tokReady), core.buildShortProfileLink(tokReady, origin), maxBio);
-      copyTextValueToField(valReady, targetField, labelNoun);
+      copyTextValueToField(valReady, targetField, labelNoun, attempt);
       return;
     }
     if (shortPublishTimer) {
@@ -73,17 +98,18 @@ profileEditorModal.querySelectorAll('[data-pe-copy]').forEach(function (copyBtn)
     }
     setProfileEditorStatus('Сжимаем код до ≤ ' + maxBio + ' симв...', false);
     requestShortProfilePublish(rawCode).then(function (res) {
+      // Два нажатия могут ждать один и тот же код, но копировать разные поля.
+      if (pendingProfileCopy !== attempt || profileEditorModal.hidden || latestWantedFpp1 !== rawCode) return;
       if (!res || !res.ok || !res.token) {
+        pendingProfileCopy = null;
         setProfileEditorStatus((res && res.error) || 'Не удалось сжать код онлайн.', true);
         return;
       }
       syncOwnCache();
       var sCode = core.buildShortProfileCode(res.token);
       var sLink = core.buildShortProfileLink(res.token, origin);
-      if (latestWantedFpp1 === rawCode) {
-        applyPublishedFieldsToEditor(sCode, sLink, maxBio);
-      }
-      copyTextValueToField(mode === 'code' ? sCode : sLink, targetField, labelNoun);
+      applyPublishedFieldsToEditor(sCode, sLink, maxBio);
+      copyTextValueToField(mode === 'code' ? sCode : sLink, targetField, labelNoun, attempt);
     });
   });
 });
@@ -138,24 +164,45 @@ if (peCropStrip) {
   }, { passive: false });
 }
 
-function openProfileEditorModal() {
-  applyExtensionThemeAttrs();
+function readOwnPublishedProfile() {
   var ctx = getActiveProfilePageContext();
-  if (ctx && ctx.card) {
-    var activeCode = ctx.card.getAttribute('data-fp-profile-code');
-    if (activeCode) {
-      var parsedActive = core.decodeProfileCode(activeCode);
-      if (parsedActive.ok) {
-        profileDraft = parsedActive.profile;
-      }
-    }
+  if (!ctx || !ctx.isOwn || !ctx.isProfilePage || !ctx.card) return null;
+  var activeCode = ctx.card.getAttribute('data-fp-profile-code');
+  var decoded = activeCode && core.decodeProfileCode(activeCode);
+  return decoded && decoded.ok ? decoded : null;
+}
+
+var peDraftConflict = profileEditorModal.querySelector('[data-pe-draft-conflict]');
+profileEditorModal.querySelector('[data-pe-load-published]').addEventListener('click', function () {
+  var published = readOwnPublishedProfile();
+  if (!published) {
+    setProfileEditorStatus('Откройте редактор на странице своего профиля после загрузки оформления.', true);
+    return;
   }
+  if (!window.confirm('Заменить черновик оформлением из вашего профиля? Изменения в черновике будут потеряны.')) return;
+  profileDraft = published.profile;
+  syncProfileEditorFieldsFromDraft();
+  peDraftConflict.hidden = true;
+  setProfileEditorStatus('Оформление загружено из вашего профиля.', false);
+});
+
+function openProfileEditorModal() {
+  if (!profileEditorModal.hidden) return;
+  applyExtensionThemeAttrs();
+  var draft = readProfileDraftLocal();
+  var published = readOwnPublishedProfile();
+  profileDraft = draft || (published && published.profile) || core.normalizeProfileCustomization(null);
+  peDraftConflict.hidden = !draft || !published || published.code === core.encodeProfileCode(draft);
   setProfileEditorStatus('', false);
   syncProfileEditorFieldsFromDraft();
   profileEditorModal.hidden = false;
 }
 
 function closeProfileEditorModal() {
+  cancelProfileCopy();
+  cancelProfileImport();
+  cancelProfileMusicInfo();
+  stopMusicPreview();
   profileEditorModal.hidden = true;
   setProfileEditorStatus('', false);
   if (typeof closePeAvDecoderHook === 'function') {

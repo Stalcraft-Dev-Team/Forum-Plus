@@ -7,17 +7,54 @@ function onPanelClick(sel, fn) {
   if (el) el.addEventListener('click', fn);
 }
 
-async function saveForumModuleSelection(values, stage, includesQol) {
+async function saveForumModuleSelection(values, stage, includesQol, reselect, retainSevenTv) {
+  var cloudRevision = cloudSaveRevision;
   var payload = prepareStorageWritePayload(stage ? Object.assign({ [ONBOARDING_KEY]: stage }, values) : values, 'local');
   var writeMeta = payload[WRITE_META_KEY];
+  var receipt = pendingSelfWriteByKey['local:' + (payload[SETTINGS_KEY] ? SETTINGS_KEY : ONBOARDING_KEY)];
   delete payload[WRITE_META_KEY];
+  var ui = payload[SETTINGS_KEY]?.ui;
+  var enhancementKeys = ui && Object.keys(core.getEnhancementDefaults(ui));
   var result = await sendBgMessage({
     type: stage ? 'FP_SAVE_STARTER_SELECTION' : 'FP_UPDATE_MODULE_SELECTION',
-    values: values ? payload : null, stage: stage, includesQol: includesQol, writeMeta: writeMeta
+    enhancementKeys: enhancementKeys, retainSevenTv: retainSevenTv,
+    values: values ? payload : null, stage: stage, includesQol: includesQol, reselect: reselect, writeMeta: writeMeta
   });
-  if (typeof result?.cloudSyncEnabled === 'boolean' && values?.[SETTINGS_KEY]?.ui) {
-    values[SETTINGS_KEY].ui.cloudSyncEnabled = result.cloudSyncEnabled;
-    if (result.userNotes) values[SETTINGS_KEY].ui.userNotes = core.normalizeUserNotesMap(result.userNotes);
+  // Фон мог сохранить выбор и закрыться до ответа. Не повторяем запись и
+  // не принимаем за подтверждение чужой выбор с тем же этапом обучения.
+  if (result?.unavailable && writeMeta?.writeId) {
+    var stored = await safeStorageGet([WRITE_META_KEY, SETTINGS_KEY, ONBOARDING_KEY], 'local');
+    // История и значки заменяют общую метку. Учитываем также уже
+    // полученное событие своей записи и отдельный идентификатор синхронизации.
+    var ownWrite = stored?.[WRITE_META_KEY]?.writeId === writeMeta.writeId ||
+      (receipt?.confirmed && receipt.writeId === writeMeta.writeId) ||
+      (payload[SETTINGS_KEY] && stored?.[SETTINGS_KEY]?.cloudWriteId === writeMeta.writeId);
+    if (stored && ownWrite && (!stage || stored[ONBOARDING_KEY] === stage) &&
+        (!payload[SETTINGS_KEY] || stored[SETTINGS_KEY])) {
+      result = stage ? { stage: stage, applied: true } : { ok: true };
+      result.storageUpdatedAt = getSettingsStorageTimestamp(stored[SETTINGS_KEY]);
+      result.cloudSyncEnabled = stored[SETTINGS_KEY]?.ui?.cloudSyncEnabled === true &&
+        stored[SETTINGS_KEY].cloudWriteId === writeMeta.writeId;
+    }
+  }
+  // Вторая вкладка могла успеть первой. Предварительная метка проигравшего
+  // набора не должна блокировать событие о действительном выборе.
+  if (!(stage ? result?.applied : result?.ok)) {
+    writeMeta?.keys.forEach(function (key) {
+      var index = 'local:' + key;
+      if (pendingSelfWriteByKey[index]?.writeId === writeMeta.writeId) delete pendingSelfWriteByKey[index];
+    });
+    return result;
+  }
+  if (payload[SETTINGS_KEY]) {
+    var timestamp = getSettingsStorageTimestamp(result) || getSettingsStorageTimestamp(payload[SETTINGS_KEY]);
+    // Предварительная метка следующей правки ещё не отменяет отправку.
+    // Таймер перед отправкой заново проверит запись и согласие под блокировкой.
+    if (result.cloudSyncEnabled && scheduleCloudSaveHook && cloudRevision === cloudSaveRevision &&
+        (timestamp >= settingsStorageUpdatedAt || pendingLocalSettingsWrite)) {
+      scheduleCloudSaveHook({ storageUpdatedAt: timestamp, cloudWriteId: writeMeta.writeId, ui: { cloudSyncEnabled: true } });
+    }
+    settingsStorageUpdatedAt = Math.max(settingsStorageUpdatedAt, timestamp);
   }
   return result;
 }
@@ -25,29 +62,76 @@ async function saveForumModuleSelection(values, stage, includesQol) {
 async function applyForumSettingsSelection(nextSettings, nextGradient, moduleIds, persistSelection) {
   var pluginApi = window.__FPP_PLUGIN_SYSTEM__;
   if (!pluginApi || typeof pluginApi.setModuleSelection !== 'function') return false;
-  var saved = await pluginApi.setModuleSelection(moduleIds, async function (modulePatch) {
-    clearTimeout(saveTimer);
+  // Запоминаем состояние до ожидания очереди модулей. Сохранение уже
+  // действующего согласия не должно отменять его более поздний отзыв.
+  var retainSevenTv = nextSettings.ui.sevenTvEnabled && settings.ui.sevenTvEnabled;
+  var autoGradRead = {};
+  var autoGradBeforeSelection = getComposerAutoGradState(true, autoGradRead);
+  // Набор и «Выключить всё» сохраняют настройки через очередь модулей.
+  // Для экспорта учитываем и ожидание этой очереди до отправки в фон.
+  var saved = await trackBackupWrite(pluginApi.setModuleSelection(moduleIds, async function (modulePatch) {
     var values = {
       [SETTINGS_KEY]: nextSettings,
       [GRADIENT_KEY]: nextGradient,
       [GLOBAL_ENABLED_KEY]: true,
       [pluginApi.STORAGE_KEY]: modulePatch
     };
-    return persistSelection ? persistSelection(values) : (await saveForumModuleSelection(values))?.ok === true;
-  });
+    return persistSelection ? persistSelection(values, retainSevenTv) : (await saveForumModuleSelection(values))?.ok === true;
+  }));
   if (!saved) return false;
+  // Автоцвет хранится отдельно. Не затираем более позднюю правку или
+  // палитру, которую не удалось прочитать. Сам набор к этому моменту записан.
+  var result = true;
+  // Если первое чтение не состоялось, исходная палитра может появиться
+  // только сейчас. Ручная правка за время сохранения уже заменила бы объект.
+  var firstPaletteRead = autoGradRead.noCachedPalette && composerAutoGradState === autoGradBeforeSelection;
+  var currentAutoGrad = getComposerAutoGradState(true, autoGradRead);
+  var autoGradWarning = autoGradRead.failed || autoGradRead.unsaved;
+  // При повторном выборе набора пробуем записать и ранее не сохранённое
+  // отключение. Более позднюю правку оставляем в редакторе даже при сбое.
+  if ((currentAutoGrad === autoGradBeforeSelection || firstPaletteRead) && (currentAutoGrad.enabled || autoGradRead.unsaved)) {
+    if (autoGradRead.failed) {
+      // Не перезаписываем непрочитанную палитру. До повторной попытки
+      // предпросмотр и отправка в этой вкладке уже используют текст без окраски.
+      composerAutoGradState = Object.assign({}, currentAutoGrad, { enabled: false });
+      composerAutoGradUnsaved = true;
+    } else autoGradWarning = !saveComposerAutoGradState({ enabled: false });
+  }
+  if (autoGradWarning) {
+    result = { autoColorWarning: 'Настройки сохранены. Не удалось подтвердить отключение автоцвета и градиента. Проверьте их в студии редактора после перезагрузки.' };
+  }
+  // Пока ждали ответ, другая вкладка могла изменить списки или отозвать 7TV.
+  // Берём подтверждённую копию без повторной записи настроек.
+  var local;
+  var extraKeys = [GRADIENT_KEY, PRESET_KEY, GLOBAL_ENABLED_KEY];
+  try {
+    local = await withLocalSettingsLock(getExtensionStorage('local'), function (_current, data) {
+      return data;
+    }, extraKeys);
+  } catch (_error) {
+    local = await recoverPanelSnapshot([SETTINGS_KEY].concat(extraKeys));
+  }
+  if (!local?.[SETTINGS_KEY]) {
+    applyStoredConsents(false, settings.ui.cloudSyncEnabled);
+    showStorageUnavailable();
+    if (typeof syncComposerHelpersHook === 'function') syncComposerHelpersHook();
+    return result;
+  }
   sevenTvConsentRevision++;
-  settings = nextSettings;
-  gradient = nextGradient;
-  if (getComposerAutoGradState().enabled) saveComposerAutoGradState({ enabled: false });
+  settingsStorageUpdatedAt = getSettingsStorageTimestamp(local[SETTINGS_KEY]);
+  panelAppearanceUpdatedAt = settingsStorageUpdatedAt;
+  settings = core.normalizeSettings(local[SETTINGS_KEY]);
+  gradient = core.normalizeGradient(local[GRADIENT_KEY]);
+  replacePanelPresets(core.normalizePresetsArray(local[PRESET_KEY]));
+  confirmedPanelBase = capturePanelBase(settings);
+  refreshPresets();
   if (!settings.ui.showUserNotes) closeNotePopover();
-  setGlobalEnabled(true, false, false);
+  setGlobalEnabled(local[GLOBAL_ENABLED_KEY] !== false, false, false);
   syncUiControls();
   syncGradientControls();
   renderColorControls();
   renderModulesTab();
-  if (settings.ui.cloudSyncEnabled) saveStorage();
-  return true;
+  return result;
 }
 
 var disableEnhancementsButton = panel.querySelector('[data-disable-enhancements]');
@@ -73,6 +157,8 @@ onPanelClick('[data-disable-enhancements-apply]', async function (event) {
       []
     );
     if (saved) showDisableEnhancementsConfirm(false);
+    if (saved?.autoColorWarning) return setStatus(saved.autoColorWarning);
+    if (extensionStorageUnavailable) return;
     setStatus(saved ? 'Функции и модули выключены. Включите нужные в панели Forum+.' : 'Не удалось сохранить настройки');
   } catch (_error) {
     setStatus('Не удалось сохранить настройки');
@@ -112,28 +198,65 @@ onPanelClick('[data-reset]', function () {
   syncForumThemeRoot();
   syncLauncherAndPanelLayout();
   syncGradientControls();
-  saveStorage();
+  saveStorage(null, { replaceTheme: true });
   renderColorControls();
   setStatus('Стандартная тема восстановлена');
 });
 
 onPanelClick('[data-undo]', function () {
-  if (!undoStack.length) {
-    return;
-  }
-  settings = core.normalizeSettings(Object.assign({}, settings, {
-    forumTheme: 'custom',
-    customTheme: undoStack.pop(),
-    enabled: true
-  }));
-  var undoBtn = panel.querySelector('[data-undo]');
-  if (undoBtn) undoBtn.disabled = !undoStack.length;
-  syncForumThemeRoot();
-  syncLauncherAndPanelLayout();
-  renderColorControls();
-  applyGradient(true);
-  setStatus('Последнее изменение отменено');
+  if (pendingColorWrites || !undoStack.length) return;
+  var step = undoStack.at(-1);
+  updateColor(step.key, step.value, false);
 });
+
+var presetNameRevision = 0;
+async function savePresetChange(index, item, message, input) {
+  var presetTarget = presets[index];
+  var previousSelection = presets[selectedPreset];
+  var presetBase = core.normalizePresetsArray(presets);
+  var previousIndex = selectedPreset;
+  var name = input?.value;
+  var nameRevision = input && ++presetNameRevision;
+  if (input) input.value = '';
+  presets = presets.slice();
+  if (item) {
+    unconfirmedPanelPresets.add(item);
+    presets[index] = item;
+  } else presets.splice(index, 1);
+  var editedIndex = item ? index : -1;
+  selectedPreset = editedIndex;
+  refreshPresets();
+  var editedPresets = presets;
+  var saved = await saveStorage(null, {
+    presetBase: presetBase, presetIndex: index, presetTarget: presetTarget,
+    onError: function (error) {
+      // При отказе чтения предыдущая правка тоже могла не сохраниться.
+      // Восстанавливаем подтверждённый список, если панель ещё не обновилась.
+      if (presets === editedPresets) {
+        presets = core.normalizePresetsArray(confirmedPanelBase?.presets || presetBase);
+        var previous = selectedPreset === editedIndex ? previousSelection : editedPresets[selectedPreset];
+        if (unconfirmedPanelPresets.has(previous)) {
+          selectedPreset = -1;
+        } else if (selectedPreset !== editedIndex) {
+          // После удаления номер слота мог сдвинуться. Ищем выбранную позже тему по содержимому.
+          selectedPreset = findPanelPresetSlot(editedPresets, presets, selectedPreset);
+        } else {
+          selectedPreset = safeJsonSignature(presetBase) === safeJsonSignature(presets)
+            ? previousIndex : findPanelPresetSlot(presetBase, presets, previousIndex);
+        }
+        refreshPresets();
+      }
+      if (input && nameRevision === presetNameRevision && !input.value) input.value = name;
+      setStatus(error?.message === 'Presets changed'
+        ? 'Список шаблонов изменился в другой вкладке. Проверьте его и повторите действие.'
+        : 'Не удалось сохранить изменения шаблонов.');
+    }
+  });
+  if (saved) {
+    if (item) unconfirmedPanelPresets.delete(item);
+    setStatus(message);
+  }
+}
 
 onPanelClick('[data-save]', function () {
   var nameInput = panel.querySelector('[data-template-name]');
@@ -153,31 +276,18 @@ onPanelClick('[data-save]', function () {
       compactHeader: settings.ui.compactHeader
     }
   };
-  if (presets.length >= 5) {
-    if (selectedPreset < 0 || !presets[selectedPreset]) {
-      setStatus('Все 5 слотов заняты. Выберите шаблон для замены.');
-      return;
-    }
-    presets[selectedPreset] = item;
-  } else {
-    presets.push(item);
-    selectedPreset = presets.length - 1;
+  if (presets.length >= 5 && !presets[selectedPreset]) {
+    setStatus('Все 5 слотов заняты. Выберите шаблон для замены.');
+    return;
   }
-  if (nameInput) nameInput.value = '';
-  saveStorage();
-  refreshPresets();
-  setStatus('Шаблон сохранён');
+  savePresetChange(presets.length < 5 ? presets.length : selectedPreset, item, 'Шаблон сохранён', nameInput);
 });
 
 onPanelClick('[data-delete]', function () {
   if (selectedPreset < 0 || !presets[selectedPreset]) {
     return;
   }
-  presets.splice(selectedPreset, 1);
-  selectedPreset = -1;
-  saveStorage();
-  refreshPresets();
-  setStatus('Шаблон удалён');
+  savePresetChange(selectedPreset, null, 'Шаблон удалён');
 });
 
 onPanelClick('[data-rename]', function () {
@@ -190,11 +300,8 @@ onPanelClick('[data-rename]', function () {
     setStatus('Введите новое название в поле выше');
     return;
   }
-  presets[selectedPreset].name = name.slice(0, 32);
-  if (input) input.value = '';
-  saveStorage();
-  refreshPresets();
-  setStatus('Название изменено');
+  var renamed = Object.assign({}, presets[selectedPreset], { name: name.slice(0, 32) });
+  savePresetChange(selectedPreset, renamed, 'Название изменено', input);
 });
 
 // #40 Short Theme Share Code (FP1:...)
@@ -240,7 +347,7 @@ if (importCodeBtn) {
     syncUiControls();
     syncGradientControls();
     applyPostEnhancements(true);
-    saveStorage();
+    saveStorage(null, { replaceTheme: true, themeUi: b.ui });
     renderColorControls();
     setStatus('Тема применена по короткому коду');
   });
@@ -280,6 +387,7 @@ onPanelClick('[data-import-json]', function () {
     forumTheme: 'custom',
     enabled: true,
     customTheme: b.customTheme,
+    highlightHoveredPost: nextUi.hoverHighlight,
     ui: nextUi
   }));
   gradient = core.normalizeGradient(b.gradient);
@@ -287,7 +395,7 @@ onPanelClick('[data-import-json]', function () {
   syncUiControls();
   syncGradientControls();
   applyPostEnhancements(true);
-  saveStorage();
+  saveStorage(null, { replaceTheme: true, themeUi: b.ui });
   renderColorControls();
   setStatus('Тема импортирована из JSON');
 });
@@ -300,16 +408,23 @@ var backupMaxBytes = 5 * 1024 * 1024;
 
 if (backupExportBtn) {
   backupExportBtn.addEventListener('click', async function () {
-    var data = await safeStorageGet([sevenTvFavoritesKey, COMPOSER_TEMPLATES_KEY, SETTINGS_KEY], 'local');
+    // Ждём только операции, начатые до нажатия. Для всех разделов берём
+    // один снимок хранилища, даже если в панели ещё видна старая копия.
+    var pending = await Promise.allSettled(pendingBackupWrites);
+    // После отказа очистки сохранённая копия всё ещё содержит удаляемые ссылки.
+    if (pending.some(function (result) { return result.value?.musicClearFailed; })) {
+      setStatus('Не удалось очистить историю прослушивания. Резервная копия не создана.');
+      return;
+    }
+    var writeFailed = pending.some(function (result) { return result.status === 'rejected' || !result.value; });
+    var data = await safeStorageGet([SETTINGS_KEY, GRADIENT_KEY, PRESET_KEY, COMPOSER_TEMPLATES_KEY, sevenTvFavoritesKey, 'fpMusicHistory'], 'local');
     if (!data) {
       setStatus('Не удалось прочитать данные расширения. Резервная копия не создана.');
       return;
     }
-    var exportSettings = Object.assign({}, settings, {
-      ui: Object.assign({}, settings.ui, { userNotes: core.normalizeUserNotesMap(data[SETTINGS_KEY]?.ui?.userNotes) })
-    });
     var makeBlob = function (compact) {
-      var json = core.exportFullBackup(exportSettings, gradient, presets, data[COMPOSER_TEMPLATES_KEY], data[sevenTvFavoritesKey], compact);
+      var json = core.exportFullBackup(data[SETTINGS_KEY], data[GRADIENT_KEY], data[PRESET_KEY],
+        data[COMPOSER_TEMPLATES_KEY], data[sevenTvFavoritesKey], compact, data.fpMusicHistory);
       return new Blob([json], { type: 'application/json;charset=utf-8' });
     };
     var blob = makeBlob(false);
@@ -327,7 +442,9 @@ if (backupExportBtn) {
     a.click();
     a.remove();
     window.setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
-    setStatus('Полная резервная копия скачана');
+    setStatus(writeFailed
+      ? 'Часть изменений не сохранена. В копию вошли только сохранённые данные.'
+      : 'Полная резервная копия скачана');
   });
 }
 
@@ -356,6 +473,15 @@ async function confirmBackupImport(backup, beforeUi) {
       : backup.hasTemplates
       ? 'Настройки, заметки, темы и шаблоны будут заменены данными из файла.'
       : 'Настройки, заметки и темы будут заменены данными из файла. Текущие шаблоны сохранятся.') +
+    (backup.musicHistory === null
+      ? ' История прослушивания сохранится.'
+      : backup.musicHistory.length
+      ? ' История прослушивания будет заменена данными из файла.'
+      : ' История прослушивания будет очищена, так как в копии она пуста.') +
+    (backup.settings.ui.profileMusicEnabled && !beforeUi.profileMusicEnabled
+      ? ' Включится музыка в профилях. Возможны автозапуск и запросы к YouTube или к SoundCloud при наличии доступа.' : '') +
+    (backup.settings.ui.profileMusicHistory && !beforeUi.profileMusicHistory
+      ? ' Включится запись истории прослушивания на этом устройстве.' : '') +
     ' Избранные смайлы из копии добавятся к вашим.';
   // Escape при повторном открытии не должен повторять предыдущее решение.
   dialog.returnValue = '';
@@ -373,13 +499,14 @@ async function confirmBackupImport(backup, beforeUi) {
 async function restoreFullBackup(backup, raw, before, keys) {
   var errorMessage = 'Не удалось сохранить данные. Импорт прерван.';
   var importTimestamp, previousTemplates;
-  function persistBackup(favorites, local) {
+  var importOptions;
+  function persistBackup(favorites, local, hasFavoritesLock) {
     if (!local) return false;
     // Проверяем хранилище уже под блокировкой избранного. Событие onChanged
     // другой вкладки может прийти позже, а время двух записей может совпасть.
     var beforeUi = before[SETTINGS_KEY]?.ui;
     var currentUi = local[SETTINGS_KEY]?.ui;
-    var consentChanged = ['cloudSyncEnabled', 'sevenTvEnabled'].some(function (key) {
+    var consentChanged = ['cloudSyncEnabled', 'sevenTvEnabled', 'profileMusicEnabled', 'profileMusicHistory'].some(function (key) {
       return (beforeUi?.[key] === true) !== (currentUi?.[key] === true);
     });
     var templatesChanged = backup.hasTemplates &&
@@ -406,9 +533,19 @@ async function restoreFullBackup(backup, raw, before, keys) {
       [PRESET_KEY]: backup.presets
     };
     if (backup.hasTemplates) payload[COMPOSER_TEMPLATES_KEY] = backup.templates;
+    if (backup.musicHistory !== null) payload.fpMusicHistory = backup.musicHistory;
     if (favorites) payload[sevenTvFavoritesKey] = favorites;
     previousTemplates = composerTemplates;
+    importOptions = {
+      importing: true, hasFavoritesLock: hasFavoritesLock, sevenTvEnabled: beforeUi?.sevenTvEnabled === true,
+      settingsBefore: safeJsonSignature(local[SETTINGS_KEY]),
+      musicHistoryBefore: safeJsonSignature(before.fpMusicHistory),
+      templatesBefore: backup.hasTemplates ? safeJsonSignature(local[COMPOSER_TEMPLATES_KEY]) : undefined
+    };
     var saving = savePanelStorage(payload, function (error) {
+      if (error?.message === 'Favorites lock lost') {
+        errorMessage = 'Не удалось проверить избранное 7TV. Импорт прерван. Выберите файл ещё раз.';
+      }
       if (error?.message === 'Consent changed') {
         errorMessage = 'Выбор 7TV изменился в другой вкладке. Проверьте настройки и выберите файл ещё раз.';
       }
@@ -418,14 +555,13 @@ async function restoreFullBackup(backup, raw, before, keys) {
       if (error?.message === 'Templates changed') {
         errorMessage = 'Шаблоны изменились в другой вкладке. Импорт прерван. Проверьте шаблоны и выберите файл ещё раз.';
       }
+      if (error?.message === 'Music history changed') {
+        errorMessage = 'История прослушивания изменилась. Импорт прерван. Проверьте историю и выберите файл ещё раз.';
+      }
       if (/quota|disk full|out of space/i.test(String(error))) {
         errorMessage = 'Недостаточно места в хранилище расширения. Импорт прерван, прежние данные сохранены.';
       }
-    }, {
-      importing: true, sevenTvEnabled: beforeUi?.sevenTvEnabled === true,
-      settingsBefore: safeJsonSignature(local[SETTINGS_KEY]),
-      templatesBefore: backup.hasTemplates ? safeJsonSignature(local[COMPOSER_TEMPLATES_KEY]) : undefined
-    });
+    }, importOptions);
     importTimestamp = settingsStorageUpdatedAt;
     return saving;
   }
@@ -447,10 +583,10 @@ async function restoreFullBackup(backup, raw, before, keys) {
   // Пока ждали запись, другая вкладка или редактор могли сохранить более свежие данные.
   var templatesChanged = previousTemplates !== composerTemplates &&
     (!backup.hasTemplates || safeJsonSignature(composerTemplates) !== safeJsonSignature(backup.templates));
-  var changed = importTimestamp !== settingsStorageUpdatedAt || templatesChanged;
+  var changed = importOptions.reconciled || importTimestamp !== settingsStorageUpdatedAt || templatesChanged;
   if (changed) {
     if (pendingLocalSettingsWrite) await pendingLocalSettingsWrite;
-    var current = await safeStorageGet([SETTINGS_KEY, GRADIENT_KEY, PRESET_KEY, COMPOSER_TEMPLATES_KEY], 'local');
+    var current = await recoverPanelSnapshot([SETTINGS_KEY, GRADIENT_KEY, PRESET_KEY, COMPOSER_TEMPLATES_KEY]);
     if (!current) {
       setStatus('Копия сохранена. Обновите страницу для загрузки актуальных настроек.');
       return;
@@ -466,6 +602,7 @@ async function restoreFullBackup(backup, raw, before, keys) {
     if (backup.hasTemplates) composerTemplates = backup.templates;
   }
   selectedPreset = -1;
+  confirmedPanelBase = capturePanelBase(settings);
   if (typeof refreshComposerTemplatesUiHook === 'function') refreshComposerTemplatesUiHook();
   syncForumThemeRoot();
   syncUiControls();
@@ -499,7 +636,7 @@ if (backupImportBtn && backupFileInput) {
     try {
       var raw = await file.text();
       var keys = [SETTINGS_KEY, GRADIENT_KEY, PRESET_KEY, COMPOSER_TEMPLATES_KEY];
-      var before = await safeStorageGet(keys, 'local');
+      var before = await safeStorageGet(keys.concat('fpMusicHistory'), 'local');
       if (!before) {
         setStatus('Не удалось прочитать текущие настройки. Импорт прерван.');
         return;
