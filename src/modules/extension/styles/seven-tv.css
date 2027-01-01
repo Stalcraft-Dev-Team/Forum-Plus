@@ -1,4 +1,4 @@
-:is(.Post-body, .Post-preview, [data-fp-composer-preview]) img.emoji.fp-7tv-emote,
+:is(.Post-body, .Post-preview, [data-fp-composer-preview], .fp-tp-body) img.emoji.fp-7tv-emote,
 #forumplus-7tv-picker .fp-7tv-emote {
   display: inline-block;
   width: auto;

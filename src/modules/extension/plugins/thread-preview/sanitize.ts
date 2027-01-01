@@ -1,7 +1,7 @@
 import type { ReactionInfo, ThreadPreviewData, ThreadPreviewMedia } from './types';
 
 const ALLOWED_TAGS = new Set([
-  'P', 'BR', 'STRONG', 'B', 'EM', 'I', 'U', 'S', 'DEL', 'CODE', 'PRE',
+  'P', 'BR', 'STRONG', 'B', 'EM', 'I', 'U', 'S', 'DEL', 'SUB', 'CODE', 'PRE',
   'BLOCKQUOTE', 'UL', 'OL', 'LI', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6',
   'DETAILS', 'SUMMARY', 'HR', 'SPAN', 'DIV', 'A',
 ]);
@@ -150,21 +150,31 @@ export function sanitizePostHtmlForPreview(rawHtml: string): {
   return { html: wrapper.innerHTML, images, plainText };
 }
 
-function resolveCatalogReactionId(raw: unknown, catalog: ReactionInfo[]): string | null {
+function reactionKey(raw: unknown): string | null {
   if (raw == null || raw === false || raw === '' || raw === 'null' || raw === 'undefined') return null;
-  const val = String(raw).trim();
-  if (!val) return null;
-  const byId = catalog.find((r) => String(r.id) === val);
-  if (byId) return String(byId.id);
-  const byIdentifier = catalog.find((r) => r.identifier === val);
-  if (byIdentifier) return String(byIdentifier.id);
-  return val;
+  return String(raw).trim() || null;
+}
+
+// Имена и числовые ID приходят вперемешку. Каталог может загрузиться позже самого поста.
+export function resolvePreviewReactions(data: ThreadPreviewData, catalog: ReactionInfo[]): ThreadPreviewData {
+  const keys = new Map(catalog.map(r => [r.identifier, String(r.id)]));
+  // При совпадении с чужим именем приоритет у самого ID.
+  for (const r of catalog) keys.set(String(r.id), String(r.id));
+  const counts = new Map<string, number>();
+  for (const [key, count] of Object.entries(data.reactionCounts)) {
+    const id = keys.get(key) ?? key;
+    counts.set(id, (counts.get(id) || 0) + count);
+  }
+  return {
+    ...data,
+    reactionCounts: Object.fromEntries(counts),
+    userReaction: data.userReaction ? keys.get(data.userReaction) ?? data.userReaction : null,
+  };
 }
 
 function extractReactionCountsFromPost(
   post: any,
-  included: any[],
-  catalog: ReactionInfo[]
+  included: any[]
 ): { counts: Record<string, number>; userReaction: string | null } {
   const counts: Record<string, number> = {};
   let userReaction: string | null = null;
@@ -173,7 +183,7 @@ function extractReactionCountsFromPost(
   if (attrs.reactionCounts && typeof attrs.reactionCounts === 'object') {
     for (const [k, v] of Object.entries(attrs.reactionCounts)) {
       const n = Number(v);
-      const normKey = resolveCatalogReactionId(k, catalog) || String(k);
+      const normKey = reactionKey(k) || String(k);
       if (Number.isFinite(n) && n > 0) counts[normKey] = Math.floor(n);
     }
   }
@@ -181,9 +191,9 @@ function extractReactionCountsFromPost(
   const rawUr = attrs.userReactionIdentifier ?? attrs.userReaction ?? post?.relationships?.userReaction?.data;
   if (rawUr && typeof rawUr === 'object') {
     const id = rawUr.id ?? rawUr.reaction_id ?? rawUr.reactionId ?? rawUr.identifier;
-    userReaction = resolveCatalogReactionId(id, catalog);
+    userReaction = reactionKey(id);
   } else {
-    userReaction = resolveCatalogReactionId(rawUr, catalog);
+    userReaction = reactionKey(rawUr);
   }
 
   const postRelList = post?.relationships?.reactions?.data;
@@ -196,7 +206,7 @@ function extractReactionCountsFromPost(
       const item = incMap.get(`${ref.type}:${ref.id}`);
       const rAttrs = item?.attributes || {};
       const rId = item?.relationships?.reaction?.data?.id ?? rAttrs.reaction_id ?? rAttrs.reactionId ?? ref.id;
-      const key = resolveCatalogReactionId(rId, catalog);
+      const key = reactionKey(rId);
       if (key) counts[key] = (counts[key] || 0) + 1;
     }
   }
@@ -225,8 +235,7 @@ export function parseFlarumDiscussionJsonApi(
   postJson: any,
   origin: string,
   fallbackTitle: string,
-  fallbackUrl: string,
-  catalog: ReactionInfo[] = []
+  fallbackUrl: string
 ): ThreadPreviewData | null {
   const disc = discJson?.data;
   if (!disc || !disc.id) return null;
@@ -242,6 +251,8 @@ export function parseFlarumDiscussionJsonApi(
   const directPost = Array.isArray(postJson?.data) ? postJson.data[0] : postJson?.data;
   const firstPostIdRef = directPost?.id ?? extractFirstPostIdFromDiscussionJson(discJson);
   const firstPost = directPost || (firstPostIdRef ? incByKey.get(`posts:${firstPostIdRef}`) : null) || null;
+  // Одной ссылки на пост недостаточно для показа карточки и выдачи кнопок реакции.
+  if (!firstPost?.attributes) return null;
 
   const authorRefId =
     firstPost?.relationships?.user?.data?.id ??
@@ -252,7 +263,7 @@ export function parseFlarumDiscussionJsonApi(
   const discAttrs = disc.attributes || {};
 
   const parsedBody = sanitizePostHtmlForPreview(String(postAttrs.contentHtml || postAttrs.content || ''));
-  const { counts, userReaction } = extractReactionCountsFromPost(firstPost, included, catalog);
+  const { counts, userReaction } = extractReactionCountsFromPost(firstPost, included);
 
   const slug = String(discAttrs.slug || `${disc.id}`);
   const url = fallbackUrl || `${origin}/d/${slug}`;

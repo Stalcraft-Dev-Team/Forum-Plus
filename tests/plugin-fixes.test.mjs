@@ -20,6 +20,7 @@ class ElementStub extends EventTarget {
   };
 
   constructor(tag = 'div', cls = '') { super(); this.tagName = tag; this.className = cls; }
+  get parentNode() { return this.parentElement; }
   setAttribute(name, value) { this[name] = value; }
   getAttribute(name) { return this[name] ?? null; }
   hasAttribute(name) { return name in this; }
@@ -27,6 +28,12 @@ class ElementStub extends EventTarget {
   appendChild(node) { this.children.push(node); node.parentElement = this; node.isConnected = true; }
   append(...nodes) { nodes.forEach(node => this.appendChild(node)); }
   replaceChildren(...nodes) { this.children = []; this.append(...nodes); }
+  replaceWith(node) {
+    const siblings = this.parentElement.children;
+    siblings.splice(siblings.indexOf(this), 1, node);
+    node.parentElement = this.parentElement;
+    this.parentElement = null;
+  }
   set innerHTML(_) { this.replaceChildren(); }
   set textContent(value) { this.childNodes = [{ nodeType: 3, nodeValue: String(value) }]; }
   get textContent() { return this.childNodes?.[0]?.nodeValue ?? ''; }
@@ -719,10 +726,12 @@ test('Временный отказ и поздний ответ не включ
   });
 });
 
-async function previewFixture() {
+async function previewFixture({ realBridge = false } = {}) {
   const env = environment();
   const { load, document, cache } = env;
-  let mutations, clones = 0, scans = 0;
+  let changed, mutations, clones = 0, scans = 0;
+  env.scope.chrome = { storage: { onChanged: { addListener(fn) { changed = fn; }, removeListener() {} } } };
+  const syncSettings = value => changed({ 'fpp_mod_thread-preview_settings': { newValue: value } }, 'local');
   const rows = ['1', '2'].map(id => {
     const row = new ElementStub('div', 'DiscussionListItem');
     const title = new ElementStub('h3');
@@ -739,7 +748,9 @@ async function previewFixture() {
     return ElementStub.prototype.querySelectorAll.call(document, s);
   };
   const pending = [];
-  cache.set('thread-preview/bridge', {
+  if (realBridge) cache.set('quick-reaction/sandboxBridge', { callBridge: async () => null });
+  else cache.set('thread-preview/bridge', {
+    prepareReactionCatalog: () => null,
     fetchThreadPreview: async id => ({
       discussionId: id, firstPostId: id, title: 'Тема', authorName: 'TestAuthor', canReact: true,
       reactionCounts: { 1: 2 }, images: [],
@@ -754,14 +765,150 @@ async function previewFixture() {
   });
   const plugin = load('thread-preview/index').threadPreviewPlugin;
   plugin.init({
-    storage: { get: async () => ({}), getOrNull: async () => ({}) },
+    storage: { prefix: 'fpp_mod_thread-preview_', get: async () => ({}), getOrNull: async () => ({}) },
     onCleanup() {}, registerStyle() {}, registerPanel() {}, refreshPanel() {},
     observeDom(fn) { mutations = fn; return () => {}; },
   });
   await flush();
   const open = async i => { rows[i].querySelector('.fp-tp-feed-btn').click(); await flush(); };
-  return { ...env, rows, open, pending, mutations, counts: () => ({ clones, scans }) };
+  return { ...env, rows, open, pending, mutations, syncSettings, counts: () => ({ clones, scans }) };
 }
+
+async function previewCatalogFixture() {
+  const env = await previewFixture({ realBridge: true });
+  const { scope, document, cache } = env;
+  const gate = Promise.withResolvers();
+  const calls = [];
+  scope.window.location = { origin: 'https://forum.exbo.net' };
+  scope.AbortSignal = AbortSignal;
+  scope.DOMParser = class { parseFromString() { return { body: {} }; } };
+  const reply = data => ({ ok: true, json: async () => ({ data }) });
+  scope.fetch = async url => {
+    const path = new URL(url).pathname;
+    calls.push(path);
+    if (path === '/api/reactions') return gate.promise;
+    const id = path.split('/').at(-1);
+    if (path.startsWith('/api/discussions/')) {
+      return reply({ id, attributes: { title: 'Тема ' + id }, relationships: { firstPost: { data: { id } } } });
+    }
+    return reply({ id, attributes: { reactionCounts: { cat: Number(id) }, userReactionIdentifier: 'cat' } });
+  };
+  const finish = async () => {
+    gate.resolve(reply([{ id: '42', attributes: { identifier: 'cat', display: '🐈', type: 'emoji' } }]));
+    await flush();
+  };
+  const pill = () => document.querySelector('.fp-tp-react-pill');
+  const catalogs = () => calls.filter(path => path === '/api/reactions').length;
+  return { ...env, gate, finish, catalogs, pill, bridge: cache.get('quick-reaction/sandboxBridge') };
+}
+
+test('Превью показывает пост до загрузки реакций, поздний каталог обновляет только текущую тему (#218)', async () => {
+  const { document, open, finish, catalogs, pill, bridge } = await previewCatalogFixture();
+  await open(0);
+  assert.ok(!document.querySelector('.fp-tp-status'));
+  assert.equal(pill(), null);
+  await open(1);
+  const body = document.querySelector('.fp-tp-body');
+  body.scrollTop = 137;
+  assert.equal(catalogs(), 1);
+  await finish();
+  assert.equal(document.querySelector('.fp-tp-title').textContent, 'Тема 2');
+  assert.equal(document.querySelector('.fp-tp-body'), body);
+  assert.equal(body.scrollTop, 137);
+  assert.equal(pill().title, 'Реакция :cat: (2)');
+  assert.ok(pill().classList.contains('is-active'));
+  await open(0);
+  assert.equal(pill().title, 'Реакция :cat: (1)');
+  assert.equal(catalogs(), 1);
+  let reaction;
+  bridge.callBridge = async (type, data) => { reaction = [type, data.postId, data.reactionId]; return { ok: false }; };
+  pill().click();
+  assert.deepEqual(reaction, ['react', '1', '42']);
+  await flush();
+});
+
+test('Отложенный каталог различает ID, имя и неизвестный код без изменения исходных данных (#218)', () => {
+  const { load } = environment();
+  const { resolvePreviewReactions } = load('thread-preview/sanitize');
+  const raw = { reactionCounts: { cat: 1, 42: 2, other: 4 }, userReaction: 'cat' };
+  const catalog = [{ id: '42', identifier: 'cat' }, { id: '77', identifier: '42' }];
+  const resolved = resolvePreviewReactions(raw, catalog);
+  assert.deepEqual({ ...resolved.reactionCounts }, { 42: 3, other: 4 });
+  assert.equal(resolved.userReaction, '42');
+  assert.equal(resolvePreviewReactions(resolved, catalog).userReaction, '42');
+  assert.equal(raw.userReaction, 'cat');
+  assert.equal(raw.reactionCounts.cat, 1);
+});
+
+test('При выключенных реакциях превью не запрашивает каталог, поздний ответ не возвращает кнопки (#218)', async () => {
+  const { document, open, syncSettings, catalogs, finish, pill } = await previewCatalogFixture();
+  syncSettings({ showReactions: false });
+  await open(0);
+  assert.equal(catalogs(), 0);
+  const body = document.querySelector('.fp-tp-body');
+  syncSettings({});
+  assert.equal(catalogs(), 1);
+  syncSettings({ showReactions: false });
+  await finish();
+  assert.equal(pill(), null);
+  syncSettings({});
+  assert.equal(pill().title, 'Реакция :cat: (1)');
+  assert.equal(document.querySelector('.fp-tp-body'), body);
+  assert.equal(catalogs(), 1);
+});
+
+test('При отказе каталога превью сохраняет пост, повторное открытие позволяет догрузить реакции (#218)', async () => {
+  const { scope, document, open, gate, catalogs, pill } = await previewCatalogFixture();
+  await open(0);
+  const body = document.querySelector('.fp-tp-body');
+  gate.reject(new Error('offline'));
+  await flush();
+  assert.equal(document.querySelector('.fp-tp-body'), body);
+  assert.ok(document.querySelector('.fp-tp-foot'));
+  assert.equal(catalogs(), 1);
+  scope.fetch = async url => {
+    assert.ok(url.endsWith('/api/reactions'));
+    return { ok: true, json: async () => ({ data: [{ id: '42', attributes: { identifier: 'cat' } }] }) };
+  };
+  await open(0);
+  assert.equal(pill().title, 'Реакция :cat: (1)');
+  assert.ok(pill().classList.contains('is-active'));
+});
+
+test('Ошибку чтения первого поста нельзя принять за пустой пост, повторное открытие делает новый запрос (#218)', async () => {
+  const { scope, document, open, finish, pill } = await previewCatalogFixture();
+  const fetch = scope.fetch;
+  let posts = 0;
+  scope.fetch = url => url.includes('/api/posts/') && ++posts === 1 ? { ok: false, status: 503 } : fetch(url);
+  await finish();
+  await open(0);
+  assert.ok(document.querySelector('.fp-tp-err'));
+  assert.ok(!document.querySelector('.fp-tp-status'));
+  assert.ok(!document.querySelector('.fp-tp-meta'));
+  assert.ok(!document.querySelector('.fp-tp-add-btn'));
+  await open(0);
+  assert.equal(posts, 2);
+  assert.ok(!document.querySelector('.fp-tp-err'));
+  assert.equal(pill().title, 'Реакция :cat: (1)');
+});
+
+test('Если первый пост уже пришёл вместе с темой, превью использует его при сбое отдельного запроса (#218)', async () => {
+  const { scope, document, open, finish, pill } = await previewCatalogFixture();
+  const fetch = scope.fetch;
+  scope.fetch = url => {
+    if (url.includes('/api/posts/')) throw new Error('offline');
+    if (!url.includes('/api/discussions/')) return fetch(url);
+    return { ok: true, json: async () => ({
+      data: { id: '1', relationships: { firstPost: { data: { id: '57' } } } },
+      included: [{ type: 'posts', id: '57', attributes: { reactionCounts: { cat: 2 }, canReact: false } }],
+    }) };
+  };
+  await finish();
+  await open(0);
+  assert.ok(!document.querySelector('.fp-tp-err'));
+  assert.equal(pill().title, 'Реакция :cat: (2)');
+  assert.equal(pill().disabled, true);
+});
 
 test('Открытая карточка следует за видимой областью при повороте, закрытие снимает отложенный пересчёт (#140)', () => {
   const { scope, document, load, timers } = environment();
@@ -799,6 +946,130 @@ test('Открытая карточка следует за видимой об�
   assert.equal(timers.size, 0);
 });
 
+test('Подсказка кнопки закрепления в превью всегда называет следующее действие (#175)', async () => {
+  const { open, document } = await previewFixture();
+  await open(0);
+  const pin = document.querySelector('.fp-tp-icon-btn');
+  for (const pinned of [false, true, false]) {
+    const title = pinned ? 'Открепить превью' : 'Закрепить превью';
+    assert.equal(pin.classList.contains('is-pinned'), pinned);
+    assert.equal(pin.title, title);
+    assert.equal(pin.getAttribute('aria-label'), title);
+    pin.click();
+  }
+});
+
+test('Открытая карточка применяет настройки фото и реакций из другой вкладки без замены смайлов (#175)', async () => {
+  const { open, document, cache, pending, syncSettings } = await previewFixture();
+  const bridge = cache.get('thread-preview/bridge');
+  const data = await bridge.fetchThreadPreview('1');
+  bridge.fetchThreadPreview = async () => ({ ...data, bodyHtml: 'image', images: [{ src: 'test.png' }] });
+  stubPreviewImage(document);
+  await open(0);
+  const body = document.querySelector('.fp-tp-body');
+  const smile = new ElementStub('img', 'fp-7tv-emote');
+  body.append(smile);
+  const photo = () => document.querySelector('.fp-tp-img-wrap');
+  const pill = () => document.querySelector('.fp-tp-react-pill');
+  assert.ok(photo());
+  document.querySelector('.fp-tp-add-btn').click();
+  const old = pill();
+  syncSettings({ showImages: false, showReactions: false });
+  assert.equal(photo(), null);
+  assert.equal(pill(), null);
+  old.click();
+  assert.equal(pending.length, 0);
+  document.documentElement.classList.add('fp-media-lightbox-on');
+  syncSettings({});
+  assert.equal(photo().disabled, false);
+  assert.equal(document.querySelector('.fp-tp-picker').hidden, true);
+  pill().click();
+  syncSettings({ showReactions: false });
+  pending[0].resolve({ ok: true });
+  await flush();
+  assert.equal(pill(), null);
+  assert.ok(photo());
+  syncSettings({ showImages: false });
+  assert.equal(pill().disabled, false);
+  assert.equal(photo(), null);
+  assert.equal(document.querySelector('.fp-7tv-emote'), smile);
+  syncSettings({ enabled: false });
+  syncSettings({});
+  assert.equal(document.querySelector('.fp-tp-body'), null);
+});
+
+test('Увеличение медиа не закрывает превью темы по таймеру ухода мыши (#217)', async () => {
+  const { document, timers, open } = await previewFixture();
+  const viewer = new ElementStub();
+  viewer.id = 'forumplus-media-lightbox';
+  viewer.hidden = true;
+  document.body.append(viewer);
+  await open(0);
+  const card = document.getElementById('fp-thread-preview-card');
+  const leave = () => card.dispatchEvent(Object.assign(new Event('pointerleave'), { pointerType: 'mouse' }));
+  const runTimers = () => {
+    const queued = [...timers.values()];
+    timers.clear();
+    queued.forEach(fn => fn());
+  };
+  leave();
+  viewer.hidden = false;
+  runTimers();
+  assert.equal(card.hidden, false);
+  leave();
+  viewer.hidden = true;
+  runTimers();
+  assert.equal(card.hidden, false);
+  leave();
+  runTimers();
+  assert.equal(card.hidden, true);
+});
+
+test('При реакции превью сохраняет прокрутку и смайл, но заменяет изменённое сообщение (#217)', async () => {
+  const { open, document, pending, cache } = await previewFixture();
+  const bridge = cache.get('thread-preview/bridge');
+  const current = await bridge.fetchThreadPreview('1');
+  const body = () => document.querySelector('.fp-tp-body');
+  const react = () => document.querySelector('.fp-tp-react-pill').click();
+  await open(0);
+  const original = body();
+  const smile = new ElementStub('img', 'fp-7tv-emote');
+  original.append(smile);
+  original.scrollTop = 395;
+  const checkReading = () => {
+    assert.ok(body() === original);
+    assert.equal(body().scrollTop, 395);
+    assert.equal(body().querySelector('.fp-7tv-emote'), smile);
+    assert.equal(document.querySelectorAll('.fp-tp-foot').length, 1);
+  };
+  react();
+  checkReading();
+  pending[0].resolve({ ok: false, error: 'Ошибка' });
+  await flush();
+  checkReading();
+  assert.ok(document.querySelector('.fp-tp-err'));
+  react();
+  assert.equal(document.querySelector('.fp-tp-err'), null);
+  bridge.fetchThreadPreview = async () => ({ ...current, replyCount: 17, reactionCounts: { 1: 3 }, userReaction: '1' });
+  pending[1].resolve({ ok: true });
+  await flush();
+  checkReading();
+  assert.match(document.querySelector('.fp-tp-meta').querySelector('span:last-child').textContent, /17/);
+  assert.ok(document.querySelector('.fp-tp-react-pill').classList.contains('is-active'));
+  react();
+  bridge.fetchThreadPreview = async () => ({ ...current, plainExcerpt: 'Новый текст' });
+  pending[2].resolve({ ok: true });
+  await flush();
+  assert.notEqual(body(), original);
+  assert.equal(body().querySelector('p').textContent, 'Новый текст');
+  const updated = body();
+  react();
+  bridge.fetchThreadPreview = async () => ({ ...current, plainExcerpt: 'Новый текст', firstPostId: '44' });
+  pending[3].resolve({ ok: true });
+  await flush();
+  assert.notEqual(body(), updated);
+});
+
 test('Успех и отказ снова разрешают реакции, ответ другой темы не меняет открытую карточку', async () => {
   const { document, open, pending } = await previewFixture();
   const pill = () => document.querySelector('.fp-tp-react-pill');
@@ -827,6 +1098,41 @@ test('Успех и отказ снова разрешают реакции, о�
   assert.deepEqual(pending.map(p => p.id), ['1', '1', '1', '2']);
 });
 
+test('Превью темы сохраняет sub с ID смайла 7TV без исходных атрибутов (#175)', () => {
+  const { scope, document, load } = environment();
+  const id = '01JZ54YA1PWPA4H1V7X5NAHK5G';
+  const text = nodeValue => ({ nodeType: 3, nodeValue });
+  const sub = Object.assign(new ElementStub('SUB'), { nodeType: 1, childNodes: [text(id)], className: 'foreign' });
+  const root = { childNodes: [text(':7tv'), sub, text('BLYA:')] };
+  scope.DOMParser = class { parseFromString() { return { body: { firstElementChild: root } }; } };
+  let wrapper;
+  document.implementation = { createHTMLDocument: () => ({
+    createElement(tag) {
+      const el = new ElementStub(tag);
+      wrapper ??= el;
+      return el;
+    },
+    createTextNode: text
+  }) };
+  load('thread-preview/sanitize').sanitizePostHtmlForPreview(':7tv<sub class="foreign">' + id + '</sub>BLYA:');
+  const [before, clean, after] = wrapper.children;
+  assert.deepEqual([before.nodeValue, clean.tagName, clean.className, clean.children[0].nodeValue, after.nodeValue],
+    [':7tv', 'sub', '', id, 'BLYA:']);
+});
+
+function stubPreviewImage(document) {
+  document.createComment = () => new ElementStub('comment');
+  const create = document.createElement;
+  document.createElement = tag => {
+    const node = create(tag);
+    Object.defineProperty(node, 'innerHTML', { set(html) {
+      this.replaceChildren();
+      if (html === 'image') this.appendChild(new ElementStub('button', 'fp-tp-img-wrap'));
+    } });
+    return node;
+  };
+}
+
 test('Превью без firstPost передаёт просмотрщику реальный номер поста либо скрывает переход (#119)', () => {
   const { scope, document, load } = environment();
   scope.DOMParser = class { parseFromString() { return { body: {} }; } };
@@ -837,15 +1143,7 @@ test('Превью без firstPost передаёт просмотрщику р
   document.documentElement.classList.add('fp-media-lightbox-on');
   let opened;
   scope.window.__FPP_OPEN_LIGHTBOX__ = items => { opened = items[0]; };
-  const create = document.createElement;
-  document.createElement = tag => {
-    const node = create(tag);
-    Object.defineProperty(node, 'innerHTML', { set(html) {
-      this.replaceChildren();
-      if (html === 'image') this.appendChild(new ElementStub('button', 'fp-tp-img-wrap'));
-    } });
-    return node;
-  };
+  stubPreviewImage(document);
   for (const [number, expected] of [[4, 4], ['12', 12], [undefined, null], [0, null], [1.5, null]]) {
     const data = parseFlarumDiscussionJsonApi({
       data: { id: '23', relationships: { posts: { data: [{ id: '315' }] } } },
@@ -1944,9 +2242,12 @@ async function sevenTvPostFixture(editing, options = {}) {
     ElementStub.prototype.matches.call(body, s);
   const code = options.code ?? (editing ? ':Fresh:' : ':7tv~' + 'a'.repeat(24) + '~Cat:');
   const text = { data: code, nodeValue: code, parentElement: body,
-    replaceWith(fragment) { body.append(fragment.span); } };
+    replaceWith(fragment) { body.append(...fragment.children); } };
   document.createElement = tag => Object.assign(new ElementStub(tag), { dataset: {} });
-  document.createDocumentFragment = () => ({ append(_, span) { if (span) this.span = span; } });
+  document.createDocumentFragment = () => ({
+    children: [],
+    append(...values) { this.children.push(...values.filter(value => value instanceof ElementStub)); }
+  });
   document.createTreeWalker = (root, _, filter) => {
     let remaining = root === body && !body.children.length && filter.acceptNode(text) === 1;
     return { currentNode: text, nextNode() { const hit = remaining; remaining = false; return hit; } };

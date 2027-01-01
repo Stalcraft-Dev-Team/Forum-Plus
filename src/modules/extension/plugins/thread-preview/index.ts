@@ -1,9 +1,12 @@
 import { addChromeStorageChangeListener } from '../pluginSandbox';
 import type { ForumPlusPlugin, PluginContext } from '../types';
-import { fetchThreadPreview, invalidatePreviewCache, togglePreviewPostReaction, updateCachedPreviewReaction } from './bridge';
+import {
+  fetchThreadPreview, getCachedReactionCatalog, invalidatePreviewCache, prepareReactionCatalog,
+  togglePreviewPostReaction, updateCachedPreviewReaction,
+} from './bridge';
 import { createPreviewCardController } from './cardRenderer';
 import { renderThreadPreviewPanel } from './panel';
-import { extractThreadRefFromItem } from './sanitize';
+import { extractThreadRefFromItem, resolvePreviewReactions } from './sanitize';
 import { THREAD_PREVIEW_CSS } from './styles';
 import { DEFAULT_PREVIEW_SETTINGS, normalizePreviewSettings, type ThreadPreviewData, type ThreadPreviewSettings } from './types';
 
@@ -77,12 +80,13 @@ export const threadPreviewPlugin: ForumPlusPlugin = {
       else window.location.href = url;
     };
 
+    let waitingForCatalog = false;
+    const displaySettings = () => waitingForCatalog ? { ...settings, showReactions: false } : settings;
     const cardCtrl = createPreviewCardController({
       onNavigateUrl: navigateToUrl,
       onToggleReaction: async (data: ThreadPreviewData, reactionId: string) => {
         const prev = data.userReaction;
         const next = prev === reactionId ? null : reactionId;
-        updateCachedPreviewReaction(data.discussionId, prev, next);
         const optimisticCounts = { ...data.reactionCounts };
         if (prev) {
           const dec = (optimisticCounts[prev] || 1) - 1;
@@ -90,22 +94,24 @@ export const threadPreviewPlugin: ForumPlusPlugin = {
           else optimisticCounts[prev] = dec;
         }
         if (next) optimisticCounts[next] = (optimisticCounts[next] || 0) + 1;
-        cardCtrl.showData({ ...data, reactionCounts: optimisticCounts, userReaction: next }, settings);
+        const optimistic = { ...data, reactionCounts: optimisticCounts, userReaction: next };
+        updateCachedPreviewReaction(optimistic);
+        cardCtrl.showData(optimistic, displaySettings());
 
         const res = await togglePreviewPostReaction(data.firstPostId, reactionId);
         invalidatePreviewCache(data.discussionId);
         const isCurrent = () => !destroyed && cardCtrl.getActiveDiscussionId() === data.discussionId;
         if (!isCurrent()) return;
         if (!res.ok && !res.uncertain) {
-          cardCtrl.showData(data, settings);
+          cardCtrl.showData(data, displaySettings());
           cardCtrl.showError(res.error || 'Не удалось поставить реакцию.');
           return;
         }
         const fresh = await fetchThreadPreview(data.discussionId, data.title, data.url, true).catch(() => null);
         if (!isCurrent()) return;
-        if (fresh) cardCtrl.showData(fresh, settings);
-        if (res.uncertain && (!fresh || fresh.userReaction !== next)) {
-          if (!fresh) cardCtrl.showData(data, settings);
+        if (fresh) cardCtrl.showData(fresh, displaySettings());
+        if (res.uncertain && (!fresh || resolvePreviewReactions(fresh, getCachedReactionCatalog()).userReaction !== next)) {
+          if (!fresh) cardCtrl.showData(data, displaySettings());
           cardCtrl.showError(res.error || 'Не удалось подтвердить реакцию.');
         } else if (!fresh) {
           cardCtrl.showError('Реакция отправлена, но обновить превью не удалось.');
@@ -114,18 +120,32 @@ export const threadPreviewPlugin: ForumPlusPlugin = {
     });
     disposables.push(() => cardCtrl.destroy());
 
+    // Загрузка каталога не задерживает сообщение. Показываем кнопки только в текущей карточке.
+    const prepareReactions = () => {
+      if (!settings.showReactions || waitingForCatalog) return;
+      const pending = prepareReactionCatalog();
+      if (!pending) return;
+      waitingForCatalog = true;
+      void pending.then(() => {
+        waitingForCatalog = false;
+        if (!destroyed && settings.showReactions) cardCtrl.updateSettings(settings);
+      });
+    };
+
     const openPreviewForItem = async (itemEl: HTMLElement) => {
       const ref = extractThreadRefFromItem(itemEl);
       if (!ref || destroyed) return;
       cardCtrl.showLoading(itemEl, ref.id, ref.title, ref.url);
+      prepareReactions();
+      const loadError = 'Не удалось загрузить первое сообщение. Откройте превью ещё раз.';
       try {
         const data = await fetchThreadPreview(ref.id, ref.title, ref.url);
         if (destroyed || cardCtrl.getActiveDiscussionId() !== ref.id) return;
-        if (data) cardCtrl.showData(data, settings);
-        else cardCtrl.showError('Не удалось загрузить содержимое темы.');
+        if (data) cardCtrl.showData(data, displaySettings());
+        else cardCtrl.showError(loadError);
       } catch {
         if (!destroyed && cardCtrl.getActiveDiscussionId() === ref.id) {
-          cardCtrl.showError('Ошибка загрузки превью темы.');
+          cardCtrl.showError(loadError);
         }
       }
     };
@@ -256,12 +276,17 @@ export const threadPreviewPlugin: ForumPlusPlugin = {
 
     const applySyncedSettings = (nextRaw: unknown) => {
       settingsRevision++;
+      const previous = settings;
       settings = normalizePreviewSettings(nextRaw);
       if (!settings.enabled) {
         clearHoverTimer();
         cardCtrl.hide(true);
         document.querySelectorAll('.fp-tp-feed-btn').forEach((b) => b.remove());
       } else {
+        if (previous.showImages !== settings.showImages || previous.showReactions !== settings.showReactions) {
+          if (!previous.showReactions && cardCtrl.isVisible()) prepareReactions();
+          cardCtrl.updateSettings(displaySettings());
+        }
         injectButtons();
       }
       ctx.refreshPanel();

@@ -7108,6 +7108,84 @@ test('После восстановления каталога обновляю�
   assert.equal(requests, 0);
 });
 
+test('7TV обрабатывает открытую и повторно показанную карточку темы, не ищет имена из неё и возвращает текст (#175)', async () => {
+  const { ctx, document } = sevenTvLightboxContext();
+  const id = 'a'.repeat(26), original = ':7tv~' + id + '~Cat: :Unknown:';
+  const body = { isConnected: true, closest: () => null, querySelector: () => null };
+  let content = [original], changes, searches = 0;
+  const create = document.createElement;
+  document.createElement = tag => Object.assign(create(tag), {
+    dataset: {}, replaceWith(value) { content.splice(content.indexOf(this), 1, value); }
+  });
+  const spans = () => content.filter(s => typeof s !== 'string');
+  const names = () => spans().map(span => span.children[0].children[0].alt);
+  document.body = {};
+  document.createDocumentFragment = () => document.createElement('fragment');
+  document.querySelectorAll = s => s.includes('.fp-7tv-text') ? spans() : s.includes('.fp-tp-body') ? [body] : [];
+  document.createTreeWalker = el => {
+    assert.equal(el, body);
+    const nodes = content.filter(s => typeof s === 'string' && s.trim()).map(data => ({
+      data, parentElement: { closest: s => s.includes('.fp-tp-body') },
+      replaceWith(fragment) { content.splice(content.indexOf(data), 1, ...fragment.children); }
+    }));
+    return { nextNode() { return this.currentNode = nodes.shift(); } };
+  };
+  ctx.window.removeEventListener = () => {};
+  Object.assign(ctx, {
+    queueMicrotask, NodeFilter: { SHOW_TEXT: 4 }, getExtensionStorage: () => ({}), safeStorageGet: async () => ({}),
+    chrome: { storage: { onChanged: { addListener(fn) { changes = fn; }, removeListener() {} } },
+      runtime: { sendMessage: async () => null, connect() { searches++; } } },
+    createSevenTvPicker: () => ({ mount() {}, destroy() {} })
+  });
+  vm.runInContext(transformSync(read('content/seven-tv.ts'), { loader: 'ts' }).code, ctx);
+  const show = () => document.dispatchEvent(new Event('fpp-thread-preview-render'));
+  const session = ctx.startSevenTv();
+  await flush();
+  assert.deepEqual(names(), ['Cat']);
+  content = [original];
+  show();
+  show();
+  assert.deepEqual(names(), ['Cat']);
+  assert.equal(searches, 0);
+  changes({ 'fpp_mod_seven-tv_knownNames': { newValue: [{ name: 'Unknown', id }] } }, 'local');
+  assert.deepEqual(names(), ['Cat', 'Unknown']);
+  session.destroy();
+  show();
+  assert.equal(content.join(''), original);
+  assert.deepEqual(content, [':7tv~' + id + '~Cat:', ' ', ':Unknown:']);
+});
+
+test('7TV извлекает целые текстовые узлы по краям sub, сохраняя непустой текст рядом (#175)', () => {
+  const { ctx, document } = sevenTvLightboxContext();
+  class Text {
+    constructor(data) { this.data = data; this.length = data.length; }
+  }
+  Object.assign(ctx, { Text, NodeFilter: { SHOW_TEXT: 4, FILTER_ACCEPT: 1, FILTER_REJECT: 2 } });
+  const create = document.createElement;
+  document.createElement = tag => Object.assign(create(tag), { dataset: {} });
+  for (const [prefix, suffix] of [['', ''], ['До ', ''], ['', ' после'], ['До ', ' после']]) {
+    const before = new Text(prefix + ':7tv'), after = new Text('Cat:' + suffix);
+    const id = new Text('a'.repeat(26));
+    id.parentElement = { nodeName: 'SUB', tagName: 'SUB', childNodes: [id], textContent: id.data,
+      previousSibling: before, nextSibling: after, closest: () => null };
+    document.createTreeWalker = (_body, _kind, filter) => {
+      let next = filter.acceptNode(id) === 1;
+      return { currentNode: id, nextNode() { const hit = next; next = false; return hit; } };
+    };
+    let left, right, inserted;
+    document.createRange = () => ({
+      setStartBefore(node) { assert.equal(node, before); left = null; },
+      setEndAfter(node) { assert.equal(node, after); right = null; },
+      setStart(node, index) { left = node.data.slice(0, index); },
+      setEnd(node, index) { right = node.data.slice(index); },
+      extractContents: () => ({}), insertNode(node) { inserted = node; }
+    });
+    ctx.renderSevenTvFormattedLegacyCodes({ querySelector: () => id.parentElement });
+    assert.deepEqual([left, right], [prefix || null, suffix || null]);
+    assert.equal(inserted.children[0].children[0].alt, 'Cat');
+  }
+});
+
 test('Исчезнувший из набора короткий код 7TV получает новый ID, явный ID остаётся прежним (#119)', async () => {
   const { ctx, document } = sevenTvLightboxContext();
   const a = 'a'.repeat(24), b = 'b'.repeat(24);
@@ -7172,7 +7250,8 @@ test('Отключение 7TV возвращает код в чужой пос�
     return {
       nextNode() { const hit = remaining; remaining = false; return hit; },
       currentNode: { data: original, replaceWith(fragment) {
-        content = fragment.children[1];
+        assert.equal(fragment.children.length, 1);
+        content = fragment.children[0];
         content.replaceWith = value => { content = value; };
       } }
     };

@@ -6,8 +6,11 @@ type SevenTvCatalog = Map<string, string>;
 type SevenTvEmote = { name: string; id: string };
 type SevenTvSearchPage = { items: SevenTvEmote[]; hasMore: boolean };
 
-const sevenTvIgnoredSelector = 'code, pre, a, script, style, textarea, [data-fpp-plugin-node]';
-const sevenTvPreviewSelector = '.Composer, .TextEditor, .Post-preview, .Post--preview, .CommentPost.editing, [data-fp-composer-preview]';
+// Карточка принадлежит плагину. Читаем только текст сообщения, пропуская подписи картинок и вложенные узлы плагинов.
+const sevenTvThreadCard = '#fp-thread-preview-card[data-fpp-plugin-node="thread-preview"]';
+const sevenTvThreadBody = sevenTvThreadCard + ' > .fp-tp-body';
+const sevenTvIgnoredSelector = 'code, pre, a, script, style, textarea, .fp-tp-img-wrap, [data-fpp-plugin-node]:not(' + sevenTvThreadCard + ')';
+const sevenTvPreviewSelector = '.Composer, .TextEditor, .Post-preview, .Post--preview, .CommentPost.editing, [data-fp-composer-preview], ' + sevenTvThreadBody;
 const sevenTvIdentifiedEmote = ':7tv~([A-Za-z0-9]{24,26})~([A-Za-z0-9%-]{1,1200}):';
 const sevenTvTokens = new RegExp(sevenTvIdentifiedEmote + '|(?<![\\p{L}\\p{N}_]):([^\\s:]{1,100}):(?![\\p{L}\\p{N}_])', 'gu');
 const sevenTvOriginals = new WeakMap<Element, string | DocumentFragment>();
@@ -186,8 +189,12 @@ function renderSevenTvFormattedLegacyCodes(body: Element): void {
     if (!code) continue;
     const { before, after, start, end, name, id } = code;
     const range = document.createRange();
-    range.setStart(before, start);
-    range.setEnd(after, end);
+    // При полном совпадении забираем весь узел. Иначе после каждого
+    // выключения и включения 7TV остаются пустые края текстовых узлов.
+    if (start === 0) range.setStartBefore(before);
+    else range.setStart(before, start);
+    if (end === after.length) range.setEndAfter(after);
+    else range.setEnd(after, end);
     const span = createSevenTvReplacement(name, id);
     sevenTvOriginals.set(span, range.extractContents());
     range.insertNode(span);
@@ -237,11 +244,12 @@ function createSevenTvPostRenderer(
         const span = createSevenTvReplacement(name, id);
         sevenTvOriginals.set(span, match[0]);
         if (!match[1]) sevenTvShortCodes.set(span, { name, id });
-        output.append(text.slice(end, match.index), span);
+        if (match.index > end) output.append(text.slice(end, match.index));
+        output.append(span);
         end = match.index + match[0].length;
       }
       if (output) {
-        output.append(text.slice(end));
+        if (end < text.length) output.append(text.slice(end));
         replacements.push([node, output]);
       } else if (!unresolved) {
         checked.set(node, text);

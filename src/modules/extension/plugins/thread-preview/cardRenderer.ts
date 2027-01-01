@@ -1,9 +1,12 @@
 import { canReactToPreview, renderPreviewReactionsFooter } from './reactionBar';
+import { getCachedReactionCatalog } from './bridge';
+import { resolvePreviewReactions } from './sanitize';
 import type { ThreadPreviewData, ThreadPreviewSettings } from './types';
 
 export interface PreviewCardController {
   showLoading: (anchorEl: HTMLElement, discussionId: string, title: string, url: string) => void;
   showData: (data: ThreadPreviewData, settings: ThreadPreviewSettings) => void;
+  updateSettings: (settings: ThreadPreviewSettings) => void;
   showError: (msg: string) => void;
   hide: (force?: boolean) => void;
   scheduleHide: (delayMs?: number) => void;
@@ -39,6 +42,8 @@ export function createPreviewCardController(options: {
 
   let activeId = '';
   let reactionPostId = '';
+  let shownData: ThreadPreviewData | null = null;
+  const imageSlots = new Map<HTMLButtonElement, Comment>();
   let currentAnchor: HTMLElement | null = null;
   let pinned = false;
   let hovered = false;
@@ -110,21 +115,26 @@ export function createPreviewCardController(options: {
     pickerOpen = false;
     activeId = '';
     reactionPostId = '';
+    shownData = null;
+    imageSlots.clear();
     currentAnchor = null;
     card.hidden = true;
     card.innerHTML = '';
   }
 
+  // При увеличении картинки или смайла курсор переходит с карточки на просмотрщик.
+  const isMediaViewerOpen = () => document.getElementById('forumplus-media-lightbox')?.hidden === false;
+
   function scheduleHide(delayMs = 240): void {
     cancelHide();
-    if (pinned) return;
+    if (pinned || isMediaViewerOpen()) return;
     hideTimer = window.setTimeout(() => {
-      if (!hovered && !pinned) hide(true);
+      if (!hovered && !pinned && !isMediaViewerOpen()) hide(true);
     }, delayMs);
   }
 
   function renderHeader(title: string, url: string, metaText: string, avatarUrl: string, authorName: string, authorColor: string): void {
-    const head = document.createElement('div');
+    const head = card.querySelector<HTMLElement>('.fp-tp-head') ?? document.createElement('div');
     head.className = 'fp-tp-head';
 
     const main = document.createElement('div');
@@ -171,13 +181,17 @@ export function createPreviewCardController(options: {
 
     const pinBtn = document.createElement('button');
     pinBtn.type = 'button';
-    pinBtn.className = 'fp-tp-icon-btn' + (pinned ? ' is-pinned' : '');
     pinBtn.textContent = '📌';
-    pinBtn.title = pinned ? 'Открепить превью' : 'Закрепить превью';
+    const syncPin = () => {
+      pinBtn.className = 'fp-tp-icon-btn' + (pinned ? ' is-pinned' : '');
+      pinBtn.title = pinned ? 'Открепить превью' : 'Закрепить превью';
+      pinBtn.setAttribute('aria-label', pinBtn.title);
+    };
+    syncPin();
     pinBtn.addEventListener('click', (e) => {
       e.stopPropagation();
       pinned = !pinned;
-      pinBtn.classList.toggle('is-pinned', pinned);
+      syncPin();
     });
 
     const closeBtn = document.createElement('button');
@@ -191,8 +205,62 @@ export function createPreviewCardController(options: {
     });
 
     actions.append(pinBtn, closeBtn);
-    head.append(main, actions);
-    card.appendChild(head);
+    head.replaceChildren(main, actions);
+    if (!head.parentElement) card.appendChild(head);
+  }
+
+  // При смене настройки возвращаем картинки на свои места, сохраняя текст, спойлеры и смайлы.
+  function syncImages(visible: boolean) {
+    for (const [button, marker] of imageSlots) {
+      if (visible) {
+        button.disabled = !document.documentElement.classList.contains('fp-media-lightbox-on');
+        if (marker.parentNode) marker.replaceWith(button);
+      } else if (button.parentNode) {
+        button.replaceWith(marker);
+      }
+    }
+  }
+
+  function renderBody(message: ThreadPreviewData, showImages: boolean) {
+    imageSlots.clear();
+    const body = document.createElement('div');
+    body.className = 'fp-tp-body';
+    if (message.bodyHtml) {
+      body.innerHTML = message.bodyHtml;
+    } else {
+      const p = document.createElement('p');
+      p.textContent = message.plainExcerpt || '(Пустое сообщение)';
+      body.appendChild(p);
+    }
+    body.querySelectorAll<HTMLButtonElement>('.fp-tp-img-wrap').forEach((imgBtn) => {
+      imageSlots.set(imgBtn, document.createComment(''));
+      imgBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const data = shownData;
+        if (!data || !card.contains(imgBtn)) return;
+        const idx = Number(imgBtn.getAttribute('data-tp-img-idx') || 0);
+        const openLb = (window as unknown as Record<string, any>).__FPP_OPEN_LIGHTBOX__;
+        if (typeof openLb === 'function' && data.images.length) {
+          const masked = card.querySelector('.fp-tp-meta [data-fp-za-orig]')?.textContent;
+          const author = masked?.replace(/^@/, '').split(' · ')[0] || data.authorName;
+          const lbItems = data.images.map((im) => ({
+            kind: 'image',
+            src: im.src,
+            thumbSrc: im.src,
+            href: im.src,
+            postId: data.firstPostId,
+            discussionId: data.discussionId,
+            postNumber: data.firstPostNumber,
+            author,
+            alt: im.alt,
+          }));
+          openLb(lbItems, idx);
+        }
+      });
+    });
+    syncImages(showImages);
+    card.appendChild(body);
   }
 
   return {
@@ -201,6 +269,8 @@ export function createPreviewCardController(options: {
       syncThemeAttr();
       activeId = discussionId;
       reactionPostId = '';
+      shownData = null;
+      imageSlots.clear();
       currentAnchor = anchorEl;
       pickerOpen = false;
       card.innerHTML = '';
@@ -209,7 +279,7 @@ export function createPreviewCardController(options: {
       body.className = 'fp-tp-body';
       const st = document.createElement('div');
       st.className = 'fp-tp-status';
-      st.textContent = '⏳ Загружаем содержимое и реакции...';
+      st.textContent = '⏳ Загружаем содержимое...';
       body.appendChild(st);
       card.appendChild(body);
       if (!card.isConnected) (document.documentElement || document.body).appendChild(card);
@@ -217,68 +287,52 @@ export function createPreviewCardController(options: {
       positionCard(anchorEl);
     },
 
+    updateSettings(settings) {
+      if (shownData) this.showData(shownData, settings);
+    },
+
     showData(data, settings) {
       if (data.discussionId !== activeId) return;
       syncThemeAttr();
-      card.innerHTML = '';
-      const timeLabel = formatPreviewTime(data.createdAt);
-      const metaParts = [`@${data.authorName}`];
-      if (timeLabel) metaParts.push(timeLabel);
-      if (data.replyCount > 0) metaParts.push(`💬 ${data.replyCount}`);
-      renderHeader(data.title, data.url, metaParts.join(' · '), data.authorAvatar, data.authorName, data.authorColor);
-
-      const body = document.createElement('div');
-      body.className = 'fp-tp-body';
-      if (data.bodyHtml) {
-        body.innerHTML = data.bodyHtml;
+      // До ответа на реакцию и после него сообщение обычно остаётся тем же.
+      // Сверяем исходный HTML, чтобы не терять прокрутку, спойлеры и уже подставленные смайлы.
+      const prev = shownData;
+      const sameBody = prev && prev.firstPostId === data.firstPostId &&
+        prev.bodyHtml === data.bodyHtml && prev.plainExcerpt === data.plainExcerpt;
+      const sameHeader = sameBody && prev.title === data.title && prev.url === data.url &&
+        prev.createdAt === data.createdAt && prev.replyCount === data.replyCount &&
+        prev.authorAvatar === data.authorAvatar && prev.authorName === data.authorName && prev.authorColor === data.authorColor;
+      shownData = data;
+      if (sameBody) {
+        syncImages(settings.showImages);
+        card.querySelector('.fp-tp-foot')?.remove();
+        card.querySelector('.fp-tp-err')?.remove();
       } else {
-        const p = document.createElement('p');
-        p.textContent = data.plainExcerpt || '(Пустое сообщение)';
-        body.appendChild(p);
+        card.innerHTML = '';
       }
-      if (!settings.showImages) {
-        body.querySelectorAll('.fp-tp-img-wrap').forEach((n) => n.remove());
-      } else {
-        body.querySelectorAll<HTMLButtonElement>('.fp-tp-img-wrap').forEach((imgBtn) => {
-          imgBtn.disabled = !document.documentElement.classList.contains('fp-media-lightbox-on');
-          imgBtn.addEventListener('click', (e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            const idx = Number(imgBtn.getAttribute('data-tp-img-idx') || 0);
-            const openLb = (window as unknown as Record<string, any>).__FPP_OPEN_LIGHTBOX__;
-            if (typeof openLb === 'function' && data.images.length) {
-              const masked = card.querySelector('.fp-tp-meta [data-fp-za-orig]')?.textContent;
-              const author = masked?.replace(/^@/, '').split(' · ')[0] || data.authorName;
-              const lbItems = data.images.map((im) => ({
-                kind: 'image',
-                src: im.src,
-                thumbSrc: im.src,
-                href: im.src,
-                postId: data.firstPostId,
-                discussionId: data.discussionId,
-                postNumber: data.firstPostNumber,
-                author,
-                alt: im.alt,
-              }));
-              openLb(lbItems, idx);
-            }
-          });
-        });
+      if (!sameHeader) {
+        const timeLabel = formatPreviewTime(data.createdAt);
+        const metaParts = [`@${data.authorName}`];
+        if (timeLabel) metaParts.push(timeLabel);
+        if (data.replyCount > 0) metaParts.push(`💬 ${data.replyCount}`);
+        renderHeader(data.title, data.url, metaParts.join(' · '), data.authorAvatar, data.authorName, data.authorColor);
       }
-      card.appendChild(body);
+      if (!sameBody) renderBody(data, settings.showImages);
 
       reactionPostId = settings.showReactions && canReactToPreview(data) ? data.firstPostId : '';
+      if (!reactionPostId) pickerOpen = false;
       if (settings.showReactions) {
+        const resolved = resolvePreviewReactions(data, getCachedReactionCatalog());
         const foot = renderPreviewReactionsFooter({
-          data,
+          data: resolved,
           pickerOpen,
           reactingBusy: pendingReactions.has(data.discussionId),
           onPickerToggle: (next) => { pickerOpen = next; },
           onReact: (reactionId) => {
             const id = data.discussionId;
-            if (id !== activeId || pendingReactions.has(id) || !reactionPostId || data.firstPostId !== reactionPostId) return;
+            if (!card.contains(foot) || id !== activeId || pendingReactions.has(id) || !reactionPostId || data.firstPostId !== reactionPostId) return;
             pendingReactions.add(id);
-            void options.onToggleReaction(data, reactionId).finally(() => {
+            void options.onToggleReaction(resolved, reactionId).finally(() => {
               pendingReactions.delete(id);
               // Обновлённое превью могло прийти уже с запретом на реакции.
               if (id === activeId && reactionPostId) {
@@ -292,12 +346,17 @@ export function createPreviewCardController(options: {
 
       if (!card.isConnected) (document.documentElement || document.body).appendChild(card);
       card.hidden = false;
-      document.dispatchEvent(new Event('fpp-thread-preview-render'));
+      if (!sameHeader) document.dispatchEvent(new Event('fpp-thread-preview-render'));
       if (currentAnchor) positionCard(currentAnchor);
     },
 
     showError(msg) {
       if (card.hidden) return;
+      if (!shownData) {
+        const status = card.querySelector('.fp-tp-status');
+        if (status) status.className = 'fp-tp-err';
+        card.querySelector('.fp-tp-meta')?.remove();
+      }
       let errEl = card.querySelector('.fp-tp-err');
       if (!errEl) {
         errEl = document.createElement('div');
