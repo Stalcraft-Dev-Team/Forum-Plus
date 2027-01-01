@@ -45,6 +45,72 @@ test('Цвет и градиент не показывают секрет до �
   }
 });
 
+test('Окраска и предпросмотр согласуют пустые и экранированные маркеры с EXBO (#180)', () => {
+  const wrap = body => '<details class="fp-prev-spoiler" open><summary>Спойлер</summary><div>' + body + '</div></details>';
+  assert.equal(render('||||'), '||||');
+  assert.equal(render('>!!<'), '&gt;!!&lt;');
+  assert.equal(render('|||||'), wrap('|'));
+  assert.equal(render('\\>!буквально!<'), '&gt;!буквально!&lt;');
+  assert.equal(render('>!А\\!< и Б!<'), wrap('А!&lt; и Б'));
+  assert.equal(render('||А\\||Б|| после'), wrap('А||Б|| после'));
+  assert.equal(render('||А\\||Б|| и ||В||'), wrap('А||Б' + wrap(' и ') + 'В||'));
+  assert.equal(render('||А\n>!Б!<||'), wrap('А<br>' + wrap('Б')));
+  assert.equal(render('Текст >!А\n>!Б!< В'), 'Текст ' + wrap('А<br>&gt;!Б') + ' В');
+  assert.equal(render('||А||||Б||'), wrap('А') + wrap('Б'));
+  assert.equal(render('||А||Б||||В||'), wrap('А') + 'Б' + wrap('||В'));
+  assert.equal(render('>!!< и >!текст!<'), wrap('!&lt; и &gt;!текст'));
+  const sample = '\\||буквально|| и ||секрет||';
+  assert.equal(render(sample), '||буквально|| и ' + wrap('секрет'));
+  const ranges = core.collectComposerInlineSpoilers(sample);
+  assert.equal(ranges.size, 1);
+  assert.equal(ranges.get(sample.indexOf('||секрет')), sample.length);
+  for (const format of [solid, gradient]) {
+    assert.ok(format(sample).endsWith('||секрет||[/color]'));
+    for (const source of ['||||секрет||', '||А\\||Б|| после', '>!!< и >!текст!<', '>!А\\!< и Б!<']) {
+      assert.equal(format(source), source);
+    }
+  }
+});
+
+test('Абзац блочного спойлера EXBO и переход между блоками в предпросмотре (#180)', () => {
+  const wrap = body => '<details class="fp-prev-spoiler" open><summary>Спойлер</summary><div>' + body + '</div></details>';
+  assert.equal(render('>!Скрыто\nпродолжение\n\nВидно'), wrap('Скрыто<br>продолжение') + '<br><br>Видно');
+  assert.equal(render('>!Скрыто\n>!\n>! ещё'), wrap('Скрыто<br><br>ещё'));
+  assert.equal(render('>!А\n>!Б!< конец'), wrap('А<br>' + wrap('Б') + ' конец'));
+  for (const boundary of ['#### Глава', '> Цитата', '- Список', '1. Пункт']) {
+    assert.doesNotMatch(render('||начало\n' + boundary + '\nхвост||'), /fp-prev-spoiler/);
+  }
+});
+
+test('Пустые ячейки таблицы не образуют спойлер, заполненные ячейки справа остаются видны (#180, #221)', () => {
+  const sample = '| А | Б |\n|---|---|\n| ||данные|| | >!скрыто!< |';
+  for (const format of [text => text, solid, gradient]) {
+    const formatted = format(sample);
+    assert.doesNotMatch(formatted, /\[color=#[a-f\d]{6}\]\|\|/i);
+    const html = render(formatted).replace(/<\/?span[^>]*>/g, '');
+    assert.match(html, /<td>данные<\/td>/);
+    assert.match(html, /<div>скрыто<\/div>/);
+    assert.equal((html.match(/fp-prev-spoiler/g) || []).length, 1);
+  }
+});
+
+test('Все уровни заголовков сохраняются после отступов, в списках, цитатах и спойлерах (#220)', () => {
+  for (let level = 1; level <= 6; level++) {
+    const hashes = '#'.repeat(level);
+    for (const prefix of ['', ' ', '   ', '> ', '>!', '>! ', '- ', '1. ', '> Цитата\n', '- Список\n']) {
+      const sample = prefix + hashes + '\tЗаголовок ###  ';
+      for (const format of [text => text, solid, gradient]) {
+        const html = render(format(sample)).replace(/<\/?span[^>]*>/g, '');
+        assert.ok(html.includes('<div class="fp-prev-h fp-prev-h' + level + '">Заголовок</div>'), html);
+      }
+    }
+  }
+  assert.doesNotMatch(render('    #### Код\n\t#### Тоже код\n####### Обычный текст'), /fp-prev-h/);
+  assert.match(render('#### Глава###'), />Глава<\/div>/);
+  assert.match(render('#### С\\#'), />С#<\/div>/);
+  assert.match(render('>!Начало\n#### Глава\n\nКонец'), /Глава<\/div><\/div><\/details><br><br>Конец$/);
+});
+
 test('Предпросмотр сохраняет разметку и конец темы при переходе через 12 000 символов (#221)', () => {
   const head = '## Введение\n**Важно**\n';
   const tail = '\n[quote]Цитата[/quote]\n[ссылка](https://ex.bo)\n[b]Конец[/b]';

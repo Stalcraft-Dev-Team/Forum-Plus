@@ -441,6 +441,9 @@ function maskComposerBareUrlPipes(text, escaped) {
   return result + text.slice(offset);
 }
 
+// В Markdown-таблице соседние черты разделяют пустые ячейки.
+var composerTablePattern = /(^|\n)(\|[^\n]+\|\n\|(?:[ \t]*:?-{1,}:?[ \t]*\|)+(?:\n\|[^\n]+\|)*)/g;
+
 // Строчный спойлер EXBO скрывает текст прозрачным цветом. Вложенный
 // [color] показывает его до нажатия даже читателю без расширения.
 // Смещения нужны и для частичного выделения, поэтому разбираем весь черновик.
@@ -452,30 +455,72 @@ function collectComposerInlineSpoilers(text, links) {
   });
   masked = replaceComposerCode(masked, function (code) { return code.replace(/[^\r\n]/g, ' '); });
   masked = maskComposerBareUrlPipes(maskComposerBbcodePipes(masked, ' '), false);
-  var tokens = /\\[\\!>|]|<https?:\/\/[^\s<>]+>|>!|!<|\|\||\r?\n(?:[ \t]*\r?\n)?/gi;
-  var angle = -1, pipes = -1;
+  if (masked.includes('||')) {
+    masked = masked.replace(composerTablePattern, function (table) { return table.replace(/\|/g, ' '); });
+  }
+  scanComposerSpoilers(masked, false, function (from, to) { ranges.set(from, to); });
+  return ranges;
+}
+
+// Один разбор границ для окраски, ручного выделения и предпросмотра.
+// В HTML к этому моменту угловые скобки уже заменены на &gt; и &lt;.
+function scanComposerSpoilers(masked, escaped, pair) {
+  var tokens = escaped
+    ? /\\(?:\|\||&gt;|[\\!|])|&lt;https?:\/\/(?:(?!&[lg]t;)[^\s<>])+&gt;|&gt;!|!&lt;|\|\||\r?\n/gi
+    : /\\(?:\|\||[\\!>|])|<https?:\/\/[^\s<>]+>|>!|!<|\|\||\r?\n/gi;
+  var open = escaped ? '&gt;!' : '>!';
+  var close = escaped ? '!&lt;' : '!<';
+  var angle = -1, pipes = -1, escapedPipes = false;
+  var lineStart = 0, blockAngle = false;
+  var heading = / {0,3}#{1,6}[ \t]/y;
+  var inlineStart = escaped ? /&gt;![^\n]+?!&lt;/y : />![^\n]+?!</y;
+  var boundary = escaped
+    ? /[ \t]*(?:\r?\n|&gt;|#{1,6}[ \t]|(?:[-*+]|\d+\.)[ \t])/y
+    : /[ \t]*(?:\r?\n|>|#{1,6}[ \t]|(?:[-*+]|\d+\.)[ \t])/y;
   var token;
   while ((token = tokens.exec(masked))) {
     var mark = token[0];
-    if (mark === '>!') {
-      if (angle === -1) angle = token.index;
-    } else if (mark === '!<' && angle !== -1) {
-      ranges.set(angle, tokens.lastIndex);
+    if (mark === open && (angle === -1 || blockAngle)) {
+      angle = token.index;
+      blockAngle = angle - lineStart <= 3 && !/[^ ]/.test(masked.slice(lineStart, angle));
+    } else if (mark === close && angle !== -1 && token.index === angle + open.length) {
+      blockAngle = false;
+    } else if (mark === close && angle !== -1) {
+      pair(angle, tokens.lastIndex, open.length);
       angle = -1;
-    } else if (mark === '||') {
-      if (pipes === -1) pipes = token.index;
-      else {
-        ranges.set(pipes, tokens.lastIndex);
+    } else if (mark === '||' || mark === '\\||') {
+      if (pipes === -1) {
+        pipes = token.index;
+        escapedPipes = mark[0] === '\\';
+      } else if (token.index === pipes + (escapedPipes ? 3 : 2)) {
+        // EXBO требует хотя бы один символ внутри. В ||||| скрыта одна черта.
+        tokens.lastIndex--;
+      } else {
+        // EXBO сопоставляет пару до обработки экранирования. У \||А|| вторая
+        // пара черт не начинает новый спойлер, а у ||А\|| скрыт и остаток.
+        if (!escapedPipes) {
+          if (mark[0] === '\\') pair(pipes, masked.length, 2, true);
+          else pair(pipes, tokens.lastIndex, 2);
+        }
         pipes = -1;
       }
     } else if (mark.endsWith('\n')) {
-      // >! в начале строки без !< на ней открывает блок. В середине
-      // абзаца оба вида строчных спойлеров допускают одиночный перенос.
-      if (mark.indexOf('\n') !== mark.length - 1) angle = pipes = -1;
-      else if (angle === 0 || masked[angle - 1] === '\n') angle = -1;
+      heading.lastIndex = lineStart;
+      lineStart = boundary.lastIndex = inlineStart.lastIndex = tokens.lastIndex;
+      if (heading.test(masked) || (boundary.test(masked) && !inlineStart.test(masked))) angle = pipes = -1;
+      else if (blockAngle) angle = -1;
     }
   }
-  return ranges;
+}
+
+// Префикс списка или спойлера остаётся снаружи заголовка. Отступ в четыре
+// пробела на обычной строке открывает блок кода, а не заголовок.
+var composerHeadingPattern = /^( {0,3}(?:(?:[-*+]|\d+\.)[ \t]+|>! {0,4})?)(#{1,6})[ \t]+([^\r\n]*)/gmd;
+function trimComposerHeading(heading) {
+  var title = heading.trimEnd();
+  var end = title.length;
+  while (end && title[end - 1] === '#') end--;
+  return title[end - 1] === '\\' ? title : title.slice(0, end).trimEnd();
 }
 
 // Ручной градиент внутри уже окрашенного текста создаёт вложенные пары тегов.
@@ -513,6 +558,15 @@ function splitComposerGradientParts(rawText, selectionStart, selectionEnd, forGr
   var partial = start > 0 || end < text.length;
   var links = scanComposerMarkdownLinks(text);
   var inlineSpoilers = collectComposerInlineSpoilers(text, links);
+  var headingMarkers = new Map();
+  if (text.includes('#')) {
+    for (var heading of text.matchAll(composerHeadingPattern)) {
+      headingMarkers.set(heading.indices[2][0], heading.indices[3][0]);
+      var suffix = heading.indices[3][0] + trimComposerHeading(heading[3]).length;
+      var tail = text.slice(suffix, heading.indices[3][1]);
+      if (tail.includes('#')) headingMarkers.set(suffix + tail.indexOf('#'), heading.indices[3][1]);
+    }
+  }
   var colors = collectComposerColorBlocks(text);
   var quoteEnds;
   var readEnd = createComposerTagReader(text);
@@ -529,7 +583,6 @@ function splitComposerGradientParts(rawText, selectionStart, selectionEnd, forGr
     '^(?:[ \\t]*\\|)?(?:[ \\t]*:?-{2,}:?[ \\t]*\\|)+(?:[ \\t]*:?-{2,}:?)?[ \\t]*(?=\\r?\\n|$)',
     '^[ \\t]*(?:---+|___+|\\*\\*\\*+)[ \\t]*(?=\\r?\\n|$)',
     '^[ \\t]*(?:>(?!!)[ \\t]*)+(?<mdQuote>[^\\r\\n]*)',
-    '^[ \\t]*#{1,6}[ \\t]+',
     '^[ \\t]*[-*+][ \\t]+\\[[ xX]\\][ \\t]+',
     '^[ \\t]*[-*+][ \\t]+',
     '^[ \\t]*\\d+[.)][ \\t]+',
@@ -537,6 +590,7 @@ function splitComposerGradientParts(rawText, selectionStart, selectionEnd, forGr
     '(?<bareUrl>' + composerBareUrlHead + ')'
   ].concat(getComposerMentionPatterns(), [
     composerEmotePattern.source,
+    '(?<headingHash>#)',
     '\\\\[\\\\`*_{}\\[\\]()#+\\-.!>|~]',
     // Соседние закрывающие и открывающие маркеры нельзя разбивать цветом.
     '\\*{2,}|_{2,}|~~',
@@ -588,6 +642,12 @@ function splitComposerGradientParts(rawText, selectionStart, selectionEnd, forGr
   var match;
   while ((match = tokenRx.exec(text)) !== null) {
     if (match.index >= end && !pendingIndex) break;
+    if (match.groups.headingHash) {
+      var headingEnd = headingMarkers.get(match.index);
+      if (headingEnd == null) continue;
+      tokenRx.lastIndex = headingEnd;
+      match[0] = text.slice(match.index, headingEnd);
+    }
     if (match[3] || match.groups.pairedTag) {
       var tag = match[3] ? 'code' : match.groups.pairedTag.toLowerCase();
       var tagEnd = readEnd(tag, tokenRx.lastIndex);

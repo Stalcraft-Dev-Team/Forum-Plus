@@ -2100,7 +2100,10 @@ test('Окраска различает ссылку и картинку сра�
   // Даже у обычной ссылки внутренний цвет раскрывает подпись до клика (#180).
   assert.equal(selectLabel(link), 'сайт');
   assert.equal(selectLabel(image), 'сайт');
-  assert.match(core.renderComposerMarkupPreview('>!' + link + '!<'), /<div><a [^>]+>сайт<\/a><\/div>/);
+  const ambiguous = core.renderComposerMarkupPreview('>!' + link + '!<');
+  assert.match(ambiguous, /Ссылка не скрыта/);
+  assert.doesNotMatch(ambiguous, /<img|fp-prev-spoiler/);
+  assert.match(core.renderComposerMarkupPreview('>! ' + link + '!<'), /<div> <a [^>]+>сайт<\/a><\/div>/);
   assert.match(core.renderComposerMarkupPreview('>!' + image + '!<'), /<div><img [^>]+><\/div>/);
 });
 

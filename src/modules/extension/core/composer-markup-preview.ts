@@ -51,6 +51,68 @@ function renderPreviewColors(html, inlineTokens) {
   });
 }
 
+var composerPreviewSpoilerOpen = '<details class="fp-prev-spoiler" open><summary>Спойлер</summary><div>';
+var composerPreviewSpoilerClose = '</div></details>';
+
+function renderPreviewInlineSpoilers(html) {
+  if (!html.includes('||') && !html.includes('&gt;!')) return html;
+  var replacements = new Map(), tail = '';
+  var images = html.includes('&gt;![') ? scanComposerMarkdownLinks(html, true) : null;
+  scanComposerSpoilers(html, true, function (from, to, width, throughEnd) {
+    if (width !== 2 && images?.get(from + width - 1)?.image) {
+      // >![текст](адрес)!< EXBO разбирает как картинку без спойлера.
+      // Предупредим автора, не запрашивая картинку вместо ссылки.
+      replacements.set(from, '<span class="fp-prev-warning" role="note">Ссылка не скрыта. Поставьте пробел после &gt;! перед ссылкой.</span> ');
+      replacements.set(to - width, '');
+      return;
+    }
+    replacements.set(from, composerPreviewSpoilerOpen);
+    if (width === 2) replacements.set(from + 1, '');
+    if (throughEnd) tail += composerPreviewSpoilerClose;
+    else {
+      replacements.set(to - width, composerPreviewSpoilerClose);
+      if (width === 2) replacements.set(to - 1, '');
+    }
+  });
+  // Заменяем только метки. Вложение двух разных видов спойлеров не меняет
+  // смещения, а соседние пары не забирают друг у друга закрывающие черты.
+  var depth = 0;
+  return html.replace(/&gt;!|!&lt;|\|/g, function (mark, index) {
+    var replacement = replacements.get(index);
+    if (replacement === composerPreviewSpoilerOpen) depth++;
+    if (replacement === composerPreviewSpoilerClose) depth--;
+    if (replacement == null && depth && mark === '&gt;!') return '&#62;!';
+    return replacement ?? mark;
+  }) + tail;
+}
+
+function renderPreviewBlockSpoilers(html) {
+  if (!html.includes('&gt;!')) return html;
+  var lines = html.split('\n');
+  var prefix = /^ {0,3}&gt;!(?!!&lt;) ?/;
+  var start = -1, last = -1;
+  for (var i = 0; i <= lines.length; i++) {
+    var line = lines[i];
+    if (line != null && prefix.test(line)) {
+      if (start < 0) start = i;
+      lines[i] = line.replace(prefix, '');
+      last = i;
+    } else if (start >= 0) {
+      // EXBO продолжает блок до пустой строки. После неё префикс >!
+      // может начать следующий абзац того же спойлера.
+      if (line != null && !line.trim()) continue;
+      if (line != null && last === i - 1) {
+        last = i;
+        continue;
+      }
+      lines[start] = composerPreviewSpoilerOpen + lines[start];
+      lines[last] += composerPreviewSpoilerClose;
+      start = -1;
+    }
+  }
+  return lines.join('\n');
+}
+
 function renderComposerMarkupPreview(rawText) {
   var text = String(rawText || '');
   if (!text.trim()) {
@@ -111,7 +173,7 @@ function renderComposerMarkupPreview(rawText) {
   });
   html = maskComposerBbcodePipes(html, '&#124;');
   // Markdown tables (header | separator | rows)
-  html = html.replace(/(^|\n)(\|[^\n]+\|\n\|(?:[ \t]*:?-{1,}:?[ \t]*\|)+(?:\n\|[^\n]+\|)*)/g, function (_m, lead, block) {
+  html = html.replace(composerTablePattern, function (_m, lead, block) {
     var rows = block.trim().split('\n');
     if (rows.length < 2) return lead + block;
     var parseCells = function (r) {
@@ -125,7 +187,7 @@ function renderComposerMarkupPreview(rawText) {
           // У неполных строк не размножаем пустые ячейки по ширине всей таблицы.
           var missing = headers.length - cells.length;
           var padding = missing > 1 ? '<td colspan="' + missing + '"></td>' : missing === 1 ? '<td></td>' : '';
-          return '<tr>' + cells.slice(0, headers.length).map(function (cell) {
+          return '<tr>' + cells.map(function (cell) {
             return '<td>' + cell + '</td>';
           }).join('') + padding + '</tr>';
       }).join('') + '</tbody>'
@@ -133,32 +195,19 @@ function renderComposerMarkupPreview(rawText) {
     return lead + '<table class="fp-prev-table">' + thead + tbody + '</table>';
   });
 
-  // В начале строки >! без пары означает блочный спойлер. В середине
-  // абзаца !< может находиться ниже. Не ищем его заново за каждым >!.
-  function renderPreviewSpoiler(match, body, close) {
-    if (!close || !body) return match;
-    return '<details class="fp-prev-spoiler" open><summary>Спойлер</summary><div>' + body.trim() + '</div></details>';
-  }
-  html = html.replace(/(?<=^|\n)&gt;!([^\n]*?)(!&lt;|(?=\n|$))|&gt;!([\s\S]*?)(!&lt;|(?=\n[ \t]*\r?\n|$))/g, function (match, line, end, body, close) {
-    return renderPreviewSpoiler(match, line ?? body, end ?? close);
-  });
-  html = html.replace(/(^|\n)((?:&gt;![^\n]*(?:\n|$))+)/g, function (_m, lead, block) {
-    var body = block.trimEnd().split('\n').map(function (line) {
-      return line.replace(/^&gt;! ?/, '');
-    }).join('\n');
-    return lead + '<details class="fp-prev-spoiler" open><summary>Спойлер</summary><div>' + body + '</div></details>';
-  });
   html = maskComposerBareUrlPipes(html, true);
-  html = html.replace(/(?<!\\)\|\|([\s\S]*?)(\|\||(?=\n[ \t]*\r?\n|$))/g, renderPreviewSpoiler);
+  html = renderPreviewInlineSpoilers(html);
   html = html.replace(/&#124;/g, '|');
+  function renderHeading(_m, lead, hashes, heading) {
+    return lead + '<div class="fp-prev-h fp-prev-h' + hashes.length + '">' +
+      trimComposerHeading(heading).replace(/\\#/g, '#') + '</div>';
+  }
+  html = html.replace(/^( {0,3}(?:(?:[-*+]|\d+\.)[ \t]+|(?:&gt;!? ?)+ {0,3})?)(#{1,6})[ \t]+([^\r\n]*)/gm, renderHeading);
   html = html.replace(/(^|\n)((?:&gt;(?!!)[ \t]?[^\n]*(?:\n|$))+)/g, function (_m, lead, qBlock) {
     var lines = qBlock.replace(/\n$/, '').split('\n').map(function (l) {
       return l.replace(/^&gt;[ \t]?/, '');
     });
-    return lead + '<blockquote class="fp-prev-quote">' + lines.join('\n') + '</blockquote>';
-  });
-  html = html.replace(/(^|\n)(#{1,6})[ \t]+([^\n]+)/g, function (_m, lead, hashes, heading) {
-    return lead + '<div class="fp-prev-h fp-prev-h' + hashes.length + '">' + heading + '</div>';
+    return lead + '<blockquote class="fp-prev-quote">' + lines.join('\n') + '</blockquote>' + (qBlock.endsWith('\n') ? '\n' : '');
   });
   html = html.replace(/(^|\n)(?:---|\*\*\*|___)[ \t]*(?=\n|$)/g, '$1<hr class="fp-prev-hr">');
   html = html.replace(/(^|\n)[-*+] \[( |x|X)\] ([^\n]+)/g, function (_m, lead, checked, label) {
@@ -169,13 +218,17 @@ function renderComposerMarkupPreview(rawText) {
     var items = listBlock.replace(/\n$/, '').split('\n').map(function (l) {
       return '<li>' + l.replace(/^[ \t]*[-*+][ \t]+/, '') + '</li>';
     }).join('');
-    return lead + '<ul class="fp-prev-list">' + items + '</ul>';
+    return lead + '<ul class="fp-prev-list">' + items + '</ul>' + (listBlock.endsWith('\n') ? '\n' : '');
   });
   html = html.replace(/(^|\n)((?:[ \t]*\d+[.)][ \t]+[^\n]+(?:\n|$))+)/g, function (_m, lead, listBlock) {
     var items = listBlock.replace(/\n$/, '').split('\n').map(function (l) {
       return '<li>' + l.replace(/^[ \t]*\d+[.)][ \t]+/, '') + '</li>';
     }).join('');
-    return lead + '<ol class="fp-prev-list">' + items + '</ol>';
+    return lead + '<ol class="fp-prev-list">' + items + '</ol>' + (listBlock.endsWith('\n') ? '\n' : '');
+  });
+  html = renderPreviewBlockSpoilers(html).replace(/&#62;!/g, '&gt;!');
+  html = html.replace(/\\+(?=\||&gt;!|!&lt;|<details class="fp-prev-spoiler")/g, function (slashes) {
+    return slashes.slice(0, Math.floor(slashes.length / 2));
   });
 
   // Картинка — единый элемент внутри выделения. Не даём разметке менять
