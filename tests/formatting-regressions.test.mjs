@@ -187,12 +187,39 @@ test('Длинный хвост незакрытых тегов не забир�
   }
 });
 
+test('Отступ кода защищает заголовки, спойлеры и цветовые теги от разбора (#220)', () => {
+  const raw = '    #### Пример\n\t||открыто||\n    **звёздочки** <x>';
+  for (const format of [text => text, solid, gradient]) {
+    assert.equal(format(raw), raw);
+    const example = render(format('До\n\n' + raw + '\n\n#### После'));
+    assert.match(example, /<pre class="fp-prev-code"><code>#### Пример\n\|\|открыто\|\|\n\*\*звёздочки\*\* &lt;x&gt;<\/code><\/pre>/);
+    assert.equal((example.match(/fp-prev-h4/g) || []).length, 1);
+    assert.doesNotMatch(example, /fp-prev-spoiler/);
+    assert.equal(format('>! \tкод'), '>! \tкод');
+    assert.match(render(format('>! \tкод')), /fp-prev-spoiler.*<code>код<\/code>/);
+    assert.match(render(format('Обычная строка\n    продолжение')), /продолжение|color:/);
+    assert.doesNotMatch(render(format('Обычная строка\n    продолжение')), /fp-prev-code/);
+  }
+});
+
+test('Обратная косая черта в пути не экранирует цветовую разметку (#220)', () => {
+  for (const format of [solid, gradient]) {
+    for (const raw of ['#### C:\\dev\\test\\', 'путь C:\\doc\\ \\ папка', 'C:\\abc\\def', '>! Секрет\\', 'слеш\\\nконец']) {
+      const formatted = format(raw);
+      assert.doesNotMatch(formatted, /\\\[\/?color/i);
+      assert.equal(formatted.replace(/\[\/?color(?:=#[a-f\d]{6})?\]/gi, ''), raw);
+      assert.equal(format(formatted), formatted);
+    }
+    assert.ok(format('Три точки... и дальше').includes('...'));
+  }
+});
+
 test('Окраска длинных отступов и пробелов не меняет текст и границы таблицы (#221)', () => {
   const gap = ' \t'.repeat(25000);
   for (const format of [solid, gradient]) {
-    const raw = gap + 'Начало' + gap + 'конец' + gap;
+    const raw = 'Строка\n' + gap + 'Начало' + gap + 'конец' + gap;
     const result = format(raw);
-    assert.ok(result.startsWith(gap + '[color='));
+    assert.ok(result.includes('\n' + gap + '[color='));
     assert.ok(result.endsWith('[/color]' + gap));
     assert.equal(result.replace(/\[\/?color(?:=#[a-f\d]{6})?\]/gi, ''), raw);
     for (const row of ['| :-- | --: |', ' -- | -- ', ' -- |', '|--|:--:|--', '| -- |' + gap]) {

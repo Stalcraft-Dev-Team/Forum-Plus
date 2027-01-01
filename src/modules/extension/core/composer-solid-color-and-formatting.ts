@@ -13,8 +13,11 @@ function wrapPlainSegmentSolidColor(segment, hexColor) {
       continue;
     }
     var start = chunk.search(/[^ \t]/);
-    var end = chunk.length;
-    while (chunk[end - 1] === ' ' || chunk[end - 1] === '\t') end--;
+    var end = getComposerColorEnd(chunk, true);
+    if (end <= start) {
+      out += chunk;
+      continue;
+    }
     out += chunk.slice(0, start) + '[color=' + hexColor + ']' + chunk.slice(start, end) + '[/color]' + chunk.slice(end);
   }
   return out;

@@ -44,12 +44,30 @@ function setNativeFieldValue(el, nextValue) {
   el.dispatchEvent(new Event('change', { bubbles: true }));
 }
 
-// Цвет может охватить весь спойлер, но не отдельные буквы внутри него.
+function hasComposerEscapeAt(text, index) {
+  var at = index;
+  while (at > 0 && text[at - 1] === '\\') at--;
+  return (index - at) % 2 === 1;
+}
+
 // Если выделен весь секрет, включаем в обёртку и его маркеры.
 function prepareComposerColorSelection(fieldEl, hint) {
   var start = fieldEl.selectionStart, end = fieldEl.selectionEnd;
   hint.textContent = '';
-  for (var [from, to] of core.collectComposerInlineSpoilers(fieldEl.value)) {
+  var text = fieldEl.value;
+  // Тег сразу за одиночным слешем попадёт в сообщение как обычный текст.
+  if (start !== end) {
+    if (hasComposerEscapeAt(text, start)) start--;
+    if (hasComposerEscapeAt(text, end)) end--;
+    if (start === end) {
+      hint.textContent = 'Для окраски выделите текст вместе с обратной косой чертой.';
+      return false;
+    }
+  } else if (hasComposerEscapeAt(text, start)) {
+    hint.textContent = 'Перенесите курсор за символ после обратной косой черты.';
+    return false;
+  }
+  for (var [from, to] of core.collectComposerInlineSpoilers(text)) {
     if (end <= from || start >= to) continue;
     if (start <= from + 2 && end >= to - 2 && end > start) {
       start = Math.min(start, from);

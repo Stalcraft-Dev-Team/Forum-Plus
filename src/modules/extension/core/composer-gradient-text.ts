@@ -94,12 +94,18 @@ function createComposerCodePattern() {
   var strikeOnLeft = /(?<=(?<!~)~~[^\s~](?:[^~\r\n]|(?<!~)~)*~~~)/.source;
   var strikeOnRight = /\((?:[^~\r\n]|~(?!~))*(?<!\s)(?:~~(?!~)|~~~~~\()/.source;
   var struckIndex = subscriptAhead + '(?:' + strikeOnLeft + '|' + strikeOnRight + ')';
+  // Для кода с отступом нужен новый абзац. Внутри абзаца увеличенный
+  // отступ не отменяет разметку. После >! первый пробел относится к маркеру.
+  var paragraph = /(?:(?<![\s\S])|\n[ \t]*\r?\n)/.source;
+  var marker = /(?: {0,3}(?:>|&gt;)!?(?: |(?! )))?/.source;
+  var indented = /(?: {4}| {0,3}\t)[^\r\n]*/.source;
   return new RegExp([
     /\x60{3}(?:[a-z0-9_-]*\r?\n)?([\s\S]*?)\x60{3}/.source,
     // Две соседние пары ~~ и индекс дают пять тильд. В ~~~(2)~~~ отдельной пары нет.
     /(?<!~)~~~(?!~~\()/.source + '(?!' + struckIndex + ')' + /(?:[a-z0-9_-]*\r?\n)?([\s\S]*?)~~~/.source,
     /(\[code\])/.source,
-    /\x60([^\x60\n]+)\x60/.source
+    /\x60([^\x60\n]+)\x60/.source,
+    '(?<=' + paragraph + marker + ')(?<indentedCode>' + indented + '(?:\\r?\\n' + indented + ')*)'
   ].join('|'), 'gi');
 }
 var composerCodePattern = createComposerCodePattern();
@@ -124,7 +130,9 @@ function* matchComposerCode(text) {
   var readEnd = createComposerTagReader(text);
   var match;
   while ((match = pattern.exec(text))) {
-    if (match[3]) {
+    if (match.groups.indentedCode) {
+      match[3] = match[0].replace(/^(?: {4}| {0,3}\t)/gm, '');
+    } else if (match[3]) {
       var end = readEnd('code', pattern.lastIndex);
       if (end < 0) continue;
       match[3] = text.slice(pattern.lastIndex, end - '[/code]'.length);
@@ -922,9 +930,18 @@ function computeGradientStepSize(plainCharTotal, stopsCount) {
   return Math.max(minStep, Math.ceil(plainCharTotal / targetSegments));
 }
 
+// Перед [/color] одиночный слеш экранирует скобку. Пары слешей уже
+// защищены разбором токенов. Пробелы и оставшиеся слеши оставляем снаружи.
+function getComposerColorEnd(text, solid) {
+  var end = text.length;
+  var tail = solid ? /[ \t\\]/ : /[\s\\]/;
+  while (end && tail.test(text[end - 1])) end--;
+  return end;
+}
+
 function flushPendingGradientText(pendingText, activeColor) {
   if (!pendingText) return '';
-  var inner = pendingText.trimEnd();
+  var inner = pendingText.slice(0, getComposerColorEnd(pendingText, false));
   if (inner && activeColor) {
     return '[color=' + activeColor + ']' + inner + '[/color]' + pendingText.slice(inner.length);
   }
@@ -966,7 +983,10 @@ function renderMultiStopGradientParts(parsed, stops, seenOffset, stepSize) {
           var t = bucketCount <= 1 ? 0 : Math.min(1, bucketIdx / (bucketCount - 1));
           col = sampleGradientStopsColor(stops, t);
         }
-        if (activeColor && activeColor !== col) {
+        // Не ставим тег между слешем и следующей буквой пути, а также
+        // внутри многоточия, которое форум оформляет одним символом.
+        if (activeColor && activeColor !== col && chars[i - 1] !== '\\' &&
+            !(ch === '.' && chars[i - 1] === '.')) {
           out += flushPendingGradientText(pendingText, activeColor);
           pendingText = ch;
           activeColor = col;
