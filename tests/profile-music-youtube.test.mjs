@@ -7,14 +7,14 @@ const source = fs.readFileSync(new URL('../src/modules/extension/content/theme-p
 const playback = fs.readFileSync(new URL('../src/modules/extension/content/theme-panel/profile-music.ts', import.meta.url), 'utf8');
 const origin = 'https://www.youtube.com';
 
-function setup(preview = false) {
+function setup(preview = false, start = 5, end = 15) {
   const commands = [], errors = [], frames = [], listeners = new Map(), timers = new Set();
   const events = {
     addEventListener(name, fn) { listeners.set(name, fn); },
     removeEventListener(name) { listeners.delete(name); }
   };
   const anchor = { after(frame) { frames.push(frame); } };
-  const player = { button: {}, start: 5, end: 15, bar: preview ? undefined : anchor };
+  const player = { button: {}, start, end, bar: preview ? undefined : anchor };
   const schedule = fn => { timers.add(fn); return fn; };
   const clear = fn => timers.delete(fn);
   let observe, finishes = 0;
@@ -242,6 +242,33 @@ test('Запоздавший пакет с концом отрезка не за
     assert.equal(player.widget.currentTime, 5);
   }
   player.widget.destroy();
+});
+
+test('Поздний прогресс на конце всего видео не возобновляет YouTube, даже если отрезок длиннее записи', () => {
+  for (const end of [0, 30]) {
+    const { player, emit, show, finishes, commands } = setup(false, end ? 5 : 0, end);
+    show();
+    emit('onReady');
+    emit('infoDelivery', { duration: 20, playerState: 1, currentTime: 8 });
+    emit('onStateChange', 0);
+    const count = commands.length;
+    emit('infoDelivery', { playerState: 1, currentTime: 20 });
+    assert.equal(player.playing, false);
+    assert.equal(commands.length, count);
+    assert.equal(finishes(), 1);
+    emit('infoDelivery', { playerState: 2, currentTime: player.start });
+    emit('infoDelivery', { playerState: 2, currentTime: 20 });
+    assert.equal(player.widget.currentTime, player.start);
+    emit('infoDelivery', { playerState: 1, currentTime: 20.01 });
+    assert.equal(player.playing, false);
+    emit('onStateChange', 1);
+    emit('infoDelivery', { playerState: 1, currentTime: 7 });
+    assert.equal(player.playing, true);
+    assert.equal(player.widget.currentTime, 7);
+    emit('onStateChange', 0);
+    assert.equal(finishes(), 2);
+    player.widget.destroy();
+  }
 });
 
 test('Новый запуск YouTube после перемотки сразу за конец отрезка снова останавливает видео', () => {

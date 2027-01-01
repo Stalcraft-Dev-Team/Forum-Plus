@@ -150,14 +150,16 @@ function mountProfileYouTube(player, link) {
     if (!ready) return;
     var state = msg?.event === 'onStateChange' ? msg.info : info?.playerState;
     if (state === 0) return finish();
-    if (finishState && state === 1 && player.end && info?.currentTime >= player.end) return;
+    // У целого видео нет player.end. Отрезок тоже может заканчиваться позже самой записи.
+    var limit = Math.min(player.end || Infinity, widget.duration || Infinity);
+    if (finishState && state === 1 && info?.currentTime >= limit) return;
     // На паузе YouTube передаёт перемотку без нового события запуска.
     if ((state === 2 || (!player.playing && state == null)) && player.started && Number.isFinite(info?.currentTime)) {
       // До подтверждения seekTo игнорируем старую позицию. Дубли конца
       // отсекаем дольше, до подтверждения нового запуска.
       if (finishState === 'rewinding') {
         if (Math.abs(info.currentTime - start) <= 0.1) finishState = 'rewound';
-      } else if (info.currentTime >= start && (!player.end || info.currentTime < player.end) &&
+      } else if (info.currentTime >= start && info.currentTime < limit &&
           info.currentTime !== widget.currentTime) {
         widget.currentTime = info.currentTime;
         if (!player.playing && player === profileMusic) refreshProfileMusicBar(player);
