@@ -4,6 +4,7 @@ import type { ThreadPreviewData, ThreadPreviewSettings } from './types';
 export interface PreviewCardController {
   showLoading: (anchorEl: HTMLElement, discussionId: string, title: string, url: string) => void;
   showData: (data: ThreadPreviewData, settings: ThreadPreviewSettings) => void;
+  updateSettings: (settings: ThreadPreviewSettings) => void;
   showError: (msg: string) => void;
   hide: (force?: boolean) => void;
   scheduleHide: (delayMs?: number) => void;
@@ -40,7 +41,7 @@ export function createPreviewCardController(options: {
   let activeId = '';
   let reactionPostId = '';
   let shownData: ThreadPreviewData | null = null;
-  let showingImages = false;
+  const imageSlots = new Map<HTMLButtonElement, Comment>();
   let currentAnchor: HTMLElement | null = null;
   let pinned = false;
   let hovered = false;
@@ -113,6 +114,7 @@ export function createPreviewCardController(options: {
     activeId = '';
     reactionPostId = '';
     shownData = null;
+    imageSlots.clear();
     currentAnchor = null;
     card.hidden = true;
     card.innerHTML = '';
@@ -177,13 +179,17 @@ export function createPreviewCardController(options: {
 
     const pinBtn = document.createElement('button');
     pinBtn.type = 'button';
-    pinBtn.className = 'fp-tp-icon-btn' + (pinned ? ' is-pinned' : '');
     pinBtn.textContent = '📌';
-    pinBtn.title = pinned ? 'Открепить превью' : 'Закрепить превью';
+    const syncPin = () => {
+      pinBtn.className = 'fp-tp-icon-btn' + (pinned ? ' is-pinned' : '');
+      pinBtn.title = pinned ? 'Открепить превью' : 'Закрепить превью';
+      pinBtn.setAttribute('aria-label', pinBtn.title);
+    };
+    syncPin();
     pinBtn.addEventListener('click', (e) => {
       e.stopPropagation();
       pinned = !pinned;
-      pinBtn.classList.toggle('is-pinned', pinned);
+      syncPin();
     });
 
     const closeBtn = document.createElement('button');
@@ -201,7 +207,20 @@ export function createPreviewCardController(options: {
     if (!head.parentElement) card.appendChild(head);
   }
 
+  // При смене настройки возвращаем картинки на свои места, сохраняя текст, спойлеры и смайлы.
+  function syncImages(visible: boolean) {
+    for (const [button, marker] of imageSlots) {
+      if (visible) {
+        button.disabled = !document.documentElement.classList.contains('fp-media-lightbox-on');
+        if (marker.parentNode) marker.replaceWith(button);
+      } else if (button.parentNode) {
+        button.replaceWith(marker);
+      }
+    }
+  }
+
   function renderBody(message: ThreadPreviewData, showImages: boolean) {
+    imageSlots.clear();
     const body = document.createElement('div');
     body.className = 'fp-tp-body';
     if (message.bodyHtml) {
@@ -211,37 +230,34 @@ export function createPreviewCardController(options: {
       p.textContent = message.plainExcerpt || '(Пустое сообщение)';
       body.appendChild(p);
     }
-    if (!showImages) {
-      body.querySelectorAll('.fp-tp-img-wrap').forEach((n) => n.remove());
-    } else {
-      body.querySelectorAll<HTMLButtonElement>('.fp-tp-img-wrap').forEach((imgBtn) => {
-        imgBtn.disabled = !document.documentElement.classList.contains('fp-media-lightbox-on');
-        imgBtn.addEventListener('click', (e) => {
-          e.preventDefault();
-          e.stopPropagation();
-          const data = shownData;
-          if (!data || !card.contains(imgBtn)) return;
-          const idx = Number(imgBtn.getAttribute('data-tp-img-idx') || 0);
-          const openLb = (window as unknown as Record<string, any>).__FPP_OPEN_LIGHTBOX__;
-          if (typeof openLb === 'function' && data.images.length) {
-            const masked = card.querySelector('.fp-tp-meta [data-fp-za-orig]')?.textContent;
-            const author = masked?.replace(/^@/, '').split(' · ')[0] || data.authorName;
-            const lbItems = data.images.map((im) => ({
-              kind: 'image',
-              src: im.src,
-              thumbSrc: im.src,
-              href: im.src,
-              postId: data.firstPostId,
-              discussionId: data.discussionId,
-              postNumber: data.firstPostNumber,
-              author,
-              alt: im.alt,
-            }));
-            openLb(lbItems, idx);
-          }
-        });
+    body.querySelectorAll<HTMLButtonElement>('.fp-tp-img-wrap').forEach((imgBtn) => {
+      imageSlots.set(imgBtn, document.createComment(''));
+      imgBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const data = shownData;
+        if (!data || !card.contains(imgBtn)) return;
+        const idx = Number(imgBtn.getAttribute('data-tp-img-idx') || 0);
+        const openLb = (window as unknown as Record<string, any>).__FPP_OPEN_LIGHTBOX__;
+        if (typeof openLb === 'function' && data.images.length) {
+          const masked = card.querySelector('.fp-tp-meta [data-fp-za-orig]')?.textContent;
+          const author = masked?.replace(/^@/, '').split(' · ')[0] || data.authorName;
+          const lbItems = data.images.map((im) => ({
+            kind: 'image',
+            src: im.src,
+            thumbSrc: im.src,
+            href: im.src,
+            postId: data.firstPostId,
+            discussionId: data.discussionId,
+            postNumber: data.firstPostNumber,
+            author,
+            alt: im.alt,
+          }));
+          openLb(lbItems, idx);
+        }
       });
-    }
+    });
+    syncImages(showImages);
     card.appendChild(body);
   }
 
@@ -252,6 +268,7 @@ export function createPreviewCardController(options: {
       activeId = discussionId;
       reactionPostId = '';
       shownData = null;
+      imageSlots.clear();
       currentAnchor = anchorEl;
       pickerOpen = false;
       card.innerHTML = '';
@@ -268,20 +285,24 @@ export function createPreviewCardController(options: {
       positionCard(anchorEl);
     },
 
+    updateSettings(settings) {
+      if (shownData) this.showData(shownData, settings);
+    },
+
     showData(data, settings) {
       if (data.discussionId !== activeId) return;
       syncThemeAttr();
       // До ответа на реакцию и после него сообщение обычно остаётся тем же.
       // Сверяем исходный HTML, чтобы не терять прокрутку, спойлеры и уже подставленные смайлы.
       const prev = shownData;
-      const sameBody = prev && prev.firstPostId === data.firstPostId && showingImages === settings.showImages &&
+      const sameBody = prev && prev.firstPostId === data.firstPostId &&
         prev.bodyHtml === data.bodyHtml && prev.plainExcerpt === data.plainExcerpt;
       const sameHeader = sameBody && prev.title === data.title && prev.url === data.url &&
         prev.createdAt === data.createdAt && prev.replyCount === data.replyCount &&
         prev.authorAvatar === data.authorAvatar && prev.authorName === data.authorName && prev.authorColor === data.authorColor;
       shownData = data;
-      showingImages = settings.showImages;
       if (sameBody) {
+        syncImages(settings.showImages);
         card.querySelector('.fp-tp-foot')?.remove();
         card.querySelector('.fp-tp-err')?.remove();
       } else {
@@ -297,6 +318,7 @@ export function createPreviewCardController(options: {
       if (!sameBody) renderBody(data, settings.showImages);
 
       reactionPostId = settings.showReactions && canReactToPreview(data) ? data.firstPostId : '';
+      if (!reactionPostId) pickerOpen = false;
       if (settings.showReactions) {
         const foot = renderPreviewReactionsFooter({
           data,
@@ -305,7 +327,7 @@ export function createPreviewCardController(options: {
           onPickerToggle: (next) => { pickerOpen = next; },
           onReact: (reactionId) => {
             const id = data.discussionId;
-            if (id !== activeId || pendingReactions.has(id) || !reactionPostId || data.firstPostId !== reactionPostId) return;
+            if (!card.contains(foot) || id !== activeId || pendingReactions.has(id) || !reactionPostId || data.firstPostId !== reactionPostId) return;
             pendingReactions.add(id);
             void options.onToggleReaction(data, reactionId).finally(() => {
               pendingReactions.delete(id);

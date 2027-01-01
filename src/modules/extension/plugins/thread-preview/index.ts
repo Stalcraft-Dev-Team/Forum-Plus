@@ -256,12 +256,16 @@ export const threadPreviewPlugin: ForumPlusPlugin = {
 
     const applySyncedSettings = (nextRaw: unknown) => {
       settingsRevision++;
+      const previous = settings;
       settings = normalizePreviewSettings(nextRaw);
       if (!settings.enabled) {
         clearHoverTimer();
         cardCtrl.hide(true);
         document.querySelectorAll('.fp-tp-feed-btn').forEach((b) => b.remove());
       } else {
+        if (previous.showImages !== settings.showImages || previous.showReactions !== settings.showReactions) {
+          cardCtrl.updateSettings(settings);
+        }
         injectButtons();
       }
       ctx.refreshPanel();

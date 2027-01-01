@@ -20,6 +20,7 @@ class ElementStub extends EventTarget {
   };
 
   constructor(tag = 'div', cls = '') { super(); this.tagName = tag; this.className = cls; }
+  get parentNode() { return this.parentElement; }
   setAttribute(name, value) { this[name] = value; }
   getAttribute(name) { return this[name] ?? null; }
   hasAttribute(name) { return name in this; }
@@ -27,6 +28,12 @@ class ElementStub extends EventTarget {
   appendChild(node) { this.children.push(node); node.parentElement = this; node.isConnected = true; }
   append(...nodes) { nodes.forEach(node => this.appendChild(node)); }
   replaceChildren(...nodes) { this.children = []; this.append(...nodes); }
+  replaceWith(node) {
+    const siblings = this.parentElement.children;
+    siblings.splice(siblings.indexOf(this), 1, node);
+    node.parentElement = this.parentElement;
+    this.parentElement = null;
+  }
   set innerHTML(_) { this.replaceChildren(); }
   set textContent(value) { this.childNodes = [{ nodeType: 3, nodeValue: String(value) }]; }
   get textContent() { return this.childNodes?.[0]?.nodeValue ?? ''; }
@@ -722,7 +729,9 @@ test('Временный отказ и поздний ответ не включ
 async function previewFixture() {
   const env = environment();
   const { load, document, cache } = env;
-  let mutations, clones = 0, scans = 0;
+  let changed, mutations, clones = 0, scans = 0;
+  env.scope.chrome = { storage: { onChanged: { addListener(fn) { changed = fn; }, removeListener() {} } } };
+  const syncSettings = value => changed({ 'fpp_mod_thread-preview_settings': { newValue: value } }, 'local');
   const rows = ['1', '2'].map(id => {
     const row = new ElementStub('div', 'DiscussionListItem');
     const title = new ElementStub('h3');
@@ -754,13 +763,13 @@ async function previewFixture() {
   });
   const plugin = load('thread-preview/index').threadPreviewPlugin;
   plugin.init({
-    storage: { get: async () => ({}), getOrNull: async () => ({}) },
+    storage: { prefix: 'fpp_mod_thread-preview_', get: async () => ({}), getOrNull: async () => ({}) },
     onCleanup() {}, registerStyle() {}, registerPanel() {}, refreshPanel() {},
     observeDom(fn) { mutations = fn; return () => {}; },
   });
   await flush();
   const open = async i => { rows[i].querySelector('.fp-tp-feed-btn').click(); await flush(); };
-  return { ...env, rows, open, pending, mutations, counts: () => ({ clones, scans }) };
+  return { ...env, rows, open, pending, mutations, syncSettings, counts: () => ({ clones, scans }) };
 }
 
 test('Открытая карточка следует за видимой областью при повороте, закрытие снимает отложенный пересчёт (#140)', () => {
@@ -797,6 +806,58 @@ test('Открытая карточка следует за видимой об�
   assert.equal(timers.size, 0);
   scope.window.dispatchEvent(new Event('resize'));
   assert.equal(timers.size, 0);
+});
+
+test('Подсказка кнопки закрепления в превью всегда называет следующее действие (#175)', async () => {
+  const { open, document } = await previewFixture();
+  await open(0);
+  const pin = document.querySelector('.fp-tp-icon-btn');
+  for (const pinned of [false, true, false]) {
+    const title = pinned ? 'Открепить превью' : 'Закрепить превью';
+    assert.equal(pin.classList.contains('is-pinned'), pinned);
+    assert.equal(pin.title, title);
+    assert.equal(pin.getAttribute('aria-label'), title);
+    pin.click();
+  }
+});
+
+test('Открытая карточка применяет настройки фото и реакций из другой вкладки без замены смайлов (#175)', async () => {
+  const { open, document, cache, pending, syncSettings } = await previewFixture();
+  const bridge = cache.get('thread-preview/bridge');
+  const data = await bridge.fetchThreadPreview('1');
+  bridge.fetchThreadPreview = async () => ({ ...data, bodyHtml: 'image', images: [{ src: 'test.png' }] });
+  stubPreviewImage(document);
+  await open(0);
+  const body = document.querySelector('.fp-tp-body');
+  const smile = new ElementStub('img', 'fp-7tv-emote');
+  body.append(smile);
+  const photo = () => document.querySelector('.fp-tp-img-wrap');
+  const pill = () => document.querySelector('.fp-tp-react-pill');
+  assert.ok(photo());
+  document.querySelector('.fp-tp-add-btn').click();
+  const old = pill();
+  syncSettings({ showImages: false, showReactions: false });
+  assert.equal(photo(), null);
+  assert.equal(pill(), null);
+  old.click();
+  assert.equal(pending.length, 0);
+  document.documentElement.classList.add('fp-media-lightbox-on');
+  syncSettings({});
+  assert.equal(photo().disabled, false);
+  assert.equal(document.querySelector('.fp-tp-picker').hidden, true);
+  pill().click();
+  syncSettings({ showReactions: false });
+  pending[0].resolve({ ok: true });
+  await flush();
+  assert.equal(pill(), null);
+  assert.ok(photo());
+  syncSettings({ showImages: false });
+  assert.equal(pill().disabled, false);
+  assert.equal(photo(), null);
+  assert.equal(document.querySelector('.fp-7tv-emote'), smile);
+  syncSettings({ enabled: false });
+  syncSettings({});
+  assert.equal(document.querySelector('.fp-tp-body'), null);
 });
 
 test('Увеличение медиа не закрывает превью темы по таймеру ухода мыши (#217)', async () => {
@@ -921,6 +982,19 @@ test('Превью темы сохраняет sub с ID смайла 7TV без
     [':7tv', 'sub', '', id, 'BLYA:']);
 });
 
+function stubPreviewImage(document) {
+  document.createComment = () => new ElementStub('comment');
+  const create = document.createElement;
+  document.createElement = tag => {
+    const node = create(tag);
+    Object.defineProperty(node, 'innerHTML', { set(html) {
+      this.replaceChildren();
+      if (html === 'image') this.appendChild(new ElementStub('button', 'fp-tp-img-wrap'));
+    } });
+    return node;
+  };
+}
+
 test('Превью без firstPost передаёт просмотрщику реальный номер поста либо скрывает переход (#119)', () => {
   const { scope, document, load } = environment();
   scope.DOMParser = class { parseFromString() { return { body: {} }; } };
@@ -931,15 +1005,7 @@ test('Превью без firstPost передаёт просмотрщику р
   document.documentElement.classList.add('fp-media-lightbox-on');
   let opened;
   scope.window.__FPP_OPEN_LIGHTBOX__ = items => { opened = items[0]; };
-  const create = document.createElement;
-  document.createElement = tag => {
-    const node = create(tag);
-    Object.defineProperty(node, 'innerHTML', { set(html) {
-      this.replaceChildren();
-      if (html === 'image') this.appendChild(new ElementStub('button', 'fp-tp-img-wrap'));
-    } });
-    return node;
-  };
+  stubPreviewImage(document);
   for (const [number, expected] of [[4, 4], ['12', 12], [undefined, null], [0, null], [1.5, null]]) {
     const data = parseFlarumDiscussionJsonApi({
       data: { id: '23', relationships: { posts: { data: [{ id: '315' }] } } },
