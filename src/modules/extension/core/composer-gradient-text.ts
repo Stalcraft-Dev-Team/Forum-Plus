@@ -882,7 +882,9 @@ function splitComposerGradientParts(rawText, selectionStart, selectionEnd, forGr
       // нажатием. Не трогаем чужую разметку и обрезанные выделением края.
       var spoiler = text.slice(tokenStart, lastIdx);
       if (tokenStart === match.index && lastIdx === tokenEnd && /^[\p{L}\p{N} .,!?…—–-]+$/u.test(spoiler.slice(2, -2))) {
-        parts.push({ type: 'spoiler', text: spoiler });
+        // Если за секретом сразу идёт скобка, [/color](...) станет ссылкой.
+        while (lastIdx < end && text[lastIdx] === '(') lastIdx++;
+        parts.push({ type: 'spoiler', text: text.slice(tokenStart, lastIdx) });
         plainCharTotal++;
       } else {
         parts.push({ type: 'keep', text: spoiler });
@@ -974,6 +976,11 @@ function renderMultiStopGradientParts(parsed, stops, seenOffset, stepSize) {
         out += flushPendingGradientText(pendingText, activeColor) + ch;
         pendingText = '';
         activeColor = '';
+      } else if (ch === '(') {
+        // Скобка остаётся с предыдущей буквой или перед первым тегом.
+        // Иначе EXBO читает [color=…](...) как ссылку.
+        pendingText += ch;
+        vPos++;
       } else if (part.type !== 'spoiler' && /\s/.test(ch)) {
         pendingText += ch;
       } else {

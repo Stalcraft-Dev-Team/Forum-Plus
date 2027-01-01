@@ -2035,6 +2035,20 @@ test('Студия не вставляет маркеры сразу за оди
   assert.equal(sample.field.value, '>! ' + path + '\n\n');
 });
 
+test('При ручной окраске Студия не ставит цветовой тег перед открывающей скобкой (#220)', () => {
+  for (const [source, start, end, expected] of [['(А)', 0, 3, 'А)'], ['А(Б)', 0, 1, 'А('],
+    ['((А))', 0, 5, 'А))'], ['||Тайна||(Б)', 2, 7, '||Тайна||(']]) {
+    const { ctx, field } = studioSelectionFixture(source, start, end);
+    assert.ok(ctx.prepareComposerColorSelection(field, {}));
+    assert.equal(source.slice(field.selectionStart, field.selectionEnd), expected);
+    assert.equal(field.value, source);
+  }
+  const { ctx, field } = studioSelectionFixture('А(Б)', 1, 1);
+  const hint = {};
+  assert.equal(ctx.prepareComposerColorSelection(field, hint), false);
+  assert.match(hint.textContent, /скобк/);
+});
+
 test('Обе панели используют один предпросмотр после паузы и не смешивают черновики (#221)', () => {
   let renders = 0, pending, delay;
   const ctx = {

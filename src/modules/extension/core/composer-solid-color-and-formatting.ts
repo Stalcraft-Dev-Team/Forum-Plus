@@ -12,9 +12,10 @@ function wrapPlainSegmentSolidColor(segment, hexColor) {
       out += chunk;
       continue;
     }
-    var start = chunk.search(/[^ \t]/);
+    // В [color=…](текст) форум распознаёт Markdown-ссылку.
+    var start = chunk.search(/[^ \t(]/);
     var end = getComposerColorEnd(chunk, true);
-    if (end <= start) {
+    if (start < 0 || end <= start) {
       out += chunk;
       continue;
     }

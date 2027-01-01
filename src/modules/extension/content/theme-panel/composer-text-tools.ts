@@ -77,6 +77,15 @@ function prepareComposerColorSelection(fieldEl, hint) {
       return false;
     }
   }
+  // EXBO разбирает обе границы [color=…](…) и [/color](…) как ссылки.
+  if (text[start] === '(' || text[end] === '(') {
+    while (start < end && text[start] === '(') start++;
+    if (start === end) {
+      hint.textContent = 'Для окраски перенесите курсор за открывающую скобку или выделите текст в скобках.';
+      return false;
+    }
+    while (text[end] === '(') end++;
+  }
   fieldEl.setSelectionRange(start, end);
   return true;
 }

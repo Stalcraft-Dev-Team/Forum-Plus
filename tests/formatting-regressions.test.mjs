@@ -45,6 +45,23 @@ test('Цвет и градиент не показывают секрет до �
   }
 });
 
+test('Окраска не превращает скобки и спойлеры в адреса Markdown-ссылок EXBO (#180, #220)', () => {
+  for (const format of [solid, gradient, text => core.buildComposerGradientBbcode(text, stops)]) {
+    for (const source of ['(тест)', 'слово(пример)', '((А))', 'этап (тест)', 'строка\n(пример)',
+      'текст (>!Тайна!<)', 'текст (||Тайна||)', '||тест||(ещё)', '((||тайна||))', 'а(б)в(г)', '( )', '(']) {
+      const colored = format(source);
+      assert.doesNotMatch(colored, /\[(?:color=#[a-f\d]{6}|\/color)\]\(/i, colored);
+      assert.equal(colored.replace(/\[\/?color(?:=#[a-f\d]{6})?\]/gi, ''), source);
+      assert.equal(format(colored), colored);
+      assert.equal(render(colored).replace(/<\/?span[^>]*>/g, ''), render(source));
+    }
+    const link = '[А](https://ex.bo/a_(b))';
+    const sample = format('См. (' + link + ')');
+    assert.ok(sample.includes(link));
+    assert.equal((render(sample).match(/fp-prev-link/g) || []).length, 1);
+  }
+});
+
 test('Окраска и предпросмотр согласуют пустые и экранированные маркеры с EXBO (#180)', () => {
   const wrap = body => '<details class="fp-prev-spoiler" open><summary>Спойлер</summary><div>' + body + '</div></details>';
   assert.equal(render('||||'), '||||');
@@ -1331,8 +1348,8 @@ test('Окраска сохраняет курсив вплотную к ссы�
       }
     }
   }
-  assert.equal(solid('(A+B)*C'), '[color=#000000](A+B)*C[/color]');
-  assert.equal(solid('(a)_tag'), '[color=#000000](a)_tag[/color]');
+  assert.equal(solid('(A+B)*C'), '([color=#000000]A+B)*C[/color]');
+  assert.equal(solid('(a)_tag'), '([color=#000000]a)_tag[/color]');
 });
 
 test('Окраска сохраняет границы выделения у кода, упоминаний и соседних маркеров (#175)', () => {
