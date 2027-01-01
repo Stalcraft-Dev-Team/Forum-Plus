@@ -92,7 +92,13 @@ function withProtectedComposerTokens(rawText, transformFn, selectionStart, selec
   var ranges = [];
   for (var match of text.matchAll(tokenRx)) {
     if (match.index >= end) break;
-    ranges.push([match.index, match.index + match[0].length]);
+    var token = match[0];
+    // У _@ник_ последняя черта закрывает курсив. Оставляем рядом с ней
+    // букву, чтобы эта же черта в @ник_—слово_ не открыла новую пару.
+    if (protectMarkup && token.startsWith('@') && token.endsWith('_')) {
+      token = token.replace(/[\p{L}\p{N}]_{1,3}$/u, '');
+    }
+    ranges.push([match.index, match.index + token.length]);
   }
   if (protectMarkup) addComposerStripRanges(text, ranges);
   var saved = [];
@@ -114,16 +120,46 @@ function withProtectedComposerTokens(rawText, transformFn, selectionStart, selec
   return result.replace(/\uE000(\d+)\uE001/g, function (_m, idx) { return saved[idx]; });
 }
 
+// Проверяем обе границы на исходном слове, даже если выделили только
+// __часть__ в файл__часть__2. Не перечитываем хвост для каждого маркера.
+function stripComposerUnderscorePairs(value, before, after) {
+  if (!value.includes('_')) return value;
+  var open = null, result = '', offset = 0;
+  for (var match of value.matchAll(/[\r\n]|_+/g)) {
+    var mark = match[0], start = match.index, end = start + mark.length;
+    if (mark[0] !== '_') {
+      open = null;
+      continue;
+    }
+    var left = start ? value.slice(Math.max(0, start - 2), start) : before;
+    var right = end < value.length ? value.slice(end, end + 3) : after;
+    if (mark.length > 3 || /[\\_]$/.test(left) || right.startsWith('_')) continue;
+    if (open && open[0] === mark && !/\s$/.test(left) && !/^[\p{L}\p{N}](?!\uFE0F?\u20E3)/u.test(right)) {
+      result += value.slice(offset, open.index) + value.slice(open.index + mark.length, start);
+      offset = end;
+      open = null;
+    } else if (!/(?:[@\p{L}\p{N}]|@&)$/u.test(left) && !/^\s/.test(right)) {
+      open = match;
+    }
+  }
+  return result + value.slice(offset);
+}
+
 function stripComposerFormatting(rawText, selectionStart, selectionEnd) {
   var text = String(rawText == null ? '' : rawText);
   if (!text) return '';
   return withProtectedComposerTokens(text, function (safeText) {
     var prev = '';
+    var before = selectionStart ? text.slice(Math.max(0, selectionStart - 2), selectionStart) : '';
+    var after = selectionEnd == null ? '' : text.slice(selectionEnd, selectionEnd + 3);
+    // Цветовые сегменты градиента не разделяют слова. Остальные теги
+    // могут стоять вплотную к маркерам, например [b]А[/b]__Б__.
     var cur = safeText;
     for (var pass = 0; pass < 4 && cur !== prev; pass++) {
       prev = cur;
+      cur = cur.replace(/\[color=[^\]]+\]([\s\S]*?)\[\/color\]/gi, '$1');
+      if (pass === 0) cur = stripComposerUnderscorePairs(cur, before, after);
       cur = cur
-        .replace(/\[color=[^\]]+\]([\s\S]*?)\[\/color\]/gi, '$1')
         .replace(/\[size=\d{1,2}\]([\s\S]*?)\[\/size\]/gi, '$1')
         .replace(/\[(b|i|u|s|sup|sub|center)\]([\s\S]*?)\[\/\1\]/gi, '$2');
     }
@@ -133,8 +169,6 @@ function stripComposerFormatting(rawText, selectionStart, selectionEnd) {
       .replace(/(?:\^|(?=~\()(?<=(?:^|[^~])(?:~~)*)~)\(([^()\n]+)\)/g, '$1')
       // Звёздочка клавиши *️⃣ рядом с курсивом не образует с ним пару **.
       .replace(/\*\*(?!\uFE0F?\u20E3)([^*\n]+)\*\*(?!\uFE0F?\u20E3)/g, '$1')
-      // Как в предпросмотре, пробел перед __ в файл__1 __ссылка__ не закрывает пару.
-      .replace(/__(?!\s)([^_\n]+)(?<!\s)__/g, '$1')
       .replace(composerStrikePattern, '$1')
       .replace(/(^|[\s(«…–—„“”"']|\|\||>!)\*([^*\n]+)\*(?=[\s).,!?:;»…–—„“”"'\p{Extended_Pictographic}\p{Regional_Indicator}]|[#*0-9]\uFE0F?\u20E3|\|\||!<|$)/gu, '$1$2');
   }, selectionStart, selectionEnd, true);

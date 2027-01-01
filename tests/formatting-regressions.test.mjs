@@ -739,6 +739,47 @@ test('За выделенной ссылкой действительно окр
   }
 });
 
+test('Снятие оформления убирает курсив и жирный курсив, сохраняя подчёркивания внутри текста (#215)', () => {
+  const strip = core.stripComposerFormatting;
+  for (const mark of ['_', '__', '___']) {
+    for (const body of ['пример', 'файл_1', 'файл__часть__2.png', 'Иван_Петров', ':cat_JAM:', '@user_name',
+      'до @user_name', 'до https://ex.bo/file__name', 'до https://ex.bo/a(b)?tag[]=__x__']) {
+      const source = mark + body + mark;
+      const text = 'До «' + source + '» после';
+      for (const format of [s => s, solid, gradient]) {
+        assert.equal(strip(format(text)), 'До «' + body + '» после', format(text));
+      }
+      assert.equal(strip(text, 4, 4 + source.length), body, text);
+      assert.equal(strip(text, 4 + mark.length, 4 + mark.length + body.length), body, text);
+    }
+    assert.equal(strip(mark + 'пример' + mark + '1️⃣'), 'пример1️⃣');
+    assert.equal(strip(mark + 'первая\nвторая' + mark), mark + 'первая\nвторая' + mark);
+  }
+  assert.equal(strip('**_пример_** и _**текст**_'), 'пример и текст');
+  assert.equal(strip('___до___—_после_'), 'до—после');
+});
+
+test('«Снять оформление» не меняет имя файла, часть слова и экранированные маркеры (#215)', () => {
+  const strip = core.stripComposerFormatting;
+  for (const mark of ['_', '__', '___']) {
+    const body = mark + 'часть' + mark;
+    for (const [left, right] of [['файл', '2.png'], ['файл', ''], ['', '2.png'], ['@', ''], ['\\', '']]) {
+      const text = left + body + right;
+      assert.equal(strip(text), text, text);
+      assert.equal(strip(text, left.length, left.length + body.length), body, text);
+    }
+    const code = '`' + body + '`';
+    const name = '@"a' + body + 'b"#p10';
+    assert.equal(strip(code + ' ' + name), code + ' ' + name);
+    for (const user of ['@name', '@_name', '@&группа']) {
+      const literal = user + mark + '—слово' + mark;
+      assert.equal(strip(literal), literal);
+    }
+  }
+  const long = '_файл_1'.repeat(1700);
+  assert.equal(strip(long), long);
+});
+
 test('Двойное подчёркивание внутри имени файла или параметра не закрывает жирный текст вокруг ссылки', () => {
   for (const url of ['https://ex.bo/file__name', 'https://ex.bo/файл__2.png', 'https://ex.bo/?a=1__abc']) {
     for (const suffix of ['', '—**текст**']) {
