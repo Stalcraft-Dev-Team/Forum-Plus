@@ -4356,13 +4356,77 @@ function winterPanel() {
   ctx.confirmedPanelBase = ctx.capturePanelBase(ctx.settings);
   ctx.preNewYearSnapshot = null;
   ctx.panel.querySelectorAll = () => [];
-  ctx.fontCatalogModal = ctx.document = { querySelector: () => null };
+  ctx.fontCatalogModal = ctx.document = Object.assign(new EventTarget(), { querySelector: () => null });
   ctx.performance = { now: () => time };
   ctx.core = { ...core, getNewYearCountdown: () => core.getNewYearCountdown('2026-12-30T12:00:00') };
   run(ctx, 'content/theme-panel/new-year-and-theme-cards');
   ctx.syncPanelUiAfterSyncHook = ctx.syncUiControls = ctx.syncNewYearAndSettingsUi;
-  return { ...fixture, advance(ms) { time += ms; } };
+  const winterTimers = new Set(), { setTimeout, clearTimeout } = ctx;
+  ctx.setTimeout = (fn, delay) => {
+    if (fn !== ctx.onJan11Timer) return setTimeout(fn, delay);
+    const timer = { delay, fire() { if (winterTimers.delete(timer)) fn(); } };
+    winterTimers.add(timer);
+    return timer;
+  };
+  ctx.clearTimeout = id => { if (!winterTimers.delete(id)) clearTimeout(id); };
+  return { ...fixture, winterTimers, advance(ms) { time += ms; } };
 }
+
+test('Окончание сезона с закрытой панелью возвращает палитру по одному таймеру без обновлений интерфейса', async () => {
+  const { ctx, winterTimers, local, writes } = winterPanel();
+  ctx.core.getNewYearCountdown = () => core.getNewYearCountdown('2027-01-10T23:59:58');
+  await ctx.toggleNewYearMode(true, false);
+  const [wake] = winterTimers;
+  assert.equal(winterTimers.size, 1);
+  assert.equal(wake.delay, 2000);
+  ctx.syncUiControls();
+  assert.deepEqual([...winterTimers], [wake]);
+  ctx.core.getNewYearCountdown = () => core.getNewYearCountdown('2027-01-11T00:00:02');
+  wake.fire();
+  assert.ok(await ctx.pendingLocalSettingsWrite);
+  assert.equal(local.settings.ui.newYearMode, false);
+  assert.equal(local.settings.customTheme.bg, '#123456');
+  assert.equal(local.gradient.angle, 150);
+  assert.equal(winterTimers.size, 0);
+  assert.equal(writes.length, 2);
+});
+
+test('Возврат к приостановленной вкладке проверяет срок и не дублирует выключение зимней темы', async () => {
+  const { ctx, winterTimers, local, writes } = winterPanel();
+  await ctx.toggleNewYearMode(true, false);
+  const [wake] = winterTimers;
+  ctx.core.getNewYearCountdown = () => core.getNewYearCountdown('2027-01-11T12:00:00');
+  ctx.document.hidden = true;
+  ctx.document.dispatchEvent(new Event('visibilitychange'));
+  assert.equal(writes.length, 1);
+  ctx.document.hidden = false;
+  ctx.document.dispatchEvent(new Event('visibilitychange'));
+  assert.ok(await ctx.pendingLocalSettingsWrite);
+  wake.fire();
+  assert.equal(local.settings.ui.newYearMode, false);
+  assert.equal(winterTimers.size, 0);
+  assert.equal(writes.length, 2);
+});
+
+test('Дальний срок зимнего режима не переполняет таймер, отмена автоотключения снимает ожидание', async () => {
+  const { ctx, winterTimers, local, writes } = winterPanel();
+  ctx.core.getNewYearCountdown = () => core.getNewYearCountdown('2026-11-01T12:00:00');
+  await ctx.toggleNewYearMode(true, false);
+  const [wake] = winterTimers;
+  assert.ok(wake.delay > 86400000 && wake.delay <= 2147483647);
+  ctx.core.getNewYearCountdown = () => core.getNewYearCountdown('2027-01-10T23:59:59');
+  wake.fire();
+  assert.equal(winterTimers.size, 1);
+  const [remaining] = winterTimers;
+  assert.equal(remaining.delay, 1000);
+  ctx.settings.ui.newYearAutoStopJan11 = false;
+  ctx.syncUiControls();
+  assert.equal(winterTimers.size, 0);
+  ctx.core.getNewYearCountdown = () => core.getNewYearCountdown('2027-01-11T00:00:01');
+  remaining.fire();
+  assert.equal(writes.length, 1);
+  assert.equal(local.settings.ui.newYearMode, true);
+});
 
 test('Таймер окончания сезона не отправляет старые заметки и не мешает чтению sync (#207)', async () => {
   for (const waitForLock of [false, true]) {
@@ -4514,7 +4578,7 @@ test('Окончание сезона сохраняет отправку зам
 });
 
 test('Окончание сезона не зацикливает отклонённую запись при восстановлении панели (#188)', async () => {
-  const { ctx, local, writes, status, advance } = winterPanel();
+  const { ctx, local, writes, status, advance, winterTimers } = winterPanel();
   await ctx.toggleNewYearMode(true, false);
   await flush();
   assert.equal(local.settings.ui.newYearMode, true);
@@ -4529,13 +4593,16 @@ test('Окончание сезона не зацикливает отклонё
   assert.equal(writes.length, before + 1);
   assert.equal(ctx.settings.ui.newYearMode, true);
   assert.doesNotMatch(status.at(-1), /автоматически выключен/);
+  assert.equal(winterTimers.size, 1);
+  const [retry] = winterTimers;
+  assert.equal(retry.delay, 60000);
   advance(1000);
   ctx.updateNewYearCountdownUi();
   await flush();
   assert.equal(writes.length, before + 1);
   delete ctx.chrome.storage.local.beforeWrite;
   advance(60000);
-  ctx.updateNewYearCountdownUi();
+  retry.fire();
   await flush();
   assert.equal(writes.length, before + 2);
   assert.equal(local.settings.ui.newYearMode, false);
@@ -4737,7 +4804,7 @@ function appearanceListTabs(initial) {
     const buttons = new Map();
     const grid = { appendChild(button) { buttons.set(button.id, button); } };
     tab.panel.querySelector = s => s === '[data-ambient-effects]' ? grid : null;
-    tab.document = { querySelector: () => null, createElement: () => Object.assign(new EventTarget(), {
+    tab.document = { querySelector: () => null, addEventListener() {}, createElement: () => Object.assign(new EventTarget(), {
       setAttribute(key, value) { if (key === 'data-ambient-effect') this.id = value; }, appendChild() {}
     }) };
     tab.effect = id => buttons.get(id).dispatchEvent(new Event('click'));

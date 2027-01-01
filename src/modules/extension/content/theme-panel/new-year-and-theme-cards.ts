@@ -8,6 +8,7 @@ var nyCountdownEl = panel.querySelector('[data-ny-countdown]');
 var nyCountdownLblEl = panel.querySelector('[data-ny-countdown-lbl]');
 var catalogCountEl = panel.querySelector('[data-catalog-count]');
 var nyCountdownInterval = null;
+var nyAutoStopTimer = null;
 var pendingNewYearMode = null;
 var newYearRetryAfter = 0;
 
@@ -66,19 +67,47 @@ function padTwo(n) {
   return n < 10 ? '0' + n : String(n);
 }
 
+// Секундный счётчик нужен только на вкладке настроек. Срок отключения
+// проверяем и при закрытой панели, в том числе после сна компьютера.
+function onJan11Timer() {
+  nyAutoStopTimer = null;
+  checkJan11AutoStop();
+}
+
+document.addEventListener('visibilitychange', function () {
+  if (!document.hidden && nyAutoStopTimer) checkJan11AutoStop();
+});
+
+function scheduleJan11AutoStop(target, delay) {
+  if (nyAutoStopTimer?.target === target) return;
+  if (nyAutoStopTimer) clearTimeout(nyAutoStopTimer.id);
+  nyAutoStopTimer = null;
+  if (!target) return;
+  // В ноябре до января больше предельной задержки браузерного таймера.
+  var id = setTimeout(onJan11Timer, Math.min(2147483647, Math.ceil(delay)));
+  nyAutoStopTimer = { id: id, target: target };
+}
+
 function checkJan11AutoStop(cd) {
   if (!settings.ui.newYearMode || !settings.ui.newYearAutoStopJan11) {
+    scheduleJan11AutoStop();
     return false;
   }
   var info = cd || core.getNewYearCountdown();
-  if (!info.isHolidaySeason || info.remainingMs <= 0) {
-    // Восстановление панели при отказе записи тоже обновляет отсчёт.
-    // Следующую попытку оставляем обычному обновлению таймера или панели.
-    if (pendingNewYearMode || performance.now() < newYearRetryAfter) return false;
-    toggleNewYearMode(false, true);
-    return true;
+  if (info.isHolidaySeason && info.remainingMs > 0) {
+    scheduleJan11AutoStop(info.targetTimestamp, info.remainingMs);
+    return false;
   }
-  return false;
+  // Восстановление панели при отказе записи тоже обновляет отсчёт.
+  if (pendingNewYearMode) return false;
+  var retryIn = newYearRetryAfter - performance.now();
+  if (retryIn > 0) {
+    scheduleJan11AutoStop(newYearRetryAfter, retryIn);
+    return false;
+  }
+  scheduleJan11AutoStop();
+  toggleNewYearMode(false, true);
+  return true;
 }
 
 function updateNewYearCountdownUi() {
@@ -190,6 +219,7 @@ async function toggleNewYearMode(enable, silentAutoStop) {
   if (autoStop?.skipped) return;
   newYearRetryAfter = saved ? 0 : performance.now() + 60000;
   if (!saved) {
+    checkJan11AutoStop();
     setStatus('Не удалось сохранить новогодний режим. Повторите попытку.');
     return;
   }
