@@ -1964,6 +1964,95 @@ test('Студия не вставляет цвет в часть спойлер
   }
 });
 
+test('Обе панели используют один предпросмотр после паузы и не смешивают черновики (#221)', () => {
+  let renders = 0, pending, delay;
+  const ctx = {
+    core: { ...core, renderComposerMarkupPreview(text) { renders++; return core.renderComposerMarkupPreview(text); } },
+    isForumPlusActive: () => true, settings: { ui: { composerPreviewEnabled: true } },
+    markFeatureSeen() {}, ResizeObserver: class {},
+    window: {
+      __FORUM_PLUS_COMPOSER_HOOKED: true, addEventListener() {},
+      setTimeout(fn, ms) { pending = fn; delay = ms; return 1; },
+      clearTimeout() { pending = null; }
+    }
+  };
+  for (const file of ['composer-auto-color-and-gradient', 'composer-studio-panel', 'composer-toolbar-and-sync']) {
+    vm.runInNewContext(profileModule(file), ctx);
+  }
+  const makePanel = () => {
+    const scroll = { scrollTop: 0, scrollLeft: 0 }, stats = {}, title = { classList: { toggle() {} } };
+    const body = {
+      set innerHTML(html) { this.html = html; scroll.scrollTop = scroll.scrollLeft = 0; }
+    };
+    const nodes = {
+      '[data-fp-composer-stats]': stats, '[data-fp-composer-tags]': { replaceChildren() {} },
+      '[data-fp-composer-title]': title, '[data-fp-composer-preview]': body,
+      '#forumplus-composer-studio-content, .fp-topic-preview-body-wrap': scroll
+    };
+    return { body, stats, scroll, classList: { contains: () => false }, querySelector: selector => nodes[selector] };
+  };
+  const side = makePanel(), above = makePanel();
+  const draft = '**Начало**\n' + 'Текст.\n'.repeat(1800);
+  const active = { composer: {}, textarea: { value: draft } };
+  ctx.findActiveAnyComposer = () => active;
+  ctx.syncComposerPanels = () => [side, above].forEach(panel => ctx.updateComposerPreview(panel, active));
+  ctx.composerAutoGradState = { enabled: true, mode: 'solid', solidColor: '#112233' };
+  ctx.syncComposerPanels();
+  assert.equal(renders, 1);
+  assert.equal(side.body.html, above.body.html);
+  assert.equal(side.body.html, core.renderComposerMarkupPreview(core.applyAutoSolidColorToComposerText(draft, '#112233')));
+  assert.ok(side.stats.textContent.startsWith(draft.length + ' симв.'));
+  assert.equal(active.textarea.value, draft);
+  side.scroll.scrollTop = 850;
+  above.scroll.scrollTop = 420;
+  for (const suffix of ['А', 'АБ', 'АБВ']) {
+    active.textarea.value = draft + suffix;
+    ctx.scheduleComposerInputSync(active.textarea, false);
+    ctx.syncComposerPanels();
+  }
+  assert.equal(delay, 280);
+  assert.equal(renders, 1);
+  pending();
+  assert.equal(renders, 2);
+  assert.ok(side.body.html.endsWith('АБВ</span>'));
+  assert.deepEqual([side.scroll.scrollTop, above.scroll.scrollTop], [850, 420]);
+  ctx.composerAutoGradState = { enabled: true, mode: 'gradient', colors: ['#ffaa00', '#0099ff'] };
+  ctx.syncComposerPanels();
+  assert.equal(renders, 3);
+  assert.match(above.body.html, /color:#0099ff/);
+  side.classList.contains = above.classList.contains = () => true;
+  active.textarea.value = draft + 'Ещё';
+  ctx.syncComposerPanels();
+  assert.equal(renders, 3);
+  assert.ok(side.stats.textContent.startsWith((draft.length + 3) + ' симв.'));
+  side.classList.contains = () => false;
+  ctx.syncComposerPanels();
+  assert.equal(renders, 4);
+  assert.ok(side.body.html.endsWith('Ещё</span>'));
+  ctx.scheduleComposerInputSync(active.textarea, false);
+  active.textarea = { value: 'Новый' };
+  ctx.syncComposerPanels();
+  pending();
+  assert.equal(renders, 5);
+  assert.equal(side.scroll.scrollTop, 0);
+  assert.equal(side.body.html.replace(/<[^>]+>/g, ''), 'Новый');
+  // Копирование элемента не переносит слушатели, даже если его dataset совпадает.
+  const field = dataset => ({
+    value: 'Смена', dataset, events: [],
+    addEventListener(name, fn) { this.events.push([name, fn]); }
+  });
+  const original = field({});
+  ctx.bindComposerFieldSync(original, true);
+  active.textarea = field({ ...original.dataset });
+  ctx.bindComposerFieldSync(active.textarea, true);
+  ctx.bindComposerFieldSync(active.textarea, true);
+  assert.deepEqual(active.textarea.events.map(([name]) => name), ['input', 'change', 'paste']);
+  active.textarea.value = '**Обновлён**';
+  active.textarea.events.find(([name]) => name === 'input')[1]();
+  pending();
+  assert.equal(side.body.html.replace(/<[^>]+>/g, ''), 'Обновлён');
+});
+
 test('Окраска различает ссылку и картинку сразу после открытия спойлера', () => {
   const stops = ['#000000', '#ffffff'];
   const link = '[сайт](https://site.ru)';

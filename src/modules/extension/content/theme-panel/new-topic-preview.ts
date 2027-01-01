@@ -53,7 +53,7 @@ function ensureTopicPreviewAbove() {
   aboveEl.addEventListener('mousedown', preserveComposerSelection);
   aboveEl.querySelector('[data-fp-above-collapse]').addEventListener('click', function () {
     topicPreviewAboveExpanded = !topicPreviewAboveExpanded;
-    syncComposerFloatingPositions();
+    syncComposerHelpers();
   });
   aboveEl.querySelector('[data-fp-above-close]').addEventListener('click', function () {
     aboveEl._fpComposerRef.dataset.fpAbovePreviewDismissed = '1';

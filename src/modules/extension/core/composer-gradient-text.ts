@@ -67,22 +67,18 @@ function sampleGradientStopsColor(stops, tRaw) {
   return mixHexColors(stops[idx], stops[idx + 1], localT);
 }
 
-function findBalancedQuoteBlockEnd(text, openEndIdx) {
-  var tagRx = /\[(\/?)quote(?:\s[^\]]*|=[^\]]*)?\]/gi;
-  tagRx.lastIndex = openEndIdx;
-  var depth = 1;
-  var m;
-  while ((m = tagRx.exec(text)) !== null) {
-    if (m[1]) {
-      depth -= 1;
-      if (depth === 0) {
-        return m.index + m[0].length;
-      }
-    } else {
-      depth += 1;
-    }
+// Незавершённые цитаты нередки при вставке. Для каждой открывающей
+// скобки не перечитываем весь оставшийся черновик.
+function collectComposerQuoteEnds(text) {
+  var ends = new Map(), stack = [];
+  text = maskComposerCodeForUrls(text);
+  var tags = /\[(\/?)quote(?:[\s=][^\[\]]*)?\]/gi;
+  var tag;
+  while ((tag = tags.exec(text))) {
+    if (!tag[1]) stack.push(tag.index);
+    else if (stack.length) ends.set(stack.pop(), tags.lastIndex);
   }
-  return -1;
+  return ends;
 }
 
 // В Markdown между кодом и границей слова могут стоять _, __ или их сочетание ___.
@@ -448,7 +444,7 @@ function collectComposerColorBlocks(text) {
   var stack = [];
   var codes = text.matchAll(composerCodePattern);
   var code = codes.next().value;
-  var tags = /\[color=([^\]\r\n]+)\]|\[\/color\]/gi;
+  var tags = /\[color=([^\[\]\r\n]+)\]|\[\/color\]/gi;
   var match;
   while ((match = tags.exec(text))) {
     while (code && code.index + code[0].length <= match.index) code = codes.next().value;
@@ -477,6 +473,7 @@ function splitComposerGradientParts(rawText, selectionStart, selectionEnd, forGr
   var links = scanComposerMarkdownLinks(text);
   var inlineSpoilers = collectComposerInlineSpoilers(text, links);
   var colors = collectComposerColorBlocks(text);
+  var quoteEnds;
   var tokenRx = new RegExp([
     composerCodePattern.source,
     '(?:' + composerUploadTag.source + '|\\[upl-[a-z0-9-]+(?:\\s+[^\\]]*)?\\])(?:[^\\[\\]]*\\[\\/upl-[a-z0-9-]+\\])?',
@@ -486,7 +483,8 @@ function splitComposerGradientParts(rawText, selectionStart, selectionEnd, forGr
     '\\[media(?:=[^\\]]*|\\s+[^\\]]*)?\\][\\s\\S]*?\\[\\/media\\]',
     '\\[video(?:=[^\\]]*|\\s+[^\\]]*)?\\][\\s\\S]*?\\[\\/video\\]',
     '\\[audio(?:=[^\\]]*|\\s+[^\\]]*)?\\][\\s\\S]*?\\[\\/audio\\]',
-    '\\[\\/?[a-zA-Z0-9_*-]+(?:(?:\\s+|=)[^\\]]*)?\\]',
+    // У незакрытого атрибута следующая открывающая скобка начинает новый тег.
+    '\\[\\/?[a-zA-Z0-9_*-]+(?:[\\s=][^\\[\\]]*)?\\]',
     '!(?=\\[)|\\[',
     '>!|!<|\\|\\|',
     '^[ \\t]*\\|?(?:[ \\t]*:?-{2,}:?[ \\t]*\\|)+[ \\t]*(?::?-{2,}:?[ \\t]*\\|?)?[ \\t]*(?=\\r?\\n|$)',
@@ -654,7 +652,8 @@ function splitComposerGradientParts(rawText, selectionStart, selectionEnd, forGr
       keepText = text.slice(match.index, color.end);
       tokenRx.lastIndex = color.end;
     } else if (/^\[quote(?:\s|=|\])/i.test(keepText)) {
-      var quoteEndIdx = findBalancedQuoteBlockEnd(text, match.index + keepText.length);
+      if (!quoteEnds) quoteEnds = collectComposerQuoteEnds(text);
+      var quoteEndIdx = quoteEnds.get(match.index);
       // Если граница выделения внутри цитаты, разбираем её содержимое между тегами.
       if (quoteEndIdx > match.index && (quoteEndIdx <= start || (match.index >= start && quoteEndIdx <= end))) {
         keepText = text.slice(match.index, quoteEndIdx);

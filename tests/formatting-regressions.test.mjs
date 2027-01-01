@@ -45,6 +45,62 @@ test('Цвет и градиент не показывают секрет до �
   }
 });
 
+test('Предпросмотр сохраняет разметку и конец темы при переходе через 12 000 символов (#221)', () => {
+  const head = '## Введение\n**Важно**\n';
+  const tail = '\n[quote]Цитата[/quote]\n[ссылка](https://ex.bo)\n[b]Конец[/b]';
+  for (const n of [11627, 11999, 12000, 12001, 12258, 20000, 50000, 100000]) {
+    const body = 'Абзац для проверки текста.\n';
+    const space = n - head.length - tail.length;
+    const raw = head + body.repeat(Math.floor(space / body.length)) + 'а'.repeat(space % body.length) + tail;
+    assert.equal(raw.length, n);
+    for (const format of [s => s, solid, gradient]) {
+      const html = render(format(raw));
+      assert.match(html, /^<div class="fp-prev-h fp-prev-h2">/);
+      assert.match(html, /<blockquote class="fp-prev-quote">Цитата<\/blockquote>/);
+      assert.match(html, /<a class="fp-prev-link" href="https:\/\/ex.bo"/);
+      assert.ok(html.endsWith('</strong>'));
+      assert.ok(html.replace(/<[^>]+>/g, '').endsWith('ссылкаКонец'));
+      assert.doesNotMatch(html, /Упрощённый|\[\/?color|&#FP/);
+    }
+  }
+});
+
+test('Блоки, эмодзи и экранирование не зависят от прежнего места обрезки (#221)', () => {
+  for (const block of ['[quote]строка\n\n**текст**[/quote]', '~~~js\n<b>код</b>\n\n# пример\n~~~',
+    '| Имя | Данные |\n| --- | --- |\n| 💡 | **текст** |', '||до [метка](https://ex.bo) после||',
+    '[color=#00aa55]строка\n\nещё[/color]', '👩‍💻 <img onerror=alert()> & &#FPCODE0;']) {
+    const start = 'д'.repeat(11999 - Math.floor(block.length / 2)) + '\n';
+    const html = render(start + block + '\n\n**Хвост**');
+    assert.equal(html, render(start) + render(block + '\n\n**Хвост**'));
+    assert.doesNotMatch(html, /<img onerror/);
+  }
+  const incomplete = '[quote]'.repeat(4000) + 'ответ';
+  for (const format of [solid, gradient]) assert.ok(format(incomplete).startsWith('[quote]'.repeat(4000) + '[color='));
+  const nested = '[quote]Первый [quote=Автор]Второй[/quote] конец[/quote]';
+  assert.equal(gradient(nested + 'Я'), nested + gradient('Я'));
+  const code = '[quote]До [code][/quote][/code] после[/quote]';
+  assert.equal(gradient(code + 'Я'), code + gradient('Я'));
+});
+
+test('Незакрытые теги и неполные строки большой таблицы сохраняют конец черновика (#221)', () => {
+  for (const tag of ['[quote]', '[list]', '[spoiler]', '[b]']) {
+    const raw = tag.repeat(4100) + 'последняя строка';
+    assert.equal(render(raw), raw);
+  }
+  for (const tag of ['[b]', '[i]', '[u]', '[s]', '[sup]', '[sub]', '[size=18]', '[center]']) {
+    const raw = tag.repeat(6000);
+    // В начале уже есть закрытый тег, в конце ещё одна пара другого типа.
+    const tail = tag === '[i]' ? ['[b]конец[/b]', '<strong>конец</strong>'] : ['[i]конец[/i]', '<em>конец</em>'];
+    assert.equal(render('[B]старт[/B]' + raw + tail[0]), '<strong>старт</strong>' + raw + tail[1]);
+  }
+  const headers = 'Колонка|'.repeat(48);
+  const table = '|' + headers + '\n|' + '---|'.repeat(48) + '\n' + '| строка |\n'.repeat(1500);
+  const result = render(table + '\n**после**');
+  assert.equal((result.match(/<td>строка<\/td>/g) || []).length, 1500);
+  assert.equal((result.match(/<td colspan="47"><\/td>/g) || []).length, 1500);
+  assert.ok(result.endsWith('<strong>после</strong>'));
+});
+
 test('Подчёркивания внутри спойлера не закрывают внешнее выделение при окраске (#175)', () => {
   const strip = html => html.replace(/<span style="color:#[a-f0-9]{6}">([^<]*)<\/span>/gi, '$1');
   for (const [open, close] of [['||', '||'], ['>!', '!<'], ['[spoiler]', '[/spoiler]'], ['[spoiler=Секрет]', '[/spoiler]']]) {

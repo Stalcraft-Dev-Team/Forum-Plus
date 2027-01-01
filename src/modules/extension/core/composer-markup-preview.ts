@@ -42,7 +42,7 @@ function renderPreviewColors(html, inlineTokens) {
     return '&#FPCOLOR' + (inlineTokens.push(value) - 1) + ';';
   }
   var closing = new Set();
-  return html.replace(/\[(?:color=[^\]\r\n]+|\/color)\]/gi, function (tag, index) {
+  return html.replace(/\[(?:color=[^\[\]\r\n]+|\/color)\]/gi, function (tag, index) {
     if (closing.has(index)) return colorToken('</span>');
     var block = colors.get(index);
     if (!block || !/^(?:#[0-9a-f]{3,6}|rgb\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}\s*\)|[a-z]{3,20})$/i.test(block.color)) return tag;
@@ -56,12 +56,6 @@ function renderComposerMarkupPreview(rawText) {
   if (!text.trim()) {
     return '<span class="fp-prev-empty">Начните печатать сообщение — здесь появится предпросмотр Markdown и BBCode.</span>';
   }
-  var MAX_MARKUP_PREVIEW_CHARS = 12000;
-  if (text.length > MAX_MARKUP_PREVIEW_CHARS) {
-    var headEscaped = escapePreviewHtml(text.slice(0, MAX_MARKUP_PREVIEW_CHARS)).replace(/\r\n|\r|\n/g, '<br>');
-    return '<div class="fp-prev-empty">Упрощённый предпросмотр: показаны первые ' + MAX_MARKUP_PREVIEW_CHARS + ' из ' + text.length + ' симв.</div><br>' + headEscaped;
-  }
-
   var codeTokens = [];
   // Метки ставим после экранирования, поэтому буквальная метка из сообщения
   // не превратится в разметку. Для alt берём текст кода, для сообщения — тег.
@@ -95,16 +89,19 @@ function renderComposerMarkupPreview(rawText) {
   var protectPreviewName = function (name) { return name.replace(/_/g, protectPreviewChar); };
 
   // Blockquotes & spoilers (BBCode + Markdown > quote)
-  html = html.replace(/\[quote(?:=([^\]]+))?\](?!\(&#FPTARGET)([\s\S]*?)\[\/quote\]/gi, function (_m, author, body) {
+  html = html.replace(/\[quote(?:=([^\]]+))?\](?!\(&#FPTARGET)([\s\S]*?)(\[\/quote\]|$)/gi, function (_m, author, body, close) {
+    if (!close) return _m;
     var cleanAuthor = author ? author.trim().replace(/^(?:&quot;|&#39;|"|')+|(?:&quot;|&#39;|"|')+$/g, '').trim() : '';
     var head = cleanAuthor ? '<div class="fp-prev-quote-author">' + protectPreviewName(cleanAuthor) + '</div>' : '';
     return '<blockquote class="fp-prev-quote">' + head + body.trim() + '</blockquote>';
   });
-  html = html.replace(/\[spoiler(?:=([^\]]+))?\](?!\(&#FPTARGET)([\s\S]*?)\[\/spoiler\]/gi, function (_m, title, body) {
+  html = html.replace(/\[spoiler(?:=([^\]]+))?\](?!\(&#FPTARGET)([\s\S]*?)(\[\/spoiler\]|$)/gi, function (_m, title, body, close) {
+    if (!close) return _m;
     var cap = title ? title.trim().replace(/^(?:&quot;|&#39;|"|')+|(?:&quot;|&#39;|"|')+$/g, '').trim() : 'Спойлер';
     return '<details class="fp-prev-spoiler" open><summary>' + cap + '</summary><div>' + body.trim() + '</div></details>';
   });
-  html = html.replace(/\[list(?:=([1aAiI]))?\]([\s\S]*?)\[\/list\]/gi, function (_m, ordered, inner) {
+  html = html.replace(/\[list(?:=([1aAiI]))?\]([\s\S]*?)(\[\/list\]|$)/gi, function (_m, ordered, inner, close) {
+    if (!close) return _m;
     var tag = ordered ? 'ol' : 'ul';
     var parts = String(inner || '').split(/\[\*\]/).map(function (s) { return s.trim(); }).filter(Boolean);
     if (!parts.length) return '';
@@ -125,9 +122,12 @@ function renderComposerMarkupPreview(rawText) {
     var thead = '<thead><tr>' + headers.map(function (h) { return '<th>' + h + '</th>'; }).join('') + '</tr></thead>';
     var tbody = bodyRows.length
       ? '<tbody>' + bodyRows.map(function (cells) {
-        return '<tr>' + headers.map(function (_h, idx) {
-          return '<td>' + (cells[idx] != null ? cells[idx] : '') + '</td>';
-        }).join('') + '</tr>';
+          // У неполных строк не размножаем пустые ячейки по ширине всей таблицы.
+          var missing = headers.length - cells.length;
+          var padding = missing > 1 ? '<td colspan="' + missing + '"></td>' : missing === 1 ? '<td></td>' : '';
+          return '<tr>' + cells.slice(0, headers.length).map(function (cell) {
+            return '<td>' + cell + '</td>';
+          }).join('') + padding + '</tr>';
       }).join('') + '</tbody>'
       : '';
     return lead + '<table class="fp-prev-table">' + thead + tbody + '</table>';
@@ -363,20 +363,32 @@ function renderComposerMarkupPreview(rawText) {
     }
     return result + value.slice(offset);
   }
+  // Если пара не нашлась, оставляем остаток строки целиком. Иначе при вводе
+  // незакрытых тегов поиск одной и той же пары повторяется с каждого из них.
+  function wrapPreviewBbcode(open, close) {
+    return function (match, inner, end) {
+      return end ? open + inner + close : match;
+    };
+  }
   // Разбираем выделение внутри спойлера отдельно от окружающего текста.
   function renderPreviewInlineMarkup(value) {
-    return renderPreviewEmphasis(value)
-      .replace(/\[center\]([\s\S]*?)\[\/center\]/gi, '<div class="fp-prev-center">$1</div>')
-      .replace(/\[size=(\d{1,2})\]([\s\S]*?)\[\/size\]/gi, function (_m, sz, inner) {
-        var clamped = clampNumber(sz, 10, 32, 14);
-        return '<span style="font-size:' + clamped + 'px">' + inner + '</span>';
-      })
-      .replace(/\[sup\]([\s\S]*?)\[\/sup\]/gi, '<sup>$1</sup>')
-      .replace(/\[sub\]([\s\S]*?)\[\/sub\]/gi, '<sub>$1</sub>')
-      .replace(/\[b\]([\s\S]*?)\[\/b\]/gi, '<strong>$1</strong>')
-      .replace(/\[i\]([\s\S]*?)\[\/i\]/gi, '<em>$1</em>')
-      .replace(/\[u\]([\s\S]*?)\[\/u\]/gi, '<u>$1</u>')
-      .replace(/\[s\]([\s\S]*?)\[\/s\]/gi, '<del>$1</del>')
+    value = renderPreviewEmphasis(value);
+    if (/\[\/(?:center|size|su[bp]|[bius])\]/i.test(value)) {
+      value = value
+        .replace(/\[center\]([\s\S]*?)(\[\/center\]|$)/gi, wrapPreviewBbcode('<div class="fp-prev-center">', '</div>'))
+        .replace(/\[size=(\d{1,2})\]([\s\S]*?)(\[\/size\]|$)/gi, function (match, sz, inner, end) {
+          if (!end) return match;
+          var clamped = clampNumber(sz, 10, 32, 14);
+          return '<span style="font-size:' + clamped + 'px">' + inner + '</span>';
+        })
+        .replace(/\[sup\]([\s\S]*?)(\[\/sup\]|$)/gi, wrapPreviewBbcode('<sup>', '</sup>'))
+        .replace(/\[sub\]([\s\S]*?)(\[\/sub\]|$)/gi, wrapPreviewBbcode('<sub>', '</sub>'))
+        .replace(/\[b\]([\s\S]*?)(\[\/b\]|$)/gi, wrapPreviewBbcode('<strong>', '</strong>'))
+        .replace(/\[i\]([\s\S]*?)(\[\/i\]|$)/gi, wrapPreviewBbcode('<em>', '</em>'))
+        .replace(/\[u\]([\s\S]*?)(\[\/u\]|$)/gi, wrapPreviewBbcode('<u>', '</u>'))
+        .replace(/\[s\]([\s\S]*?)(\[\/s\]|$)/gi, wrapPreviewBbcode('<del>', '</del>'));
+    }
+    return value
       .replace(/\*\*([^*\n]+)\*\*/g, function (match, inner) {
         return isWholePreviewFragment(inner) ? '<strong>' + inner + '</strong>' : match;
       })

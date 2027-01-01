@@ -147,11 +147,15 @@ function syncComposerLayoutTools() {
 }
 
 var composerInputSyncTimer = null;
+var composerInputSyncField = null;
+// Копия поля наследует data-атрибуты, но не обработчики событий.
+var boundComposerFields = new WeakSet();
 
 function scheduleComposerInputSync(targetNode, immediate) {
   if (composerInputSyncTimer) { window.clearTimeout(composerInputSyncTimer); composerInputSyncTimer = null; }
   var run = function () {
     composerInputSyncTimer = null;
+    composerInputSyncField = null;
     var cur = findActiveAnyComposer();
     if (!cur) return;
     var enabled = Boolean(isForumPlusActive() && settings.ui.composerPreviewEnabled);
@@ -161,13 +165,14 @@ function scheduleComposerInputSync(targetNode, immediate) {
     }
   };
   if (immediate) { run(); return; }
+  composerInputSyncField = targetNode;
   var len = targetNode && typeof targetNode.value === 'string' ? targetNode.value.length : 0;
   composerInputSyncTimer = window.setTimeout(run, len > 8000 ? 280 : 140);
 }
 
 function bindComposerFieldSync(fieldEl, withPaste) {
-  if (!fieldEl || fieldEl.dataset.fpTopicBound === '1') return;
-  fieldEl.dataset.fpTopicBound = '1';
+  if (!fieldEl || boundComposerFields.has(fieldEl)) return;
+  boundComposerFields.add(fieldEl);
   fieldEl.addEventListener('input', function () { scheduleComposerInputSync(fieldEl, false); });
   fieldEl.addEventListener('change', function () { scheduleComposerInputSync(fieldEl, true); });
   if (withPaste) {
@@ -291,7 +296,7 @@ if (!window.__FORUM_PLUS_COMPOSER_HOOKED) {
   document.addEventListener('input', function (e) {
     var t = e.target;
     if (t && t.matches && t.matches('.Composer input, .Composer textarea, .TextEditor textarea, textarea.TextEditor-editor, textarea.Composer-flexible')) {
-      if (t.dataset && t.dataset.fpTopicBound === '1') return;
+      if (boundComposerFields.has(t)) return;
       scheduleComposerInputSync(t, false);
     }
   }, true);
