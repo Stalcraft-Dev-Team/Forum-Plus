@@ -780,6 +780,43 @@ test('«Снять оформление» не меняет имя файла, �
   assert.equal(strip(long), long);
 });
 
+test('Знаки внутри имени файла и параметра не присоединяют соседнее выделение к ссылке (#215)', () => {
+  for (const [mark, part] of [
+    ['_', 'имя_файла'], ['_', 'file_123'], ['_', 'file___123'], ['_', '?filter[addr]=foo_bar'],
+    ['*', '2*2'], ['*', 'foo*bar'], ['**', 'foo**bar'], ['***', 'foo***bar']
+  ]) {
+    const url = 'https://ex.bo/' + part;
+    for (const gap of ['—', '🏆']) {
+      const field = mark + 'до ' + url + mark;
+      const source = field + gap + '**ответ**';
+      const expected = render(mark + 'до X' + mark).replace('X', url) + gap + '<strong>ответ</strong>';
+      assert.equal(render(source), expected, source);
+      assert.equal(core.stripComposerFormatting(source, 0, field.length), 'до ' + url, source);
+      for (const formatted of [source, solid(source), gradient(source)]) {
+        assert.equal(core.stripComposerFormatting(formatted), 'до ' + url + gap + 'ответ', formatted);
+        assert.equal(render(formatted).replace(/<span style="color:#[a-f0-9]{6}">([^<]*)<\/span>/gi, '$1'), expected, formatted);
+      }
+      const start = source.indexOf('ответ');
+      assert.equal(core.buildComposerGradientBbcode(source, stops, undefined, start, start + 5), gradient('ответ'));
+    }
+  }
+});
+
+test('Знаки параметра ссылки сохраняются, когда внешнее выделение заканчивается дальше в строке (#215)', () => {
+  for (const mark of ['_', '__', '___', '*', '**', '***']) {
+    for (const prefix of ['', 'x']) {
+      const url = 'https://ex.bo/?q=' + prefix + mark + 'tag' + mark;
+      const line = mark + 'до ' + url + ' после' + mark;
+      const adjacent = mark + url + mark + '—**текст**';
+      for (const format of [s => s, solid, gradient]) {
+        assert.equal(core.stripComposerFormatting(format(line)), 'до ' + url + ' после', line);
+        assert.equal(core.stripComposerFormatting(format(adjacent)), url + '—текст', adjacent);
+      }
+      assert.equal(render(line), render(mark + 'до X после' + mark).replace('X', url), line);
+    }
+  }
+});
+
 test('Двойное подчёркивание внутри имени файла или параметра не закрывает жирный текст вокруг ссылки', () => {
   for (const url of ['https://ex.bo/file__name', 'https://ex.bo/файл__2.png', 'https://ex.bo/?a=1__abc']) {
     for (const suffix of ['', '—**текст**']) {

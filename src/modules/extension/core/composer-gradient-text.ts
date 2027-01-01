@@ -252,14 +252,17 @@ function maskComposerCodeForUrls(text, ranges) {
 // между ними, чтобы не перечитывать целую строку для каждого адреса.
 function createComposerUrlBoundary(text, insideIndex) {
   var open = new Set(), offset = 0, parens = 0;
-  var laterItalic = /[^*\r\n]*(?<=\S)\*(?!\*)/y;
+  var laterStars = /[^*\r\n]*(?<=\S)(\*{1,4})(?!\*)/y;
+  var laterUnderscores = /[^_\r\n]*(?<=\S)(_{1,3})(?!_)/y;
+  var startsWord = /(?:\[color=#[a-f\d]{6}\])?[\p{L}\p{N}]/iuy;
   var symbol = /(?:[#*0-9]\uFE0F?\u20E3|[.,!?;:…»”"'–—\p{Extended_Pictographic}\p{Emoji_Modifier}\p{Regional_Indicator}\u200D\uFE0F])/.source;
   var trailingSymbol = new RegExp(symbol + '$', 'u');
   var separators = new RegExp(symbol + '+', 'gu');
   function hasUnpairedMark(part, marker) {
-    // Как и перед адресом, не считаем file__name и файл___2 выделением.
-    if (marker === '__' || marker === '___') {
-      part = part.replace(/(?<=[\p{L}\p{N}])_{2,3}(?=[\p{L}\p{N}])/gu, ' ');
+    // В _…/file_1_—**ответ** и *…/2*2*—**ответ** знаки внутри слова
+    // не образуют пару. В _…?q=x_tag__ рядом закрываются параметр и курсив.
+    if ((marker[0] === '_' || marker[0] === '*') && !part.endsWith(marker + marker)) {
+      part = part.replace(/(?<=[\p{L}\p{N}])(?:_{1,3}|\*{1,4})(?=[\p{L}\p{N}])/gu, ' ');
     }
     return part.split(marker).length % 2 === 0;
   }
@@ -336,12 +339,18 @@ function createComposerUrlBoundary(text, insideIndex) {
       }
       for (var marker of pending) {
         if (!url.endsWith(marker, end)) continue;
-        if (marker === '*') {
-          // В *до …?q=**А**🏆 после* курсив закрывается дальше в строке.
-          // Без такого закрытия у *…/a*(b)* последняя звёздочка внешняя.
-          laterItalic.lastIndex = index + url.length;
-          if (laterItalic.test(text) && url.slice(0, end).split('*').length % 2 !== 0) continue;
-        } else if (marker.length > 1 && !hasUnpairedMark(url.slice(0, end), marker)) continue;
+        // Если пара внутри адреса полная, а фраза заканчивается дальше
+        // в строке, то не отрезаем часть запроса в _до …?q=x_tag_ после_.
+        var later = marker[0] === '*' ? laterStars : marker[0] === '_' ? laterUnderscores : null;
+        if (later && adjacent === url.length && url.slice(0, end).split(marker).length % 2 !== 0) {
+          later.lastIndex = index + url.length;
+          // После тире внутри тега цвета может начинаться новое выделение.
+          if (later.exec(text)?.[1] === marker) {
+            startsWord.lastIndex = later.lastIndex;
+            if (!startsWord.test(text)) continue;
+          }
+        }
+        if (marker.length > 1 && !hasUnpairedMark(url.slice(0, end), marker)) continue;
         pending.delete(marker);
         end -= marker.length;
         break;
