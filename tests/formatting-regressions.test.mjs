@@ -99,6 +99,50 @@ test('Абзац блочного спойлера EXBO и переход меж
   }
 });
 
+test('Окраска не попадает на вторую строку строчного спойлера в цитате (#180)', () => {
+  for (const [left, right] of [['||', '||'], ['>!', '!<']]) {
+    for (const [prefix, next] of [['> Начало ', ''], ['> Начало ', '> '], ['>! Начало ', '>! '],
+      ['> Цитата\n> Начало ', ''], ['>! > Начало ', '']]) {
+      const secret = left + 'по шагам\n' + next + 'ещё' + right;
+      const source = prefix + secret + ' конец';
+      for (const format of [s => s, solid, gradient]) {
+        const colored = format(source);
+        assert.ok(colored.includes(secret), colored);
+        assert.equal(format(colored), colored);
+        const html = render(colored).replace(/<\/?span[^>]*>/g, '');
+        assert.ok(html.includes('<div>по шагам<br>ещё</div></details>'), html);
+      }
+    }
+  }
+});
+
+test('Заголовок в цитате или списке завершает строку и не скрывает следующий абзац (#180, #220)', () => {
+  for (const prefix of ['> ', '>! ', '- ', '1. ', '>! > ', '>! - ']) {
+    for (const format of [s => s, solid, gradient]) {
+      const html = render(format(prefix + '#### ||раз\nдва||')).replace(/<\/?span[^>]*>/g, '');
+      assert.match(html, /fp-prev-h4">[|]{2}раз<\/div>/);
+      assert.equal((html.match(/fp-prev-spoiler/g) || []).length, Number(prefix.startsWith('>!')), html);
+    }
+  }
+});
+
+test('Во вложенной цитате и блочном спойлере сохраняются заголовок и уровни разметки (#220)', () => {
+  for (const [prefix, quotes, spoilers] of [['>! > ', 1, 1], ['>! >! ', 0, 2], ['> > ', 2, 0],
+    ['> >! ', 1, 1], ['>! > > ', 2, 1], ['>! - ', 0, 1], ['> 1. ', 1, 0]]) {
+    for (const format of [s => s, solid, gradient]) {
+      const source = prefix + '#### Раздел ###';
+      const colored = format(source);
+      assert.equal(format(colored), colored);
+      const html = render(colored).replace(/<\/?span[^>]*>/g, '');
+      assert.ok(html.includes('fp-prev-h4">Раздел</div>'), html);
+      assert.equal((html.match(/<blockquote/g) || []).length, quotes, html);
+      assert.equal((html.match(/<details/g) || []).length, spoilers, html);
+      assert.doesNotMatch(html, /&gt;|&#62;|###/);
+    }
+  }
+  assert.match(render('>! > начало\n>! > конец\n\n>! обычный текст'), /начало<br>конец<\/blockquote><br>обычный текст/);
+});
+
 test('Пустые ячейки таблицы не образуют спойлер, заполненные ячейки справа остаются видны (#180, #221)', () => {
   const sample = '| А | Б |\n|---|---|\n| ||данные|| | >!скрыто!< |';
   for (const format of [text => text, solid, gradient]) {

@@ -470,6 +470,22 @@ function collectComposerInlineSpoilers(text, links) {
   return ranges;
 }
 
+// Нативный форматтер EXBO ограничивает вложенность десятью уровнями.
+// Внутри строчного спойлера &#62;! может продолжить уже открытую цитату.
+function readComposerQuotePrefix(text, start, escaped, previousDepth) {
+  var marker = escaped ? / {0,3}(&gt;|&#62;)(?!!!&lt;)(!?) ?/y : / {0,3}(>)(?!!!<)(!?) ?/y;
+  var levels = [];
+  var end = start;
+  while (levels.length < 10) {
+    marker.lastIndex = end;
+    var match = marker.exec(text);
+    if (!match || (match[1] === '&#62;' && levels.length >= previousDepth)) break;
+    levels.push(Boolean(match[2]));
+    end = marker.lastIndex;
+  }
+  return { levels: levels, end: end };
+}
+
 // Один разбор границ для окраски, ручного выделения и предпросмотра.
 // В HTML к этому моменту угловые скобки уже заменены на &gt; и &lt;.
 function scanComposerSpoilers(masked, escaped, pair) {
@@ -480,7 +496,9 @@ function scanComposerSpoilers(masked, escaped, pair) {
   var close = escaped ? '!&lt;' : '!<';
   var angle = -1, pipes = -1, escapedPipes = false;
   var lineStart = 0, blockAngle = false;
-  var heading = / {0,3}#{1,6}[ \t]/y;
+  var quote = readComposerQuotePrefix(masked, 0, escaped, 0);
+  var depth = quote.levels.length;
+  var heading = / {0,3}(?:(?:[-*+]|\d+\.)[ \t]+)?#{1,6}[ \t]/y;
   var inlineStart = escaped ? /&gt;![^\n]+?!&lt;/y : />![^\n]+?!</y;
   var boundary = escaped
     ? /[ \t]*(?:\r?\n|&gt;|#{1,6}[ \t]|(?:[-*+]|\d+\.)[ \t])/y
@@ -490,7 +508,7 @@ function scanComposerSpoilers(masked, escaped, pair) {
     var mark = token[0];
     if (mark === open && (angle === -1 || blockAngle)) {
       angle = token.index;
-      blockAngle = angle - lineStart <= 3 && !/[^ ]/.test(masked.slice(lineStart, angle));
+      blockAngle = angle < quote.end;
     } else if (mark === close && angle !== -1 && token.index === angle + open.length) {
       blockAngle = false;
     } else if (mark === close && angle !== -1) {
@@ -513,8 +531,15 @@ function scanComposerSpoilers(masked, escaped, pair) {
         pipes = -1;
       }
     } else if (mark.endsWith('\n')) {
-      heading.lastIndex = lineStart;
-      lineStart = boundary.lastIndex = inlineStart.lastIndex = tokens.lastIndex;
+      heading.lastIndex = quote.end;
+      lineStart = tokens.lastIndex;
+      quote = readComposerQuotePrefix(masked, lineStart, escaped, depth);
+      // Повтор префикса той же цитаты на следующей строке не закрывает
+      // строчный спойлер. Заголовок или новый блок завершают его.
+      var continued = quote.levels.length && quote.levels.length <= depth;
+      boundary.lastIndex = inlineStart.lastIndex = continued ? quote.end : lineStart;
+      if (quote.levels.length) depth = Math.max(depth, quote.levels.length);
+      else if (masked[lineStart] === '\n' || masked[lineStart] === '\r') depth = 0;
       if (heading.test(masked) || (boundary.test(masked) && !inlineStart.test(masked))) angle = pipes = -1;
       else if (blockAngle) angle = -1;
     }
@@ -523,7 +548,7 @@ function scanComposerSpoilers(masked, escaped, pair) {
 
 // Префикс списка или спойлера остаётся снаружи заголовка. Отступ в четыре
 // пробела на обычной строке открывает блок кода, а не заголовок.
-var composerHeadingPattern = /^( {0,3}(?:(?:[-*+]|\d+\.)[ \t]+|>! {0,4})?)(#{1,6})[ \t]+([^\r\n]*)/gmd;
+var composerHeadingPattern = /^( {0,3}(?:(?:>!? ?)+ {0,3})?(?:(?:[-*+]|\d+\.)[ \t]+)?)(#{1,6})[ \t]+([^\r\n]*)/gmd;
 function trimComposerHeading(heading) {
   var title = heading.trimEnd();
   var end = title.length;
@@ -570,6 +595,8 @@ function splitComposerGradientParts(rawText, selectionStart, selectionEnd, forGr
   if (text.includes('#')) {
     for (var heading of text.matchAll(composerHeadingPattern)) {
       headingMarkers.set(heading.indices[2][0], heading.indices[3][0]);
+      var firstBlock = heading[1].indexOf('>!');
+      if (firstBlock >= 0) headingMarkers.set(heading.index + firstBlock, heading.indices[3][0]);
       var suffix = heading.indices[3][0] + trimComposerHeading(heading[3]).length;
       var tail = text.slice(suffix, heading.indices[3][1]);
       if (tail.includes('#')) headingMarkers.set(suffix + tail.indexOf('#'), heading.indices[3][1]);
@@ -585,12 +612,12 @@ function splitComposerGradientParts(rawText, selectionStart, selectionEnd, forGr
     // У незакрытого атрибута следующая открывающая скобка начинает новый тег.
     '\\[\\/?[a-zA-Z0-9_*-]+(?:[\\s=][^\\[\\]]*)?\\]',
     '!(?=\\[)|\\[',
+    '^[ \\t]*(?:>! ?)*(?:>(?!!)[ \\t]*)+(?<mdQuote>[^\\r\\n]*)',
     '>!|!<|\\|\\|',
     // У каждого отступа один хозяин. Иначе при вводе после длинного отступа
     // разбираются все варианты разделения пробелов между соседними ячейками.
     '^(?:[ \\t]*\\|)?(?:[ \\t]*:?-{2,}:?[ \\t]*\\|)+(?:[ \\t]*:?-{2,}:?)?[ \\t]*(?=\\r?\\n|$)',
     '^[ \\t]*(?:---+|___+|\\*\\*\\*+)[ \\t]*(?=\\r?\\n|$)',
-    '^[ \\t]*(?:>(?!!)[ \\t]*)+(?<mdQuote>[^\\r\\n]*)',
     '^[ \\t]*[-*+][ \\t]+\\[[ xX]\\][ \\t]+',
     '^[ \\t]*[-*+][ \\t]+',
     '^[ \\t]*\\d+[.)][ \\t]+',
@@ -650,7 +677,7 @@ function splitComposerGradientParts(rawText, selectionStart, selectionEnd, forGr
   var match;
   while ((match = tokenRx.exec(text)) !== null) {
     if (match.index >= end && !pendingIndex) break;
-    if (match.groups.headingHash) {
+    if (match.groups.headingHash || (match[0] === '>!' && headingMarkers.has(match.index))) {
       var headingEnd = headingMarkers.get(match.index);
       if (headingEnd == null) continue;
       tokenRx.lastIndex = headingEnd;
@@ -683,6 +710,17 @@ function splitComposerGradientParts(rawText, selectionStart, selectionEnd, forGr
     if (spoilerEnd != null) {
       match[0] = text.slice(match.index, spoilerEnd);
       tokenRx.lastIndex = spoilerEnd;
+    } else if (match.groups.mdQuote != null && inlineSpoilers.size) {
+      // Цитата защищена от окраски до конца строки. Если внутри начался
+      // строчный спойлер, его продолжение тоже должно остаться без тегов.
+      for (var hidden of match[0].matchAll(/(?=>!|\|\|)/g)) {
+        var through = inlineSpoilers.get(match.index + hidden.index);
+        if (through > tokenRx.lastIndex) {
+          tokenRx.lastIndex = through;
+          match[0] = text.slice(match.index, through);
+          if (partial) match.indices.groups.mdQuote[1] = through;
+        }
+      }
     }
     var link = links.get(match.index);
     if (match.index === spoilerStart && !match.urlLabel) {
