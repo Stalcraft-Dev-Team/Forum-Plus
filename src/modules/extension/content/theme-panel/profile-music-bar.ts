@@ -8,8 +8,10 @@ function syncProfileMusicColor(player) {
   player.widget?.syncAccent?.();
   var ink = card.classList.contains('fp-has-profile-banner') && card.style.getPropertyValue('--fp-prof-ink');
   ink = ink || card._fpAppliedProfile?.textColor || '#f1f5f9';
-  if (player.ink === ink) return;
+  var style = settings.ui.profileMusicStyle;
+  if (player.ink === ink && player.barStyle === style) return;
   player.ink = ink;
+  player.barStyle = style;
   if ((player.audio || player.widget) && !player.playing && !player.bar.hidden) paintProfileMusic(player);
 }
 
@@ -92,18 +94,21 @@ function paintProfileMusic(player) {
   if (player.barOffscreen) return;
   var length = profileMusicLength(player);
   var elapsed = Math.max(0, (player.widget || player.audio).currentTime - player.start);
-  var progress = length ? Math.min(1, elapsed / length) : 0;
+  if (length) elapsed = Math.min(length, elapsed);
+  var progress = length ? elapsed / length : 0;
+  // Читаем размеры до изменения ползунка и часов. Уточнения придут через ResizeObserver.
+  var canvas = player.canvas;
+  var width = canvas.clientWidth;
+  var height = canvas.clientHeight;
   var disabled = !length || !player.started;
   if (player.seek.disabled !== disabled) player.seek.disabled = disabled;
-  player.seek.value = Math.round(progress * 1000);
+  var seekPosition = Math.round(progress * 1000);
+  if (player.seek.valueAsNumber !== seekPosition) player.seek.value = seekPosition;
   var time = musicTimeText(Math.floor(elapsed)) + ' / ' + (length ? musicTimeText(Math.floor(length)) : '–:––');
   if (player.clock.textContent !== time) {
     player.clock.textContent = time;
     player.seek.setAttribute('aria-valuetext', time);
   }
-  var canvas = player.canvas;
-  var width = canvas.clientWidth;
-  var height = canvas.clientHeight;
   if (!width || !height) return;
   var scale = Math.min(window.devicePixelRatio || 1, 2);
   if (canvas.width !== Math.round(width * scale) || canvas.height !== Math.round(height * scale)) {
@@ -114,7 +119,7 @@ function paintProfileMusic(player) {
   ctx.setTransform(scale, 0, 0, scale, 0, 0);
   ctx.clearRect(0, 0, width, height);
   ctx.fillStyle = player.ink;
-  var style = settings.ui.profileMusicStyle;
+  var style = player.barStyle = settings.ui.profileMusicStyle;
   if (style === 'minimal') {
     ctx.globalAlpha = 0.32;
     ctx.fillRect(0, height / 2 - 1, width, 2);

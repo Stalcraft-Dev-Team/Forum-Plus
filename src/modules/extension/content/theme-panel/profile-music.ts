@@ -483,6 +483,13 @@ function configureProfileClip(player, audio) {
   audio.onended = function () {
     if (player.audio === audio && audio.ended) finishProfileMusic(player);
   };
+  audio.onseeked = function () {
+    if (player.audio !== audio) return;
+    if (player.end) checkBoundary();
+    // На паузе нет цикла отрисовки. Системная перемотка не проходит через input.
+    if (audio.paused && !audio.seeking && player.audio === audio && player === profileMusic &&
+        player.bar && !player.bar.hidden) paintProfileMusic(player);
+  };
   if (!player.end) return;
   audio.onloadedmetadata = function () {
     if (player === profileMusicPreview && player.audio === audio) setProfileClipDuration(audio.duration);
@@ -503,7 +510,7 @@ function configureProfileClip(player, audio) {
       player.clipTimer = setTimeout(checkBoundary, Math.max(20, (player.end - audio.currentTime) * 1000));
     }
   }
-  audio.ontimeupdate = audio.onseeked = checkBoundary;
+  audio.ontimeupdate = checkBoundary;
 }
 
 function createProfileAudio(player) {

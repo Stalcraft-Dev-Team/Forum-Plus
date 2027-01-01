@@ -1436,6 +1436,45 @@ test('При недоступности модуля HLS сохраняется 
   assert.throws(() => ctx.attachProfileStream({ audio }, stream, null), { name: 'NotSupportedError' });
 });
 
+test('На паузе системная перемотка обновляет шкалу и часы без следующего запуска', () => {
+  for (const clip of [false, true]) {
+    const ctx = musicPlayer();
+    vm.runInNewContext(fs.readFileSync(new URL('../src/modules/extension/content/theme-panel/profile-music-bar.ts', import.meta.url), 'utf8'), ctx);
+    ctx.musicTimeText = String;
+    const audio = { currentTime: 5.5, paused: true, duration: 10 };
+    const player = ctx.profileMusic = {
+      audio, bar: {}, start: clip ? 3 : 0, end: clip ? 7 : 0, started: true, playing: false,
+      clock: {}, seek: { setAttribute() {} }, canvas: { clientWidth: 0 }
+    };
+    ctx.configureProfileClip(player, audio);
+    audio.onseeked();
+    assert.equal(+player.seek.value, clip ? 625 : 550);
+    assert.equal(player.clock.textContent, clip ? '2 / 4' : '5 / 10');
+    audio.currentTime = 9;
+    audio.onseeked();
+    assert.equal(player.clock.textContent, clip ? '4 / 4' : '9 / 10');
+    assert.equal(player.playing, false);
+    assert.equal(player.clipTimer, undefined);
+    player.audio = null;
+    audio.onseeked();
+  }
+});
+
+test('На паузе изменение стиля в другой вкладке перерисовывает шкалу один раз', () => {
+  const ctx = musicPlayer();
+  vm.runInNewContext(fs.readFileSync(new URL('../src/modules/extension/content/theme-panel/profile-music-bar.ts', import.meta.url), 'utf8'), ctx);
+  const card = { classList: { contains: () => false } };
+  const player = ctx.profileMusic = { bar: { parentElement: card }, widget: {}, playing: false };
+  const paints = [];
+  ctx.settings = { ui: { profileMusicStyle: 'bars' } };
+  ctx.paintProfileMusic = () => paints.push(ctx.settings.ui.profileMusicStyle);
+  ctx.syncProfileMusicColor(player);
+  ctx.settings.ui.profileMusicStyle = 'minimal';
+  ctx.syncProfileMusicColor(player);
+  ctx.syncProfileMusicColor(player);
+  assert.deepEqual(paints, ['bars', 'minimal']);
+});
+
 test('За экраном шкала не запрашивает кадры и при возврате сразу показывает текущую позицию (#175)', () => {
   const ctx = musicPlayer();
   const frames = new Set(), positions = [];
