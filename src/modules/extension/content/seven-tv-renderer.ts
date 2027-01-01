@@ -6,8 +6,11 @@ type SevenTvCatalog = Map<string, string>;
 type SevenTvEmote = { name: string; id: string };
 type SevenTvSearchPage = { items: SevenTvEmote[]; hasMore: boolean };
 
-const sevenTvIgnoredSelector = 'code, pre, a, script, style, textarea, [data-fpp-plugin-node]';
-const sevenTvPreviewSelector = '.Composer, .TextEditor, .Post-preview, .Post--preview, .CommentPost.editing, [data-fp-composer-preview]';
+// Карточка принадлежит плагину. Читаем только текст сообщения, пропуская подписи картинок и вложенные узлы плагинов.
+const sevenTvThreadCard = '#fp-thread-preview-card[data-fpp-plugin-node="thread-preview"]';
+const sevenTvThreadBody = sevenTvThreadCard + ' > .fp-tp-body';
+const sevenTvIgnoredSelector = 'code, pre, a, script, style, textarea, .fp-tp-img-wrap, [data-fpp-plugin-node]:not(' + sevenTvThreadCard + ')';
+const sevenTvPreviewSelector = '.Composer, .TextEditor, .Post-preview, .Post--preview, .CommentPost.editing, [data-fp-composer-preview], ' + sevenTvThreadBody;
 const sevenTvIdentifiedEmote = ':7tv~([A-Za-z0-9]{24,26})~([A-Za-z0-9%-]{1,1200}):';
 const sevenTvTokens = new RegExp(sevenTvIdentifiedEmote + '|(?<![\\p{L}\\p{N}_]):([^\\s:]{1,100}):(?![\\p{L}\\p{N}_])', 'gu');
 const sevenTvOriginals = new WeakMap<Element, string | DocumentFragment>();

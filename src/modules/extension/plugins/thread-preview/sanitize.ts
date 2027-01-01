@@ -1,7 +1,7 @@
 import type { ReactionInfo, ThreadPreviewData, ThreadPreviewMedia } from './types';
 
 const ALLOWED_TAGS = new Set([
-  'P', 'BR', 'STRONG', 'B', 'EM', 'I', 'U', 'S', 'DEL', 'CODE', 'PRE',
+  'P', 'BR', 'STRONG', 'B', 'EM', 'I', 'U', 'S', 'DEL', 'SUB', 'CODE', 'PRE',
   'BLOCKQUOTE', 'UL', 'OL', 'LI', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6',
   'DETAILS', 'SUMMARY', 'HR', 'SPAN', 'DIV', 'A',
 ]);

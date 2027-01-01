@@ -342,15 +342,21 @@ function startSevenTv() {
     render(body);
   }
 
+  function renderThreadCard() {
+    document.querySelectorAll(sevenTvThreadBody).forEach(renderPost);
+  }
+
   function renderLoadedPosts() {
     document.querySelectorAll(sevenTvContentSelector).forEach(renderPost);
+    renderThreadCard();
   }
 
   function renderPreviews() {
-    // Черновики не входят в очередь сетевого поиска. Проверяем их отдельно
+    // Предпросмотры не входят в очередь сетевого поиска. Проверяем их отдельно
     // при пополнении кэша, не обходя все опубликованные сообщения.
     document.querySelectorAll('.Post-preview, [data-fp-composer-preview], :is(.Composer,.TextEditor,.Post--preview,.CommentPost.editing) .Post-body')
       .forEach(renderPost);
+    renderThreadCard();
   }
 
   function suspendLookups() {
@@ -405,6 +411,7 @@ function startSevenTv() {
   }
   document.addEventListener('visibilitychange', onVisibilityChange);
   document.addEventListener('fpp-qr:route-change', onRouteChange);
+  document.addEventListener('fpp-thread-preview-render', renderThreadCard);
   window.addEventListener('pagehide', onPageHide);
   window.addEventListener('pageshow', onPageShow);
 
@@ -591,6 +598,7 @@ function startSevenTv() {
     viewport?.disconnect();
     document.removeEventListener('visibilitychange', onVisibilityChange);
     document.removeEventListener('fpp-qr:route-change', onRouteChange);
+    document.removeEventListener('fpp-thread-preview-render', renderThreadCard);
     window.removeEventListener('pagehide', onPageHide);
     window.removeEventListener('pageshow', onPageShow);
     suspendLookups();

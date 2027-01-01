@@ -426,7 +426,7 @@ test('7TV resolves only standalone codes in published comments and keeps preview
   };
   check('12:34:56 текст:Demo42:конец :34: :foo/bar: (:AYAYA:) :cat_JAM:', true);
   check(':Draft:', false);
-  for (const selector of ['.Post-preview', '.Post--preview', '.Composer', '[data-fp-composer-preview]']) {
+  for (const selector of ['.Post-preview', '.Post--preview', '.Composer', '[data-fp-composer-preview]', '.fp-tp-body']) {
     check(':Secret:', true, selector);
   }
   assert.deepEqual(queries, ['AYAYA', 'cat_JAM']);
@@ -990,6 +990,7 @@ function sevenTvTab(worker, names, options = {}) {
     },
     chrome: { runtime: { sendMessage: () => options.loadCatalog?.() ?? options.catalog ?? null, connect: worker.connect } },
     createSevenTvPicker(load) { openPicker = load; return { mount() {}, destroy() {} }; },
+    sevenTvThreadBody: '.fp-tp-body',
     refreshSevenTvShortCodes() {},
     createSevenTvPostRenderer: (getId, resolve) => post => post.names.forEach(name => {
       const id = getId(name);

@@ -827,6 +827,28 @@ test('Успех и отказ снова разрешают реакции, о�
   assert.deepEqual(pending.map(p => p.id), ['1', '1', '1', '2']);
 });
 
+test('Превью темы сохраняет sub с ID смайла 7TV без исходных атрибутов (#175)', () => {
+  const { scope, document, load } = environment();
+  const id = '01JZ54YA1PWPA4H1V7X5NAHK5G';
+  const text = nodeValue => ({ nodeType: 3, nodeValue });
+  const sub = Object.assign(new ElementStub('SUB'), { nodeType: 1, childNodes: [text(id)], className: 'foreign' });
+  const root = { childNodes: [text(':7tv'), sub, text('BLYA:')] };
+  scope.DOMParser = class { parseFromString() { return { body: { firstElementChild: root } }; } };
+  let wrapper;
+  document.implementation = { createHTMLDocument: () => ({
+    createElement(tag) {
+      const el = new ElementStub(tag);
+      wrapper ??= el;
+      return el;
+    },
+    createTextNode: text
+  }) };
+  load('thread-preview/sanitize').sanitizePostHtmlForPreview(':7tv<sub class="foreign">' + id + '</sub>BLYA:');
+  const [before, clean, after] = wrapper.children;
+  assert.deepEqual([before.nodeValue, clean.tagName, clean.className, clean.children[0].nodeValue, after.nodeValue],
+    [':7tv', 'sub', '', id, 'BLYA:']);
+});
+
 test('Превью без firstPost передаёт просмотрщику реальный номер поста либо скрывает переход (#119)', () => {
   const { scope, document, load } = environment();
   scope.DOMParser = class { parseFromString() { return { body: {} }; } };
