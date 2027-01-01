@@ -491,8 +491,12 @@ function configureProfileClip(player, audio) {
   };
   // timeupdate страхует таймер в неактивных вкладках, ended — отрезок до конца записи.
   function checkBoundary() {
+    if (player.audio !== audio) return;
     clearTimeout(player.clipTimer);
-    if (audio.seeking || player.audio !== audio || (audio.paused && !audio.ended)) return;
+    if (audio.seeking || audio.readyState === 0) return;
+    // Внешняя перемотка обходит шкалу Forum+, в том числе на паузе.
+    if (!audio.ended && audio.currentTime < player.start) audio.currentTime = player.start;
+    if (audio.paused && !audio.ended) return;
     if (audio.currentTime >= player.end) {
       finishProfileMusic(player);
     } else if (!audio.paused) {

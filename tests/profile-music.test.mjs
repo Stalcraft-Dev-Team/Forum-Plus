@@ -708,6 +708,42 @@ test('Пауза у границы отрезка останавливает а�
   }
 });
 
+test('Внешняя перемотка прямого потока не выводит звук за начало отрезка', () => {
+  const ctx = musicPlayer();
+  const timers = new Map();
+  Object.assign(ctx, {
+    setTimeout(fn, ms) { timers.set(fn, ms); return fn; },
+    clearTimeout(fn) { timers.delete(fn); }
+  });
+  const audio = { currentTime: 0, paused: false, duration: 120 };
+  const player = ctx.profileMusic = { audio, start: 60, end: 75, started: true, playing: true };
+  ctx.configureProfileClip(player, audio);
+  audio.onloadedmetadata();
+  audio.onplaying();
+  assert.equal(audio.currentTime, 60);
+  audio.currentTime = 20;
+  audio.onseeked();
+  audio.ontimeupdate();
+  assert.equal(audio.currentTime, 60);
+  assert.deepEqual([...timers.values()], [15000]);
+  audio.paused = true;
+  audio.currentTime = 0;
+  audio.onseeked();
+  assert.equal(audio.currentTime, 60);
+  assert.equal(timers.size, 0);
+  audio.paused = false;
+  audio.currentTime = 10;
+  audio.onplaying();
+  assert.equal(audio.currentTime, 60);
+  audio.currentTime = 65;
+  audio.onseeked();
+  assert.deepEqual([...timers.values()], [10000]);
+  player.audio = null;
+  audio.currentTime = 0;
+  audio.onseeked();
+  assert.equal(audio.currentTime, 0);
+});
+
 test('Прямой поток учитывает внешнюю паузу и возобновление, включая паузу кнопкой Forum+ (#175)', async () => {
   for (const end of [0, 5]) {
     const ctx = musicPlayer(), levels = [], timers = new Map();

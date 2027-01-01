@@ -154,7 +154,7 @@ function mountProfileYouTube(player, link) {
     // На паузе YouTube передаёт перемотку без нового события запуска.
     if ((state === 2 || (!player.playing && state == null)) && player.started && Number.isFinite(info?.currentTime)) {
       // До подтверждения seekTo игнорируем старую позицию. Дубли конца
-      // отсекаем дольше, до первого прогресса нового воспроизведения.
+      // отсекаем дольше, до подтверждения нового запуска.
       if (finishState === 'rewinding') {
         if (Math.abs(info.currentTime - start) <= 0.1) finishState = 'rewound';
       } else if (info.currentTime >= start && (!player.end || info.currentTime < player.end) &&
@@ -169,6 +169,9 @@ function mountProfileYouTube(player, link) {
     }
     if (state === 1 && !player.playing) {
       if (document.hidden || !visible) return pause();
+      // После перемотки в самом YouTube первый прогресс уже может быть
+      // за границей отрезка. onStateChange(1) начинает новый проход.
+      finishState = null;
       // Запуск из интерфейса YouTube обходит play(). Не отменяем выключение звука в самом видео.
       syncYouTubeVolume();
       player.blocked = false;

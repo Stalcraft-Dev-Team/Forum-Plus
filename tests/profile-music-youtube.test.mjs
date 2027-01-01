@@ -244,6 +244,36 @@ test('Запоздавший пакет с концом отрезка не за
   player.widget.destroy();
 });
 
+test('Новый запуск YouTube после перемотки сразу за конец отрезка снова останавливает видео', () => {
+  for (const entry of ['native', 'bar', 'ended']) {
+    const { player, emit, show, finishes, commands } = setup();
+    show();
+    emit('onReady');
+    emit('infoDelivery', { playerState: 1, currentTime: 8 });
+    emit('infoDelivery', { playerState: 1, currentTime: 15 });
+    emit('infoDelivery', { playerState: 2, currentTime: 5 });
+    emit('infoDelivery', { playerState: 1, currentTime: 15.01 });
+    assert.equal(finishes(), 1);
+    assert.equal(player.playing, false);
+    if (entry === 'bar') {
+      player.widget.seek(14.99);
+      player.widget.play();
+    } else {
+      emit('infoDelivery', { playerState: 2, currentTime: 30 });
+    }
+    emit('onStateChange', 1);
+    if (entry !== 'ended') emit('infoDelivery', { playerState: 1, currentTime: entry === 'bar' ? 15.1 : 30 });
+    else emit('onStateChange', 0);
+    assert.equal(finishes(), 2);
+    assert.equal(player.playing, false);
+    assert.equal(player.widget.currentTime, 5);
+    assert.deepEqual(commands.slice(-2).map(c => c.func), ['pauseVideo', 'seekTo']);
+    emit('onStateChange', 0);
+    assert.equal(finishes(), 2);
+    player.widget.destroy();
+  }
+});
+
 test('profile requests autoplay and retries a blocked start in the same iframe', () => {
   const { player, frames, commands, emit, show } = setup();
   show();
