@@ -109,13 +109,14 @@ function syncCountdownTimerState() {
   }
 }
 
-function captureNewYearSnapshot(source, sourceGradient) {
-  preNewYearSnapshot = {
+function captureNewYearSnapshot(source, sourceGradient, snapshot) {
+  if (!snapshot) snapshot = preNewYearSnapshot = {};
+  Object.assign(snapshot, {
     forumTheme: source.forumTheme,
     customTheme: clone(source.customTheme),
     gradient: clone(sourceGradient),
     extensionTheme: source.ui.extensionTheme
-  };
+  });
 }
 
 async function toggleNewYearMode(enable, silentAutoStop) {
@@ -161,8 +162,25 @@ async function toggleNewYearMode(enable, silentAutoStop) {
   syncGradientControls();
   renderColorControls();
   var autoStop = silentAutoStop ? {} : null;
+  // Между кликом и записью другая вкладка могла поменять палитру.
+  // Включение и уже поставленное в очередь выключение делят один снимок.
+  var snapshot = preNewYearSnapshot;
+  function prepareWinter(current, storedGradient, payload) {
+    if (!snapshot) return;
+    if (enable) {
+      if (!current?.ui?.newYearMode) {
+        captureNewYearSnapshot(normalizePanelSettings(current), core.normalizeGradient(storedGradient), snapshot);
+      }
+      return;
+    }
+    var next = payload[SETTINGS_KEY];
+    next.forumTheme = snapshot.forumTheme;
+    next.customTheme = snapshot.customTheme;
+    next.ui = Object.assign({}, next.ui, { extensionTheme: snapshot.extensionTheme });
+    payload[GRADIENT_KEY] = snapshot.gradient;
+  }
   var saved = await saveStorage(null, {
-    autoStop: autoStop, replaceTheme: replaceTheme,
+    autoStop: autoStop, replaceTheme: replaceTheme, prepareWinter: prepareWinter,
     themeUi: { newYearMode: enable, extensionTheme: settings.ui.extensionTheme }
   });
   if (pendingNewYearMode !== change) return;

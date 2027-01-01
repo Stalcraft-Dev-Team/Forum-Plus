@@ -4579,6 +4579,63 @@ test('Повтор отключения после отказа возвраща
   assert.equal(ctx.preNewYearSnapshot, null);
 });
 
+test('Зимний режим запоминает палитру на момент сохранения, даже если уведомление ещё в очереди', async () => {
+  for (const automatic of [true, false]) for (const early of [false, true]) {
+    const { ctx: a, local, area, writes } = winterPanel(), { ctx: b } = winterPanel();
+    b.chrome.storage = a.chrome.storage;
+    b.TAB_WRITE_TOKEN = 'other';
+    const original = structuredClone(local), notify = listenForLocalWrites(a);
+    b.settings.customTheme.bg = '#705321';
+    b.settings.ui.extensionTheme = 'graphite';
+    b.gradient.angle = 84;
+    assert.ok(await b.saveStorage(null, { replaceTheme: true }));
+    const expected = structuredClone(local);
+    const deliver = () => {
+      notify(writes[0], original.settings, original.gradient);
+      notify(writes[1], writes[0].settings, writes[0].gradient);
+    };
+    if (early) area.beforeWrite = deliver;
+    await a.toggleNewYearMode(true, false);
+    assert.equal(local.settings.ui.newYearMode, true);
+    area.beforeWrite = null;
+    if (!early) deliver();
+    if (automatic) {
+      a.core.getNewYearCountdown = () => core.getNewYearCountdown('2027-01-11T16:00:00');
+      a.updateNewYearCountdownUi();
+      assert.ok(await a.pendingLocalSettingsWrite);
+    } else await a.toggleNewYearMode(false, false);
+    for (const snapshot of [a, local]) {
+      assert.equal(snapshot.settings.ui.newYearMode, false);
+      assert.equal(snapshot.settings.customTheme.bg, expected.settings.customTheme.bg);
+      assert.equal(snapshot.settings.ui.extensionTheme, expected.settings.ui.extensionTheme);
+      assert.equal(snapshot.gradient.angle, expected.gradient.angle);
+    }
+  }
+});
+
+test('Быстрое включение и выключение до ответа хранилища возвращает последнюю сохранённую тему', async () => {
+  const { ctx, local } = winterPanel();
+  const grants = [];
+  ctx.chrome.runtime.connect = options => ({
+    ...sevenTvWritePort(options),
+    onMessage: { addListener(fn) { grants.push(fn); } }
+  });
+  const enable = ctx.toggleNewYearMode(true, false);
+  const disable = ctx.toggleNewYearMode(false, false);
+  local.settings.customTheme.bg = '#705321';
+  local.settings.ui.extensionTheme = 'graphite';
+  local.gradient.angle = 84;
+  grants.shift()(true);
+  await enable;
+  assert.equal(local.settings.ui.newYearMode, true);
+  grants.shift()(true);
+  await disable;
+  assert.equal(local.settings.ui.newYearMode, false);
+  assert.equal(local.settings.customTheme.bg, '#705321');
+  assert.equal(local.settings.ui.extensionTheme, 'graphite');
+  assert.equal(local.gradient.angle, 84);
+});
+
 test('Отключение зимнего режима в другой вкладке возвращает предшествующую палитру (#188)', async () => {
   const { ctx, local } = winterPanel();
   const notify = listenForLocalWrites(ctx);

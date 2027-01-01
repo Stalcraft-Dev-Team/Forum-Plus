@@ -429,6 +429,7 @@ async function persistStorageWrite(values, areaName, settingsTimestamp, onError,
         var next = payload[SETTINGS_KEY];
         var consent = current?.ui?.sevenTvEnabled === true;
         var cloudEnabled = current?.ui?.cloudSyncEnabled === true;
+        if (options?.prepareWinter) options.prepareWinter(current, local[GRADIENT_KEY], payload);
         if (options?.importing) {
           // Пока импорт ждал очередь настроек, другая вкладка могла получить
           // доступ к избранному после разрыва его отдельного соединения.
