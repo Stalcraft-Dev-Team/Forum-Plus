@@ -1966,9 +1966,12 @@ async function sevenTvPostFixture(editing, options = {}) {
     ElementStub.prototype.matches.call(body, s);
   const code = options.code ?? (editing ? ':Fresh:' : ':7tv~' + 'a'.repeat(24) + '~Cat:');
   const text = { data: code, nodeValue: code, parentElement: body,
-    replaceWith(fragment) { body.append(fragment.span); } };
+    replaceWith(fragment) { body.append(...fragment.children); } };
   document.createElement = tag => Object.assign(new ElementStub(tag), { dataset: {} });
-  document.createDocumentFragment = () => ({ append(_, span) { if (span) this.span = span; } });
+  document.createDocumentFragment = () => ({
+    children: [],
+    append(...values) { this.children.push(...values.filter(value => value instanceof ElementStub)); }
+  });
   document.createTreeWalker = (root, _, filter) => {
     let remaining = root === body && !body.children.length && filter.acceptNode(text) === 1;
     return { currentNode: text, nextNode() { const hit = remaining; remaining = false; return hit; } };

@@ -189,8 +189,12 @@ function renderSevenTvFormattedLegacyCodes(body: Element): void {
     if (!code) continue;
     const { before, after, start, end, name, id } = code;
     const range = document.createRange();
-    range.setStart(before, start);
-    range.setEnd(after, end);
+    // При полном совпадении забираем весь узел. Иначе после каждого
+    // выключения и включения 7TV остаются пустые края текстовых узлов.
+    if (start === 0) range.setStartBefore(before);
+    else range.setStart(before, start);
+    if (end === after.length) range.setEndAfter(after);
+    else range.setEnd(after, end);
     const span = createSevenTvReplacement(name, id);
     sevenTvOriginals.set(span, range.extractContents());
     range.insertNode(span);
@@ -240,11 +244,12 @@ function createSevenTvPostRenderer(
         const span = createSevenTvReplacement(name, id);
         sevenTvOriginals.set(span, match[0]);
         if (!match[1]) sevenTvShortCodes.set(span, { name, id });
-        output.append(text.slice(end, match.index), span);
+        if (match.index > end) output.append(text.slice(end, match.index));
+        output.append(span);
         end = match.index + match[0].length;
       }
       if (output) {
-        output.append(text.slice(end));
+        if (end < text.length) output.append(text.slice(end));
         replacements.push([node, output]);
       } else if (!unresolved) {
         checked.set(node, text);

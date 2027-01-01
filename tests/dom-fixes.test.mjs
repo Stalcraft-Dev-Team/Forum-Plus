@@ -7152,6 +7152,38 @@ test('7TV обрабатывает открытую и повторно пока
   session.destroy();
   show();
   assert.equal(content.join(''), original);
+  assert.deepEqual(content, [':7tv~' + id + '~Cat:', ' ', ':Unknown:']);
+});
+
+test('7TV извлекает целые текстовые узлы по краям sub, сохраняя непустой текст рядом (#175)', () => {
+  const { ctx, document } = sevenTvLightboxContext();
+  class Text {
+    constructor(data) { this.data = data; this.length = data.length; }
+  }
+  Object.assign(ctx, { Text, NodeFilter: { SHOW_TEXT: 4, FILTER_ACCEPT: 1, FILTER_REJECT: 2 } });
+  const create = document.createElement;
+  document.createElement = tag => Object.assign(create(tag), { dataset: {} });
+  for (const [prefix, suffix] of [['', ''], ['До ', ''], ['', ' после'], ['До ', ' после']]) {
+    const before = new Text(prefix + ':7tv'), after = new Text('Cat:' + suffix);
+    const id = new Text('a'.repeat(26));
+    id.parentElement = { nodeName: 'SUB', tagName: 'SUB', childNodes: [id], textContent: id.data,
+      previousSibling: before, nextSibling: after, closest: () => null };
+    document.createTreeWalker = (_body, _kind, filter) => {
+      let next = filter.acceptNode(id) === 1;
+      return { currentNode: id, nextNode() { const hit = next; next = false; return hit; } };
+    };
+    let left, right, inserted;
+    document.createRange = () => ({
+      setStartBefore(node) { assert.equal(node, before); left = null; },
+      setEndAfter(node) { assert.equal(node, after); right = null; },
+      setStart(node, index) { left = node.data.slice(0, index); },
+      setEnd(node, index) { right = node.data.slice(index); },
+      extractContents: () => ({}), insertNode(node) { inserted = node; }
+    });
+    ctx.renderSevenTvFormattedLegacyCodes({ querySelector: () => id.parentElement });
+    assert.deepEqual([left, right], [prefix || null, suffix || null]);
+    assert.equal(inserted.children[0].children[0].alt, 'Cat');
+  }
 });
 
 test('Исчезнувший из набора короткий код 7TV получает новый ID, явный ID остаётся прежним (#119)', async () => {
@@ -7218,7 +7250,8 @@ test('Отключение 7TV возвращает код в чужой пос�
     return {
       nextNode() { const hit = remaining; remaining = false; return hit; },
       currentNode: { data: original, replaceWith(fragment) {
-        content = fragment.children[1];
+        assert.equal(fragment.children.length, 1);
+        content = fragment.children[0];
         content.replaceWith = value => { content = value; };
       } }
     };
