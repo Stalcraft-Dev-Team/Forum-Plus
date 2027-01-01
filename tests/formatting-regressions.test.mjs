@@ -697,6 +697,43 @@ test('Тире и эмодзи после ссылки не соединяют �
   }
 });
 
+test('Соседнее выделение без пробела за тире или эмодзи не входит в адрес', () => {
+  for (const suffix of ['—', '🏆', '👍🏽', '🇷🇺', '👩‍💻❤️!', '1️⃣', '*️⃣']) {
+    for (const url of ['https://ex.bo', 'https://ex.bo/**путь**/a(b)?tag[]=**А**']) {
+      for (const [open, close] of [['**', '**'], ['__', '__'], ['~~', '~~'], ['*', '*'], ['**~~', '~~**'], ['^(', ')']]) {
+        const marked = open + url + close;
+        const text = marked + suffix + '**пример**';
+        const expected = render(open + 'X' + close).replace('X', url) + suffix + '<strong>пример</strong>';
+        assert.equal(core.stripComposerFormatting(text), url + suffix + 'пример', text);
+        assert.equal(core.stripComposerFormatting(text, 0, marked.length), url, text);
+        assert.equal(render(text), expected, text);
+        for (const format of [solid, gradient]) {
+          assert.equal(core.stripComposerFormatting(format(text)), url + suffix + 'пример', text);
+          assert.equal(render(format(text)).replace(/<span style="color:#[a-f0-9]{6}">([^<]*)<\/span>/gi, '$1'), expected, text);
+        }
+      }
+    }
+  }
+});
+
+test('Текст в скобках после парного BBCode остаётся доступен снятию оформления и градиенту', () => {
+  const strip = core.stripComposerFormatting;
+  for (const [tag, close] of [['url=https://ex.bo', 'url'], ['spoiler', 'spoiler'], ['quote', 'quote'],
+    ['spoiler=Подсказка', 'spoiler'], ['quote="Автор"', 'quote'], ['b', 'b']]) {
+    const marked = tag === 'url=https://ex.bo' ? '[b]карта[/b]' : '**карта**';
+    const value = '[' + tag + '](' + marked + ')[/' + close + ']';
+    const start = value.indexOf('(') + 1;
+    const expected = tag === 'b' ? '(карта)' : value.replace(marked, 'карта');
+    assert.equal(strip(value), expected, value);
+    assert.equal(strip(value, start, start + marked.length), 'карта', value);
+    const painted = core.buildComposerGradientBbcode(value, stops, undefined, 0, start + 2);
+    assert.ok(painted.startsWith('[' + tag + ']'), painted);
+  }
+  for (const link of ['[quote](https://ex.bo/**путь**)', '[spoiler](относительный/**путь**)', '![url](https://ex.bo/~~a~~)']) {
+    assert.equal(strip(link), link);
+  }
+});
+
 test('Знаки препинания после ссылки не мешают снять её оформление и сохранить адрес (#175)', () => {
   for (const [open, close] of [['**', '**'], ['__', '__'], ['~~', '~~'], ['*', '*'], ['~(', ')'], ['^(', ')']]) {
     for (const url of ['https://ex.bo/~~abc~~', 'https://ex.bo/a_(b)?q=__abc__', 'https://ex.bo/**a**?v=1.2']) {

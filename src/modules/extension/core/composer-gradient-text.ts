@@ -113,6 +113,13 @@ var composerCodePattern = createComposerCodePattern();
 function scanComposerMarkdownLinks(text, escapedPreview) {
   var links = new Map();
   if (text.indexOf('](') < 0) return links;
+  // [quote](текст)[/quote] и [url=…](подпись)[/url] содержат «](»,
+  // но скобки в них относятся к тексту. Одиночная [quote](ссылка) остаётся ссылкой.
+  var tagEnds = new Map();
+  for (var closer of text.matchAll(/\[\/(url|quote|spoiler|color|size|b|i|u|s|sub|sup|center)\]/gi)) {
+    tagEnds.set(closer[1].toLowerCase(), closer.index);
+  }
+  var tagHead = /([a-z]+)(?=[=\s\]])/iy;
   var labels = [];
   var targets = [];
   var codes = text.matchAll(composerCodePattern);
@@ -138,6 +145,11 @@ function scanComposerMarkdownLinks(text, escapedPreview) {
     } else if (ch === ']') {
       var label = labels.pop();
       if (label && text[i + 1] === '(') {
+        if (!label.image && tagEnds.size) {
+          tagHead.lastIndex = label.labelStart;
+          var tag = tagHead.exec(text);
+          if (tag && tagEnds.get(tag[1].toLowerCase()) > i) continue;
+        }
         label.labelEnd = i;
         angleUrl.lastIndex = i + 2;
         var angled = angleUrl.exec(text);
@@ -229,7 +241,9 @@ function maskComposerCodeForUrls(text, ranges) {
 function createComposerUrlBoundary(text, insideIndex) {
   var open = new Set(), offset = 0, parens = 0;
   var laterItalic = /[^*\r\n]*(?<=\S)\*(?!\*)/y;
-  var trailingSymbol = /(?:[.,!?;:…»”"'–—\p{Extended_Pictographic}\p{Emoji_Modifier}\p{Regional_Indicator}\u200D\uFE0F]|[#*0-9]\uFE0F?\u20E3)$/u;
+  var symbol = /(?:[#*0-9]\uFE0F?\u20E3|[.,!?;:…»”"'–—\p{Extended_Pictographic}\p{Emoji_Modifier}\p{Regional_Indicator}\u200D\uFE0F])/.source;
+  var trailingSymbol = new RegExp(symbol + '$', 'u');
+  var separators = new RegExp(symbol + '+', 'gu');
   return function (url, index) {
     // В файл_1, @user_name и 2*2 знак внутри слова не открывает курсив.
     // Соседние буквы могут быть в разных цветовых сегментах градиента.
@@ -259,6 +273,17 @@ function createComposerUrlBoundary(text, insideIndex) {
       }
     }
     var end = url.length;
+    // В **адрес**🏆**текст** границу первой пары ищем перед разделителем,
+    // даже если оба выделения попали в один непробельный фрагмент.
+    for (var gap of url.matchAll(separators)) {
+      var next = gap.index + gap[0].length;
+      if (!/^(?:[*_]|~~|[~^]\()/.test(url.slice(next, next + 2))) continue;
+      if ((close && url[gap.index - 1] === ')') ||
+          Array.from(open).some(function (mark) { return url.endsWith(mark, gap.index); })) {
+        end = gap.index;
+        break;
+      }
+    }
     // У **~~адрес~~** обе пары внешние. Каждую снимаем не более одного
     // раза, а парные знаки пути a(b) или параметра ?tag[]=~~x~~ оставляем.
     // У _file.js __адрес__ ближайший открывающий маркер имеет приоритет.
