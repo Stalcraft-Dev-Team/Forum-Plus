@@ -147,6 +147,9 @@ function openComposerExtraInlineForm(formEl, _sideEl, mode) {
     spTitle.placeholder = 'Подпись перед спойлером (необязательно)';
     spTitle.setAttribute('aria-label', spTitle.placeholder);
 
+    var spoilerHint = document.createElement('div');
+    spoilerHint.className = 'fp-cs-grad-hint';
+    spoilerHint.setAttribute('role', 'status');
     var insertSpoiler = document.createElement('button');
     insertSpoiler.type = 'button';
     insertSpoiler.className = 'fp-composer-toggle';
@@ -155,6 +158,7 @@ function openComposerExtraInlineForm(formEl, _sideEl, mode) {
       var active = findActiveAnyComposer();
       if (!active) return;
       var ta = active.textarea;
+      if (!prepareComposerSpoilerSelection(ta, spoilerHint)) return;
       var caption = spTitle.value.trim();
       var label = caption ? caption + '\n\n' : '';
       var selected = ta.value.slice(ta.selectionStart, ta.selectionEnd);
@@ -162,23 +166,23 @@ function openComposerExtraInlineForm(formEl, _sideEl, mode) {
       // Уже окрашенный фрагмент скрываем штатным блочным спойлером:
       // в нём EXBO прячет весь блок и сохраняет все оттенки градиента.
       if (selected.includes('\n') || /\[color=/i.test(selected)) {
-        applyComposerRangeTransform(ta, function (text, start, end) {
+        if (!applyComposerRangeTransform(ta, function (text, start, end) {
           var slice = text.slice(start, end);
           var block = slice.split('\n').map(function (line) {
             return line ? '>! ' + line : '>!';
           }).join('\n');
           return lead + label + block + '\n\n';
-        });
+        })) return;
       } else {
         // Без пробела >![подпись](адрес) превращается на форуме в картинку.
         var prefix = (caption ? lead + label : '') + (selected.startsWith('[') ? '>! ' : '>!');
-        insertOrWrapComposerSelection(ta, prefix, '!<', 'скрытый текст');
+        if (!insertOrWrapComposerSelection(ta, prefix, '!<', 'скрытый текст')) return;
       }
       syncComposerHelpers();
       closeInline();
     });
 
-    formEl.append(spTitle, insertSpoiler);
+    formEl.append(spTitle, insertSpoiler, spoilerHint);
   } else if (mode === 'code') {
     var langSel = document.createElement('select');
     langSel.className = 'fp-cs-input';

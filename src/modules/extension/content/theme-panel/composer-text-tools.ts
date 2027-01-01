@@ -63,6 +63,27 @@ function prepareComposerColorSelection(fieldEl, hint) {
   return true;
 }
 
+// Выделение текста градиента может начинаться сразу после первого [color]
+// и заканчиваться перед последним [/color]. Захватываем оба тега целиком.
+function prepareComposerSpoilerSelection(fieldEl, hint) {
+  var text = fieldEl.value;
+  var start = fieldEl.selectionStart, end = fieldEl.selectionEnd;
+  hint.textContent = '';
+  for (var [from, block] of core.collectComposerColorBlocks(text)) {
+    if (end <= from || start >= block.end) continue;
+    var content = from + '[color=]'.length + block.color.length;
+    if (start <= content && end >= block.close && start < end) {
+      start = Math.min(start, from);
+      end = Math.max(end, block.end);
+    } else if (start < content || end > block.close) {
+      hint.textContent = 'Граница выделения разрезает цветовой тег. Выделите окрашенный фрагмент целиком.';
+      return false;
+    }
+  }
+  fieldEl.setSelectionRange(start, end);
+  return true;
+}
+
 function insertOrWrapComposerSelection(fieldEl, prefix, suffix, placeholder, isLineStart) {
   if (!fieldEl) return;
   var val = String(fieldEl.value || '');

@@ -1964,6 +1964,27 @@ test('Студия не вставляет цвет в часть спойлер
   }
 });
 
+test('Скрыть текст захватывает крайние цветовые теги градиента без разрыва разметки (#180)', () => {
+  const first = '[color=#00f]первая[/color]';
+  const second = '[color=#f00]вторая[/color]';
+  const text = 'До ' + first + ' ' + second + ' после';
+  const start = text.indexOf('первая'), end = text.lastIndexOf('[/color]');
+  function apply(from, to) {
+    const sample = studioSelectionFixture(text, from, to);
+    sample.open('spoiler');
+    sample.buttons.find(button => button.textContent === 'Скрыть текст').click();
+    return sample;
+  }
+  assert.equal(apply(start, end).field.value, 'До \n\n>! ' + first + ' ' + second + '\n\n после');
+  assert.equal(apply(start + 1, start + 4).field.value, text.replace('ерв', '>!ерв!<'));
+  for (const [from, to] of [[start + 1, end], [start, end - 1], [start - 2, start + 1], [end + 1, end + 1]]) {
+    const sample = apply(from, to);
+    assert.equal(sample.field.value, text);
+    assert.deepEqual([sample.field.selectionStart, sample.field.selectionEnd], [from, to]);
+    assert.match(sample.buttons.find(item => item.className === 'fp-cs-grad-hint').textContent, /целиком/);
+  }
+});
+
 test('Обе панели используют один предпросмотр после паузы и не смешивают черновики (#221)', () => {
   let renders = 0, pending, delay;
   const ctx = {
