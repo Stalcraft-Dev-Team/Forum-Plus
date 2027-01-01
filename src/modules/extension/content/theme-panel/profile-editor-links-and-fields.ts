@@ -85,6 +85,8 @@ var musicModeField = profileEditorModal.querySelector('#fp-pe-music-mode');
 var musicStartField = profileEditorModal.querySelector('#fp-pe-start');
 var musicEndField = profileEditorModal.querySelector('#fp-pe-end');
 var musicTimeError = profileEditorModal.querySelector('#fp-pe-time-error');
+var musicUrlInvalid = false;
+var previousMusicSelection = null;
 
 var musicPreviewButton = profileEditorModal.querySelector('[data-pe-listen]');
 var musicStopButton = profileEditorModal.querySelector('[data-pe-stop]');
@@ -112,7 +114,7 @@ function stopMusicPreview() {
 }
 
 function syncMusicPreviewButton() {
-  musicPreviewButton.disabled = !canLoadProfileMusic() || !core.normalizeProfileMusicUrl(profileDraft.musicUrl) ||
+  musicPreviewButton.disabled = musicUrlInvalid || !canLoadProfileMusic() || !core.normalizeProfileMusicUrl(profileDraft.musicUrl) ||
     !musicTimeError.hidden;
 }
 
@@ -183,20 +185,27 @@ musicEndField.addEventListener('input', changeProfileClip);
 
 function validateProfileMusicField(input) {
   var normalized = core.normalizeProfileMusicUrl(input.value);
-  var invalid = Boolean(input.value.trim() && !normalized);
+  musicUrlInvalid = Boolean(input.value.trim() && !normalized);
   resetProfileMusicInfo(normalized);
   var error = profileEditorModal.querySelector('#fp-pe-music-error');
-  error.hidden = !invalid;
-  input.setCustomValidity(invalid ? error.textContent : '');
-  input.setAttribute('aria-invalid', String(invalid));
+  error.hidden = !musicUrlInvalid;
+  input.setCustomValidity(musicUrlInvalid ? error.textContent : '');
+  input.setAttribute('aria-invalid', String(musicUrlInvalid));
+  return normalized;
+}
+
+function syncProfileClipInputs() {
+  musicModeField.value = profileDraft.musicEnd ? 'clip' : 'full';
+  musicStartField.value = musicTimeText(profileDraft.musicStart);
+  musicEndField.value = musicTimeText(profileDraft.musicEnd || 30);
 }
 
 function syncProfileEditorFieldsFromDraft() {
   profileDraft = core.normalizeProfileCustomization(profileDraft);
+  previousMusicSelection = null;
+  musicUrlInvalid = false;
   clipDuration = 0;
-  musicModeField.value = profileDraft.musicEnd ? 'clip' : 'full';
-  musicStartField.value = musicTimeText(profileDraft.musicStart);
-  musicEndField.value = musicTimeText(profileDraft.musicEnd || 30);
+  syncProfileClipInputs();
   readProfileClip();
   profileEditorModal.querySelectorAll('[data-pe-field]').forEach(function (input) {
     var key = input.getAttribute('data-pe-field');
@@ -259,14 +268,26 @@ profileEditorModal.querySelectorAll('[data-pe-field]').forEach(function (input) 
         return;
       }
     } else if (key === 'musicUrl') {
-      if (profileDraft.musicUrl && profileDraft.musicUrl !== core.normalizeProfileMusicUrl(input.value)) {
-        profileDraft.musicTrackId = 0;
-        musicModeField.value = 'full';
-        musicStartField.value = '0:00';
-        musicEndField.value = '0:30';
+      var url = validateProfileMusicField(input);
+      // Незаконченный ввод не удаляет последний корректный источник.
+      // Даже промежуточный адрес SoundCloud может быть формально допустимым.
+      if (!musicUrlInvalid) {
+        if (profileDraft.musicUrl && profileDraft.musicUrl !== url) {
+          var restore = previousMusicSelection?.url === url ? previousMusicSelection : null;
+          if (!url) previousMusicSelection = null;
+          else if (profileDraft.musicTrackId || profileDraft.musicEnd) {
+            previousMusicSelection = {
+              url: profileDraft.musicUrl, track: profileDraft.musicTrackId,
+              start: profileDraft.musicStart, end: profileDraft.musicEnd
+            };
+          }
+          profileDraft.musicTrackId = restore?.track || 0;
+          profileDraft.musicStart = restore?.start || 0;
+          profileDraft.musicEnd = restore?.end || 0;
+          syncProfileClipInputs();
+        }
+        profileDraft.musicUrl = url;
       }
-      profileDraft.musicUrl = input.value;
-      validateProfileMusicField(input);
       readProfileClip();
     } else {
       profileDraft[key] = input.value;

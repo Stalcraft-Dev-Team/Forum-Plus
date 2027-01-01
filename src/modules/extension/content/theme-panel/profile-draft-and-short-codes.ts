@@ -25,6 +25,7 @@ function readProfileDraftLocal() {
 
 function saveProfileDraftLocal() {
   cancelProfileImport();
+  cancelProfileCopy();
   lastProfileDraft = profileDraft;
   try {
     window.localStorage.setItem(PROFILE_DRAFT_KEY, core.encodeProfileCode(profileDraft));
@@ -57,6 +58,12 @@ var shortResolveRetryAt = {};
 var profileWorkerRetryAt = 0;
 var shortPublishTimer = null;
 var latestWantedFpp1 = '';
+var pendingProfileCopy = null;
+function cancelProfileCopy() {
+  if (!pendingProfileCopy) return;
+  pendingProfileCopy = null;
+  setProfileEditorStatus('', false);
+}
 
 function sendBgMessage(msg) {
   return new Promise(function (resolve) {

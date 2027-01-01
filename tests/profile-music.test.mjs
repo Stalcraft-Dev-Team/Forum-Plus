@@ -206,7 +206,7 @@ function draftWithClip(url, start, end) {
   return d;
 }
 
-test('Ошибка времени не стирает отрезок при автосохранении, но блокирует копирование и прослушивание', () => {
+function profileMusicEditor() {
   const read = path => fs.readFileSync(new URL('../src/modules/extension/' + path, import.meta.url), 'utf8');
   const bundle = JSON.parse(read('bundles.json')).core;
   const scope = vm.createContext({ URL, atob, btoa, TextEncoder, TextDecoder });
@@ -221,12 +221,15 @@ test('Ошибка времени не стирает отрезок при ав
     updateProfileOutputFields() {}
   });
   element('[data-pe-status]').classList = { toggle() {} };
+  element('[data-pe-len]').classList = { remove() {} };
+  element('#fp-pe-music').focus = () => {};
   element('#fp-pe-start').focus = () => {};
   const copy = element('[data-pe-copy]');
+  copy.getAttribute = () => 'code';
   const fields = ctx.profileEditorModal.querySelectorAll;
   ctx.profileEditorModal.querySelectorAll = s => s === '[data-pe-copy]' ? [copy] : fields(s);
   ctx.profileEditorModal.addEventListener = () => {};
-  for (const file of ['profile-draft-and-short-codes', 'profile-page-enhancements', 'profile-editor-import-and-banner']) {
+  for (const file of ['profile-draft-and-short-codes', 'profile-page-enhancements', 'profile-editor-output', 'profile-editor-import-and-banner']) {
     run('content/theme-panel/' + file);
   }
   const start = element('#fp-pe-start'), end = element('#fp-pe-end'), mode = element('#fp-pe-music-mode');
@@ -235,6 +238,11 @@ test('Ошибка времени не стирает отрезок при ав
   const change = (field, value) => { field.value = value; field.fire(field === mode ? 'change' : 'input'); };
   element('[data-pe-import-input]').value = ctx.core.encodeProfileCode({ musicUrl, musicTrackId: 7, musicStart: 2, musicEnd: 6 });
   element('[data-pe-import-btn]').click();
+  return { ctx, element, sent, previews, type, copy, musicUrl, start, end, mode, status, reopen, change };
+}
+
+test('Ошибка времени не стирает отрезок при автосохранении, но блокирует копирование и прослушивание', () => {
+  const { ctx, element, sent, previews, type, copy, musicUrl, start, end, mode, status, reopen, change } = profileMusicEditor();
   for (const invalid of ['0:09', '0:']) {
     change(start, invalid);
     change(status, 'Статус ' + invalid);
@@ -266,6 +274,111 @@ test('Ошибка времени не стирает отрезок при ав
   change(mode, 'full');
   reopen();
   assert.equal(mode.value, 'full');
+});
+
+test('Возврат к той же ссылке восстанавливает песню и отрезок, очистка удаляет их', () => {
+  const { ctx, element, sent, previews, type, copy, musicUrl, start, end, mode, status, reopen, change } = profileMusicEditor();
+  const interval = () => [ctx.profileDraft.musicTrackId, mode.value, start.value, end.value];
+  const original = [7, 'clip', '0:02', '0:06'];
+  type('https://soundcloud.com/user/sets/');
+  change(status, 'новый статус');
+  copy.click();
+  element('[data-pe-listen]').click();
+  element('[data-pe-load-music]').click();
+  assert.equal(sent.length + previews.length, 0);
+  assert.match(element('[data-pe-status]').textContent, /ссылку/);
+  type(musicUrl);
+  assert.deepEqual(interval(), original);
+  type(musicUrl.slice(0, -1));
+  assert.equal(mode.value, 'full');
+  type(musicUrl);
+  assert.deepEqual(interval(), original);
+  type('https://soundcloud.com/user/sets/');
+  reopen();
+  assert.equal(ctx.profileDraft.musicUrl, musicUrl);
+  assert.equal(status.value, 'новый статус');
+  assert.deepEqual(interval(), original);
+  type('');
+  reopen();
+  assert.equal(ctx.profileDraft.musicUrl, '');
+  type(musicUrl);
+  assert.deepEqual(interval(), [0, 'full', '0:00', '0:30']);
+  assert.equal(sent.length + previews.length, 0);
+});
+
+test('Копирование кода профиля учитывает порядок запросов, изменение полей и закрытие', async () => {
+  for (const action of ['copy', 'edit', 'close', 'same', 'error']) {
+    const { ctx, element, copy, change, start, reopen } = profileMusicEditor();
+    const pending = [], clipboard = [], cached = [];
+    Object.assign(ctx, {
+      getCurrentSessionUsername: () => 'tester',
+      navigator: { clipboard: { async writeText(value) { clipboard.push(value); } } },
+      recordUserProfileCacheHook: (_, profile) => cached.push(profile.musicStart),
+      sendBgMessage: () => new Promise(resolve => pending.push(resolve))
+    });
+    change(start, '0:03');
+    copy.click();
+    if (action === 'close') reopen();
+    else if (action !== 'same') change(start, '0:04');
+    if (action === 'copy' || action === 'error') {
+      copy.click();
+      pending[1]({ ok: true, token: 'd:second' });
+      await new Promise(resolve => setImmediate(resolve));
+    }
+    if (action === 'same') {
+      copy.getAttribute = () => 'link';
+      copy.click();
+      assert.equal(pending.length, 1);
+    }
+    pending[0](action === 'error' ? { ok: false, error: 'Старый отказ' } : { ok: true, token: 'd:first' });
+    await new Promise(resolve => setImmediate(resolve));
+    if (action === 'same') {
+      assert.deepEqual(clipboard, [element('[data-pe-out-link]').value]);
+      assert.deepEqual(cached, [3]);
+    } else if (action === 'copy' || action === 'error') {
+      assert.deepEqual(clipboard, ['FPP2:d:second']);
+      assert.equal(element('[data-pe-out-code]').value, clipboard[0]);
+      assert.deepEqual(cached, [4]);
+    } else {
+      assert.deepEqual(clipboard, []);
+      assert.deepEqual(cached, []);
+    }
+    assert.doesNotMatch(element('[data-pe-status]').textContent, /Старый отказ|Сжимаем/);
+  }
+});
+
+test('Запоздалый отказ буфера не копирует другое поле и не перетирает статус', async () => {
+  for (const action of ['copy', 'edit', 'close', 'denied']) {
+    const { ctx, element, copy, change, start, reopen } = profileMusicEditor();
+    const first = Promise.withResolvers();
+    let attempts = 0, selected = 0;
+    const status = element('[data-pe-status]');
+    const field = element('[data-pe-out-code]');
+    field.select = () => { selected++; };
+    field.focus = () => {};
+    Object.assign(ctx, {
+      getCurrentSessionUsername: () => '',
+      navigator: { clipboard: { writeText: () => ++attempts === 1 ? first.promise : Promise.resolve() } },
+      document: { execCommand: () => false },
+      sendBgMessage: async () => ({ ok: true, token: 'd:first' })
+    });
+    copy.click();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(attempts, 1);
+    if (action === 'copy') {
+      copy.getAttribute = () => 'link';
+      copy.click();
+      await new Promise(resolve => setImmediate(resolve));
+      assert.equal(attempts, 2);
+    } else if (action === 'edit') change(start, '0:04');
+    else if (action === 'close') reopen();
+    const before = status.textContent;
+    first.reject(new Error('Нет доступа к буферу'));
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(selected, action === 'denied' ? 1 : 0);
+    if (action === 'denied') assert.match(status.textContent, /Ctrl\+C/);
+    else assert.equal(status.textContent, before);
+  }
 });
 
 test('После уточнения длительности проверяем исправленный интервал, не принимаем незавершённый ввод (#191)', async () => {

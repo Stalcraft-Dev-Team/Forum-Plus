@@ -218,7 +218,7 @@ profileEditorModal.innerHTML = [
   '          <input type="url" id="fp-pe-music" class="fp-pe-input" data-pe-field="musicUrl" maxlength="512" placeholder="https://on.soundcloud.com/…" aria-describedby="fp-pe-music-error fp-pe-music-hint">',
   '          <small class="fp-pe-hint" id="fp-pe-music-hint"></small>',
   '          <button type="button" class="fp-pe-btn" data-pe-load-music hidden>Загрузить данные</button>',
-  '          <small id="fp-pe-music-error" role="alert" hidden>Укажите ссылку на трек, альбом или плейлист. Некорректная ссылка не войдёт в код.</small>',
+  '          <small id="fp-pe-music-error" role="alert" hidden>Исправьте ссылку на запись или очистите поле, чтобы убрать музыку. Пока в черновике остаётся прежний выбор.</small>',
   '        </div>',
   '        <div class="fp-pe-field">',
   '          <div id="fp-pe-album" hidden>',

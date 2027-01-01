@@ -194,12 +194,12 @@ function resetProfileMusicInfo(url) {
 
 function syncMusicEditorAccess() {
   if (!musicDetailsButton || profileEditorModal.hidden || lastMusicEditorEnabled === canLoadProfileMusic()) return;
-  resetProfileMusicInfo(core.normalizeProfileMusicUrl(profileDraft.musicUrl));
+  resetProfileMusicInfo(musicUrlInvalid ? '' : core.normalizeProfileMusicUrl(profileDraft.musicUrl));
   stopMusicPreview();
 }
 
 musicDetailsButton.addEventListener('click', async function (event) {
-  if (!event.isTrusted || musicDetailsButton.disabled || profileEditorModal.hidden || !canLoadProfileMusic()) return;
+  if (!event.isTrusted || musicUrlInvalid || musicDetailsButton.disabled || profileEditorModal.hidden || !canLoadProfileMusic()) return;
   var url = core.normalizeProfileMusicUrl(profileDraft.musicUrl);
   if (!url || url.startsWith('https://youtu.be/')) return;
   var request = ++clipRequest;

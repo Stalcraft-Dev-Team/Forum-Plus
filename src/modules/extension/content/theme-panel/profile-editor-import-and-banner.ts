@@ -12,6 +12,7 @@ if (peImportBtn && peImportInput) {
   });
   peImportBtn.addEventListener('click', function () {
     cancelProfileImport();
+    cancelProfileCopy();
     var rawImport = peImportInput.value;
     var shortTok = typeof core.parseShortProfileToken === 'function' ? core.parseShortProfileToken(rawImport) : '';
     if (shortTok) {
@@ -52,6 +53,13 @@ if (peImportBtn && peImportInput) {
 
 profileEditorModal.querySelectorAll('[data-pe-copy]').forEach(function (copyBtn) {
   copyBtn.addEventListener('click', function () {
+    cancelProfileCopy();
+    if (profileEditorModal.hidden) return;
+    if (musicUrlInvalid) {
+      setProfileEditorStatus('Исправьте ссылку на запись или очистите поле.', true);
+      profileEditorModal.querySelector('#fp-pe-music').focus();
+      return;
+    }
     if (profileDraft.musicUrl && !musicTimeError.hidden) {
       setProfileEditorStatus('Проверьте начало и конец отрезка.', true);
       musicStartField.focus();
@@ -64,6 +72,7 @@ profileEditorModal.querySelectorAll('[data-pe-copy]').forEach(function (copyBtn)
     var origin = getForumOrigin();
     var rawCode = core.encodeProfileCode(profileDraft);
     var rawLink = core.buildProfileShareLink(profileDraft, origin);
+    var attempt = pendingProfileCopy = {};
     var syncOwnCache = function () {
       var ownName = getCurrentSessionUsername();
       if (ownName && typeof recordUserProfileCacheHook === 'function') {
@@ -72,7 +81,7 @@ profileEditorModal.querySelectorAll('[data-pe-copy]').forEach(function (copyBtn)
     };
     if (rawCode.length <= maxBio && rawLink.length <= maxBio) {
       syncOwnCache();
-      copyTextValueToField(mode === 'code' ? rawCode : rawLink, targetField, labelNoun);
+      copyTextValueToField(mode === 'code' ? rawCode : rawLink, targetField, labelNoun, attempt);
       return;
     }
     var tokReady = getCachedDpasteProfileToken(rawCode);
@@ -80,7 +89,7 @@ profileEditorModal.querySelectorAll('[data-pe-copy]').forEach(function (copyBtn)
       syncOwnCache();
       var valReady = mode === 'code' ? core.buildShortProfileCode(tokReady) : core.buildShortProfileLink(tokReady, origin);
       applyPublishedFieldsToEditor(core.buildShortProfileCode(tokReady), core.buildShortProfileLink(tokReady, origin), maxBio);
-      copyTextValueToField(valReady, targetField, labelNoun);
+      copyTextValueToField(valReady, targetField, labelNoun, attempt);
       return;
     }
     if (shortPublishTimer) {
@@ -89,17 +98,18 @@ profileEditorModal.querySelectorAll('[data-pe-copy]').forEach(function (copyBtn)
     }
     setProfileEditorStatus('Сжимаем код до ≤ ' + maxBio + ' симв...', false);
     requestShortProfilePublish(rawCode).then(function (res) {
+      // Два нажатия могут ждать один и тот же код, но копировать разные поля.
+      if (pendingProfileCopy !== attempt || profileEditorModal.hidden || latestWantedFpp1 !== rawCode) return;
       if (!res || !res.ok || !res.token) {
+        pendingProfileCopy = null;
         setProfileEditorStatus((res && res.error) || 'Не удалось сжать код онлайн.', true);
         return;
       }
       syncOwnCache();
       var sCode = core.buildShortProfileCode(res.token);
       var sLink = core.buildShortProfileLink(res.token, origin);
-      if (latestWantedFpp1 === rawCode) {
-        applyPublishedFieldsToEditor(sCode, sLink, maxBio);
-      }
-      copyTextValueToField(mode === 'code' ? sCode : sLink, targetField, labelNoun);
+      applyPublishedFieldsToEditor(sCode, sLink, maxBio);
+      copyTextValueToField(mode === 'code' ? sCode : sLink, targetField, labelNoun, attempt);
     });
   });
 });
@@ -189,6 +199,7 @@ function openProfileEditorModal() {
 }
 
 function closeProfileEditorModal() {
+  cancelProfileCopy();
   cancelProfileImport();
   cancelProfileMusicInfo();
   stopMusicPreview();
