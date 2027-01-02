@@ -90,6 +90,8 @@ var composerEmotePattern = /:7tv~[A-Za-z0-9]{24,26}~[A-Za-z0-9%-]{1,1200}:|(?<=(
 // и парные тильды зачёркивания в эту запись не входят.
 var composerShortIndexPattern = /(?<![~\\])~[\p{L}\p{N}]+~(?!~)|(?<![\^\\])\^[\p{L}\p{N}]+\^(?!\^)/gu;
 
+var composerCodeHead = /\[code(?:=(?:"|'|&quot;|&#39;)?[a-z0-9_+#.-]+(?:"|'|&quot;|&#39;)?)?\]/i;
+
 // Сначала выделяем код. Скобки внутри примеров не относятся к ссылке или цвету.
 function createComposerCodePattern() {
   // После ~~~ проверяем, есть ли индекс и парное ~~ слева (~~H~~~(2)) или справа (~~~(2)O~~).
@@ -100,16 +102,17 @@ function createComposerCodePattern() {
   var struckIndex = subscriptAhead + '(?:' + strikeOnLeft + '|' + strikeOnRight + ')';
   // Для кода с отступом нужен новый абзац. Внутри абзаца увеличенный
   // отступ не отменяет разметку. После >! первый пробел относится к маркеру.
-  var paragraph = /(?:(?<![\s\S])|\n[ \t]*\r?\n)/.source;
-  var marker = /(?: {0,3}(?:>|&gt;)!?(?: |(?! )))?/.source;
+  var paragraph = /(?:(?<![\s\S])|(?:^|\n)(?: {0,3}(?:>|&gt;)!?)?[ \t]*\r?\n)/.source;
+  var marker = /(?<codePrefix> {0,3}(?:>|&gt;)!?(?: |(?! )))?/.source;
   var indented = /(?: {4}| {0,3}\t)[^\r\n]*/.source;
   return new RegExp([
     /\x60{3}(?:[a-z0-9_-]*\r?\n)?([\s\S]*?)\x60{3}/.source,
     // Две соседние пары ~~ и индекс дают пять тильд. В ~~~(2)~~~ отдельной пары нет.
     /(?<!~)~~~(?!~~\()/.source + '(?!' + struckIndex + ')' + /(?:[a-z0-9_-]*\r?\n)?([\s\S]*?)~~~/.source,
-    /(\[code\])/.source,
-    /\x60([^\x60\n]+)\x60/.source,
-    '(?<=' + paragraph + marker + ')(?<indentedCode>' + indented + '(?:\\r?\\n' + indented + ')*)'
+    '(' + composerCodeHead.source + ')',
+    /(?<!\x60)\x60((?:[^\x60\n]|\n(?![ \t]*\r?\n))+)\x60(?!\x60)/.source,
+    /(?<!\x60)\x60\x60(?!\x60)(?<doubleCode>(?:[^\x60\n]|\x60(?!\x60)|\n(?![ \t]*\r?\n))+)\x60\x60(?!\x60)/.source,
+    '(?<=' + paragraph + marker + ')(?<indentedCode>' + indented + '(?:\\r?\\n\\k<codePrefix>?' + indented + ')*)'
   ].join('|'), 'gi');
 }
 var composerCodePattern = createComposerCodePattern();
@@ -134,8 +137,17 @@ function* matchComposerCode(text) {
   var readEnd = createComposerTagReader(text);
   var match;
   while ((match = pattern.exec(text))) {
-    if (match.groups.indentedCode) {
-      match[3] = match[0].replace(/^(?: {4}| {0,3}\t)/gm, '');
+    if (match.groups.doubleCode) {
+      match[4] = match.groups.doubleCode;
+    } else if (match.groups.indentedCode) {
+      var prefix = match.groups.codePrefix;
+      // В >!     слово!< пробелы принадлежат строчному спойлеру.
+      if (prefix?.includes('!') && /(?:^|[^\\])(?:\\\\)*!(?:<|&lt;)/.test(match[0].split('\n', 1)[0])) {
+        pattern.lastIndex = match.index + 1;
+        continue;
+      }
+      var block = prefix ? match[0].split('\n' + prefix).join('\n') : match[0];
+      match[3] = block.replace(/^(?: {4}| {0,3}\t)/gm, '');
     } else if (match[3]) {
       var end = readEnd('code', pattern.lastIndex);
       if (end < 0) continue;
@@ -145,6 +157,24 @@ function* matchComposerCode(text) {
     }
     yield match;
   }
+}
+
+// Внутри кода маркеры спойлера печатаются буквально. Полный блок можно
+// скрыть снаружи, а разрезать его при вставке нельзя даже пустым курсором.
+function classifyComposerSpoilerCode(text, start, end) {
+  var mode = '', previous = 0;
+  function unfinishedCode(unmatched) {
+    return composerCodeHead.test(unmatched) || /^ {0,3}(?:\x60{3}|~{3})[a-z0-9_+.#-]*[ \t]*\r?\n/im.test(unmatched);
+  }
+  for (var code of matchComposerCode(text)) {
+    if (code.index >= end) break;
+    if (unfinishedCode(text.slice(previous, code.index))) return 'partial';
+    previous = code.index + code[0].length;
+    if (previous < start || (previous === start && !code.groups.indentedCode)) continue;
+    if (start > code.index || end < previous) return 'partial';
+    if (!code[4]) mode = 'block';
+  }
+  return unfinishedCode(text.slice(previous, end)) ? 'partial' : mode;
 }
 
 function replaceComposerCode(text, replace) {

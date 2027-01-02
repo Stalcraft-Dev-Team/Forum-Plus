@@ -163,16 +163,24 @@ function openComposerExtraInlineForm(formEl, _sideEl, mode) {
       var label = caption ? caption + '\n\n' : '';
       var selected = ta.value.slice(ta.selectionStart, ta.selectionEnd);
       var lead = ta.selectionStart > 0 ? '\n\n' : '';
-      if (selected.includes('!<') && selected.split('\n').some(function (line) {
-        return line.includes('!<') && core.collectComposerInlineSpoilers('>! ' + line).has(0);
-      })) {
-        spoilerHint.textContent = 'Метка !< закроет спойлер раньше времени. Для буквального текста введите \\!<.';
+      var code = core.classifyComposerSpoilerCode(ta.value, ta.selectionStart, ta.selectionEnd);
+      if (code === 'partial') {
+        spoilerHint.textContent = 'Внутри кода текст останется видимым. Закройте блок и выделите код целиком вместе с отступом или маркерами.';
         return;
       }
       // Уже окрашенный фрагмент скрываем штатным блочным спойлером:
       // в нём EXBO прячет весь блок и сохраняет все оттенки градиента.
-      if (selected.includes('\n') || selected.includes('>!') || /\[color=/i.test(selected) ||
-          (selected && (hasComposerEscapeAt(ta.value, ta.selectionStart) || hasComposerEscapeAt(ta.value, ta.selectionEnd)))) {
+      var asBlock = code === 'block' || selected.includes('\n') || selected.includes('>!') || /\[color=/i.test(selected) ||
+        (selected && (hasComposerEscapeAt(ta.value, ta.selectionStart) || hasComposerEscapeAt(ta.value, ta.selectionEnd)));
+      // EXBO выбирает между блоком и строкой до разбора кода. Даже внутри
+      // обратных кавычек !< может оставить весь абзац без спойлера.
+      if (selected.includes('!<') && (asBlock
+        ? /(?:^|[^\\])(?:\\\\)*!</.test(selected)
+        : core.collectComposerInlineSpoilers('>! ' + selected).has(0))) {
+        spoilerHint.textContent = 'Из-за метки !< форум может показать текст. В обычном тексте введите \\!<, а пример с этой меткой вынесите за спойлер.';
+        return;
+      }
+      if (asBlock) {
         if (!applyComposerRangeTransform(ta, function (text, start, end) {
           var slice = text.slice(start, end);
           // Через одну пустую строку EXBO продолжает предыдущую цитату.

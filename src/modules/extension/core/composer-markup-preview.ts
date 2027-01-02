@@ -198,9 +198,19 @@ function renderComposerMarkupPreview(rawText) {
       return marker;
     });
   }
-  html = replaceComposerCode(html, function (_match, fence, tilde, bbcode, inline) {
-    var code = inline ?? (fence ?? tilde ?? bbcode).replace(/^\n+|\n+$/g, '');
+  var codeInSpoiler = /(?<=^ {0,3}&gt;! ?)/my;
+  html = replaceComposerCode(html, function (match, fence, tilde, bbcode, inline, index) {
+    var code = inline ?? fence ?? tilde ?? bbcode;
+    codeInSpoiler.lastIndex = index;
+    // У блока, скрытого кнопкой Студии, каждая строка начинается с >!.
+    // Снимаем один внешний маркер. Второй, если есть, принадлежит примеру.
+    if (match.includes('\n') && codeInSpoiler.test(html) && (bbcode == null || match[0] === '[')) {
+      if (fence != null || tilde != null) code = code.replace(/^ {0,3}&gt;! ?/, '');
+      code = code.replace(/\n {0,3}&gt;! ?/g, '\n');
+    }
+    if (inline == null) code = code.replace(/^\n+|\n+$/g, '');
     codeTokens.push({
+      hasSpoilerClose: /(?:^|[^\\])(?:\\\\)*!&lt;/.test(match.split('\n', 1)[0]),
       text: code,
       html: inline != null
         ? '<code class="fp-prev-inline-code">' + code + '</code>'
@@ -261,6 +271,18 @@ function renderComposerMarkupPreview(rawText) {
 
   html = maskComposerBareUrlPipes(html, true);
   html = renderPreviewInlineSpoilers(html);
+  // Закрытый строчный спойлер уже разобран. Если EXBO увидит !< внутри
+  // примера до разбора кода, оставшийся >! не откроет блочный спойлер.
+  if (codeTokens.some(function (code) { return code.hasSpoilerClose; })) {
+    html = html.replace(/^ {0,3}&gt;![^\n]*/gm, function (line) {
+      for (var token of line.matchAll(/&#FPCODE(\d+);/g)) {
+        if (codeTokens[token[1]].hasSpoilerClose) {
+          return '<span class="fp-prev-warning" role="note">Из-за !&lt; внутри кода форум может показать текст. Вынесите пример за спойлер.</span> ' + line;
+        }
+      }
+      return line;
+    });
+  }
   html = html.replace(/&#124;/g, '|');
   function renderHeading(_m, lead, hashes, heading) {
     return lead + '<div class="fp-prev-h fp-prev-h' + hashes.length + '">' +

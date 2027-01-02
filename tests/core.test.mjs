@@ -2008,6 +2008,77 @@ test('Блочный спойлер и соседняя цитата остаю�
   assert.match(core.renderComposerMarkupPreview('> цитата\n\n>!строчный!<'), /fp-prev-spoiler/);
 });
 
+test('Студия не вставляет маркеры спойлера в код и оставляет выделение для исправления (#180)', () => {
+  for (const raw of ['    отступ Метка', '\tМетка', '`Метка`',
+    '``Метка `пример` ``', '`код\nМетка`', '```js\nМетка\n```', '~~~\nМетка\n~~~',
+    '[code]Метка[/code]', '[code=js]Метка[/code]', '[code="js"]Метка[/code]',
+    '[code]Метка', '```js\nМетка', '~~~\nМетка', 'текст\n\n    Метка']) {
+    const start = raw.indexOf('Метка');
+    for (const [a, b] of [[start, start + 5], [start + 1, start + 1], [0, start + 2], [start + 2, raw.length]]) {
+      const { field, buttons, open } = studioSelectionFixture(raw, a, b);
+      open('spoiler');
+      buttons.find(button => button.textContent === 'Скрыть текст').click();
+      assert.equal(field.value, raw, raw);
+      assert.deepEqual([field.selectionStart, field.selectionEnd], [a, b]);
+      assert.match(buttons.at(-1).textContent, /код.*целиком/);
+    }
+  }
+  const normal = studioSelectionFixture('`пример` и текст', 11, 16);
+  normal.open('spoiler');
+  normal.buttons.find(button => button.textContent === 'Скрыть текст').click();
+  assert.equal(normal.field.value, '`пример` и >!текст!<');
+});
+
+test('Целый блок кода скрывается снаружи, маркеры спойлера не попадают в пример (#180)', () => {
+  for (const [source, expected] of [
+    ['[code]пример[/code]', 'пример'],
+    ['[code=js]первая\nвторая[/code]', 'первая\nвторая'],
+    ['```js\nпервая\n    вторая\n```', 'первая\n    вторая'],
+    ['~~~\n>! это часть кода\n~~~', '&gt;! это часть кода'],
+    ['    раз\n    #### два\n    ||три||', 'раз\n#### два\n||три||'],
+    ['\tодин\n\tдва', 'один\nдва']
+  ]) {
+    const { field, buttons, open } = studioSelectionFixture(source);
+    open('spoiler');
+    buttons.find(button => button.textContent === 'Скрыть текст').click();
+    assert.equal(field.value, source.split('\n').map(line => '>! ' + line).join('\n') + '\n\n');
+    assert.equal(core.applyAutoSolidColorToComposerText(field.value, '#123456'), field.value);
+    assert.equal(core.applyAutoGradientToComposerText(field.value, ['#123456', '#789abc']), field.value);
+    const html = core.renderComposerMarkupPreview(field.value);
+    assert.equal((html.match(/fp-prev-spoiler/g) || []).length, 1);
+    assert.ok(html.includes('<code>' + expected + '</code>'), html);
+    assert.doesNotMatch(html, /fp-prev-h|fp-prev-warning/);
+  }
+});
+
+test('Метка !< в коде не создаёт ложное впечатление, что весь абзац скрыт (#180)', () => {
+  for (const raw of ['[color=#00f]текст[/color] `!<`', 'строка `!<`\nследующая', '[code]пример !< хвост[/code]']) {
+    const { field, buttons, open } = studioSelectionFixture(raw);
+    open('spoiler');
+    buttons.find(button => button.textContent === 'Скрыть текст').click();
+    assert.equal(field.value, raw);
+    assert.match(buttons.at(-1).textContent, /!</);
+  }
+  const render = core.renderComposerMarkupPreview;
+  for (const mode of [text => text, text => core.applyAutoSolidColorToComposerText(text, '#123456'),
+    text => core.applyAutoGradientToComposerText(text, ['#000000', '#ffffff'])]) {
+    const spaces = render(mode('>!     слово!<'));
+    assert.match(spaces, /fp-prev-spoiler/);
+    assert.doesNotMatch(spaces, /fp-prev-code|fp-prev-warning/);
+    for (const raw of ['>! Текст\n>!\n>!     #### Код', '>!     одна\n    #### Код']) {
+      const code = render(mode(raw));
+      assert.match(code, /#### Код<\/code>/);
+      assert.doesNotMatch(code, /fp-prev-h/);
+    }
+    const visible = render(mode('>! Пример `!<` хвост'));
+    assert.match(visible, /fp-prev-warning/);
+    assert.doesNotMatch(visible, /fp-prev-spoiler/);
+    const hidden = render(mode('>! Пример `!<` хвост!<'));
+    assert.match(hidden, /fp-prev-spoiler/);
+    assert.doesNotMatch(hidden, /fp-prev-warning/);
+  }
+});
+
 test('Кнопка спойлера не оставляет открытый хвост после буквального !< (#180)', () => {
   for (const text of ['первая !< вторая', '[color=#000]А!< Б[/color]', 'один\nдва !< три']) {
     const { field, buttons, open } = studioSelectionFixture(text);
