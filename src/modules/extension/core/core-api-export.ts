@@ -47,6 +47,7 @@ var api = {
   normalizeComposerGradientStops: normalizeComposerGradientStops,
   buildComposerGradientBbcode: buildComposerGradientBbcode,
   getComposerBlockMarkerEnd: getComposerBlockMarkerEnd,
+  shouldSplitComposerColor: shouldSplitComposerColor,
   collectComposerInlineSpoilers: collectComposerInlineSpoilers,
   collectComposerColorBlocks: collectComposerColorBlocks,
   applyAutoGradientToComposerText: applyAutoGradientToComposerText,

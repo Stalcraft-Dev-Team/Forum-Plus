@@ -108,7 +108,7 @@ function applyComposerSolidSelection(fieldEl, hex, hint) {
   var text = fieldEl.value;
   // Тег перед >! открывает скрытый абзац. Для блока разбираем текст
   // с учётом соседних строк, но заменяем только выделенный диапазон.
-  if (end > start && (core.getComposerBlockMarkerEnd(text, start) !== -1 || text.slice(start, end).includes('\n'))) {
+  if (end > start && core.shouldSplitComposerColor(text, start, end)) {
     var changed = applyComposerRangeTransform(fieldEl, function (value, from, to) {
       return core.buildComposerSolidColorBbcode(value, hex, from, to);
     });

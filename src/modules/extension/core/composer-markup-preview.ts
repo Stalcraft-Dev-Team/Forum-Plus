@@ -513,6 +513,13 @@ function renderComposerMarkupPreview(rawText) {
     });
   }
   function renderPreviewGroup(value) {
+    if (value.includes('~') || value.includes('^')) {
+      value = value.replace(composerShortIndexPattern, function (match) {
+        var element = match[0] === '^' ? 'sup' : 'sub';
+        var index = previewGroups.push('<' + element + '>' + match.slice(1, -1) + '</' + element + '>') - 1;
+        return '&#FPGROUP' + index + ';';
+      });
+    }
     // У подписи уже своя группа. Скобка в её тексте не закроет внешний индекс.
     if (value.includes('^(') || value.includes('~(')) {
       // Перед ~(2) могут стоять пары ~~ от соседних зачёркиваний. В ~~(2) индекса нет.

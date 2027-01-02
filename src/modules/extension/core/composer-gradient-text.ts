@@ -86,6 +86,10 @@ function collectComposerQuoteEnds(text) {
 // Не захватываем разметку и двоеточие из https://, разрешаем точки в именах (Texas.Time).
 var composerEmotePattern = /:7tv~[A-Za-z0-9]{24,26}~[A-Za-z0-9%-]{1,1200}:|(?<=(?:^|[^\p{L}\p{N}_])_{0,3}):[^\s:\[\]<>\x60/]{1,100}:(?!\/\/)(?=_{0,3}(?:$|[^\p{L}\p{N}_]))/gu;
 
+// EXBO распознаёт также H~2~O и м^2^. Отдельная тильда в «Цена ~500»
+// и парные тильды зачёркивания в эту запись не входят.
+var composerShortIndexPattern = /(?<![~\\])~[\p{L}\p{N}]+~(?!~)|(?<![\^\\])\^[\p{L}\p{N}]+\^(?!\^)/gu;
+
 // Сначала выделяем код. Скобки внутри примеров не относятся к ссылке или цвету.
 function createComposerCodePattern() {
   // После ~~~ проверяем, есть ли индекс и парное ~~ слева (~~H~~~(2)) или справа (~~~(2)O~~).
@@ -640,6 +644,7 @@ function splitComposerGradientParts(rawText, selectionStart, selectionEnd, forGr
     '(?<bareUrl>' + composerBareUrlHead + ')'
   ].concat(getComposerMentionPatterns(), [
     composerEmotePattern.source,
+    '(?<shortIndex>' + composerShortIndexPattern.source + ')',
     '(?<headingHash>#)',
     '\\\\[\\\\`*_{}\\[\\]()#+\\-.!>|~]',
     // Соседние закрывающие и открывающие маркеры нельзя разбивать цветом.
@@ -930,17 +935,18 @@ function splitComposerGradientParts(rawText, selectionStart, selectionEnd, forGr
     }
     lastIdx = Math.min(end, tokenEnd);
     var tokenStart = Math.max(start, match.index);
-    if (inlineSpoilers.has(match.index)) {
-      // Простой спойлер получает один внешний оттенок и раскрывается одним
-      // нажатием. Не трогаем чужую разметку и обрезанные выделением края.
-      var spoiler = text.slice(tokenStart, lastIdx);
-      if (tokenStart === match.index && lastIdx === tokenEnd && /^[\p{L}\p{N} .,!?…—–-]+$/u.test(spoiler.slice(2, -2))) {
-        // Если за секретом сразу идёт скобка, [/color](...) станет ссылкой.
+    if (inlineSpoilers.has(match.index) || match.groups.shortIndex) {
+      // Короткий индекс и простой спойлер получают один внешний оттенок.
+      // Не трогаем чужую разметку и обрезанные выделением края.
+      var fragment = text.slice(tokenStart, lastIdx);
+      if (tokenStart === match.index && lastIdx === tokenEnd &&
+          (match.groups.shortIndex || /^[\p{L}\p{N} .,!?…—–-]+$/u.test(fragment.slice(2, -2)))) {
+        // Если за текстом сразу идёт скобка, [/color](...) станет ссылкой.
         while (lastIdx < end && text[lastIdx] === '(') lastIdx++;
-        parts.push({ type: 'spoiler', text: text.slice(tokenStart, lastIdx) });
+        parts.push({ type: 'atomic', text: text.slice(tokenStart, lastIdx) });
         plainCharTotal++;
       } else {
-        parts.push({ type: 'keep', text: spoiler });
+        parts.push({ type: 'keep', text: fragment });
       }
       return;
     }
@@ -1020,7 +1026,7 @@ function renderMultiStopGradientParts(parsed, stops, seenOffset, stepSize) {
       out += part.text;
       continue;
     }
-    var chars = part.type === 'spoiler' ? [part.text] : part.chars || part.text;
+    var chars = part.type === 'atomic' ? [part.text] : part.chars || part.text;
     var activeColor = '';
     var pendingText = '';
     for (var i = 0; i < chars.length; i++) {
@@ -1034,7 +1040,7 @@ function renderMultiStopGradientParts(parsed, stops, seenOffset, stepSize) {
         // Иначе EXBO читает [color=…](...) как ссылку.
         pendingText += ch;
         vPos++;
-      } else if (part.type !== 'spoiler' && /\s/.test(ch)) {
+      } else if (part.type !== 'atomic' && /\s/.test(ch)) {
         pendingText += ch;
       } else {
         var bucketIdx = stepSize === 1 ? vPos : Math.floor(vPos / stepSize);

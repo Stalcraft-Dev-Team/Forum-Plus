@@ -24,6 +24,14 @@ function wrapPlainSegmentSolidColor(segment, hexColor) {
   return out;
 }
 
+function shouldSplitComposerColor(text, start, end) {
+  if (getComposerBlockMarkerEnd(text, start) !== -1 || text.slice(start, end).includes('\n')) return true;
+  // Индекс может начаться до выделения и закончиться за ним.
+  var lineStart = start > 0 ? text.lastIndexOf('\n', start - 1) + 1 : 0;
+  var lineEnd = text.indexOf('\n', end);
+  return text.slice(lineStart, lineEnd < 0 ? text.length : lineEnd).search(composerShortIndexPattern) !== -1;
+}
+
 function buildComposerSolidColorBbcode(rawText, colorInput, selectionStart, selectionEnd) {
   var text = String(rawText == null ? '' : rawText);
   if (!text || !/\S/.test(text)) return text.slice(selectionStart, selectionEnd);
@@ -161,6 +169,12 @@ function stripComposerFormatting(rawText, selectionStart, selectionEnd) {
         .replace(/\[(b|i|u|s|sup|sub|center)\]([\s\S]*?)\[\/\1\]/gi, '$2');
     }
     return cur
+      .replace(composerShortIndexPattern, function (match, at, source) {
+        // Выделение ~слово~ внутри ~~слово~~ не должно снимать половину зачёркивания.
+        if ((!at && (before.endsWith(match[0]) || before.endsWith('\\'))) ||
+            (at + match.length === source.length && after.startsWith(match[0]))) return match;
+        return match.slice(1, -1);
+      })
       // Как в предпросмотре, в ~~(текст)~~ обе тильды образуют пару,
       // а в ~~~(2)~~ последняя тильда открывает индекс.
       .replace(/(?:\^|(?=~\()(?<=(?:^|[^~])(?:~~)*)~)\(([^()\n]+)\)/g, '$1')

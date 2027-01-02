@@ -2111,6 +2111,42 @@ test('Цвет и градиент захватывают многоточие �
   assert.equal(pair.field.value, '.[color=#123456].[/color]');
 });
 
+test('Окраска и предпросмотр сохраняют парные индексы внутри блока и заголовка (#180, #220)', () => {
+  for (const [source, index, tag] of [
+    ['>! H~2~O', '~2~', 'sub'], ['#### м^2^', '^2^', 'sup'],
+    ['>! ~текст~', '~текст~', 'sub'], ['>! ### x^Ё2^', '^Ё2^', 'sup']
+  ]) {
+    const preview = core.renderComposerMarkupPreview(source);
+    assert.ok(preview.includes('<' + tag + '>' + index.slice(1, -1) + '</' + tag + '>'), source);
+    for (const formatted of [
+      core.applyAutoSolidColorToComposerText(source, '#123456'),
+      core.applyAutoGradientToComposerText(source, ['#123456', '#789abc'])
+    ]) {
+      assert.ok(formatted.includes(']' + index + '[/color]'), formatted);
+      assert.equal(core.renderComposerMarkupPreview(formatted).replace(/<\/?span[^>]*>/g, ''), preview);
+      assert.equal(core.stripComposerFormatting(formatted), source.replace(index, index.slice(1, -1)));
+    }
+    const start = source.indexOf(index) + 1;
+    const { ctx, field } = studioSelectionFixture(source, start, start + 1);
+    assert.equal(ctx.applyComposerSolidSelection(field, '#123456', {}), false);
+    assert.equal(field.value, source);
+    assert.equal(core.buildComposerGradientBbcode(source, ['#123456', '#789abc'], undefined, start, start + 1),
+      source[start]);
+  }
+});
+
+test('Парные индексы не затрагивают зачёркивание, цену, код, 7TV и адреса (#220)', () => {
+  assert.equal(core.renderComposerMarkupPreview('~~Цена ~500~~'), '<del>Цена ~500</del>');
+  assert.equal(core.stripComposerFormatting('~~Цена ~500~~'), 'Цена ~500');
+  assert.equal(core.stripComposerFormatting('~~слово~~', 1, 8), '~слово~');
+  for (const literal of ['`~код~`', '[code]^2^[/code]', ':7tv~ABCDEFGHIJKLMNOPQRSTUVWXYZ~Hi:',
+    'https://ex.bo/~abc~', '[сайт](https://ex.bo/~abc~)']) {
+    assert.doesNotMatch(core.renderComposerMarkupPreview(literal), /<su[bp]>/);
+    assert.equal(core.stripComposerFormatting(literal), literal);
+    assert.equal(core.applyAutoGradientToComposerText(literal, ['#000000', '#ffffff']), literal);
+  }
+});
+
 test('Обе панели используют один предпросмотр после паузы и не смешивают черновики (#221)', () => {
   let renders = 0, pending, delay;
   const ctx = {
