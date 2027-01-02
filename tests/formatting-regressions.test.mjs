@@ -116,6 +116,25 @@ test('Окраска не попадает на вторую строку стр
   }
 });
 
+test('Окраска защищает код, который начинается в цитате и заканчивается на другой строке (#180, #220)', () => {
+  for (const [open, close] of [['[code]', '[/code]'], ['[code=js]', '[/code]'], ['`', '`'], ['``', '``'],
+    ['```js', '```'], ['~~~', '~~~']]) {
+    for (const lead of ['> ', '> Цитата ', '>! > Пример ']) {
+      const quoted = lead + open + '\nТекст ||скрыто||\n' + close;
+      const raw = 'До\n\n' + quoted + '\n\nПосле';
+      for (const format of [solid, gradient]) {
+        const colored = format(raw);
+        assert.ok(colored.includes(quoted), colored);
+        assert.equal(format(colored), colored);
+        assert.match(colored.slice(colored.lastIndexOf('\n') + 1), /\[color=/);
+      }
+      const from = raw.indexOf('Текст'), to = raw.indexOf('||\n') + 2;
+      assert.equal(core.buildComposerSolidColorBbcode(raw, '#123456', from, to), raw.slice(from, to));
+      assert.equal(core.buildComposerGradientBbcode(raw, ['#123456', '#789abc'], undefined, from, to), raw.slice(from, to));
+    }
+  }
+});
+
 test('Заголовок в цитате или списке завершает строку и не скрывает следующий абзац (#180, #220)', () => {
   for (const prefix of ['> ', '>! ', '- ', '1. ', '>! > ', '>! - ']) {
     for (const format of [s => s, solid, gradient]) {

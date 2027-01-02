@@ -103,7 +103,7 @@ function createComposerCodePattern() {
   // Для кода с отступом нужен новый абзац. Внутри абзаца увеличенный
   // отступ не отменяет разметку. После >! первый пробел относится к маркеру.
   var paragraph = /(?:(?<![\s\S])|(?:^|\n)(?: {0,3}(?:>|&gt;)!?)?[ \t]*\r?\n)/.source;
-  var marker = /(?<codePrefix> {0,3}(?:>|&gt;)!?(?: |(?! )))?/.source;
+  var marker = /(?<codePrefix>(?: {0,3}(?:>|&gt;)!?(?: |(?! ))){1,10})?/.source;
   var indented = /(?: {4}| {0,3}\t)[^\r\n]*/.source;
   return new RegExp([
     /\x60{3}(?:[a-z0-9_-]*\r?\n)?([\s\S]*?)\x60{3}/.source,
@@ -161,7 +161,7 @@ function* matchComposerCode(text) {
 
 // Внутри кода маркеры спойлера печатаются буквально. Полный блок можно
 // скрыть снаружи, а разрезать его при вставке нельзя даже пустым курсором.
-function classifyComposerSpoilerCode(text, start, end) {
+function classifyComposerCodeSelection(text, start, end) {
   var mode = '', previous = 0;
   function unfinishedCode(unmatched) {
     return composerCodeHead.test(unmatched) || /^ {0,3}(?:\x60{3}|~{3})[a-z0-9_+.#-]*[ \t]*\r?\n/im.test(unmatched);
@@ -653,6 +653,7 @@ function splitComposerGradientParts(rawText, selectionStart, selectionEnd, forGr
   }
   var colors = collectComposerColorBlocks(text);
   var quoteEnds;
+  var quoteCodes, quoteCode;
   var readEnd = createComposerTagReader(text);
   var tokenRx = new RegExp([
     composerCodePattern.source,
@@ -760,16 +761,30 @@ function splitComposerGradientParts(rawText, selectionStart, selectionEnd, forGr
     if (spoilerEnd != null) {
       match[0] = text.slice(match.index, spoilerEnd);
       tokenRx.lastIndex = spoilerEnd;
-    } else if (match.groups.mdQuote != null && inlineSpoilers.size) {
-      // Цитата защищена от окраски до конца строки. Если внутри начался
-      // строчный спойлер, его продолжение тоже должно остаться без тегов.
-      for (var hidden of match[0].matchAll(/(?=>!|\|\|)/g)) {
-        var through = inlineSpoilers.get(match.index + hidden.index);
-        if (through > tokenRx.lastIndex) {
-          tokenRx.lastIndex = through;
-          match[0] = text.slice(match.index, through);
-          if (partial) match.indices.groups.mdQuote[1] = through;
+    } else if (match.groups.mdQuote != null) {
+      // Токен цитаты поглощает всю строку, включая начало спойлера или
+      // кода. Продолжаем защиту до конца такого фрагмента на другой строке.
+      var through = tokenRx.lastIndex;
+      if (inlineSpoilers.size) {
+        for (var hidden of match[0].matchAll(/(?=>!|\|\|)/g)) {
+          through = Math.max(through, inlineSpoilers.get(match.index + hidden.index) || 0);
         }
+      }
+      // Один проход по блокам кода для всех цитат. У кода с отступом
+      // пробелы уже вошли в префикс цитаты, заново разбирать тело нельзя.
+      if (!quoteCodes) {
+        quoteCodes = matchComposerCode(text);
+        quoteCode = quoteCodes.next().value;
+      }
+      while (quoteCode && quoteCode.index < tokenRx.lastIndex) {
+        if (quoteCode.index >= match.index && quoteCode.groups.indentedCode) match.quotedCode = true;
+        through = Math.max(through, quoteCode.index + quoteCode[0].length);
+        quoteCode = quoteCodes.next().value;
+      }
+      if (through > tokenRx.lastIndex) {
+        tokenRx.lastIndex = through;
+        match[0] = text.slice(match.index, through);
+        if (partial) match.indices.groups.mdQuote[1] = through;
       }
     }
     var link = links.get(match.index);
@@ -980,7 +995,7 @@ function splitComposerGradientParts(rawText, selectionStart, selectionEnd, forGr
       }
       return;
     }
-    if (partial && (start > match.index || end < tokenEnd)) {
+    if (partial && !match.quotedCode && (start > match.index || end < tokenEnd)) {
       var keepText = text.slice(match.index, tokenEnd);
       // Разбираем всю подпись или строку цитаты, чтобы распознать и обрезанные выделением смайлы.
       var ranges = match.indices.groups;

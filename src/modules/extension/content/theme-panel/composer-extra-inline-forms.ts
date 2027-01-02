@@ -163,7 +163,7 @@ function openComposerExtraInlineForm(formEl, _sideEl, mode) {
       var label = caption ? caption + '\n\n' : '';
       var selected = ta.value.slice(ta.selectionStart, ta.selectionEnd);
       var lead = ta.selectionStart > 0 ? '\n\n' : '';
-      var code = core.classifyComposerSpoilerCode(ta.value, ta.selectionStart, ta.selectionEnd);
+      var code = core.classifyComposerCodeSelection(ta.value, ta.selectionStart, ta.selectionEnd);
       if (code === 'partial') {
         spoilerHint.textContent = 'Внутри кода текст останется видимым. Закройте блок и выделите код целиком вместе с отступом или маркерами.';
         return;

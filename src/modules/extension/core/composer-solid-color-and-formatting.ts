@@ -29,7 +29,8 @@ function shouldSplitComposerColor(text, start, end) {
   // Индекс может начаться до выделения и закончиться за ним.
   var lineStart = start > 0 ? text.lastIndexOf('\n', start - 1) + 1 : 0;
   var lineEnd = text.indexOf('\n', end);
-  return text.slice(lineStart, lineEnd < 0 ? text.length : lineEnd).search(composerShortIndexPattern) !== -1;
+  return text.slice(lineStart, lineEnd < 0 ? text.length : lineEnd).search(composerShortIndexPattern) !== -1 ||
+    classifyComposerCodeSelection(text, start, end) !== '';
 }
 
 function buildComposerSolidColorBbcode(rawText, colorInput, selectionStart, selectionEnd) {

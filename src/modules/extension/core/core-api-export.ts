@@ -50,7 +50,7 @@ var api = {
   shouldSplitComposerColor: shouldSplitComposerColor,
   collectComposerInlineSpoilers: collectComposerInlineSpoilers,
   collectComposerColorBlocks: collectComposerColorBlocks,
-  classifyComposerSpoilerCode: classifyComposerSpoilerCode,
+  classifyComposerCodeSelection: classifyComposerCodeSelection,
   applyAutoGradientToComposerText: applyAutoGradientToComposerText,
   buildComposerSolidColorBbcode: buildComposerSolidColorBbcode,
   applyAutoSolidColorToComposerText: applyAutoSolidColorToComposerText,

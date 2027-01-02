@@ -2029,6 +2029,21 @@ test('Студия не вставляет маркеры спойлера в к
   assert.equal(normal.field.value, '`пример` и >!текст!<');
 });
 
+test('Студия не добавляет цвет внутрь кода, начавшегося на другой строке цитаты (#180, #220)', () => {
+  for (const raw of ['>     Пример\n    Метка', '>     Пример\n>     Метка', '>! >     Пример\n    Метка',
+    '> Цитата [code]\nМетка\n[/code]', '> `один\nМетка`', '> ```js\nМетка\n```']) {
+    const at = raw.indexOf('Метка');
+    const { ctx, field } = studioSelectionFixture(raw, at, at + 5);
+    const hint = {};
+    assert.equal(ctx.applyComposerSolidSelection(field, '#123456', hint), false, raw);
+    assert.equal(field.value, raw);
+    assert.match(hint.textContent, /разметк/);
+    assert.equal(core.buildComposerGradientBbcode(raw, ['#000000', '#ffffff'], undefined, at, at + 5), 'Метка');
+    assert.equal(core.applyAutoSolidColorToComposerText(raw, '#123456'), raw);
+    assert.equal(core.applyAutoGradientToComposerText(raw, ['#000000', '#ffffff']), raw);
+  }
+});
+
 test('Целый блок кода скрывается снаружи, маркеры спойлера не попадают в пример (#180)', () => {
   for (const [source, expected] of [
     ['[code]пример[/code]', 'пример'],
