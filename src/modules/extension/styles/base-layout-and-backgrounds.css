@@ -28,6 +28,20 @@ html.fp-global-disabled #forumplus-aurora {
   display: none !important;
 }
 
+/* В старых постах вложенный цвет перекрывает прозрачность EXBO.
+   При раскрытии форум снимает класс. Блочные details.spoiler не затрагиваем. */
+html:not(.fp-global-disabled) .Post-body span.spoiler,
+html:not(.fp-global-disabled) .Post-body span.spoiler * {
+  color: transparent !important;
+  -webkit-text-fill-color: transparent !important;
+  text-shadow: none !important;
+}
+html:not(.fp-global-disabled) .Post-body span.spoiler::selection,
+html:not(.fp-global-disabled) .Post-body span.spoiler *::selection {
+  color: transparent !important;
+  background: transparent !important;
+}
+
 /* Custom typography, feed width, and card radius overrides */
 html.fp-custom-post-line-height .Post-body {
   line-height: var(--exbo-qr-post-line-height, 1.5) !important;

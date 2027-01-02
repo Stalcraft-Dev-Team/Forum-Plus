@@ -12,27 +12,33 @@ function wrapPlainSegmentSolidColor(segment, hexColor) {
       out += chunk;
       continue;
     }
-    var leadM = chunk.match(/^([ \t]*)/);
-    var trailM = chunk.match(/([ \t]*)$/);
-    var lead = leadM ? leadM[1] : '';
-    var trail = trailM ? trailM[1] : '';
-    var endIdx = trail.length ? chunk.length - trail.length : chunk.length;
-    var inner = chunk.slice(lead.length, endIdx);
-    if (inner) {
-      out += lead + '[color=' + hexColor + ']' + inner + '[/color]' + trail;
-    } else {
+    // В [color=…](текст) форум распознаёт Markdown-ссылку.
+    var start = chunk.search(/[^ \t(]/);
+    var end = getComposerColorEnd(chunk, true);
+    if (start < 0 || end <= start) {
       out += chunk;
+      continue;
     }
+    out += chunk.slice(0, start) + '[color=' + hexColor + ']' + chunk.slice(start, end) + '[/color]' + chunk.slice(end);
   }
   return out;
 }
 
-function buildComposerSolidColorBbcode(rawText, colorInput) {
+function shouldSplitComposerColor(text, start, end) {
+  if (getComposerBlockMarkerEnd(text, start) !== -1 || text.slice(start, end).includes('\n')) return true;
+  // Индекс может начаться до выделения и закончиться за ним.
+  var lineStart = start > 0 ? text.lastIndexOf('\n', start - 1) + 1 : 0;
+  var lineEnd = text.indexOf('\n', end);
+  return text.slice(lineStart, lineEnd < 0 ? text.length : lineEnd).search(composerShortIndexPattern) !== -1 ||
+    classifyComposerCodeSelection(text, start, end) !== '';
+}
+
+function buildComposerSolidColorBbcode(rawText, colorInput, selectionStart, selectionEnd) {
   var text = String(rawText == null ? '' : rawText);
-  if (!text || !/\S/.test(text)) return text;
+  if (!text || !/\S/.test(text)) return text.slice(selectionStart, selectionEnd);
   var hex = parseColorInputToHex(colorInput, '#38bdf8');
-  var parsed = splitComposerGradientParts(text);
-  if (parsed.plainCharTotal === 0) return text;
+  var parsed = splitComposerGradientParts(text, selectionStart, selectionEnd);
+  if (parsed.plainCharTotal === 0) return text.slice(selectionStart, selectionEnd);
   var out = '';
   for (var p = 0; p < parsed.parts.length; p++) {
     var part = parsed.parts[p];
@@ -164,6 +170,12 @@ function stripComposerFormatting(rawText, selectionStart, selectionEnd) {
         .replace(/\[(b|i|u|s|sup|sub|center)\]([\s\S]*?)\[\/\1\]/gi, '$2');
     }
     return cur
+      .replace(composerShortIndexPattern, function (match, at, source) {
+        // Выделение ~слово~ внутри ~~слово~~ не должно снимать половину зачёркивания.
+        if ((!at && (before.endsWith(match[0]) || before.endsWith('\\'))) ||
+            (at + match.length === source.length && after.startsWith(match[0]))) return match;
+        return match.slice(1, -1);
+      })
       // Как в предпросмотре, в ~~(текст)~~ обе тильды образуют пару,
       // а в ~~~(2)~~ последняя тильда открывает индекс.
       .replace(/(?:\^|(?=~\()(?<=(?:^|[^~])(?:~~)*)~)\(([^()\n]+)\)/g, '$1')

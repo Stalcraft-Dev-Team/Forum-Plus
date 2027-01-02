@@ -107,7 +107,6 @@ function saveComposerAutoGradState(patch) {
 
 function formatComposerBodyForPreview(rawBody) {
   var text = String(rawBody == null ? '' : rawBody);
-  if (text.length > 12000) return text;
   var st = getComposerAutoGradState();
   if (!isForumPlusActive() || !st.enabled) return text;
   if (st.mode === 'solid' && typeof core.applyAutoSolidColorToComposerText === 'function') {

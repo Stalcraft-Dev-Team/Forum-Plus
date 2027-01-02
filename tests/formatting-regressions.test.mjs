@@ -13,6 +13,401 @@ const solid = text => core.applyAutoSolidColorToComposerText(text, stops[0]);
 const gradient = text => core.applyAutoGradientToComposerText(text, stops);
 const render = core.renderComposerMarkupPreview;
 
+test('Цвет и градиент не показывают секрет до нажатия и сохраняют соседние спойлеры (#180)', () => {
+  for (const format of [solid, gradient, text => core.buildComposerGradientBbcode(text, stops)]) {
+    for (const spoiler of ['>!один секрет!<', '||два секрета||']) {
+      assert.equal(format(spoiler), '[color=#000000]' + spoiler + '[/color]');
+      const sample = 'А' + spoiler + spoiler + 'Б';
+      const colored = format(sample);
+      assert.equal(colored.split(spoiler).length, 3);
+      assert.match(colored, /^\[color=#000000\]А\[\/color\]/);
+      assert.ok(colored.endsWith('Б[/color]'));
+      assert.equal(format(colored), colored);
+      assert.equal((render(colored).match(/fp-prev-spoiler/g) || []).length, 2);
+      const at = sample.indexOf('секрет');
+      assert.equal(core.buildComposerGradientBbcode(sample, stops, undefined, at, at + 6), 'секрет');
+    }
+    for (const source of ['>! [ссылка](https://ex.bo/a?x=a||b||c) секрет!<', '||`а||б` текст||',
+      '>!`а!<б` текст!<', '||текст с >!секретом!<||', '||строка\nпродолжение||', '||А|Б||',
+      '||https://ex.bo/?x=a||b||c слово||', '||https://ex.bo/#a||b||c||']) {
+      assert.equal(format(source), source);
+      assert.match(render(format(source)), /^<details class="fp-prev-spoiler" open>.*<\/details>$/);
+    }
+    const multiline = format('до >!Секрет\nпродолжение!< после');
+    assert.ok(multiline.includes('>!Секрет\nпродолжение!<'));
+    assert.match(render(multiline), /<div>Секрет<br>продолжение<\/div><\/details>/);
+    assert.doesNotMatch(render(format('||абзац\n\nдругой||')), /fp-prev-spoiler/);
+    const block = format('>! первая\n>! вторая');
+    assert.match(block, /^>! \[color=/);
+    assert.match(block, /\n>! \[color=/);
+    assert.equal((render(block).match(/fp-prev-spoiler/g) || []).length, 1);
+    assert.equal(format('`>!код!< ||код||`'), '`>!код!< ||код||`');
+  }
+});
+
+test('Окраска не превращает скобки и спойлеры в адреса Markdown-ссылок EXBO (#180, #220)', () => {
+  for (const format of [solid, gradient, text => core.buildComposerGradientBbcode(text, stops)]) {
+    for (const source of ['(тест)', 'слово(пример)', '((А))', 'этап (тест)', 'строка\n(пример)',
+      'текст (>!Тайна!<)', 'текст (||Тайна||)', '||тест||(ещё)', '((||тайна||))', 'а(б)в(г)', '( )', '(']) {
+      const colored = format(source);
+      assert.doesNotMatch(colored, /\[(?:color=#[a-f\d]{6}|\/color)\]\(/i, colored);
+      assert.equal(colored.replace(/\[\/?color(?:=#[a-f\d]{6})?\]/gi, ''), source);
+      assert.equal(format(colored), colored);
+      assert.equal(render(colored).replace(/<\/?span[^>]*>/g, ''), render(source));
+    }
+    const link = '[А](https://ex.bo/a_(b))';
+    const sample = format('См. (' + link + ')');
+    assert.ok(sample.includes(link));
+    assert.equal((render(sample).match(/fp-prev-link/g) || []).length, 1);
+  }
+});
+
+test('Окраска и предпросмотр согласуют пустые и экранированные маркеры с EXBO (#180)', () => {
+  const wrap = body => '<details class="fp-prev-spoiler" open><summary>Спойлер</summary><div>' + body + '</div></details>';
+  assert.equal(render('||||'), '||||');
+  assert.equal(render('>!!<'), '&gt;!!&lt;');
+  assert.equal(render('|||||'), wrap('|'));
+  assert.equal(render('\\>!буквально!<'), '&gt;!буквально!&lt;');
+  assert.equal(render('>!А\\!< и Б!<'), wrap('А!&lt; и Б'));
+  assert.equal(render('||А\\||Б|| после'), wrap('А||Б|| после'));
+  assert.equal(render('||А\\||Б|| и ||В||'), wrap('А||Б' + wrap(' и ') + 'В||'));
+  assert.equal(render('||А\n>!Б!<||'), wrap('А<br>' + wrap('Б')));
+  assert.equal(render('Текст >!А\n>!Б!< В'), 'Текст ' + wrap('А<br>&gt;!Б') + ' В');
+  assert.equal(render('||А||||Б||'), wrap('А') + wrap('Б'));
+  assert.equal(render('||А||Б||||В||'), wrap('А') + 'Б' + wrap('||В'));
+  assert.equal(render('>!!< и >!текст!<'), wrap('!&lt; и &gt;!текст'));
+  const sample = '\\||буквально|| и ||секрет||';
+  assert.equal(render(sample), '||буквально|| и ' + wrap('секрет'));
+  const ranges = core.collectComposerInlineSpoilers(sample);
+  assert.equal(ranges.size, 1);
+  assert.equal(ranges.get(sample.indexOf('||секрет')), sample.length);
+  for (const format of [solid, gradient]) {
+    assert.ok(format(sample).endsWith('||секрет||[/color]'));
+    for (const source of ['||||секрет||', '||А\\||Б|| после', '>!!< и >!текст!<', '>!А\\!< и Б!<']) {
+      assert.equal(format(source), source);
+    }
+  }
+});
+
+test('Студия предупреждает о спойлере в пути URL, но отличает его от отдельного спойлера (#180)', () => {
+  for (const hidden of ['>!ответ!<', '||ответ||']) {
+    const unsafe = render('См. https://forum.exbo.net/d/' + hidden);
+    assert.match(unsafe, /fp-prev-warning/);
+    assert.match(unsafe, /ответ/);
+    assert.doesNotMatch(unsafe, /fp-prev-spoiler/);
+    const spaced = render('https://forum.exbo.net/' + hidden.slice(0, 2) + ' ' + hidden.slice(2));
+    assert.doesNotMatch(spaced, /fp-prev-warning/);
+    assert.match(spaced, /fp-prev-spoiler/);
+    for (const before of ['https://ex.bo', 'https://forum.exbo.net/d/ ', '(https://ex.bo/)', '<https://ex.bo/>']) {
+      const safe = render(before + hidden);
+      assert.doesNotMatch(safe, /fp-prev-warning/);
+      assert.match(safe, /fp-prev-spoiler/);
+    }
+  }
+});
+
+test('Перед закрывающей меткой спойлера допустим знак > (#180)', () => {
+  for (const word of ['<ТАЙНА>', 'ТАЙНА>', '<div>ТАЙНА</div>', '>', 'значение >>']) {
+    const secret = '>!' + word + '!<';
+    const raw = 'Ответ: ' + secret + ' и >!ещё!<';
+    assert.equal(core.collectComposerInlineSpoilers(raw).get(7), 7 + secret.length);
+    for (const format of [s => s, solid, gradient]) {
+      const colored = format(raw);
+      assert.ok(colored.includes(secret), colored);
+      const html = render(colored);
+      assert.equal((html.match(/fp-prev-spoiler/g) || []).length, 2, html);
+      assert.ok(html.includes('<div>' + word.replaceAll('<', '&lt;').replaceAll('>', '&gt;') + '</div></details>'), html);
+      assert.equal(format(colored), colored);
+    }
+  }
+});
+
+test('Абзац блочного спойлера EXBO и переход между блоками в предпросмотре (#180)', () => {
+  const wrap = body => '<details class="fp-prev-spoiler" open><summary>Спойлер</summary><div>' + body + '</div></details>';
+  assert.equal(render('>!Скрыто\nпродолжение\n\nВидно'), wrap('Скрыто<br>продолжение') + '<br><br>Видно');
+  assert.equal(render('>!Скрыто\n>!\n>! ещё'), wrap('Скрыто<br><br>ещё'));
+  assert.equal(render('>!А\n>!Б!< конец'), wrap('А<br>' + wrap('Б') + ' конец'));
+  for (const boundary of ['#### Глава', '> Цитата', '- Список', '1. Пункт']) {
+    assert.doesNotMatch(render('||начало\n' + boundary + '\nхвост||'), /fp-prev-spoiler/);
+  }
+});
+
+test('Окраска не попадает на вторую строку строчного спойлера в цитате (#180)', () => {
+  for (const [left, right] of [['||', '||'], ['>!', '!<']]) {
+    for (const [prefix, next] of [['> Начало ', ''], ['> Начало ', '> '], ['>! Начало ', '>! '],
+      ['> Цитата\n> Начало ', ''], ['>! > Начало ', '']]) {
+      const secret = left + 'по шагам\n' + next + 'ещё' + right;
+      const source = prefix + secret + ' конец';
+      for (const format of [s => s, solid, gradient]) {
+        const colored = format(source);
+        assert.ok(colored.includes(secret), colored);
+        assert.equal(format(colored), colored);
+        const html = render(colored).replace(/<\/?span[^>]*>/g, '');
+        assert.ok(html.includes('<div>по шагам<br>ещё</div></details>'), html);
+      }
+    }
+  }
+});
+
+test('Окраска защищает код, который начинается в цитате и заканчивается на другой строке (#180, #220)', () => {
+  for (const [open, close] of [['[code]', '[/code]'], ['[code=js]', '[/code]'], ['`', '`'], ['``', '``'],
+    ['```js', '```'], ['~~~', '~~~']]) {
+    for (const lead of ['> ', '> Цитата ', '>! > Пример ']) {
+      const quoted = lead + open + '\nТекст ||скрыто||\n' + close;
+      const raw = 'До\n\n' + quoted + '\n\nПосле';
+      for (const format of [solid, gradient]) {
+        const colored = format(raw);
+        assert.ok(colored.includes(quoted), colored);
+        assert.equal(format(colored), colored);
+        assert.match(colored.slice(colored.lastIndexOf('\n') + 1), /\[color=/);
+      }
+      const from = raw.indexOf('Текст'), to = raw.indexOf('||\n') + 2;
+      assert.equal(core.buildComposerSolidColorBbcode(raw, '#123456', from, to), raw.slice(from, to));
+      assert.equal(core.buildComposerGradientBbcode(raw, ['#123456', '#789abc'], undefined, from, to), raw.slice(from, to));
+    }
+  }
+});
+
+test('Заголовок в цитате или списке завершает строку и не скрывает следующий абзац (#180, #220)', () => {
+  for (const prefix of ['> ', '>! ', '- ', '1. ', '>! > ', '>! - ']) {
+    for (const format of [s => s, solid, gradient]) {
+      const html = render(format(prefix + '#### ||раз\nдва||')).replace(/<\/?span[^>]*>/g, '');
+      assert.match(html, /fp-prev-h4">[|]{2}раз<\/div>/);
+      assert.equal((html.match(/fp-prev-spoiler/g) || []).length, Number(prefix.startsWith('>!')), html);
+    }
+  }
+});
+
+test('Во вложенной цитате и блочном спойлере сохраняются заголовок и уровни разметки (#220)', () => {
+  for (const [prefix, quotes, spoilers] of [['>! > ', 1, 1], ['>! >! ', 0, 2], ['> > ', 2, 0],
+    ['> >! ', 1, 1], ['>! > > ', 2, 1], ['>! - ', 0, 1], ['> 1. ', 1, 0]]) {
+    for (const format of [s => s, solid, gradient]) {
+      const source = prefix + '#### Раздел ###';
+      const colored = format(source);
+      assert.equal(format(colored), colored);
+      const html = render(colored).replace(/<\/?span[^>]*>/g, '');
+      assert.ok(html.includes('fp-prev-h4">Раздел</div>'), html);
+      assert.equal((html.match(/<blockquote/g) || []).length, quotes, html);
+      assert.equal((html.match(/<details/g) || []).length, spoilers, html);
+      assert.doesNotMatch(html, /&gt;|&#62;|###/);
+    }
+  }
+  assert.match(render('>! > начало\n>! > конец\n\n>! обычный текст'), /начало<br>конец<\/blockquote><br>обычный текст/);
+});
+
+test('Пустые ячейки таблицы не образуют спойлер, заполненные ячейки справа остаются видны (#180, #221)', () => {
+  const sample = '| А | Б |\n|---|---|\n| ||данные|| | >!скрыто!< |';
+  for (const format of [text => text, solid, gradient]) {
+    const formatted = format(sample);
+    assert.doesNotMatch(formatted, /\[color=#[a-f\d]{6}\]\|\|/i);
+    const html = render(formatted).replace(/<\/?span[^>]*>/g, '');
+    assert.match(html, /<td>данные<\/td>/);
+    assert.match(html, /<div>скрыто<\/div>/);
+    assert.equal((html.match(/fp-prev-spoiler/g) || []).length, 1);
+  }
+});
+
+test('Все уровни заголовков сохраняются после отступов, в списках, цитатах и спойлерах (#220)', () => {
+  for (let level = 1; level <= 6; level++) {
+    const hashes = '#'.repeat(level);
+    for (const prefix of ['', ' ', '   ', '> ', '>!', '>! ', '- ', '1. ', '> Цитата\n', '- Список\n']) {
+      const sample = prefix + hashes + '\tЗаголовок ###  ';
+      for (const format of [text => text, solid, gradient]) {
+        const html = render(format(sample)).replace(/<\/?span[^>]*>/g, '');
+        assert.ok(html.includes('<div class="fp-prev-h fp-prev-h' + level + '">Заголовок</div>'), html);
+      }
+    }
+  }
+  assert.doesNotMatch(render('    #### Код\n\t#### Тоже код\n####### Обычный текст'), /fp-prev-h/);
+  assert.match(render('#### Глава###'), />Глава<\/div>/);
+  assert.match(render('#### С\\#'), />С#<\/div>/);
+  assert.match(render('>!Начало\n#### Глава\n\nКонец'), /Глава<\/div><\/div><\/details><br><br>Конец$/);
+});
+
+test('Во вложенном списке отступ заголовка не превращает решётки в текст или код (#220)', () => {
+  for (const format of [s => s, solid, gradient]) {
+    for (let level = 1; level <= 6; level++) {
+      const marker = '#'.repeat(level);
+      for (const gap of ['\n', '\n\n']) {
+        const sample = '- Первый\n  - Второй' + gap + '    ' + marker + ' Глава\n\nКонец';
+        const output = format(sample);
+        assert.ok(output.includes('\n    ' + marker + ' '), output);
+        const html = render(output).replace(/<\/?span[^>]*>/g, '');
+        assert.ok(html.includes('fp-prev-h' + level + '">Глава</div>'), html);
+        assert.ok(html.endsWith('Конец'));
+      }
+    }
+    for (const before of ['Текст\n\n', '- Пункт\n\n\n', '- Пункт\n\n    ', '- Пункт\n\nТекст\n\n']) {
+      const code = format(before + '    #### Пример');
+      assert.ok(code.endsWith('    #### Пример'));
+      assert.doesNotMatch(render(code), /fp-prev-h4/);
+    }
+  }
+});
+
+test('Незаконченное второе зачёркивание не открывает блок кода (#223)', () => {
+  const raw = '~~Hi~~~~B\nследующий абзац';
+  assert.equal(core.classifyComposerCodeSelection(raw, raw.indexOf('следующий'), raw.length), '');
+  assert.doesNotMatch(render(raw), /fp-prev-code/);
+  for (const format of [solid, gradient]) assert.match(format(raw).split('\n')[1], /\[color=/);
+});
+
+test('Окраска сохраняет короткие разделители таблиц EXBO и выравнивание (#220)', () => {
+  for (const line of ['| - | - |', '|:-|:-:|', '| --- | -: |', '| -- | --- |']) {
+    const raw = '| A | B |\n' + line + '\n| X | Y |';
+    for (const format of [solid, gradient, text => core.buildComposerSolidColorBbcode(text, stops[0], 0, text.length)]) {
+      const colored = format(raw);
+      assert.equal(colored.split('\n')[1], line);
+      assert.match(colored, /\[color=/);
+      assert.match(render(colored), /<table class="fp-prev-table">/);
+      assert.equal(format(colored), colored);
+    }
+  }
+});
+
+test('Окраска и предпросмотр различают подчёркивание заголовка и разделитель EXBO (#220)', () => {
+  for (const format of [s => s, solid, gradient]) {
+    const preview = source => render(format(source)).replace(/<\/?span[^>]*>/g, '');
+    for (const [prefix, mark, level] of [['', '====', 1], ['', '---', 2], ['', '--', 2],
+      ['> ', '----', 2], ['>! ', '----', 2], ['>! ', '===', 2]]) {
+      const source = prefix + 'Заголовок\n' + prefix + mark;
+      assert.ok(format(source).endsWith('\n' + prefix + mark), source);
+      assert.ok(preview(source).includes('fp-prev-h' + level + '">Заголовок</div>'), preview(source));
+    }
+    for (const marker of ['----', '***', '____', '- - -', '* * *', '_ _ _']) {
+      const source = '>! #### Глава\n>! ' + marker;
+      assert.ok(format(source).endsWith('\n>! ' + marker));
+      assert.match(preview(source), /fp-prev-h4">Глава<\/div><hr class="fp-prev-hr"><\/div><\/details>/);
+    }
+    assert.match(preview('Пример\n\n---\n\nПодпись'), /Пример<br><br>—<br><br>Подпись/);
+    assert.doesNotMatch(preview('- Пункт\n---'), /fp-prev-h/);
+    assert.match(preview('- Пункт\n----'), /<li>Пункт<br>—-<\/li>/);
+    assert.match(preview('>! - Пункт\n>! ---'), /<li>Пункт<br>—<\/li>/);
+    assert.match(preview('>! 1. #### Раздел\n>! 2. Итог'), /<ol [^>]+><li><div [^>]*fp-prev-h4">Раздел<\/div><\/li><li>Итог<\/li><\/ol>/);
+    assert.match(preview('> - [x] Да\n> - [ ] Нет'), /☑.*Да.*☐.*Нет/);
+    assert.match(preview('1. Пункт\n\n***'), /<\/ol><br><hr class="fp-prev-hr">/);
+    assert.doesNotMatch(preview('```\nТекст\n---\n```'), /fp-prev-h/);
+    assert.doesNotMatch(preview('||Первая\n----\nвторая||'), /fp-prev-spoiler/);
+  }
+});
+
+test('Предпросмотр сохраняет разметку и конец темы при переходе через 12 000 символов (#221)', () => {
+  const head = '## Введение\n**Важно**\n';
+  const tail = '\n[quote]Цитата[/quote]\n[ссылка](https://ex.bo)\n[b]Конец[/b]';
+  for (const n of [11627, 11999, 12000, 12001, 12258, 20000, 50000, 100000]) {
+    const body = 'Абзац для проверки текста.\n';
+    const space = n - head.length - tail.length;
+    const raw = head + body.repeat(Math.floor(space / body.length)) + 'а'.repeat(space % body.length) + tail;
+    assert.equal(raw.length, n);
+    for (const format of [s => s, solid, gradient]) {
+      const html = render(format(raw));
+      assert.match(html, /^<div class="fp-prev-h fp-prev-h2">/);
+      assert.match(html, /<blockquote class="fp-prev-quote">Цитата<\/blockquote>/);
+      assert.match(html, /<a class="fp-prev-link" href="https:\/\/ex.bo"/);
+      assert.ok(html.endsWith('</strong>'));
+      assert.ok(html.replace(/<[^>]+>/g, '').endsWith('ссылкаКонец'));
+      assert.doesNotMatch(html, /Упрощённый|\[\/?color|&#FP/);
+    }
+  }
+});
+
+test('Блоки, эмодзи и экранирование не зависят от прежнего места обрезки (#221)', () => {
+  for (const block of ['[quote]строка\n\n**текст**[/quote]', '~~~js\n<b>код</b>\n\n# пример\n~~~',
+    '| Имя | Данные |\n| --- | --- |\n| 💡 | **текст** |', '||до [метка](https://ex.bo) после||',
+    '[color=#00aa55]строка\n\nещё[/color]', '👩‍💻 <img onerror=alert()> & &#FPCODE0;']) {
+    const start = 'д'.repeat(11999 - Math.floor(block.length / 2)) + '\n';
+    const html = render(start + block + '\n\n**Хвост**');
+    assert.equal(html, render(start) + render(block + '\n\n**Хвост**'));
+    assert.doesNotMatch(html, /<img onerror/);
+  }
+  const incomplete = '[quote]'.repeat(4000) + 'ответ';
+  for (const format of [solid, gradient]) assert.ok(format(incomplete).startsWith('[quote]'.repeat(4000) + '[color='));
+  const nested = '[quote]Первый [quote=Автор]Второй[/quote] конец[/quote]';
+  assert.equal(gradient(nested + 'Я'), nested + gradient('Я'));
+  const code = '[quote]До [code][/quote][/code] после[/quote]';
+  assert.equal(gradient(code + 'Я'), code + gradient('Я'));
+});
+
+test('Незакрытые теги и неполные строки большой таблицы сохраняют конец черновика (#221)', () => {
+  for (const tag of ['[quote]', '[list]', '[spoiler]', '[b]']) {
+    const raw = tag.repeat(4100) + 'последняя строка';
+    assert.equal(render(raw), raw);
+  }
+  for (const tag of ['[b]', '[i]', '[u]', '[s]', '[sup]', '[sub]', '[size=18]', '[center]']) {
+    const raw = tag.repeat(6000);
+    // В начале уже есть закрытый тег, в конце ещё одна пара другого типа.
+    const tail = tag === '[i]' ? ['[b]конец[/b]', '<strong>конец</strong>'] : ['[i]конец[/i]', '<em>конец</em>'];
+    assert.equal(render('[B]старт[/B]' + raw + tail[0]), '<strong>старт</strong>' + raw + tail[1]);
+  }
+  const headers = 'Колонка|'.repeat(48);
+  const table = '|' + headers + '\n|' + '---|'.repeat(48) + '\n' + '| строка |\n'.repeat(1500);
+  const result = render(table + '\n**после**');
+  assert.equal((result.match(/<td>строка<\/td>/g) || []).length, 1500);
+  assert.equal((result.match(/<td colspan="47"><\/td>/g) || []).length, 1500);
+  assert.ok(result.endsWith('<strong>после</strong>'));
+});
+
+test('Длинный хвост незакрытых тегов не забирает конец черновика и код (#221)', () => {
+  const code = '[CoDe]кусок [code] и ||маркер||[/cOde]';
+  const expected = '<pre class="fp-prev-code"><code>кусок [code] и ||маркер||</code></pre>';
+  assert.equal(render(code), expected);
+  for (const tag of ['[code]', '[img]', '[media]', '[video]', '[audio]', '[url]', '[url=https://ex.bo]']) {
+    const raw = code + '\n' + tag.repeat(4500);
+    for (const format of [solid, gradient]) {
+      assert.equal(format(raw + ' конец'), raw + ' ' + format('конец'));
+      const applied = format(raw + ' `код` хвост');
+      assert.ok(applied.startsWith(raw + ' `код` '));
+      assert.ok(applied.endsWith('[/color]'));
+    }
+    assert.equal(render(raw + ' **конец**'), expected + '<br>' + tag.repeat(4500) + ' <strong>конец</strong>');
+  }
+  for (const tag of ['[quote=', '[spoiler=']) {
+    const raw = tag.repeat(5000);
+    assert.equal(render(raw + '[b]конец[/b]'), raw + '<strong>конец</strong>');
+  }
+});
+
+test('Отступ кода защищает заголовки, спойлеры и цветовые теги от разбора (#220)', () => {
+  const raw = '    #### Пример\n\t||открыто||\n    **звёздочки** <x>';
+  for (const format of [text => text, solid, gradient]) {
+    assert.equal(format(raw), raw);
+    const example = render(format('До\n\n' + raw + '\n\n#### После'));
+    assert.match(example, /<pre class="fp-prev-code"><code>#### Пример\n\|\|открыто\|\|\n\*\*звёздочки\*\* &lt;x&gt;<\/code><\/pre>/);
+    assert.equal((example.match(/fp-prev-h4/g) || []).length, 1);
+    assert.doesNotMatch(example, /fp-prev-spoiler/);
+    assert.equal(format('>! \tкод'), '>! \tкод');
+    assert.match(render(format('>! \tкод')), /fp-prev-spoiler.*<code>код<\/code>/);
+    assert.match(render(format('Обычная строка\n    продолжение')), /продолжение|color:/);
+    assert.doesNotMatch(render(format('Обычная строка\n    продолжение')), /fp-prev-code/);
+  }
+});
+
+test('Обратная косая черта в пути не экранирует цветовую разметку (#220)', () => {
+  for (const format of [solid, gradient]) {
+    for (const raw of ['#### C:\\dev\\test\\', 'путь C:\\doc\\ \\ папка', 'C:\\abc\\def', '>! Секрет\\', 'слеш\\\nконец']) {
+      const formatted = format(raw);
+      assert.doesNotMatch(formatted, /\\\[\/?color/i);
+      assert.equal(formatted.replace(/\[\/?color(?:=#[a-f\d]{6})?\]/gi, ''), raw);
+      assert.equal(format(formatted), formatted);
+    }
+    assert.ok(format('Три точки... и дальше').includes('...'));
+  }
+});
+
+test('Окраска длинных отступов и пробелов не меняет текст и границы таблицы (#221)', () => {
+  const gap = ' \t'.repeat(25000);
+  for (const format of [solid, gradient]) {
+    const raw = 'Строка\n' + gap + 'Начало' + gap + 'конец' + gap;
+    const result = format(raw);
+    assert.ok(result.includes('\n' + gap + '[color='));
+    assert.ok(result.endsWith('[/color]' + gap));
+    assert.equal(result.replace(/\[\/?color(?:=#[a-f\d]{6})?\]/gi, ''), raw);
+    for (const row of ['| :-- | --: |', ' -- | -- ', ' -- |', '|--|:--:|--', '| -- |' + gap]) {
+      assert.equal(format(row + '\nхвост'), row + '\n' + format('хвост'));
+    }
+  }
+});
+
 test('Подчёркивания внутри спойлера не закрывают внешнее выделение при окраске (#175)', () => {
   const strip = html => html.replace(/<span style="color:#[a-f0-9]{6}">([^<]*)<\/span>/gi, '$1');
   for (const [open, close] of [['||', '||'], ['>!', '!<'], ['[spoiler]', '[/spoiler]'], ['[spoiler=Секрет]', '[/spoiler]']]) {
@@ -234,8 +629,10 @@ test('Автоцвет и градиент оставляют курсив см�
         assert.equal(color(spoiler), spoiler);
         assert.equal(render(color(spoiler)), open + '<em>:Kappa:</em>' + close);
         const mixed = wrap('Я :Kappa:');
-        assert.equal(color(mixed), wrap('[color=#000000]Я[/color] :Kappa:'));
-        assert.equal(render(color(mixed)), open + '<em><span style="color:#000000">Я</span> :Kappa:</em>' + close);
+        const block = left.startsWith('[');
+        assert.equal(color(mixed), block ? wrap('[color=#000000]Я[/color] :Kappa:') : mixed);
+        const letter = block ? '<span style="color:#000000">Я</span>' : 'Я';
+        assert.equal(render(color(mixed)), open + '<em>' + letter + ' :Kappa:</em>' + close);
       }
     }
   }
@@ -259,8 +656,9 @@ test('Курсив вокруг спойлера и в подписи ссылк
       }
       for (const [left, right] of [['*__', '__*'], ['_**', '**_']]) {
         const mixed = open + left + 'Я' + right + close;
-        assert.equal(format(mixed), open + left + format('Я') + right + close);
-        assert.ok(render(format(mixed)).includes('<em><strong>' + render(format('Я')) + '</strong></em>'));
+        const letter = open.startsWith('[') ? format('Я') : 'Я';
+        assert.equal(format(mixed), open + left + letter + right + close);
+        assert.ok(render(format(mixed)).includes('<em><strong>' + render(letter) + '</strong></em>'));
       }
       const link = open + '[*карта*](https://ex.bo/map "Зона ||1||")' + close;
       assert.match(render(format(link)), /<a [^>]+><em>карта<\/em><\/a>/);
@@ -726,11 +1124,12 @@ test('За выделенной ссылкой действительно окр
         for (const format of [solid, gradient]) {
           const colored = format(text);
           assert.ok(colored.startsWith(marked), colored);
-          assert.match(colored.slice(marked.length), /\[color=#[a-f0-9]{6}\]т/i, colored);
+          assert.match(colored.slice(marked.length), next.includes('||')
+            ? /\[color=#[a-f0-9]{6}\]\|\|текст\|\|\[\/color\]/i : /\[color=#[a-f0-9]{6}\]т/i, colored);
           assert.equal(core.stripComposerFormatting(colored), url + core.stripComposerFormatting(next), text);
         }
         assert.equal(core.buildComposerGradientBbcode(text, stops, undefined, start, start + 3),
-          gradient('екс'), text);
+          next.includes('||') ? 'екс' : gradient('екс'), text);
       }
     }
   }
@@ -952,12 +1351,14 @@ test('Код после формулы и выражение в скобках �
 test('Окрашивание сохраняет три подчёркивания жирного курсива в спойлере (#175)', () => {
   for (const [left, right] of [['||', '||'], ['>!', '!<'], ['[spoiler]', '[/spoiler]'], ['', '']]) {
     const text = left + '___слово___' + right;
+    const inline = left === '||' || left === '>!';
     for (const format of [solid, gradient]) {
-      assert.equal(format(text), left + '___' + format('слово') + '___' + right);
-      assert.equal(render(format(text)), render(text).replace('слово', render(format('слово'))));
+      const word = inline ? 'слово' : format('слово');
+      assert.equal(format(text), left + '___' + word + '___' + right);
+      assert.equal(render(format(text)), render(text).replace('слово', render(word)));
     }
     const start = text.indexOf('___') + 1;
-    assert.equal(core.buildComposerGradientBbcode(text, stops, undefined, start, start + 8), '__' + gradient('слово') + '_');
+    assert.equal(core.buildComposerGradientBbcode(text, stops, undefined, start, start + 8), '__' + (inline ? 'слово' : gradient('слово')) + '_');
   }
 });
 
@@ -968,7 +1369,7 @@ test('Градиент сохраняет границы курсива внут
       for (const format of [s => s, solid, gradient]) {
         const marked = '<' + tag + '><em>' + render(format('текст')) + '</em></' + tag + '>';
         assert.equal(render(format(source)), marked);
-        assert.equal(render(format('||' + source + '||')), render('||X||').replace('>X<', '>' + marked + '<'));
+        assert.equal(render(format('||' + source + '||')), render('||X||').replace('>X<', '><' + tag + '><em>текст</em></' + tag + '><'));
       }
     }
   }
@@ -1110,8 +1511,8 @@ test('Окраска сохраняет курсив вплотную к ссы�
       }
     }
   }
-  assert.equal(solid('(A+B)*C'), '[color=#000000](A+B)*C[/color]');
-  assert.equal(solid('(a)_tag'), '[color=#000000](a)_tag[/color]');
+  assert.equal(solid('(A+B)*C'), '([color=#000000]A+B)*C[/color]');
+  assert.equal(solid('(a)_tag'), '([color=#000000]a)_tag[/color]');
 });
 
 test('Окраска сохраняет границы выделения у кода, упоминаний и соседних маркеров (#175)', () => {

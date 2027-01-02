@@ -148,6 +148,14 @@ function openComposerInlineForm(sideEl, mode) {
       }
     };
 
+    var colorHint = document.createElement('div');
+    colorHint.className = 'fp-cs-grad-hint';
+    colorHint.setAttribute('role', 'status');
+    var applySelectedColor = function (hex) {
+      var active = findActiveAnyComposer();
+      if (!active || !applyComposerSolidSelection(active.textarea, hex, colorHint)) return;
+      syncComposerHelpers();
+    };
     var swatchBackground = getComposerSwatchBackground();
     COMPOSER_COLOR_SWATCHES.forEach(function (color) {
       var hex = getReadableComposerSwatch(color, swatchBackground);
@@ -160,11 +168,7 @@ function openComposerInlineForm(sideEl, mode) {
         setChosenColor(hex);
         var stNow = typeof getComposerAutoGradState === 'function' ? getComposerAutoGradState() : null;
         if (!(stNow && stNow.enabled && stNow.mode === 'solid')) {
-          var active = findActiveAnyComposer();
-          if (active && active.textarea) {
-            insertOrWrapComposerSelection(active.textarea, '[color=' + hex + ']', '[/color]', 'цветной текст');
-            syncComposerHelpers();
-          }
+          applySelectedColor(hex);
         }
       });
       row.appendChild(sw);
@@ -205,11 +209,7 @@ function openComposerInlineForm(sideEl, mode) {
     applyCol.textContent = 'К выделению';
     applyCol.title = 'Обернуть выделенный текст в [color=' + selectedHex + ']';
     applyCol.addEventListener('click', function () {
-      var active = findActiveAnyComposer();
-      if (active && active.textarea) {
-        insertOrWrapComposerSelection(active.textarea, '[color=' + selectedHex + ']', '[/color]', 'цветной текст');
-        syncComposerHelpers();
-      }
+      applySelectedColor(selectedHex);
     });
 
     var autoSolidBtn = typeof createComposerAutoSolidToggleBtn === 'function'
@@ -229,7 +229,7 @@ function openComposerInlineForm(sideEl, mode) {
     actionRow.append(customColor, hexInput, applyCol);
     if (autoSolidBtn) actionRow.appendChild(autoSolidBtn);
     actionRow.appendChild(closeColorBtn);
-    box.append(row, actionRow);
+    box.append(row, actionRow, colorHint);
     formEl.appendChild(box);
   } else if (mode === 'gradient') {
     if (typeof renderComposerGradientForm === 'function') {

@@ -82,7 +82,10 @@ function openComposerExtraInlineForm(formEl, _sideEl, mode) {
     [
       { pfx: '# ', lbl: 'H1 Крупный' },
       { pfx: '## ', lbl: 'H2 Средний' },
-      { pfx: '### ', lbl: 'H3 Подзаголовок' }
+      { pfx: '### ', lbl: 'H3 Подзаголовок' },
+      { pfx: '#### ', lbl: 'H4 Раздел' },
+      { pfx: '##### ', lbl: 'H5 Подраздел' },
+      { pfx: '###### ', lbl: 'H6 Малый' }
     ].forEach(function (h) {
       var hb = document.createElement('button');
       hb.type = 'button';
@@ -144,6 +147,9 @@ function openComposerExtraInlineForm(formEl, _sideEl, mode) {
     spTitle.placeholder = 'Подпись перед спойлером (необязательно)';
     spTitle.setAttribute('aria-label', spTitle.placeholder);
 
+    var spoilerHint = document.createElement('div');
+    spoilerHint.className = 'fp-cs-grad-hint';
+    spoilerHint.setAttribute('role', 'status');
     var insertSpoiler = document.createElement('button');
     insertSpoiler.type = 'button';
     insertSpoiler.className = 'fp-composer-toggle';
@@ -152,26 +158,62 @@ function openComposerExtraInlineForm(formEl, _sideEl, mode) {
       var active = findActiveAnyComposer();
       if (!active) return;
       var ta = active.textarea;
+      if (!prepareComposerSpoilerSelection(ta, spoilerHint)) return;
       var caption = spTitle.value.trim();
-      var label = caption ? caption + '\n\n' : '';
+      // EXBO продолжает цитату через одну пустую строку.
+      var label = caption ? caption + (caption.startsWith('>') ? '\n\n\n' : '\n\n') : '';
       var selected = ta.value.slice(ta.selectionStart, ta.selectionEnd);
       var lead = ta.selectionStart > 0 ? '\n\n' : '';
-      if (selected.includes('\n')) {
-        applyComposerTransformToSelection(ta, function (slice) {
+      var code = core.classifyComposerCodeSelection(ta.value, ta.selectionStart, ta.selectionEnd);
+      if (code === 'partial') {
+        spoilerHint.textContent = 'Внутри кода текст останется видимым. Закройте блок и выделите код целиком вместе с отступом или маркерами.';
+        return;
+      }
+      if (core.splitsComposerUrl(ta.value, ta.selectionStart, ta.selectionEnd)) {
+        spoilerHint.textContent = 'Форум покажет часть адреса. Выделите ссылку целиком или только её подпись.';
+        return;
+      }
+      // Уже окрашенный фрагмент скрываем штатным блочным спойлером:
+      // в нём EXBO прячет весь блок и сохраняет все оттенки градиента.
+      // В начале строки >!…>!< может скрыть и остаток абзаца. Отделяем
+      // такой фрагмент от следующего текста как самостоятельный блок.
+      var lineStart = ta.value.lastIndexOf('\n', ta.selectionStart - 1) + 1;
+      var asBlock = code === 'block' || selected.includes('\n') || selected.includes('>!') || /\[color=/i.test(selected) ||
+        (selected.endsWith('>') && (caption || /^ {0,3}$/.test(ta.value.slice(lineStart, ta.selectionStart)))) ||
+        (selected && (hasComposerEscapeAt(ta.value, ta.selectionStart) || hasComposerEscapeAt(ta.value, ta.selectionEnd)));
+      // EXBO выбирает между блоком и строкой до разбора кода. Даже внутри
+      // обратных кавычек !< может оставить весь абзац без спойлера.
+      if (selected.includes('!<') && (asBlock
+        ? /(?:^|[^\\])(?:\\\\)*!</.test(selected)
+        : core.collectComposerInlineSpoilers('>! ' + selected).has(0))) {
+        spoilerHint.textContent = 'Из-за метки !< форум может показать текст. В обычном тексте введите \\!<, а пример с этой меткой вынесите за спойлер.';
+        return;
+      }
+      if (asBlock) {
+        if (!applyComposerRangeTransform(ta, function (text, start, end) {
+          var slice = text.slice(start, end);
+          // Через одну пустую строку EXBO продолжает предыдущую цитату.
+          // Отделяем её от скрытого блока с обеих сторон.
+          var before = text.slice(0, start);
+          var paragraph = before.slice(before.lastIndexOf('\n\n') + 1);
+          if (!label && !before.endsWith('\n') && /^ {0,3}>/m.test(paragraph)) lead += '\n';
+          var after = /^ {0,3}>/.test(text.slice(end, end + 4)) ? '\n\n\n' : '\n\n';
           var block = slice.split('\n').map(function (line) {
             return line ? '>! ' + line : '>!';
           }).join('\n');
-          return lead + label + block + '\n\n';
-        });
+          return lead + label + block + after;
+        })) return;
       } else {
-        var prefix = (caption ? lead + label : '') + '>!';
-        insertOrWrapComposerSelection(ta, prefix, '!<', 'скрытый текст');
+        // Без пробела >![подпись](адрес) превращается на форуме в картинку.
+        var prefix = (caption ? lead + label : hasComposerEscapeAt(ta.value, ta.selectionStart) ? ' ' : '') +
+          (selected.startsWith('[') ? '>! ' : '>!');
+        if (!insertOrWrapComposerSelection(ta, prefix, '!<', 'скрытый текст')) return;
       }
       syncComposerHelpers();
       closeInline();
     });
 
-    formEl.append(spTitle, insertSpoiler);
+    formEl.append(spTitle, insertSpoiler, spoilerHint);
   } else if (mode === 'code') {
     var langSel = document.createElement('select');
     langSel.className = 'fp-cs-input';

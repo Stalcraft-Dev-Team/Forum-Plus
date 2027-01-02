@@ -16,26 +16,25 @@ function syncComposerSideTabs(sideEl) {
 
 var composerPreviewContentCache = new WeakMap();
 
-function getComposerPreviewContent(composer, rawBody) {
+// Боковая и верхняя панели читают один черновик. При замене textarea
+// форум может оставить прежний контейнер Composer.
+function getComposerPreviewContent(textarea, rawBody, statsOnly) {
   var autoFormat = isForumPlusActive() ? getComposerAutoGradState() : null;
-  var preview = composerPreviewContentCache.get(composer);
-  if (preview && preview.rawBody === rawBody && preview.autoFormat === autoFormat) return preview;
-
-  var statsText = null;
-  if (typeof core.countComposerStats === 'function') {
-    var st = core.countComposerStats(rawBody);
-    var sec = Math.max(1, Math.round(st.words / 3.2));
-    statsText = st.chars + ' симв. · ' + st.words + ' сл. · ~' + sec + 'с';
+  if (!autoFormat?.enabled) autoFormat = null;
+  var preview = composerPreviewContentCache.get(textarea);
+  if (!preview || preview.rawBody !== rawBody || preview.autoFormat !== autoFormat) {
+    var statsText = null;
+    if (typeof core.countComposerStats === 'function') {
+      var st = core.countComposerStats(rawBody);
+      var sec = Math.max(1, Math.round(st.words / 3.2));
+      statsText = st.chars + ' симв. · ' + st.words + ' сл. · ~' + sec + 'с';
+    }
+    preview = { draft: preview?.draft || {}, rawBody: rawBody, autoFormat: autoFormat, statsText: statsText, html: null };
+    composerPreviewContentCache.set(textarea, preview);
   }
-  preview = {
-    rawBody: rawBody,
-    autoFormat: autoFormat,
-    statsText: statsText,
-    html: typeof core.renderComposerMarkupPreview === 'function'
-      ? core.renderComposerMarkupPreview(formatComposerBodyForPreview(rawBody))
-      : null
-  };
-  composerPreviewContentCache.set(composer, preview);
+  if (!statsOnly && preview.html === null && typeof core.renderComposerMarkupPreview === 'function') {
+    preview.html = core.renderComposerMarkupPreview(formatComposerBodyForPreview(rawBody));
+  }
   return preview;
 }
 
@@ -48,25 +47,40 @@ function updateComposerPreview(panel, active) {
   var rawBody = active.textarea.value || '';
 
   var tags = active.isNewTopic ? collectNewTopicComposerTags(active.composer) : [];
-  tagsEl.hidden = tags.length === 0;
-  tagsEl.replaceChildren(...tags.map(function (tag) {
-    var chip = document.createElement('span');
-    chip.className = 'fp-topic-preview-tag';
-    chip.textContent = tag.text;
-    if (tag.bg) chip.style.borderColor = tag.bg;
-    return chip;
-  }));
+  var tagKey = JSON.stringify(tags);
+  if (tagsEl._fpTagKey !== tagKey) {
+    tagsEl.hidden = tags.length === 0;
+    tagsEl.replaceChildren(...tags.map(function (tag) {
+      var chip = document.createElement('span');
+      chip.className = 'fp-topic-preview-tag';
+      chip.textContent = tag.text;
+      if (tag.bg) chip.style.borderColor = tag.bg;
+      return chip;
+    }));
+    tagsEl._fpTagKey = tagKey;
+  }
 
   titleEl.hidden = !active.isNewTopic;
-  titleEl.textContent = rawTitle || 'Заголовок новой темы...';
+  var title = rawTitle || 'Заголовок новой темы...';
+  if (titleEl.textContent !== title) titleEl.textContent = title;
   titleEl.classList.toggle('is-placeholder', !rawTitle);
 
-  var preview = getComposerPreviewContent(active.composer, rawBody);
-  if (bodyEl._fpComposerPreviewContent !== preview) {
-    if (preview.statsText !== null) statsEl.textContent = preview.statsText;
-    if (preview.html !== null) bodyEl.innerHTML = preview.html;
-    bodyEl._fpComposerPreviewContent = preview;
-  }
+  var previous = bodyEl._fpComposerPreviewContent;
+  // Синхронизация после перерисовки форума не должна обгонять паузу после ввода.
+  if (composerInputSyncField === active.textarea && previous &&
+      composerPreviewContentCache.get(active.textarea) === previous && previous.rawBody !== rawBody) return;
+  var statsOnly = panel.classList.contains('is-collapsed') || panel.querySelector('[data-cs-preview-wrap]')?.hidden;
+  var preview = getComposerPreviewContent(active.textarea, rawBody, statsOnly);
+  if (preview.statsText !== null && statsEl.textContent !== preview.statsText) statsEl.textContent = preview.statsText;
+  if (statsOnly || previous === preview || preview.html === null) return;
+  var scroller = panel.querySelector('#forumplus-composer-studio-content, .fp-topic-preview-body-wrap');
+  var sameDraft = previous?.draft === preview.draft;
+  var top = sameDraft ? scroller.scrollTop : 0;
+  var left = sameDraft ? scroller.scrollLeft : 0;
+  bodyEl.innerHTML = preview.html;
+  scroller.scrollTop = top;
+  scroller.scrollLeft = left;
+  bodyEl._fpComposerPreviewContent = preview;
 }
 
 function preserveComposerSelection(event) {
@@ -124,7 +138,7 @@ function ensureComposerSidePanel() {
           <button type="button" class="fp-cs-fmt-btn" data-cs-more aria-controls="forumplus-composer-more" aria-expanded="false">Ещё</button>
         </div>
         <div class="fp-cs-toolbar" id="forumplus-composer-more" role="group" aria-label="Дополнительное форматирование" hidden>
-          <button type="button" class="fp-cs-fmt-btn" data-cs-fmt="heading" title="Заголовки H1 / H2 / H3">Заголовок</button>
+          <button type="button" class="fp-cs-fmt-btn" data-cs-fmt="heading" title="Заголовки H1–H6">Заголовок</button>
           <button type="button" class="fp-cs-fmt-btn" data-cs-fmt="center" title="По центру ([center]...[/center])">По центру</button>
           <button type="button" class="fp-cs-fmt-btn" data-cs-fmt="sup" title="Надстрочный текст">Верхний индекс</button>
           <button type="button" class="fp-cs-fmt-btn" data-cs-fmt="sub" title="Подстрочный текст">Нижний индекс</button>
@@ -222,6 +236,7 @@ function ensureComposerSidePanel() {
     tabBtn.addEventListener('click', function () {
       composerSideTab = tabBtn.getAttribute('data-cs-tab') || 'preview';
       syncComposerSideTabs(sideEl);
+      if (composerSideTab === 'preview') syncComposerHelpers();
       if (composerSideTab === 'tools' && !sideEl.querySelector('[data-cs-tbl-build]')) renderComposerTableAndReplaceTab(sideEl);
     });
   });
