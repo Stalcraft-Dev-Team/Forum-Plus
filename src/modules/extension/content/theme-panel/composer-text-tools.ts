@@ -50,13 +50,20 @@ function hasComposerEscapeAt(text, index) {
   return (index - at) % 2 === 1;
 }
 
+function insideComposerDots(text, at) {
+  return text[at] === '.' && text[at - 1] === '.' && (text[at - 2] === '.' || text[at + 1] === '.');
+}
+
 // Если выделен весь секрет, включаем в обёртку и его маркеры.
 function prepareComposerColorSelection(fieldEl, hint) {
   var start = fieldEl.selectionStart, end = fieldEl.selectionEnd;
   hint.textContent = '';
   var text = fieldEl.value;
-  // Тег сразу за одиночным слешем попадёт в сообщение как обычный текст.
   if (start !== end) {
+    // EXBO превращает три точки в один знак. Не разрезаем его тегом.
+    if (insideComposerDots(text, start)) while (text[start - 1] === '.') start--;
+    if (insideComposerDots(text, end)) while (text[end] === '.') end++;
+    // Тег сразу за одиночным слешем попадёт в сообщение как обычный текст.
     if (hasComposerEscapeAt(text, start)) start--;
     if (hasComposerEscapeAt(text, end)) end--;
     if (start === end) {
@@ -67,7 +74,12 @@ function prepareComposerColorSelection(fieldEl, hint) {
     hint.textContent = 'Перенесите курсор за символ после обратной косой черты.';
     return false;
   }
-  for (var [from, to] of core.collectComposerInlineSpoilers(text)) {
+  var spoilers = core.collectComposerInlineSpoilers(text);
+  if (start === end && !spoilers.has(start) && start < core.getComposerBlockMarkerEnd(text, start)) {
+    hint.textContent = 'Перенесите курсор за маркер в начале строки или выделите текст для окраски.';
+    return false;
+  }
+  for (var [from, to] of spoilers) {
     if (end <= from || start >= to) continue;
     if (start <= from + 2 && end >= to - 2 && end > start) {
       start = Math.min(start, from);
@@ -88,6 +100,22 @@ function prepareComposerColorSelection(fieldEl, hint) {
   }
   fieldEl.setSelectionRange(start, end);
   return true;
+}
+
+function applyComposerSolidSelection(fieldEl, hex, hint) {
+  if (!prepareComposerColorSelection(fieldEl, hint)) return false;
+  var start = fieldEl.selectionStart, end = fieldEl.selectionEnd;
+  var text = fieldEl.value;
+  // Тег перед >! открывает скрытый абзац. Для блока разбираем текст
+  // с учётом соседних строк, но заменяем только выделенный диапазон.
+  if (end > start && (core.getComposerBlockMarkerEnd(text, start) !== -1 || text.slice(start, end).includes('\n'))) {
+    var changed = applyComposerRangeTransform(fieldEl, function (value, from, to) {
+      return core.buildComposerSolidColorBbcode(value, hex, from, to);
+    });
+    if (!changed) hint.textContent = 'Выделите обычный текст для окраски. Служебные маркеры и готовая разметка сохраняются.';
+    return changed;
+  }
+  return insertOrWrapComposerSelection(fieldEl, '[color=' + hex + ']', '[/color]', 'цветной текст');
 }
 
 // Выделение текста градиента может начинаться сразу после первого [color]

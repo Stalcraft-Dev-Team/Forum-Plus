@@ -2049,6 +2049,68 @@ test('При ручной окраске Студия не ставит цвет
   assert.match(hint.textContent, /скобк/);
 });
 
+test('К выделению окрашивает содержимое блока и сохраняет маркеры спойлера и заголовка (#180, #220)', () => {
+  for (const [source, expected] of [
+    ['>! Секрет', '>! [color=#112233]Секрет[/color]'],
+    ['>! Первая\n>! Вторая', '>! [color=#112233]Первая[/color]\n>! [color=#112233]Вторая[/color]'],
+    ['#### Глава', '#### [color=#112233]Глава[/color]'],
+    ['>! #### Глава', '>! #### [color=#112233]Глава[/color]'],
+    ['## Глава\n\n>! Да', '## [color=#112233]Глава[/color]\n\n>! [color=#112233]Да[/color]'],
+    ['>!Секрет!<', '[color=#112233]>!Секрет!<[/color]'],
+    ['||Секрет||', '[color=#112233]||Секрет||[/color]']
+  ]) {
+    const { ctx, field } = studioSelectionFixture(source);
+    const hint = {};
+    assert.ok(ctx.applyComposerSolidSelection(field, '#112233', hint));
+    assert.equal(field.value, expected);
+    assert.equal(hint.textContent, '');
+    assert.equal(core.renderComposerMarkupPreview(field.value).replace(/<\/?span[^>]*>/g, ''), core.renderComposerMarkupPreview(source));
+  }
+});
+
+test('Курсор и край выделения внутри служебного маркера не делают секрет видимым (#180)', () => {
+  const source = '>! Тайна';
+  for (const [start, end] of [[0, 0], [1, 1], [0, 1], [1, 2]]) {
+    const { ctx, field } = studioSelectionFixture(source, start, end);
+    const hint = {};
+    assert.equal(ctx.applyComposerSolidSelection(field, '#123456', hint), false);
+    assert.match(hint.textContent, /маркер/);
+    assert.equal(field.value, source);
+    assert.deepEqual([field.selectionStart, field.selectionEnd], [start, end]);
+  }
+  const { ctx, field } = studioSelectionFixture(source, 1, 5);
+  assert.ok(ctx.applyComposerSolidSelection(field, '#123456', {}));
+  assert.equal(field.value, '>! [color=#123456]Та[/color]йна');
+  assert.equal(core.buildComposerSolidColorBbcode('А  Б', '#123456', 1, 3), '  ');
+  assert.equal(core.buildComposerSolidColorBbcode('  ', '#123456', 0, 1), ' ');
+  for (const [source, a, b] of [['>! Важно\n>! ----', 12, 13], ['Тема\n===', 6, 8],
+    ['* * *', 2, 3], ['_ _ _', 4, 5], ['1) текст', 0, 2],
+    ['>! [b]секрет[/b]', 3, 4], ['Текст\n#### Заголовок ###', 22, 24]]) {
+    const sample = studioSelectionFixture(source, a, b);
+    assert.equal(sample.ctx.applyComposerSolidSelection(sample.field, '#123456', {}), false);
+    assert.equal(sample.field.value, source);
+  }
+  const heading = studioSelectionFixture('#### Заголовок ###', 5, 16);
+  assert.ok(heading.ctx.applyComposerSolidSelection(heading.field, '#123456', {}));
+  assert.equal(heading.field.value, '#### [color=#123456]Заголовок[/color] ###');
+});
+
+test('Цвет и градиент захватывают многоточие на краю выделения целиком (#180)', () => {
+  for (const [a, b] of [[3, 4], [4, 5], [5, 6], [3, 5]]) {
+    const sample = studioSelectionFixture('>! ...', a, b);
+    assert.ok(sample.ctx.applyComposerSolidSelection(sample.field, '#123456', {}));
+    assert.equal(sample.field.value, '>! [color=#123456]...[/color]');
+    const { ctx, field } = studioSelectionFixture('>! ...', a, b);
+    assert.ok(ctx.prepareComposerColorSelection(field, {}));
+    assert.ok(ctx.applyComposerRangeTransform(field, (value, from, to) =>
+      core.buildComposerGradientBbcode(value, ['#123456', '#789abc'], undefined, from, to)));
+    assert.equal(field.value, '>! [color=#123456]...[/color]');
+  }
+  const pair = studioSelectionFixture('..', 1, 2);
+  assert.ok(pair.ctx.applyComposerSolidSelection(pair.field, '#123456', {}));
+  assert.equal(pair.field.value, '.[color=#123456].[/color]');
+});
+
 test('Обе панели используют один предпросмотр после паузы и не смешивают черновики (#221)', () => {
   let renders = 0, pending, delay;
   const ctx = {

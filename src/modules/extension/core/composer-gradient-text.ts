@@ -474,6 +474,16 @@ function collectComposerInlineSpoilers(text, links) {
 // пробелы между одинаковыми маркерами.
 var composerRuleLine = /(?:=+|-+|-(?:[ \t]*-){2,}|_(?:[ \t]*_){2,}|\*(?:[ \t]*\*){2,})[ \t]*(?=\r?\n|$)/.source;
 
+// В начале блока перед маркером нельзя вставлять даже открывающий [color].
+function getComposerBlockMarkerEnd(text, start) {
+  var lineStart = start > 0 ? text.lastIndexOf('\n', start - 1) + 1 : 0;
+  var marker = new RegExp('(?: {0,3}>!? ?)*(?: {0,3}(?:' + composerRuleLine +
+    '|(?:#{1,6}|[-*+]|\\d+[.)])[ \\t]+|\\t)| {4})?', 'y');
+  marker.lastIndex = lineStart;
+  marker.exec(text);
+  return marker.lastIndex === lineStart ? -1 : marker.lastIndex;
+}
+
 // Нативный форматтер EXBO ограничивает вложенность десятью уровнями.
 // Внутри строчного спойлера &#62;! может продолжить уже открытую цитату.
 function readComposerQuotePrefix(text, start, escaped, previousDepth) {

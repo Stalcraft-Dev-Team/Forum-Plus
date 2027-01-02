@@ -24,12 +24,12 @@ function wrapPlainSegmentSolidColor(segment, hexColor) {
   return out;
 }
 
-function buildComposerSolidColorBbcode(rawText, colorInput) {
+function buildComposerSolidColorBbcode(rawText, colorInput, selectionStart, selectionEnd) {
   var text = String(rawText == null ? '' : rawText);
-  if (!text || !/\S/.test(text)) return text;
+  if (!text || !/\S/.test(text)) return text.slice(selectionStart, selectionEnd);
   var hex = parseColorInputToHex(colorInput, '#38bdf8');
-  var parsed = splitComposerGradientParts(text);
-  if (parsed.plainCharTotal === 0) return text;
+  var parsed = splitComposerGradientParts(text, selectionStart, selectionEnd);
+  if (parsed.plainCharTotal === 0) return text.slice(selectionStart, selectionEnd);
   var out = '';
   for (var p = 0; p < parsed.parts.length; p++) {
     var part = parsed.parts[p];

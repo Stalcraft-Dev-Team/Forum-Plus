@@ -153,8 +153,7 @@ function openComposerInlineForm(sideEl, mode) {
     colorHint.setAttribute('role', 'status');
     var applySelectedColor = function (hex) {
       var active = findActiveAnyComposer();
-      if (!active || !prepareComposerColorSelection(active.textarea, colorHint)) return;
-      insertOrWrapComposerSelection(active.textarea, '[color=' + hex + ']', '[/color]', 'цветной текст');
+      if (!active || !applyComposerSolidSelection(active.textarea, hex, colorHint)) return;
       syncComposerHelpers();
     };
     var swatchBackground = getComposerSwatchBackground();
