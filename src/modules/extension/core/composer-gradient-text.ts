@@ -105,10 +105,16 @@ function createComposerCodePattern() {
   var paragraph = /(?:(?<![\s\S])|(?:^|\n)(?: {0,3}(?:>|&gt;)!?)?[ \t]*\r?\n)/.source;
   var marker = /(?<codePrefix>(?: {0,3}(?:>|&gt;)!?(?: |(?! ))){1,10})?/.source;
   var indented = /(?: {4}| {0,3}\t)[^\r\n]*/.source;
+  // В одной строке оставляем прежнюю запись ~~~пример~~~ и сравниваем
+  // длину только в начале каждой группы. У блока читаем пока лишь открытие.
+  // EXBO пропускает всю подпись, включая «js test», C++ и C#.
+  var language = /[^\r\n~\x60]*\r?\n/.source;
+  // В незавершённом ~~A~~~~B четыре тильды разделяют два зачёркивания.
+  var tildeLanguage = /(?<!~~[^~\r\n]+~~~~)/.source + language;
   return new RegExp([
-    /\x60{3}(?:[a-z0-9_-]*\r?\n)?([\s\S]*?)\x60{3}/.source,
+    /(?<!\x60)(\x60{3,})(?!\x60)/.source + '(?:' + language + '|[^\\r\\n]*?(?<!\\x60)\\1)',
     // Две соседние пары ~~ и индекс дают пять тильд. В ~~~(2)~~~ отдельной пары нет.
-    /(?<!~)~~~(?!~~\()/.source + '(?!' + struckIndex + ')' + /(?:[a-z0-9_-]*\r?\n)?([\s\S]*?)~~~/.source,
+    '(?<!~)(~~~(?!~~\\()(?!' + struckIndex + ')~*)(?!~)(?:' + tildeLanguage + '|[^\\r\\n]*?(?<!~)\\2)',
     '(' + composerCodeHead.source + ')',
     /(?<!\x60)\x60((?:[^\x60\n]|\n(?![ \t]*\r?\n))+)\x60(?!\x60)/.source,
     /(?<!\x60)\x60\x60(?!\x60)(?<doubleCode>(?:[^\x60\n]|\x60(?!\x60)|\n(?![ \t]*\r?\n))+)\x60\x60(?!\x60)/.source,
@@ -117,11 +123,74 @@ function createComposerCodePattern() {
 }
 var composerCodePattern = createComposerCodePattern();
 
+function getComposerCodePrefix(text, index) {
+  var first = text.lastIndexOf('\n', index - 1) + 1;
+  var prefix = text.slice(first, index);
+  var quote = readComposerQuotePrefix(prefix, 0, /^ {0,3}&gt;/.test(prefix), 0);
+  return {
+    depth: quote.levels.length,
+    block: /^[ \t]*(?:(?:[-*+]|\d+[.)])[ \t]+)?$/.test(prefix.slice(quote.end))
+  };
+}
+
+// Внутри блока допустимы более короткие маркеры и другие виды кавычек.
+// При открытии в начале строки закрытие занимает всю строку. У примера
+// вплотную к адресу EXBO оставляет текст после кавычек снаружи.
+function readComposerFence(text, match, pattern) {
+  var slot = match[1] ? 1 : 2;
+  var fence = match[slot];
+  if (!match[0].endsWith('\n')) {
+    match[slot] = match[0].slice(fence.length, -fence.length);
+    return;
+  }
+  var prefix = getComposerCodePrefix(text, match.index);
+  var closer = /^((?: {0,3}(?:>|&gt;)!?(?: |(?! ))){0,10})[ \t]*(\x60{3,}|~{3,})/gm;
+  var lineEnd = /[ \t]*(?:\r?\n|$)/y;
+  var body = closer.lastIndex = pattern.lastIndex;
+  var line;
+  while ((line = closer.exec(text))) {
+    if (line[2] !== fence) continue;
+    if (line[1] && line[1].match(/>|&gt;/g).length > prefix.depth) continue;
+    lineEnd.lastIndex = closer.lastIndex;
+    if (prefix.block && !lineEnd.test(text)) continue;
+    break;
+  }
+  match.unclosed = !line;
+  pattern.lastIndex = line ? closer.lastIndex : text.length;
+  match[slot] = text.slice(body, line ? line.index : text.length);
+  match[0] = text.slice(match.index, pattern.lastIndex);
+}
+
 // Читаем слева направо. После первого незакрытого [code], [img] и т. п.
 // не просматриваем весь оставшийся черновик заново за каждым таким тегом.
 function createComposerTagReader(text) {
   var ends = new Map();
-  return function (name, from) {
+  var urls = /https?:\/\/[^\s<>]*/gi;
+  var nextCodeTag = /\[(\/?)code(?=[=\]])/gi;
+  var url, labels;
+  return function (name, from, start) {
+    if (name === 'code') {
+      // [code](…) — подпись только у завершённой ссылки. Адрес к этому
+      // моменту может быть заменён пробелами или меткой предпросмотра.
+      if (text[from] === '(') {
+        if (!labels) labels = scanComposerMarkdownLinks(text, false, true);
+        if (labels.has(start) || labels.get(start - 1)?.image) return 0;
+      }
+      // Ноль означает буквальный [code] в адресе или после экранирования.
+      var before = start;
+      while (text[before - 1] === '\\') before--;
+      if ((start - before) % 2) return 0;
+      while (urls && (!url || urls.lastIndex < from)) {
+        url = urls.exec(text);
+        if (!url) urls = null;
+      }
+      if (url && url.index < start) {
+        // Отличаем ?filter[code]=1 от настоящей пары вплотную к ссылке.
+        // Следующий [code] останавливает поиск, поэтому участки не пересекаются.
+        nextCodeTag.lastIndex = from;
+        if (text[from] === '=' || (!/[)\]]/.test(text[start - 1]) && !nextCodeTag.exec(text)?.[1])) return 0;
+      }
+    }
     if (!ends.has(name)) ends.set(name, new RegExp('\\[/' + name + '\\]', 'gi'));
     var pattern = ends.get(name);
     if (!pattern) return -1;
@@ -132,14 +201,43 @@ function createComposerTagReader(text) {
   };
 }
 
-function* matchComposerCode(text) {
+// После одной пустой строки EXBO продолжает список. Отступ в четыре
+// пробела на уровень тогда принадлежит списку, а не блоку кода.
+function isComposerListHeading(text, match) {
+  var heading = /^( {4,})#{1,6}[ \t]/.exec(match[0]);
+  if (!heading || !match.index) return false;
+  var prefix = match.groups.codePrefix || '';
+  var end = match.index - prefix.length - 1;
+  var gap = text.lastIndexOf('\n', end - 1);
+  if (gap < 0 || !/^\s*$/.test(text.slice(gap + 1, end).replace(prefix.trimEnd(), ''))) return false;
+  // Смотрим только предыдущий абзац. Две пустые строки завершают список.
+  while (gap > 0) {
+    var start = text.lastIndexOf('\n', gap - 1) + 1;
+    var line = text.slice(start, gap);
+    if (!line.startsWith(prefix)) break;
+    line = line.slice(prefix.length);
+    if (!line.trim()) break;
+    var item = /^( {0,3})(?:[-*+]|\d+\.)[ \t]/.exec(line);
+    if (item) return heading[1].length < (item[1].length >= 2 ? 12 : 8);
+    gap = start - 1;
+  }
+  return false;
+}
+
+function* matchComposerCode(text, includeUnclosedTags) {
   var pattern = new RegExp(composerCodePattern);
   var readEnd = createComposerTagReader(text);
   var match;
   while ((match = pattern.exec(text))) {
-    if (match.groups.doubleCode) {
+    if (match[1] || match[2]) {
+      readComposerFence(text, match, pattern);
+    } else if (match.groups.doubleCode) {
       match[4] = match.groups.doubleCode;
     } else if (match.groups.indentedCode) {
+      if (isComposerListHeading(text, match)) {
+        pattern.lastIndex = match.index + 1;
+        continue;
+      }
       var prefix = match.groups.codePrefix;
       // В >!     слово!< пробелы принадлежат строчному спойлеру.
       if (prefix?.includes('!') && /(?:^|[^\\])(?:\\\\)*!(?:<|&lt;)/.test(match[0].split('\n', 1)[0])) {
@@ -149,8 +247,14 @@ function* matchComposerCode(text) {
       var block = prefix ? match[0].split('\n' + prefix).join('\n') : match[0];
       match[3] = block.replace(/^(?: {4}| {0,3}\t)/gm, '');
     } else if (match[3]) {
-      var end = readEnd('code', pattern.lastIndex);
-      if (end < 0) continue;
+      var end = readEnd('code', pattern.lastIndex, match.index);
+      if (end <= 0) {
+        if (end < 0 && includeUnclosedTags) {
+          match.unclosed = true;
+          yield match;
+        }
+        continue;
+      }
       match[3] = text.slice(pattern.lastIndex, end - '[/code]'.length);
       match[0] = text.slice(match.index, end);
       pattern.lastIndex = end;
@@ -162,19 +266,16 @@ function* matchComposerCode(text) {
 // Внутри кода маркеры спойлера печатаются буквально. Полный блок можно
 // скрыть снаружи, а разрезать его при вставке нельзя даже пустым курсором.
 function classifyComposerCodeSelection(text, start, end) {
-  var mode = '', previous = 0;
-  function unfinishedCode(unmatched) {
-    return composerCodeHead.test(unmatched) || /^ {0,3}(?:\x60{3}|~{3})[a-z0-9_+.#-]*[ \t]*\r?\n/im.test(unmatched);
-  }
-  for (var code of matchComposerCode(text)) {
+  var mode = '';
+  for (var code of matchComposerCode(text, true)) {
     if (code.index >= end) break;
-    if (unfinishedCode(text.slice(previous, code.index))) return 'partial';
-    previous = code.index + code[0].length;
+    if (code.unclosed) return 'partial';
+    var previous = code.index + code[0].length;
     if (previous < start || (previous === start && !code.groups.indentedCode)) continue;
     if (start > code.index || end < previous) return 'partial';
     if (!code[4]) mode = 'block';
   }
-  return unfinishedCode(text.slice(previous, end)) ? 'partial' : mode;
+  return mode;
 }
 
 function replaceComposerCode(text, replace) {
@@ -188,7 +289,7 @@ function replaceComposerCode(text, replace) {
 
 // Один проход для редактора и предпросмотра. В подписи допустимы вложенные
 // скобки и BBCode. Внутри <адреса> круглые скобки не нужно уравновешивать.
-function scanComposerMarkdownLinks(text, escapedPreview) {
+function scanComposerMarkdownLinks(text, escapedPreview, labelsOnly) {
   var links = new Map();
   if (text.indexOf('](') < 0) return links;
   // [quote](текст)[/quote] и [url=…](подпись)[/url] содержат «](»,
@@ -197,8 +298,9 @@ function scanComposerMarkdownLinks(text, escapedPreview) {
   var tagHead = /(\/?)(url|quote|spoiler|color|size|b|i|u|s|sub|sup|center)(?=[=\s\]])/iy;
   var labels = [];
   var targets = [];
-  var codes = matchComposerCode(text);
-  var code = codes.next().value;
+  // Для проверки самой подписи [code] обходим скобки без повторного входа в парсер кода.
+  var codes = labelsOnly ? null : matchComposerCode(text);
+  var code = codes?.next().value;
   // В предпросмотре кавычки уже экранированы. Скобка в заголовке не завершает URL.
   var title = /[ \t]+(["']|&quot;|&#39;)((?:\\.|(?!\1)[^\\\r\n])*)\1[ \t]*\)/y;
   // После обратной косой черты берём весь &lt; или &gt; как один символ.
@@ -456,6 +558,30 @@ function forEachComposerUrl(text, pattern, escapedPreview, visit) {
   }
 }
 
+// Маркеры внутри адреса EXBO может включить в саму ссылку. В подписи
+// Markdown-ссылки спойлер работает, а в её адресе или подсказке — нет.
+function splitsComposerUrl(text, start, end) {
+  if (!/https?:\/\//i.test(text) && !text.includes('](')) return false;
+  function cuts(from, to) {
+    return (start > from && start < to) || (end > from && end < to);
+  }
+  var links = scanComposerMarkdownLinks(text);
+  for (var link of links.values()) {
+    if (cuts(link.labelEnd, link.end)) return true;
+  }
+  var masked = replaceComposerMarkdownTargets(text, links, function (target, from) {
+    return ' '.repeat(target.end - 1 - from);
+  });
+  var split = false;
+  var pattern = new RegExp('\\[url=' + composerHttpUrl + '\\]|\\[url\\]' + composerHttpUrl +
+    '\\[/url\\]|<' + composerHttpUrl + '>|' + composerBareUrlHead + createComposerBareUrlTail(composerUrlChar), 'gi');
+  forEachComposerUrl(masked, pattern, false, function (from, to) {
+    while (to > from && /[.,;:!?»”"']/.test(masked[to - 1])) to--;
+    if (cuts(from, to)) split = true;
+  });
+  return split;
+}
+
 // Черты в адресе или атрибутах картинки не разделяют спойлер и ячейки таблицы.
 // У [url=…] скрываем только открывающий тег, в подписи может быть свой спойлер.
 var composerBbcodeTargetPattern = new RegExp(
@@ -511,8 +637,8 @@ var composerRuleLine = /(?:=+|-+|-(?:[ \t]*-){2,}|_(?:[ \t]*_){2,}|\*(?:[ \t]*\*
 // В начале блока перед маркером нельзя вставлять даже открывающий [color].
 function getComposerBlockMarkerEnd(text, start) {
   var lineStart = start > 0 ? text.lastIndexOf('\n', start - 1) + 1 : 0;
-  var marker = new RegExp('(?: {0,3}>!? ?)*(?: {0,3}(?:' + composerRuleLine +
-    '|(?:#{1,6}|[-*+]|\\d+[.)])[ \\t]+|\\t)| {4})?', 'y');
+  var marker = new RegExp('(?: {0,3}>!? ?)*(?:[ \\t]*#{1,6}[ \\t]+| {0,3}(?:' + composerRuleLine +
+    '|(?:[-*+]|\\d+[.)])[ \\t]+|\\t)| {4})?', 'y');
   marker.lastIndex = lineStart;
   marker.exec(text);
   return marker.lastIndex === lineStart ? -1 : marker.lastIndex;
@@ -546,7 +672,7 @@ function scanComposerSpoilers(masked, escaped, pair) {
   var lineStart = 0, blockAngle = false;
   var quote = readComposerQuotePrefix(masked, 0, escaped, 0);
   var depth = quote.levels.length;
-  var heading = / {0,3}(?:(?:[-*+]|\d+\.)[ \t]+)?#{1,6}[ \t]/y;
+  var heading = /[ \t]*(?:(?:[-*+]|\d+\.)[ \t]+)?#{1,6}[ \t]/y;
   var rule = new RegExp('[ \\t]*' + composerRuleLine, 'y');
   var inlineStart = escaped ? /&gt;![^\n]+?!&lt;/y : />![^\n]+?!</y;
   var boundary = escaped
@@ -555,7 +681,11 @@ function scanComposerSpoilers(masked, escaped, pair) {
   var token;
   while ((token = tokens.exec(masked))) {
     var mark = token[0];
-    if (mark === open && (angle === -1 || blockAngle)) {
+    // В «ответ >!<имя>!<» последний > принадлежит тексту. Оставляем
+    // восклицательный знак для закрывающей метки, в том числе после экранирования.
+    if (mark === open && angle !== -1 && !blockAngle && masked.startsWith(close, tokens.lastIndex - 1)) {
+      tokens.lastIndex--;
+    } else if (mark === open && (angle === -1 || blockAngle)) {
       angle = token.index;
       blockAngle = angle < quote.end;
     } else if (mark === close && angle !== -1 && token.index === angle + open.length) {
@@ -595,9 +725,9 @@ function scanComposerSpoilers(masked, escaped, pair) {
   }
 }
 
-// Префикс списка или спойлера остаётся снаружи заголовка. Отступ в четыре
-// пробела на обычной строке открывает блок кода, а не заголовок.
-var composerHeadingPattern = /^( {0,3}(?:(?:>!? ?)+ {0,3})?(?:(?:[-*+]|\d+\.)[ \t]+)?)(#{1,6})[ \t]+([^\r\n]*)/gmd;
+// Внутри пункта списка отступ заголовка бывает больше трёх пробелов.
+// В начале абзаца настоящий блок кода перехватывается раньше решёток.
+var composerHeadingPattern = /^((?: {0,3}(?:>!? ?)+)?[ \t]*(?:(?:[-*+]|\d+\.)[ \t]+)?)(#{1,6})[ \t]+([^\r\n]*)/gmd;
 function trimComposerHeading(heading) {
   var title = heading.trimEnd();
   var end = title.length;
@@ -606,12 +736,12 @@ function trimComposerHeading(heading) {
 }
 
 // Ручной градиент внутри уже окрашенного текста создаёт вложенные пары тегов.
-function collectComposerColorBlocks(text) {
+function collectComposerColorBlocks(text, codeMasked) {
   var blocks = new Map();
   if (!/\[color=/i.test(text)) return blocks;
   var stack = [];
-  var codes = matchComposerCode(text);
-  var code = codes.next().value;
+  var codes = codeMasked ? null : matchComposerCode(text);
+  var code = codes?.next().value;
   var tags = /\[color=([^\[\]\r\n]+)\]|\[\/color\]/gi;
   var match;
   while ((match = tags.exec(text))) {
@@ -645,7 +775,10 @@ function splitComposerGradientParts(rawText, selectionStart, selectionEnd, forGr
     for (var heading of text.matchAll(composerHeadingPattern)) {
       headingMarkers.set(heading.indices[2][0], heading.indices[3][0]);
       var firstBlock = heading[1].indexOf('>!');
-      if (firstBlock >= 0) headingMarkers.set(heading.index + firstBlock, heading.indices[3][0]);
+      // Не перескакиваем через отступ, с которого может начинаться код.
+      if (firstBlock >= 0 && !/ {4}|\t/.test(heading[1])) {
+        headingMarkers.set(heading.index + firstBlock, heading.indices[3][0]);
+      }
       var suffix = heading.indices[3][0] + trimComposerHeading(heading[3]).length;
       var tail = text.slice(suffix, heading.indices[3][1]);
       if (tail.includes('#')) headingMarkers.set(suffix + tail.indexOf('#'), heading.indices[3][1]);
@@ -667,7 +800,7 @@ function splitComposerGradientParts(rawText, selectionStart, selectionEnd, forGr
     '>!(?: {0,4}(?:[-*+]|\\d+\\.)[ \\t]+)?|!<|\\|\\|',
     // У каждого отступа один хозяин. Иначе при вводе после длинного отступа
     // разбираются все варианты разделения пробелов между соседними ячейками.
-    '^(?:[ \\t]*\\|)?(?:[ \\t]*:?-{2,}:?[ \\t]*\\|)+(?:[ \\t]*:?-{2,}:?)?[ \\t]*(?=\\r?\\n|$)',
+    '^(?:[ \\t]*\\|)?(?:[ \\t]*:?-+:?[ \\t]*\\|)+(?:[ \\t]*:?-+:?)?[ \\t]*(?=\\r?\\n|$)',
     '^[ \\t]*[-*+][ \\t]+\\[[ xX]\\][ \\t]+',
     '^[ \\t]*[-*+][ \\t]+',
     '^[ \\t]*\\d+[.)][ \\t]+',
@@ -728,16 +861,22 @@ function splitComposerGradientParts(rawText, selectionStart, selectionEnd, forGr
   var match;
   while ((match = tokenRx.exec(text)) !== null) {
     if (match.index >= end && !pendingIndex) break;
+    if (match.groups.indentedCode && isComposerListHeading(text, match)) {
+      tokenRx.lastIndex = match.index + 1;
+      continue;
+    }
     if (match.groups.headingHash || (match[0] === '>!' && headingMarkers.has(match.index))) {
       var headingEnd = headingMarkers.get(match.index);
       if (headingEnd == null) continue;
       tokenRx.lastIndex = headingEnd;
       match[0] = text.slice(match.index, headingEnd);
     }
-    if (match[3] || match.groups.pairedTag) {
+    if (match[1] || match[2]) {
+      readComposerFence(text, match, tokenRx);
+    } else if (match[3] || match.groups.pairedTag) {
       var tag = match[3] ? 'code' : match.groups.pairedTag.toLowerCase();
-      var tagEnd = readEnd(tag, tokenRx.lastIndex);
-      if (tagEnd !== -1) {
+      var tagEnd = readEnd(tag, tokenRx.lastIndex, match.index);
+      if (tagEnd > 0) {
         if (tag === 'url' && match[0][4] === '=') {
           match.urlLabel = [tokenRx.lastIndex, tagEnd - '[/url]'.length];
         }

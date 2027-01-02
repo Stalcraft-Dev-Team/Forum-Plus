@@ -89,6 +89,39 @@ test('Окраска и предпросмотр согласуют пустые
   }
 });
 
+test('Студия предупреждает о спойлере в пути URL, но отличает его от отдельного спойлера (#180)', () => {
+  for (const hidden of ['>!ответ!<', '||ответ||']) {
+    const unsafe = render('См. https://forum.exbo.net/d/' + hidden);
+    assert.match(unsafe, /fp-prev-warning/);
+    assert.match(unsafe, /ответ/);
+    assert.doesNotMatch(unsafe, /fp-prev-spoiler/);
+    const spaced = render('https://forum.exbo.net/' + hidden.slice(0, 2) + ' ' + hidden.slice(2));
+    assert.doesNotMatch(spaced, /fp-prev-warning/);
+    assert.match(spaced, /fp-prev-spoiler/);
+    for (const before of ['https://ex.bo', 'https://forum.exbo.net/d/ ', '(https://ex.bo/)', '<https://ex.bo/>']) {
+      const safe = render(before + hidden);
+      assert.doesNotMatch(safe, /fp-prev-warning/);
+      assert.match(safe, /fp-prev-spoiler/);
+    }
+  }
+});
+
+test('Перед закрывающей меткой спойлера допустим знак > (#180)', () => {
+  for (const word of ['<ТАЙНА>', 'ТАЙНА>', '<div>ТАЙНА</div>', '>', 'значение >>']) {
+    const secret = '>!' + word + '!<';
+    const raw = 'Ответ: ' + secret + ' и >!ещё!<';
+    assert.equal(core.collectComposerInlineSpoilers(raw).get(7), 7 + secret.length);
+    for (const format of [s => s, solid, gradient]) {
+      const colored = format(raw);
+      assert.ok(colored.includes(secret), colored);
+      const html = render(colored);
+      assert.equal((html.match(/fp-prev-spoiler/g) || []).length, 2, html);
+      assert.ok(html.includes('<div>' + word.replaceAll('<', '&lt;').replaceAll('>', '&gt;') + '</div></details>'), html);
+      assert.equal(format(colored), colored);
+    }
+  }
+});
+
 test('Абзац блочного спойлера EXBO и переход между блоками в предпросмотре (#180)', () => {
   const wrap = body => '<details class="fp-prev-spoiler" open><summary>Спойлер</summary><div>' + body + '</div></details>';
   assert.equal(render('>!Скрыто\nпродолжение\n\nВидно'), wrap('Скрыто<br>продолжение') + '<br><br>Видно');
@@ -189,6 +222,47 @@ test('Все уровни заголовков сохраняются после
   assert.match(render('#### Глава###'), />Глава<\/div>/);
   assert.match(render('#### С\\#'), />С#<\/div>/);
   assert.match(render('>!Начало\n#### Глава\n\nКонец'), /Глава<\/div><\/div><\/details><br><br>Конец$/);
+});
+
+test('Во вложенном списке отступ заголовка не превращает решётки в текст или код (#220)', () => {
+  for (const format of [s => s, solid, gradient]) {
+    for (let level = 1; level <= 6; level++) {
+      const marker = '#'.repeat(level);
+      for (const gap of ['\n', '\n\n']) {
+        const sample = '- Первый\n  - Второй' + gap + '    ' + marker + ' Глава\n\nКонец';
+        const output = format(sample);
+        assert.ok(output.includes('\n    ' + marker + ' '), output);
+        const html = render(output).replace(/<\/?span[^>]*>/g, '');
+        assert.ok(html.includes('fp-prev-h' + level + '">Глава</div>'), html);
+        assert.ok(html.endsWith('Конец'));
+      }
+    }
+    for (const before of ['Текст\n\n', '- Пункт\n\n\n', '- Пункт\n\n    ', '- Пункт\n\nТекст\n\n']) {
+      const code = format(before + '    #### Пример');
+      assert.ok(code.endsWith('    #### Пример'));
+      assert.doesNotMatch(render(code), /fp-prev-h4/);
+    }
+  }
+});
+
+test('Незаконченное второе зачёркивание не открывает блок кода (#223)', () => {
+  const raw = '~~Hi~~~~B\nследующий абзац';
+  assert.equal(core.classifyComposerCodeSelection(raw, raw.indexOf('следующий'), raw.length), '');
+  assert.doesNotMatch(render(raw), /fp-prev-code/);
+  for (const format of [solid, gradient]) assert.match(format(raw).split('\n')[1], /\[color=/);
+});
+
+test('Окраска сохраняет короткие разделители таблиц EXBO и выравнивание (#220)', () => {
+  for (const line of ['| - | - |', '|:-|:-:|', '| --- | -: |', '| -- | --- |']) {
+    const raw = '| A | B |\n' + line + '\n| X | Y |';
+    for (const format of [solid, gradient, text => core.buildComposerSolidColorBbcode(text, stops[0], 0, text.length)]) {
+      const colored = format(raw);
+      assert.equal(colored.split('\n')[1], line);
+      assert.match(colored, /\[color=/);
+      assert.match(render(colored), /<table class="fp-prev-table">/);
+      assert.equal(format(colored), colored);
+    }
+  }
 });
 
 test('Окраска и предпросмотр различают подчёркивание заголовка и разделитель EXBO (#220)', () => {

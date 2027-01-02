@@ -160,7 +160,8 @@ function openComposerExtraInlineForm(formEl, _sideEl, mode) {
       var ta = active.textarea;
       if (!prepareComposerSpoilerSelection(ta, spoilerHint)) return;
       var caption = spTitle.value.trim();
-      var label = caption ? caption + '\n\n' : '';
+      // EXBO продолжает цитату через одну пустую строку.
+      var label = caption ? caption + (caption.startsWith('>') ? '\n\n\n' : '\n\n') : '';
       var selected = ta.value.slice(ta.selectionStart, ta.selectionEnd);
       var lead = ta.selectionStart > 0 ? '\n\n' : '';
       var code = core.classifyComposerCodeSelection(ta.value, ta.selectionStart, ta.selectionEnd);
@@ -168,9 +169,17 @@ function openComposerExtraInlineForm(formEl, _sideEl, mode) {
         spoilerHint.textContent = 'Внутри кода текст останется видимым. Закройте блок и выделите код целиком вместе с отступом или маркерами.';
         return;
       }
+      if (core.splitsComposerUrl(ta.value, ta.selectionStart, ta.selectionEnd)) {
+        spoilerHint.textContent = 'Форум покажет часть адреса. Выделите ссылку целиком или только её подпись.';
+        return;
+      }
       // Уже окрашенный фрагмент скрываем штатным блочным спойлером:
       // в нём EXBO прячет весь блок и сохраняет все оттенки градиента.
+      // В начале строки >!…>!< может скрыть и остаток абзаца. Отделяем
+      // такой фрагмент от следующего текста как самостоятельный блок.
+      var lineStart = ta.value.lastIndexOf('\n', ta.selectionStart - 1) + 1;
       var asBlock = code === 'block' || selected.includes('\n') || selected.includes('>!') || /\[color=/i.test(selected) ||
+        (selected.endsWith('>') && (caption || /^ {0,3}$/.test(ta.value.slice(lineStart, ta.selectionStart)))) ||
         (selected && (hasComposerEscapeAt(ta.value, ta.selectionStart) || hasComposerEscapeAt(ta.value, ta.selectionEnd)));
       // EXBO выбирает между блоком и строкой до разбора кода. Даже внутри
       // обратных кавычек !< может оставить весь абзац без спойлера.

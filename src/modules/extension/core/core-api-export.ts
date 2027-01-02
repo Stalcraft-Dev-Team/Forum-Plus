@@ -49,6 +49,7 @@ var api = {
   getComposerBlockMarkerEnd: getComposerBlockMarkerEnd,
   shouldSplitComposerColor: shouldSplitComposerColor,
   collectComposerInlineSpoilers: collectComposerInlineSpoilers,
+  splitsComposerUrl: splitsComposerUrl,
   collectComposerColorBlocks: collectComposerColorBlocks,
   classifyComposerCodeSelection: classifyComposerCodeSelection,
   applyAutoGradientToComposerText: applyAutoGradientToComposerText,

@@ -1985,6 +1985,60 @@ test('Скрыть текст захватывает крайние цветов
   }
 });
 
+test('Студия не вставляет спойлер внутрь адреса, сохраняя выделение и исходный текст (#180)', () => {
+  const url = 'https://forum.exbo.net/d/199412';
+  for (const raw of [url, 'См. ' + url + '?tag[]=один', '<' + url + '>', '[Тема](' + url + ')',
+    '[Тема](' + url + ' "Подсказка")', '[url=' + url + ']Тема[/url]', '[url]' + url + '[/url]']) {
+    const at = raw.indexOf('199412');
+    for (const [a, b] of [[at, at + 6], [at, at], [0, at + 3], [at + 1, raw.length]]) {
+      const { field, open, buttons } = studioSelectionFixture(raw, a, b);
+      open('spoiler');
+      buttons[1].click();
+      assert.equal(field.value, raw);
+      assert.deepEqual([field.selectionStart, field.selectionEnd], [a, b]);
+      assert.match(buttons.at(-1).textContent, /ссылку целиком/);
+    }
+  }
+  const link = '[Тема](' + url + ')';
+  for (const [raw, from, to] of [[url, 0, url.length], ['См. ' + url + '.', 4, 4 + url.length],
+    [link, 0, link.length], [link, 1, 5], ['После ' + link + ' ответ', link.length + 7, link.length + 12]]) {
+    const { field, open, buttons } = studioSelectionFixture(raw, from, to);
+    open('spoiler');
+    buttons[1].click();
+    assert.match(core.renderComposerMarkupPreview(field.value), /fp-prev-spoiler/, field.value);
+    assert.ok(field.value.includes(url));
+  }
+});
+
+test('Подпись-цитата не объединяется со скрытым текстом. Конечный > не скрывает остаток строки (#180)', () => {
+  for (const raw of ['один\nдва', '[color=#123456]три[/color]', '<ответ>']) {
+    for (const title of ['> Подсказка', 'Подсказка', '']) {
+      const { field, open, buttons } = studioSelectionFixture(raw + ' хвост', 0, raw.length);
+      open('spoiler');
+      buttons[0].value = title;
+      buttons[1].click();
+      const lead = title ? title + (title.startsWith('>') ? '\n\n\n' : '\n\n') : '';
+      assert.equal(field.value, lead + '>! ' + raw.replace('\n', '\n>! ') + '\n\n хвост');
+      const html = core.renderComposerMarkupPreview(field.value);
+      assert.doesNotMatch(html, /fp-prev-warning/);
+      assert.match(html, /fp-prev-spoiler.*<\/details>.* хвост$/);
+    }
+  }
+});
+
+test('Ручное выделение не раскрывает строчный спойлер перед >!< (#180)', () => {
+  const raw = 'Ответ: >!<секрет>!< конец';
+  const start = raw.indexOf('секрет');
+  const { field, ctx } = studioSelectionFixture(raw, start, start + 6);
+  const hint = {};
+  assert.equal(ctx.applyComposerSolidSelection(field, '#123456', hint), false);
+  assert.match(hint.textContent, /целиком/);
+  assert.equal(field.value, raw);
+  field.setSelectionRange(start - 1, start + 7);
+  assert.equal(ctx.applyComposerSolidSelection(field, '#123456', hint), true);
+  assert.equal(field.value, 'Ответ: [color=#123456]>!<секрет>!<[/color] конец');
+});
+
 test('Блочный спойлер и соседняя цитата остаются разными блоками EXBO (#180)', () => {
   const secret = '[color=#00f]скрыто[/color]';
   for (const [prefix, suffix] of [['> цитата', ''], ['> цитата\nпродолжение', ''], ['', '> цитата']]) {
@@ -2027,6 +2081,98 @@ test('Студия не вставляет маркеры спойлера в к
   normal.open('spoiler');
   normal.buttons.find(button => button.textContent === 'Скрыть текст').click();
   assert.equal(normal.field.value, '`пример` и >!текст!<');
+});
+
+test('Студия оставляет вложенные примеры и кавычки внутри блока кода (#223)', () => {
+  const stops = ['#000000', '#ffffff'];
+  for (const [open, body, close] of [
+    ['````md', '```js\n**пример**\n```\nТАЙНА', '````'],
+    ['```md', '``` текст после кавычек\nТАЙНА', '```'],
+    ['~~~~~md', '~~~~js\n```\n~~~~\n~~~~~~\nТАЙНА', '~~~~~'],
+    ['```js test', '````\nТАЙНА', '```'],
+    ['~~~js test', 'ТАЙНА', '~~~'],
+    ['```c++', 'const a = "```";\nТАЙНА', '```'],
+    ['~~~c#', 'const a = "~~~";\nТАЙНА', '~~~']
+  ]) {
+    const block = open + '\n' + body + '\n' + close;
+    const text = block + '\nПосле';
+    const start = text.indexOf('ТАЙНА'), end = start + 5;
+    const { ctx, field, buttons, open: show } = studioSelectionFixture(text, start, end);
+    show('spoiler');
+    buttons.find(button => button.textContent === 'Скрыть текст').click();
+    assert.equal(field.value, text);
+    assert.deepEqual([field.selectionStart, field.selectionEnd], [start, end]);
+    assert.match(buttons.at(-1).textContent, /код.*целиком/);
+    assert.equal(ctx.applyComposerSolidSelection(field, '#123456', {}), false);
+    assert.equal(core.buildComposerGradientBbcode(text, stops, undefined, start, end), 'ТАЙНА');
+    assert.equal(core.stripComposerFormatting(text), text);
+    assert.equal(core.classifyComposerCodeSelection(text, 0, block.length), 'block');
+    for (const format of [s => core.applyAutoSolidColorToComposerText(s, '#123456'),
+      s => core.applyAutoGradientToComposerText(s, stops)]) {
+      assert.equal(format(text), block + '\n' + format('После'));
+      assert.match(format('После'), /\[color=/);
+      assert.equal(format(format(text)), format(text));
+    }
+    assert.equal(core.renderComposerMarkupPreview(block),
+      '<pre class="fp-prev-code"><code>' + body.replaceAll('"', '&quot;') + '</code></pre>');
+  }
+});
+
+test('Цитата и список не разрешают скрывать фрагмент незакрытого блока кода (#223)', () => {
+  for (const raw of ['> ```\n> ТАЙНА', '>! ~~~~c++\n>! ТАЙНА', '- ```js\n  ТАЙНА',
+    '1. ~~~\n   ТАЙНА', '````\n```\nТАЙНА']) {
+    const start = raw.indexOf('ТАЙНА');
+    const { field, buttons, open } = studioSelectionFixture(raw, start, raw.length);
+    open('spoiler');
+    buttons.find(button => button.textContent === 'Скрыть текст').click();
+    assert.equal(field.value, raw);
+    assert.match(buttons.at(-1).textContent, /код.*целиком/);
+    assert.equal(core.applyAutoSolidColorToComposerText(raw, '#123456'), raw);
+    assert.equal(core.applyAutoGradientToComposerText(raw, ['#000000', '#ffffff']), raw);
+    assert.equal(core.buildComposerSolidColorBbcode(raw, '#123456', start, raw.length), 'ТАЙНА');
+  }
+  for (const prefix of ['> ', '  > ', '>! > ']) {
+    const raw = ['```c++', 'Пример', '> внутри', '```'].map(line => prefix + line).join('\n');
+    const html = core.renderComposerMarkupPreview(raw);
+    assert.match(html, /fp-prev-quote/);
+    assert.ok(html.includes('<code>Пример\n&gt; внутри</code>'), html);
+    assert.equal(core.applyAutoSolidColorToComposerText(raw + '\nПосле', '#123456'), raw + '\n[color=#123456]После[/color]');
+  }
+});
+
+test('Буквальный [code] в ссылке и после экранирования не мешает вставке спойлера (#220)', () => {
+  for (const before of ['[code](https://forum.exbo.net/)', '\\[code]', 'https://forum.exbo.net/?filter[code]=1',
+    '[ответ](https://forum.exbo.net/a/[code])', 'https://forum.exbo.net/[code]']) {
+    const text = before + ' ТАЙНА';
+    const { field, buttons, open } = studioSelectionFixture(text, before.length + 1, text.length);
+    open('spoiler');
+    buttons.find(button => button.textContent === 'Скрыть текст').click();
+    assert.equal(field.value, before + ' >!ТАЙНА!<');
+    assert.match(core.renderComposerMarkupPreview(field.value), /fp-prev-spoiler/);
+    assert.equal(core.classifyComposerCodeSelection(text + ' [code]пример[/code]', before.length + 1, text.length), '');
+  }
+  const incomplete = '[code](https://ex.bo/\nТАЙНА\n[/code]';
+  const atSecret = incomplete.indexOf('ТАЙНА');
+  assert.equal(core.classifyComposerCodeSelection(incomplete, atSecret, atSecret + 5), 'partial');
+  assert.equal(core.applyAutoSolidColorToComposerText(incomplete, '#123456'), incomplete);
+  for (const secret of ['||ТАЙНА||', '>!ТАЙНА!<']) {
+    const raw = '[code](https://ex.bo/) ' + secret + ' [code]пример[/code]';
+    const from = raw.indexOf(secret);
+    assert.equal(core.collectComposerInlineSpoilers(raw).get(from), from + secret.length);
+    for (const output of [core.applyAutoSolidColorToComposerText(raw, '#123456'),
+      core.applyAutoGradientToComposerText(raw, ['#000000', '#ffffff'])]) {
+      assert.ok(output.includes(secret), output);
+      assert.match(core.renderComposerMarkupPreview(output), /fp-prev-spoiler/);
+    }
+  }
+  const escapedSlash = '\\\\[code]ТАЙНА';
+  assert.equal(core.classifyComposerCodeSelection(escapedSlash, escapedSlash.indexOf('ТАЙНА'), escapedSlash.length), 'partial');
+  for (const prefix of ['https://ex.bo', '[ссылка](https://ex.bo)']) {
+    const raw = prefix + '[code]ТАЙНА[/code]';
+    const at = raw.indexOf('ТАЙНА');
+    assert.equal(core.classifyComposerCodeSelection(raw, at, at + 5), 'partial');
+    assert.equal(core.applyAutoSolidColorToComposerText(raw, '#123456'), raw);
+  }
 });
 
 test('Студия не добавляет цвет внутрь кода, начавшегося на другой строке цитаты (#180, #220)', () => {

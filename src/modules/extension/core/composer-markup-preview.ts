@@ -35,7 +35,9 @@ function countComposerStats(rawText) {
 }
 
 function renderPreviewColors(html, inlineTokens) {
-  var colors = collectComposerColorBlocks(html);
+  // Все примеры кода уже заменены метками. После преобразования списка в HTML
+  // отступ перед заголовком выглядел бы как начало нового блока кода.
+  var colors = collectComposerColorBlocks(html, true);
   if (!colors.size) return html;
   // Теги цвета не образуют границу слова перед @. Отложим их до разбора упоминаний.
   function colorToken(value) {
@@ -58,7 +60,22 @@ function renderPreviewInlineSpoilers(html) {
   if (!html.includes('||') && !html.includes('&gt;!')) return html;
   var replacements = new Map(), tail = '';
   var images = html.includes('&gt;![') ? scanComposerMarkdownLinks(html, true) : null;
+  // EXBO включает маркеры, написанные вплотную к пути URL, в сам адрес.
+  // После одного домена без пути (https://ex.bo||текст||) спойлер работает.
+  var urlEnds = new Set();
+  if (/https?:\/\//i.test(html)) {
+    var pattern = new RegExp(composerBareUrlHead + createComposerBareUrlTail(composerUrlChar), 'gi');
+    forEachComposerUrl(html, pattern, true, function (from, to) {
+      if (/^https?:\/\/[^/]+\//i.test(html.slice(from, to))) urlEnds.add(to);
+    });
+  }
   scanComposerSpoilers(html, true, function (from, to, width, throughEnd) {
+    // Перед пробелом или началом Markdown-ссылки EXBO отделяет маркер от пути.
+    if (urlEnds.has(from) && !/^(?:!?\s|\[)/.test(html.slice(from + width, from + width + 2))) {
+      replacements.set(from, '<span class="fp-prev-warning" role="note">Текст может быть виден в ссылке. Поставьте пробел между адресом и спойлером.</span> ' +
+        (width === 2 ? '|' : '&gt;!'));
+      return;
+    }
     if (width !== 2 && images?.get(from + width - 1)?.image) {
       // >![текст](адрес)!< EXBO разбирает как картинку без спойлера.
       // Предупредим автора, не запрашивая картинку вместо ссылки.
@@ -77,12 +94,24 @@ function renderPreviewInlineSpoilers(html) {
   // Заменяем только метки. Вложение двух разных видов спойлеров не меняет
   // смещения, а соседние пары не забирают друг у друга закрывающие черты.
   var depth = 0;
-  return html.replace(/&gt;!|!&lt;|\|/g, function (mark, index) {
+  return html.replace(/&gt;!(?:&lt;)?|!&lt;|\|/g, function (mark, index) {
+    // В &gt;!&lt; сканер может выбрать как начало, так и конец спойлера.
+    var before = '', after = '';
+    if (mark === '&gt;!&lt;') {
+      if (replacements.has(index + 4)) {
+        before = '&gt;';
+        index += 4;
+        mark = '!&lt;';
+      } else {
+        mark = '&gt;!';
+        after = '&lt;';
+      }
+    }
     var replacement = replacements.get(index);
     if (replacement === composerPreviewSpoilerOpen) depth++;
     if (replacement === composerPreviewSpoilerClose) depth--;
-    if (replacement == null && depth && mark === '&gt;!') return '&#62;!';
-    return replacement ?? mark;
+    if (replacement == null && depth && mark === '&gt;!') replacement = '&#62;!';
+    return before + (replacement ?? mark) + after;
   }) + tail;
 }
 
@@ -198,17 +227,20 @@ function renderComposerMarkupPreview(rawText) {
       return marker;
     });
   }
-  var codeInSpoiler = /(?<=^ {0,3}&gt;! ?)/my;
   html = replaceComposerCode(html, function (match, fence, tilde, bbcode, inline, index) {
     var code = inline ?? fence ?? tilde ?? bbcode;
-    codeInSpoiler.lastIndex = index;
-    // У блока, скрытого кнопкой Студии, каждая строка начинается с >!.
-    // Снимаем один внешний маркер. Второй, если есть, принадлежит примеру.
-    if (match.includes('\n') && codeInSpoiler.test(html) && (bbcode == null || match[0] === '[')) {
-      if (fence != null || tilde != null) code = code.replace(/^ {0,3}&gt;! ?/, '');
-      code = code.replace(/\n {0,3}&gt;! ?/g, '\n');
+    // Убираем только уровни цитаты и спойлера перед открывающим маркером.
+    // У кода с отступом префиксы уже сняты при разборе.
+    if (match.includes('\n') && (bbcode == null || match[0] === '[')) {
+      var depth = getComposerCodePrefix(html, index).depth;
+      if (depth) {
+        var prefix = new RegExp('^(?: {0,3}&gt;!? ?){1,' + depth + '}', 'gm');
+        code = code.replace(prefix, function (mark, offset) {
+          return offset || fence != null || tilde != null ? '' : mark;
+        });
+      }
     }
-    if (inline == null) code = code.replace(/^\n+|\n+$/g, '');
+    if (inline == null) code = code.replace(/^[\r\n]+|(?<![\r\n])[\r\n]+$/g, '');
     codeTokens.push({
       hasSpoilerClose: /(?:^|[^\\])(?:\\\\)*!&lt;/.test(match.split('\n', 1)[0]),
       text: code,
@@ -288,7 +320,7 @@ function renderComposerMarkupPreview(rawText) {
     return lead + '<div class="fp-prev-h fp-prev-h' + hashes.length + '">' +
       trimComposerHeading(heading).replace(/\\#/g, '#') + '</div>';
   }
-  html = html.replace(/^( {0,3}(?:(?:&gt;!? ?)+ {0,3})?(?:(?:[-*+]|\d+\.)[ \t]+)?)(#{1,6})[ \t]+([^\r\n]*)/gm, renderHeading);
+  html = html.replace(/^((?: {0,3}(?:&gt;!? ?)+)?[ \t]*(?:(?:[-*+]|\d+\.)[ \t]+)?)(#{1,6})[ \t]+([^\r\n]*)/gm, renderHeading);
   html = renderPreviewHeadingRules(html, codeTokens);
   // Общий префикс цитаты остаётся перед списком. Внутри разбираем те же
   // пункты, что и в основном тексте, включая заголовки и задачи.
