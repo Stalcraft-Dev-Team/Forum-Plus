@@ -46,7 +46,7 @@ function shotHtml(title, sub, img, icon, focusSearch) {
   </body></html>`;
 }
 
-function featureHtml(icon, screenshot, title, lead, hint, alt) {
+function featureHtml(icon, screenshot, title, lead, hint, alt, width = 758) {
   return `<html lang="ru"><head><style>${BASE_CSS}
     body { display: flex; align-items: center; gap: 30px; padding: 0 54px 0 68px; }
     .brand img { width: 52px; height: 52px; }
@@ -54,7 +54,7 @@ function featureHtml(icon, screenshot, title, lead, hint, alt) {
     h1 { margin: 56px 0 26px; font-size: 58px; line-height: 1.12; letter-spacing: -1px; }
     p { font-size: 25px; line-height: 1.48; color: #d3d5f0; }
     .hint { margin-top: 40px; font-size: 20px; color: #b9bce0; }
-    .shot { width: 758px; border-radius: 20px; box-shadow: 0 24px 70px rgba(0,0,0,.5), 0 0 0 1px rgba(255,255,255,.1); }
+    .shot { width: ${width}px; border-radius: 20px; box-shadow: 0 24px 70px rgba(0,0,0,.5), 0 0 0 1px rgba(255,255,255,.1); }
   </style></head><body>
     <div>
       <div class="brand"><img src="${icon}" alt=""><b>Forum+</b></div>
@@ -121,6 +121,11 @@ async function render(browser, html, width, height, file) {
     'Выберите набор с поиском, закладками и превью тем или оставьте свои настройки.',
     'Сменить набор можно в конце повторного обзора. Смайлы 7TV подключаются отдельно.', 'Выбор стартового набора Forum+'),
     1280, 800, path.join(DIR, 'screenshots', '09-starter-presets.jpg'));
+  const studio = dataUrl(path.join(DIR, 'raw', 'composer-studio.png'));
+  await render(browser, featureHtml(icon, studio, 'Предпросмотр<br>длинных тем',
+    'Проверьте заголовки, списки и спойлеры до публикации. Студия сохраняет оформление и после 12 000 символов.',
+    'После правки не придётся искать нужный абзац заново.', 'Студия редактора с черновиком на 12 258 символов', 510),
+    1280, 800, path.join(DIR, 'screenshots', '10-composer-studio.jpg'));
   await render(browser, smallHtml(icon), 440, 280, path.join(DIR, 'promo', 'small-440x280.jpg'));
   await render(browser, marqueeHtml(icon, dataUrl(path.join(DIR, 'raw', 'feed-look.png'))), 1400, 560,
     path.join(DIR, 'promo', 'marquee-1400x560.jpg'));
